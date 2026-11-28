@@ -44,10 +44,10 @@ try {
       await p.goto(B + '/');
       await sleep(1800);
       const shadow = (fn, arg) => p.evaluate(([f, a]) => new Function('r', 'a', f)([...document.querySelectorAll('*')].find((n) => n.shadowRoot).shadowRoot, a), [fn.toString().replace(/^[^{]*{|}$/g, ''), arg]);
-      const state = () => shadow(() => { const t = r.querySelector('.moved-btn').textContent; return { pins: r.querySelectorAll('button.pin').length, moved: (/ (\d+) lost$/.exec(t) || [])[1] || '0', shown: / lost$/.test(t) }; });
+      const state = () => shadow(() => { const t = r.querySelector('.pins-edge').getAttribute('aria-label') || ''; return { pins: r.querySelectorAll('button.pin').length, moved: (/ (\d+) lost$/.exec(t) || [])[1] || '0', shown: / lost$/.test(t) }; });
       // The ⋯ menu's pins opens the pins panel, and its first lost row opens that pin.
       const openLost = () => shadow(() => {
-        if (r.querySelector('.pinswin').hidden) { r.querySelector('.more').click(); r.querySelector('.moved-btn').click(); }
+        if (r.querySelector('.pinswin').hidden) r.querySelector('.pins-edge').click();
         return new Promise((res) => (function at(i) {
           const all = [...r.querySelectorAll('.pinswin:not([hidden]) .tab')].find((t) => t.textContent.startsWith('all'));
           if (all && !all.classList.contains('on')) all.click(); // (done ones too)

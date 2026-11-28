@@ -77,7 +77,7 @@ export function drawList(places?: Map<string, { moved?: boolean; wait?: { label:
   // The pins panel's entry (pins.ts): every pin of the page, and how many of them are lost.
   const pins = all.filter((c) => !W.isPage(c)).length;
   const gone = movedPins(places).length;
-  W.movedBtn.hidden = !W.S.on || !pins;
+  W.movedBtn.hidden = !W.S.on || !pins || !W.coarse; // a phone's way in (⋯); a computer has the tab on the window's edge
   const fresh = all.filter((c) => !W.isPage(c) && W.unread(c).length).length; // new ones: green, as the bar's counts
   W.movedBtn.replaceChildren(`${W.S.pinsOpen ? 'hide pins' : 'pins'} · ${pins}`, ...(fresh ? [W.el('b', { class: 'new' }, ` · ${fresh} new`)] : []), gone ? ` · ${gone} lost` : '');
   const boards = W.S.pageBoards?.length || 0; // this page's boards (boardcam.ts): the bar's part while there are any

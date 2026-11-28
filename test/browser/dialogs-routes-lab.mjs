@@ -94,9 +94,9 @@ try {
     // The ⋯ menu's pins opens the pins panel: its group headings say where each pin is.
     const PANEL = `const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
       const wait = (f, i = 60) => new Promise((res) => (function at(k) { const x = f(); x || !k ? res(x) : setTimeout(at, 50, k - 1); })(i));
-      if (r.querySelector('.pinswin').hidden) r.querySelector('.moved-btn').click();`;
+      if (r.querySelector('.pinswin').hidden) r.querySelector('.pins-edge').click();`;
     const menu = () => p.evaluate(new Function(`${PANEL}
-      return wait(() => r.querySelector('.pinswin:not([hidden]) .ph')).then(() => ({ moved: / lost$/.test(r.querySelector('.moved-btn').textContent) ? r.querySelector('.moved-btn').textContent : '', rows: [...r.querySelectorAll('.pinswin .ph')].map((h) => h.textContent) }));`));
+      return wait(() => r.querySelector('.pinswin:not([hidden]) .ph')).then(() => ({ moved: / lost$/.test(r.querySelector('.pins-edge').getAttribute('aria-label')) ? r.querySelector('.pins-edge').getAttribute('aria-label') : '', rows: [...r.querySelectorAll('.pinswin .ph')].map((h) => h.textContent) }));`));
     const m = await menu();
     check(eng, 'on #/a no pin from another place is listed as moved', !m.moved, m.moved);
     // (The dialog was opened on the page with no #route: on #/a that is another view.)
@@ -117,6 +117,36 @@ try {
       return { dialog: Boolean(d), near: Boolean(d && b && Math.abs(b.bottom - d.top) < 60 && b.left >= d.left - 30 && b.left <= d.right), d: d && [d.left, d.top, d.right], b: b && [b.left, b.bottom], pins: [...r.querySelectorAll('.pin')].map((p) => p.className) };
     });
     check(eng, 'its row opens the dialog and the pin opens on it', open.dialog && open.near, JSON.stringify(open));
+    // 5. Resolve and answer from the panel: the billing pin's ✓, and a reply typed under the route-B pin's row.
+    await p.keyboard.press('Escape');
+    await sleep(300);
+    await p.evaluate(new Function(`${PANEL}
+      return wait(() => r.querySelector('.pinswin:not([hidden]) .tab')).then(() => {
+        [...r.querySelectorAll('.pinswin .tab')].find((t) => t.textContent.startsWith('all')).click();
+        return wait(() => [...r.querySelectorAll('.pinswin .pr')].find((x) => x.textContent.includes('billing pin')));
+      }).then((row) => row.querySelector('.act[title=resolve]').click());`));
+    await sleep(800);
+    check(eng, 'the ✓ on a row resolves its pin', (await list(page)).find((c) => c.text === `${eng} billing pin`)?.resolved === true);
+    await p.evaluate(new Function(`${PANEL}
+      return wait(() => [...r.querySelectorAll('.pinswin .pr')].find((x) => x.textContent.includes('route b pin'))).then((row) => row.querySelector('.act[title="reply here"]').click());`));
+    await sleep(400);
+    await p.keyboard.insertText('answered from the panel');
+    await p.keyboard.press('Enter');
+    await sleep(900);
+    const rb = (await list(page)).find((c) => c.text === `${eng} route b pin`);
+    check(eng, 'a reply typed under a row goes into that pin\'s thread', (await list(page)).some((c) => c.parent === rb?.id && c.text === 'answered from the panel'));
+    // 6. A press on the page closes the panel and pins nothing; words left in a reply box stay for next time.
+    await p.evaluate(new Function(`${PANEL}
+      return wait(() => [...r.querySelectorAll('.pinswin .pr')].find((x) => x.textContent.includes('route b pin'))).then((row) => row.querySelector('.act[title="reply here"]').click());`));
+    await sleep(400);
+    await p.keyboard.insertText('half written');
+    await p.mouse.click(500, 600);
+    await sleep(600);
+    const after = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot; return { closed: r.querySelector('.pinswin').hidden, draft: Boolean(r.querySelector('.float textarea')) };`));
+    check(eng, 'a press on the page closes the panel and starts no pin', after.closed && !after.draft, JSON.stringify(after));
+    const kept = await p.evaluate(new Function(`${PANEL}
+      return wait(() => r.querySelector('.pinswin:not([hidden]) .pa textarea')).then((t) => t?.value);`));
+    check(eng, 'the words in its reply box are still there when it opens again', kept === 'half written', String(kept));
     await ctx.close();
     await browser.close();
   }

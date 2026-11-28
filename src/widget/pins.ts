@@ -13,7 +13,7 @@ const ago = (at: string) => {
 };
 
 // Its looks come with it (the page script carries only where the panel sits and how it comes and goes: styles.css).
-const CSS = `.pinswin .msgs { padding: 0 6px 8px; display: flex; flex-direction: column; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .tab { border: 0; background: none; font: inherit; color: var(--_muted); padding: 5px 9px; border-radius: var(--_r-s); cursor: pointer; } .pinswin .tab:hover { color: var(--_fg); } .pinswin .tab.on { background: var(--_soft); color: var(--_fg); font-weight: 600; } .pinswin .ph { padding: 12px 8px 4px; font-size: 11px; letter-spacing: 0; color: var(--_muted); } .pinswin .pr { display: flex; flex-direction: column; gap: 2px; border: 0; background: none; font: inherit; color: inherit; text-align: left; padding: 8px; border-radius: var(--_r-s); cursor: pointer; } .pinswin .pr:is(:hover, .cur) { background: var(--_soft); } .pinswin .pr.lost { opacity: .6; } .pinswin .pr.new .n, .pinswin .pr.new .meta { color: var(--_green-fg); font-weight: 600; } .pinswin .pr.new .n::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 4px 1px 0; border-radius: 50%; background: var(--_green); } .pinswin .top { display: flex; gap: 6px; align-items: baseline; } .pinswin .n { font-variant-numeric: tabular-nums; } .pinswin .nm { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pinswin :is(.ago, .meta) { color: var(--_muted); font-size: 12px; letter-spacing: 0; } .pinswin .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .ph .new { color: var(--_green-fg); font-weight: 600; font-size: inherit; }`;
+const CSS = `.pinswin .msgs { padding: 0 6px 8px; display: flex; flex-direction: column; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .tab { border: 0; background: none; font: inherit; color: var(--_muted); padding: 5px 9px; border-radius: var(--_r-s); cursor: pointer; } .pinswin .tab:hover { color: var(--_fg); } .pinswin .tab.on { background: var(--_soft); color: var(--_fg); font-weight: 600; } .pinswin .ph { padding: 12px 8px 4px; font-size: 11px; letter-spacing: 0; color: var(--_muted); } .pinswin .pr { display: flex; flex-direction: column; gap: 2px; border: 0; background: none; font: inherit; color: inherit; text-align: left; padding: 8px; border-radius: var(--_r-s); cursor: pointer; } .pinswin .pr:is(:hover, .cur) { background: var(--_soft); } .pinswin .pr.lost { opacity: .6; } .pinswin .pr.new .n, .pinswin .pr.new .meta { color: var(--_green-fg); font-weight: 600; } .pinswin .pr.new .n::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 4px 1px 0; border-radius: 50%; background: var(--_green); } .pinswin .top { display: flex; gap: 6px; align-items: baseline; } .pinswin .n { font-variant-numeric: tabular-nums; } .pinswin .nm { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pinswin :is(.ago, .meta) { color: var(--_muted); font-size: 12px; letter-spacing: 0; } .pinswin .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .acts { display: flex; gap: 2px; opacity: 0; transition: opacity var(--_t-quick) var(--_ease-out); } .pinswin .pr:is(:hover, :focus-within, .cur) .acts { opacity: 1; } .pinswin .act { border: 0; background: none; font: inherit; color: var(--_muted); width: 24px; height: 22px; border-radius: var(--_r-s); cursor: pointer; } .pinswin .act:hover { background: var(--_hover); color: var(--_fg); } .pinswin .pa { padding: 0 4px 8px; } @media (pointer: coarse) { .pinswin .acts { opacity: 1; } .pinswin .act { width: 36px; height: 32px; } } .pinswin .ph .new { color: var(--_green-fg); font-weight: 600; font-size: inherit; }`;
 
 /** Draws the open panel (places: where each pin is now, comments.js render's). */
 export function drawPins(w: unknown, places: Map<string, any>) {
@@ -43,17 +43,49 @@ export function drawPins(w: unknown, places: Map<string, any>) {
     if (fresh) h.append(W.el('b', { class: 'new' }, ` · ${fresh} new`));
     rows.push(h);
     if (!g.rank) g.items.sort((a, b) => a[1].top - b[1].top || a[1].left - b[1].left);
-    for (const [c] of g.items) rows.push(row(c, g.rank === 4));
+    // A reply box stays under its row while it holds unsent words (saved as typed: the page closing or reloading keeps them).
+    for (const [c] of g.items) rows.push(row(c, g.rank === 4), ...(W.S.pinsReply === c.id || W.store.get(`lab-typing:${W.S.page}:${c.id}`) ? [replyBox(c)] : []));
   }
   if (!rows.length) rows.push(W.el('div', { class: 'none', 'data-id': 'none' }, tab === 'open' ? 'No open pins on this page.' : 'No pins here.'));
   W.patchKids(W.$('.msgs', box), rows);
+  // A reply box just opened takes the cursor once it is on the page.
+  if (W.S.pinsFocus) (W.$(`[data-id="r:${W.S.pinsFocus}"] textarea`, box) as HTMLElement | null)?.focus({ preventScroll: true }), (W.S.pinsFocus = null);
+}
+
+// A reply typed in the panel, under its row (Leo, 28 Nov: "resolving pins from there and maybe answering"): the thread's own
+// box (composer.ts), kept across redraws so the words and the cursor stay while new messages come in.
+const boxes = new Map<string, HTMLElement>();
+function replyBox(c) {
+  let b = boxes.get(c.id);
+  if (!b) {
+    b = W.el('div', { class: 'pa', 'data-id': 'r:' + c.id });
+    b.append(W.composer({ placeholder: `reply to ${W.numberOf(c)}`, autofocus: W.S.pinsReply === c.id, draftKey: `lab-typing:${W.S.page}:${c.id}`, onSubmit: async (name, text) => {
+      const { comment } = await W.send({ name, text, parent: c.id });
+      W.addComment(comment, 1);
+      if (c.resolved) c.resolved = false; // writing in a done thread opens it again (the lab does the same)
+      boxes.delete(c.id);
+      W.S.pinsReply = null;
+      W.render();
+    } }));
+    boxes.set(c.id, b);
+  }
+  return b;
 }
 
 function row(c, lost: boolean) {
   const n = W.unread(c).length;
-  const r = W.el('button', { type: 'button', class: `pr${lost ? ' lost' : ''}${W.S.openId === c.id ? ' cur' : ''}${n ? ' new' : ''}`, 'data-id': c.id });
+  const r = W.el('div', { class: `pr${lost ? ' lost' : ''}${W.S.openId === c.id ? ' cur' : ''}${n ? ' new' : ''}`, 'data-id': c.id, role: 'button', tabindex: '0' });
   const top = W.el('span', { class: 'top' });
-  top.append(W.el('b', { class: 'n' }, String(W.numberOf(c))), W.el('span', { class: 'nm' }, c.name || ''), W.el('span', { class: 'ago' }, ago(c.createdAt)));
+  // Its actions, on hover (always on a phone): reply here, and resolve (or open again) when you may.
+  const act = (label: string, title: string, fn: () => void) => {
+    const b = W.el('button', { type: 'button', class: 'act', title, 'aria-label': title }, label);
+    b.addEventListener('click', (e) => (e.stopPropagation(), fn()));
+    return b;
+  };
+  const acts = W.el('span', { class: 'acts' });
+  acts.append(act('↩', 'reply here', () => ((W.S.pinsReply = W.S.pinsFocus = W.S.pinsReply === c.id ? null : c.id), W.render())));
+  if (W.mayResolve(c)) acts.append(act(c.resolved ? '↺' : '✓', c.resolved ? 'open it again' : 'resolve', () => W.toggleResolved(c)));
+  top.append(W.el('b', { class: 'n' }, String(W.numberOf(c))), W.el('span', { class: 'nm' }, c.name || ''), W.el('span', { class: 'ago' }, ago(c.createdAt)), acts);
   const said = W.el('span', { class: 't' }, String(c.text || '').replace(/\s+/g, ' ').slice(0, 140));
   const replies = W.repliesOf(c.id).length;
   const state = W.lineUp().get(c.id)?.s;
@@ -64,12 +96,16 @@ function row(c, lost: boolean) {
   r.addEventListener('pointerleave', () => pin()?.classList.remove('lit'));
   // A phone has room for one sheet: the panel goes and the pin's thread comes. A computer keeps the panel open beside it,
   // unless the pin is under it (a popup at the window's right edge, as Cooking's fee settings).
+  r.addEventListener('keydown', (e) => e.target === r && e.key === 'Enter' && r.click());
   r.addEventListener('click', () => {
     pin()?.classList.remove('lit');
     if (W.coarse) W.S.pinsOpen = false;
     W.goTo(c);
-    // Under the panel: it steps aside until that thread closes (comments.js drawPins).
-    setTimeout(() => W.S.pinsOpen && W.S.openId === c.id && W.position(c.anchor || {}).left - scrollX > W.pinsEl.getBoundingClientRect().left - 40 && ((W.S.pinsAside = c.id), W.render()), 900);
+    // Under the panel: it moves to the window's other side (comments.js drawPins), and stays there.
+    setTimeout(() => {
+      const x = W.position(c.anchor || {}).left - scrollX, b = W.pinsEl.getBoundingClientRect();
+      if (W.S.pinsOpen && W.S.openId === c.id && x > b.left - 40 && x < b.right + 40) (W.S.pinsLeft = !W.S.pinsLeft), W.render();
+    }, 450);
   });
   return r;
 }
