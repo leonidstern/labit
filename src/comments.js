@@ -2434,6 +2434,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
 
   // Client-side navigation (pushState, back/forward, Astro view transitions): comments follow the new page,
   // and the layer comes back if the page swapped out <body>.
+  let hrefWas = location.href;
   const navigated = () => {
     if (!host.isConnected && document.body) {
       document.body.append(host);
@@ -2445,7 +2446,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     if (!pinCursorStyle.isConnected) document.head.append(pinCursorStyle);
     const was = S.page;
     S.page = pageNow();
-    if (S.page === was) return;
+    // The same page on another view (?tab=, #/route, a path the page pushed itself): its pins are drawn again, so the ones
+    // on the view that went wait and the ones on this one come back (pins.wait in anchoring.ts).
+    if (S.page === was) return void (location.href !== hrefWas && ((hrefWas = location.href), requestAnimationFrame(() => render()), setTimeout(() => render(), 400))); // (a framework draws the new view a moment later)
+    hrefWas = location.href;
     S.seen = readSeen();
     pass = null;
     syncReads();

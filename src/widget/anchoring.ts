@@ -631,7 +631,14 @@ const DLG = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role
 const dlgOf = (n: Element): Element | null => n.closest(DLG);
 const openDlgs = () => [...document.querySelectorAll(DLG)].filter((d) => !host.contains(d) && d.checkVisibility?.() !== false && d.getClientRects().length > 0);
 const openers = new WeakMap<Element, Element>();
-const dlgName = (d: Element) => short(d.getAttribute('aria-label') || (d.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || '').join(' ') || d.querySelector('h1, h2, h3, h4, [class*="title" i]')?.textContent || '', 60);
+const dlgName = (d: Element) => short(d.getAttribute('aria-label') || (d.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || '').join(' ') || d.querySelector('h1, h2, h3, h4, [class*="title" i]')?.textContent || firstWords(d), 60);
+const firstWords = (d: Element) => {
+  const w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
+  for (let t = w.nextNode(); t; t = w.nextNode()) if (/\p{L}{2}/u.test((t as Text).data)) return (t as Text).data;
+  return '';
+};
+// A modal's backdrop (fixed, beside its dialog in the portal: Base UI, Radix) is part of it: a click outside the box lands there.
+const backdropOf = (n: Element) => (getComputedStyle(n).position === 'fixed' && [...(n.parentElement?.children || [])].map((c) => (c.matches(DLG) ? c : c.querySelector(DLG))).find((d) => d && openDlgs().includes(d))) || null;
 // The button that opened it: the one that says it controls it, else the one clicked just before it showed, else an
 // expanded popup button. Never one inside a dialog (it goes when that one closes) or no longer on the page.
 const openerOf = (d: Element) => [d.id && document.querySelector(`[aria-controls~="${CSS.escape(d.id)}"]`), openers.get(d), document.querySelector('[aria-haspopup][aria-expanded="true"]')].find((o): o is Element => Boolean(o && o.isConnected && !dlgOf(o) && !host.contains(o))) || null;
@@ -640,7 +647,8 @@ const dialogOf = (a): string | undefined => a.dialog ?? /inside open dialog "([^
 // Is this the pin's dialog? Its name, or opened by its button, or half its other words still in it (its title reworded).
 const mineDlg = (a, d: Element) => {
   const name = dialogOf(a)!;
-  if (name ? dlgName(d) === name : !a.dlgText) return true;
+  // (A dialog that says nothing besides the pin's own words can't be told from another: its name is those words.)
+  if (!a.dlgText || (name && alike(dlgName(d), name) >= 0.8)) return true;
   const op = a.opener && openerNow(a);
   if (op && (op === openers.get(d) || (d.id && (op.getAttribute('aria-controls') || '').split(/\s+/).includes(d.id)))) return true;
   const want = tokensOf(a.dlgText);
@@ -658,7 +666,7 @@ const spaced = (d: Element, but?: Element) => {
  *  the view of the address (?tab=, #/route). */
 function placeIn(n: Element): Partial<Anchor> {
   const out: Partial<Anchor> = {};
-  const d = n !== document.body && dlgOf(n);
+  const d = n !== document.body && (dlgOf(n) || backdropOf(n));
   if (d) {
     out.dialog = dlgName(d);
     out.dlgText = short(spaced(d, n), 300); // without its own words: it may go
@@ -675,22 +683,33 @@ const viewNow = () => {
   return route(location.pathname) + location.search + h;
 };
 const openerWords = (n: Element) => short(words(n), 60); // (anchorAt's own `words` is a flag)
+// How a pin's view differs from the address now, as a short label ('' when it is this view): another path or #route, or a
+// ?param both have with another value (tab=billing, mint=…). A param only one of them has is state an app adds or drops
+// (Cooking's trade page writes interval=, orderSide=, coin= after it loads): it does not make another view.
+const viewApart = (view: string) => {
+  const was = new URL(view, location.href), now = new URL(viewNow(), location.href);
+  if (was.pathname !== now.pathname) return was.pathname + was.search;
+  const q = [...was.searchParams].filter(([k, v]) => now.searchParams.has(k) && now.searchParams.get(k) !== v).map(([k, v]) => `${k}=${short(v, 14)}`);
+  return (q.length ? '?' + q.join('&') : '') + (was.hash !== now.hash ? was.hash || (q.length ? '' : was.pathname) : ''); // (a #route: viewNow keeps no #heading)
+};
 const openerNow = (a) => {
   let at: Element | null = null;
   try {
     at = query(a.opener);
   } catch {}
   const says = (n: Element | null) => n && !host.contains(n) && openerWords(n) === (a.openerText || '');
-  return says(at) ? at : [...document.querySelectorAll('button, a, summary, [role="button"], [aria-haspopup]')].find(says) || null;
+  // One that is shown first: a phone layout hides the computer's button and has its own (a click on a hidden one opens nothing).
+  const all = [at, ...document.querySelectorAll('button, a, summary, [role="button"], [aria-haspopup]')].filter(says) as Element[];
+  return all.find((n) => n.getClientRects().length) || all[0] || null;
 };
 /** Where a pin not on the page now waits: its dialog is closed (and the button that opens it is still there), or it was
  *  made on another view. Null: it is not waiting, so it is lost (its dialog is open without it: deleted, Leo's rule). */
 export function waitFor(a): Wait | null {
   const name = dialogOf(a);
-  const here = !a.view || a.view === viewNow();
-  if (!here) return { label: `on ${a.view.replace(/^[^?#]*(?=[?#])/, '')}`, view: a.view };
+  const away = a.view && viewApart(a.view);
+  if (away) return { label: `on ${away}`, view: a.view };
   if (name === undefined || openDlgs().some((d) => mineDlg(a, d)) || (a.opener && !openerNow(a))) return null;
-  return { label: `in ${name || a.openerText || 'a dialog'}`, dialog: name };
+  return { label: `in ${short(name || a.openerText || 'a dialog', 28)}`, dialog: name };
 }
 /** Shows a waiting pin's place: opens its dialog (clicks the button that opened it) or goes to its view. */
 export function openWait(a) {

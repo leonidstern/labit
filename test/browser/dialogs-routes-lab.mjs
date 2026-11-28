@@ -86,7 +86,7 @@ try {
     await p.evaluate(() => document.getElementById('h-b').click());
     await sleep(500);
     await pin('#rb', `${eng} route b pin`);
-    await p.goto(`${B}${page}#/a`);
+    await p.goto(`${B}${page}?tab=team#/a`); // (an app's links keep its ?state; a param only one side has is not another view)
     await ready();
     await sleep(3600);
     const hc = (await list(page)).find((c) => c.text === `${eng} route b pin`);
@@ -98,8 +98,8 @@ try {
     });
     const m = await menu();
     check(eng, 'on #/a no pin from another place is listed as moved', !m.moved, m.moved);
-    // (The dialog was opened on ?tab=team, the route pin made there too: their view comes first.)
-    check(eng, 'the ⋯ menu has a row for each place it was made on', ['on ?tab=team · 1', 'on ?tab=billing · 1', 'on ?tab=team#/b · 1'].every((t) => m.rows.includes(t)), JSON.stringify(m.rows));
+    // (The dialog was opened on the page with no #route: on #/a that is another view.)
+    check(eng, 'the ⋯ menu has a row for each place it was made on', [`on ${page} · 1`, 'on ?tab=billing · 1', 'on #/b · 1'].every((t) => m.rows.includes(t)), JSON.stringify(m.rows));
     const text = await (await fetch(`${B}/_lab/agent${page}`)).text();
     check(eng, 'the agent is told the dialog and the view, not that they are gone', /in dialog: "Invite member", opened by "Invite member"/.test(text) && /view: .*\?tab=billing/.test(text) && !/are gone from the page/.test(text), (text.match(/(in dialog|view|spot changed).*$/gm) || []).join(' | '));
     // 4. Its row opens the dialog, and the pin is on it.
