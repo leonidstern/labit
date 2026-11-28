@@ -255,11 +255,30 @@ try {
         return new Promise((res) => setTimeout(() => { const c = r.querySelector('.card:not(.out)')?.getBoundingClientRect(), w = r.querySelector('.pinswin').getBoundingClientRect();
           res({ card: c && [Math.round(c.left), Math.round(c.top), Math.round(c.right)], panel: Math.round(w.left), row: Math.round(row.top) }); }, 1500)); });`));
     check(eng, 'a pin that cannot show here opens its card beside its row in the panel', Boolean(beside.card) && beside.card[2] <= beside.panel + 1 && beside.card[0] >= 0 && Math.abs(beside.card[1] - beside.row) < 40, JSON.stringify(beside));
+    // 6b. Going through pins from the panel (Leo, 28 Nov: "panel glitching weird when surfing pins"): the row picked is
+    // green at once and stays so while its pin opens, and the panel stays there to pick the next.
+    const surf = await p.evaluate(new Function(`${PANEL}
+      return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then(async () => {
+        const out = [];
+        for (let i = 0; i < 3; i++) {
+          const mine = () => [...r.querySelectorAll('.pinswin .pr')].filter((x) => !/\\bmia\\b/.test(x.textContent)); // (mia's stays unread for the new filter below)
+          const rows = mine(); if (!rows[i]) break;
+          rows[i].querySelector('.choice').click();
+          const at = () => mine().findIndex((x) => x.classList.contains('cur'));
+          const now = at(); const seen = new Set(); const t0 = performance.now();
+          await new Promise((res) => { const step = () => { seen.add(at()); performance.now() - t0 < 900 ? requestAnimationFrame(step) : res(); }; step(); });
+          const w = r.querySelector('.pinswin'); out.push({ i, now, seen: [...seen], usable: !w.hidden && getComputedStyle(w).visibility !== 'hidden' });
+        }
+        return out;
+      });`));
+    check(eng, 'going through pins from the panel: the row picked is green at once and stays so, the panel stays usable', surf.length >= 2 && surf.every((x) => x.now === x.i && x.seen.length === 1 && x.seen[0] === x.i && x.usable), JSON.stringify(surf));
+    await p.keyboard.press('Escape');
+    await sleep(300);
     await p.keyboard.press('Escape');
     await sleep(300);
     await p.keyboard.press('Escape'); // (the panel)
     await sleep(300);
-    await p.evaluate(() => document.getElementById('ind').click()); // (the menu again, for the checks below)
+    await p.evaluate(() => { document.querySelector('[data-menu]')?.remove(); document.getElementById('ind').click(); }); // (the menu again, for the checks below)
     await sleep(1200);
     const TOP = `const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot, host = r.host;
       const m = document.querySelector('[data-menu] [role=dialog]')?.getBoundingClientRect();
