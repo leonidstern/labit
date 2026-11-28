@@ -14,7 +14,7 @@ const ago = (at: string) => {
 // Its looks come with it, made of the widget's own parts: the question rows (button.choice) for its rows, the card's text
 // buttons (button.btn) for resolve, show done and hide, the spot note's line (.spotnote) for its group names, the chat's
 // list box (.list) for the panel. Only where it sits, the tab on the window's edge and how a row's lines stack are its own.
-const CSS = `.pinswin { top: 16px; max-height: none; animation: lab-fade var(--_fade); } .pinswin.west { right: auto; left: 16px; } @media (pointer: coarse) and (max-width: 560px), (pointer: coarse) and (max-height: 500px) { .pinswin { top: auto; height: var(--_sheet-max); } } .edge { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 2; min-width: 20px; padding: 10px 4px; border: 0; border-radius: var(--_r-s) 0 0 var(--_r-s); background: var(--_bg); color: var(--_muted); box-shadow: var(--_shadow-low); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; cursor: pointer; } :is(.edge, .pinswin .new, .more-menu b.new) { color: var(--_green-fg); } .pin.scrolling { opacity: 0 !important; } :host([data-modal]) .pin:not(.inm), :host(:not([data-modal])) .pin.inm { visibility: hidden !important; } button.pin:is(.lit, .open) { box-shadow: var(--_on); } button.pin.found::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; --_halo: color-mix(in srgb, var(--_green) 75%, transparent); animation: lab-halo calc(var(--_t-slow) * 2.5) var(--_ease-out) both; } .pinswin .tabs { flex-wrap: nowrap; align-items: baseline; gap: 10px; padding: 10px 14px 2px; } .pinswin .tabs > * { white-space: nowrap; } .pinswin .tabs > b { flex: 1; font-weight: 600; } .pinswin .msgs { padding: 0 4px 4px; gap: 0; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .spotnote { padding-left: 10px; } .pinswin .pr { position: relative; } .pinswin .choice { flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; } .pinswin .lost { opacity: .6; } .pinswin small { font-size: 12px; letter-spacing: 0; color: var(--_muted); } .pinswin :is(small, .spotnote) :is(b, span) { font-size: inherit; color: inherit; } .pinswin .done .t { opacity: .5; } .pinswin .t { max-width: 70%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .pr > .btn { position: absolute; top: 7px; right: 10px; opacity: 0; } .pinswin .pr:is(:hover, :focus-within, .cur) > .btn { opacity: 1; } @media (pointer: coarse) { .pinswin .pr > .btn { opacity: 1; } }`;
+const CSS = `.pinswin { top: 16px; max-height: none; animation: lab-fade var(--_fade); } .pinswin.west { right: auto; left: 16px; } @media (pointer: coarse) and (max-width: 560px), (pointer: coarse) and (max-height: 500px) { .pinswin { top: auto; height: var(--_sheet-max); } } .edge { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 2; min-width: 20px; padding: 10px 4px; border: 0; border-radius: var(--_r-s) 0 0 var(--_r-s); background: var(--_bg); color: var(--_muted); box-shadow: var(--_shadow-low); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; cursor: pointer; } :is(.edge, .pinswin .new, .more-menu b.new) { color: var(--_green-fg); } .pin.scrolling, .pin.shut { opacity: 0 !important; } :host([data-modal]) .pin:not(.inm), :host(:not([data-modal])) .pin.inm { visibility: hidden !important; } button.pin:is(.lit, .open) { box-shadow: var(--_on); } button.pin.found::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; --_halo: color-mix(in srgb, var(--_green) 75%, transparent); animation: lab-halo calc(var(--_t-slow) * 2.5) var(--_ease-out) both; } .pinswin .tabs { flex-wrap: nowrap; align-items: baseline; gap: 10px; padding: 10px 14px 2px; } .pinswin .tabs > * { white-space: nowrap; } .pinswin .tabs > b { flex: 1; font-weight: 600; } .pinswin .msgs { padding: 0 4px 4px; gap: 0; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .spotnote { padding-left: 10px; } .pinswin .pr { position: relative; } .pinswin .choice { flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; } .pinswin .lost { opacity: .6; } .pinswin small { font-size: 12px; letter-spacing: 0; color: var(--_muted); } .pinswin :is(small, .spotnote) :is(b, span) { font-size: inherit; color: inherit; } .pinswin .done .t { opacity: .5; } .pinswin .t { max-width: 70%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .pr > .btn { position: absolute; top: 7px; right: 10px; opacity: 0; } .pinswin .pr:is(:hover, :focus-within, .cur) > .btn { opacity: 1; } @media (pointer: coarse) { .pinswin .pr > .btn { opacity: 1; } }`;
 
 let edge: HTMLButtonElement;
 let opened = '';
@@ -38,7 +38,15 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   // Which pins are on a modal: they show only while one is open, the page's only while none is (CSS on the host's
   // data-modal, below).
   // (once this drawing is over: the pins are made after this part is drawn)
-  queueMicrotask(() => all.forEach((c) => W.pinsById.get(c.id)?.classList.toggle('inm', Boolean(W.findTarget(c.anchor || {})?.closest(MODAL)))));
+  queueMicrotask(() => {
+    nodes.clear();
+    for (const c of all) {
+      const pin = W.pinsById.get(c.id), node = pin && W.findTarget(c.anchor || {});
+      if (!pin) continue;
+      pin.classList.toggle('inm', Boolean(node?.closest(MODAL)));
+      if (node) pin.classList.toggle('shut', Boolean(node.closest(SHUT))), nodes.set(pin, node); // (one waiting keeps it: not drawn anyway)
+    }
+  });
   const done = (c) => c.resolved || W.workState(c)[0] === 'done';
   const fresh = all.filter((c) => W.unread(c).length).length;
   const gone = all.filter((c) => (!c.resolved || W.S.showDone || W.unread(c).length) && (places.get(c.id) || W.placeOf(c)).moved).length;
@@ -205,6 +213,8 @@ export function scrolled(w: unknown, box: Node) {
 // look-alikes (a phone's Buy button is not the computer's Buy in the trades list). Cooking's phone and computer pages are
 // two different trees, so a pin made on one is matched by what it says and what it is on the other (Leo, 28 Nov:
 // "should be cross compatible").
+const nodes = new Map<HTMLElement, Element>(); // each drawn pin's element, for a popup closing (start)
+const SHUT = '[data-closed], [data-state="closed"], [hidden]';
 const MODAL = '[aria-modal="true"], [data-modal-popup], dialog:modal';
 const DLG = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]';
 export function start(w: unknown) {
@@ -213,7 +223,13 @@ export function start(w: unknown) {
   // set in the same frame as the page's change, as a board over the page does (#582): each pin found under the modal by
   // its own check flickered as the modal faded and scaled in and out (Leo, 28 Nov: "glitching appearing/disappearing on
   // safari", "maybe u need to borrow how we fixed it for boards"). The pins are drawn again a moment later as usual.
-  const look = () => W.host.toggleAttribute('data-modal', [...document.querySelectorAll(MODAL)].some((d) => !W.host.contains(d) && !d.matches('[data-closed], [data-state="closed"]') && d.getClientRects().length > 0));
+  // A popup starting to close (data-closed, data-state=closed, hidden): its pins go in the same frame, not once the pins
+  // are drawn again (~130 ms on Cooking's priority fee popover; Leo, 28 Nov: "now fast but feels could be faster").
+  const look = (l: MutationRecord[] = []) => {
+    for (const m of l) if (m.type === 'attributes' && (m.target as Element).matches?.(SHUT)) for (const [pin, node] of nodes) if ((m.target as Element).contains(node)) pin.classList.add('shut');
+    lookModal();
+  };
+  const lookModal = () => W.host.toggleAttribute('data-modal', [...document.querySelectorAll(MODAL)].some((d) => !W.host.contains(d) && !d.matches('[data-closed], [data-state="closed"]') && d.getClientRects().length > 0));
   new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-closed', 'data-state', 'open', 'aria-modal', 'hidden'] });
   look();
   // A popup put in <body> after the widget: the widget goes last again, at once (before the pins are drawn), not while

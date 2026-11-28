@@ -2362,7 +2362,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     // A modal opened or closed: the page's pins under it hide, or come back, at once (not up to 250 ms later: Leo, 28 Nov,
     // "when modal disappears hiding pins are laggy").
     const cover = S.openId ? coverWas : dlgKit().covering;
-    const wait = cover === coverWas && lostAt + 250 - Date.now();
+    const wait = cover === coverWas && lostAt + 100 - Date.now();
     if (wait > 0) return void (lostTimer = setTimeout(lookAgain, wait));
     lostAt = Date.now();
     if (!S.on || S.draft || S.grabbing || isTrying()) return;

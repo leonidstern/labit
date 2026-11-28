@@ -1282,10 +1282,11 @@ const proof = (a): Proof => {
     // such pin, on a live page that changes every moment, took ~2 ms a pin a drawing (Leo, 28 Nov: "it lags on mobile
     // safari", 15 waiting pins on Cooking's trade page).
     if ((a.view && viewApart(a.view)) || (dialogOf(a) !== undefined && !openDlgs().some((d) => mineDlg(a, d)))) return got.set(a, { node: null }).get(a)!;
-    // Not found a moment ago, and no dialog opened or closed since: not searched for again yet. A live page changes every
+    // Not found a moment ago, and no dialog opened or closed since: not searched for again yet (a pin in an open dialog is:
+    // the dialog fills in after it opens, and its pins came 400 ms late; Leo, 28 Nov: "could be faster"). A live page changes every
     // moment and each change read the page again, so each lost pin was searched for on every drawing (~1 ms each).
     const was = misses.get(a), dlgs = openDlgs().length;
-    if (was && performance.now() - was.t < 400 && was.dlgs === dlgs) return got.set(a, { node: null }).get(a)!;
+    if (was && performance.now() - was.t < 400 && was.dlgs === dlgs && a.dialog === undefined) return got.set(a, { node: null }).get(a)!;
     let p = prove(a);
     // On the other layout (a phone's pin on a computer): only what that layout clearly has too (see across).
     if (otherLayout(a) && !p.sure) p = { node: across?.(a) || null, sure: true };
