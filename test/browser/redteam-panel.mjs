@@ -193,11 +193,11 @@ try {
     const r5 = await row('filters pin');
     await reached('#fl');
     await sleep(600);
-    const m5 = await p.evaluate(new Function(`${NEAR} const w = r.querySelector('.pinswin'), k = w.hidden ? null : w.getBoundingClientRect();
+    const m5 = await p.evaluate(new Function(`${NEAR} const w = r.querySelector('.pinswin'), k = w.hidden || w.classList.contains('aside') ? null : w.getBoundingClientRect();
       const pinB = r.querySelector('button.pin.open')?.getBoundingClientRect(), c = r.querySelector('.card:not(.out)')?.getBoundingClientRect();
       const over = (a) => Boolean(k && a && a.right > k.left && a.left < k.right && a.bottom > k.top && a.top < k.bottom);
-      return { ...pinAt('#fl'), panel: k && [Math.round(k.left), Math.round(k.right)], west: w.classList.contains('west'), pinUnder: over(pinB), cardUnder: over(c) };`));
-    check(eng, 'a drawer sliding in on the right: the panel moves aside, its pin and card are not under it', r5 === true && m5.on && !m5.pinUnder && !m5.cardUnder, JSON.stringify({ row: r5, ...m5 }));
+      return { ...pinAt('#fl'), panel: k && [Math.round(k.left), Math.round(k.right)], aside: w.classList.contains('aside'), pinUnder: over(pinB), cardUnder: over(c) };`));
+    check(eng, 'a drawer sliding in on the right: the panel steps aside (never to the other side), its pin and card are not under it', r5 === true && m5.on && !m5.pinUnder && !m5.cardUnder, JSON.stringify({ row: r5, ...m5 }));
     await p.keyboard.press('Escape');
 
     // 6. The edge tab's number and its green say what the panel lists: two pins from mia, one of them resolved by her
@@ -267,10 +267,10 @@ try {
     check(eng, 'a page that changes every 50 ms with 40 pins (8 waiting): the widget keeps the main thread busy < 15% more than without pins', shown >= 30 && on.held - off.held < 450, JSON.stringify({ shown, off, on, extraMsPer3s: on.held - off.held }));
 
     // ---- Round 2 ----
-    const panelBox = () => p.evaluate(new Function(`${R} const w = r.querySelector('.pinswin'); const k = w.hidden ? null : w.getBoundingClientRect();
+    const panelBox = () => p.evaluate(new Function(`${R} const w = r.querySelector('.pinswin'); const k = w.hidden || w.classList.contains('aside') ? null : w.getBoundingClientRect();
       const b = r.querySelector('button.pin.open')?.getBoundingClientRect(), c = r.querySelector('.card:not(.out)')?.getBoundingClientRect();
       const over = (a) => Boolean(k && a && a.right > k.left && a.left < k.right && a.bottom > k.top && a.top < k.bottom);
-      return { panelOpen: !w.hidden, panel: k && [Math.round(k.left), Math.round(k.right)], west: w.classList.contains('west'), pinUnder: over(b), cardUnder: over(c) };`));
+      return { panelOpen: !w.hidden, panel: k && [Math.round(k.left), Math.round(k.right)], aside: w.classList.contains('aside'), right: w.getBoundingClientRect().left > innerWidth / 2, pinUnder: over(b), cardUnder: over(c) };`));
 
     // 9. On a computer the panel stays open beside the pin a row went to (the row's comment: "A computer keeps the panel
     // open beside it"): a pin in a closed dialog on the window's left, the panel on the right; its row opens the dialog
@@ -356,9 +356,10 @@ try {
     await p.keyboard.press('Escape'); // the card
     await sleep(300);
     const wasOpen = (await panelBox()).panelOpen;
-    await p.mouse.click(k14.west ? 700 : 300, 600);
+    await p.mouse.click(300, 600);
     await sleep(500);
     const after = await p.evaluate(new Function(`${R} return { panelOpen: !r.querySelector('.pinswin').hidden, draft: Boolean(r.querySelector('.float:not(.out) textarea')) };`));
+    check(eng, 'a page pin under the panel: the panel never moves to the window\'s other side (Leo, 28 Nov: "panel jumping sides was bad idea")', k14.right && k14.aside, JSON.stringify(k14));
     check(eng, 'a page pin under the panel: its row moves the panel aside; a press on the page then closes it and starts no pin', r14 === true && k14.panelOpen && !k14.pinUnder && !k14.cardUnder && (!wasOpen || (!after.panelOpen && !after.draft)), JSON.stringify({ row: r14, ...k14, beforePress: wasOpen, after }));
     await p.keyboard.press('Escape');
 
