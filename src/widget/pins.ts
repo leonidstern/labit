@@ -212,6 +212,56 @@ export function reach(w: unknown, a, then: () => void): boolean {
   return true;
 }
 
+// A pin whose spot isn't on the page when the pins are drawn (its element not built yet, words being written again, a
+// closed tab) is left off, and only a scroll, a resize or new comments drew the pins again: a page that rewrites its
+// words in place without changing size (a live subtitle) kept such a pin off for good, so hiding and showing the
+// comments at the wrong moment lost it (Leo, 25 Nov: "some pins don't come back"). While one is lost, each change of
+// the page (at most every 100 ms) looks for its spot again, and the pins are drawn once one is back. Only finding
+// counts: a pin on words that come and go isn't taken off again at each change. With every pin on its spot, nothing is
+// watched. (Moved here from comments.js, 28 Nov: the page script's size.)
+let lostIds = new Set<string>();
+let lostWatch: MutationObserver | null = null;
+let lostAt = 0;
+let lostTimer: ReturnType<typeof setTimeout> | undefined;
+let coverWas = 0;
+const lookAgain = () => {
+  clearTimeout(lostTimer);
+  const S = W.S;
+  // A modal opened or closed: the page's pins under it hide, or come back, at once (not up to 250 ms later: Leo, 28 Nov,
+  // "when modal disappears hiding pins are laggy").
+  const cover = S.openId ? coverWas : W.dlgKit().covering;
+  const wait = cover === coverWas && lostAt + 100 - Date.now();
+  if (wait > 0) return void (lostTimer = setTimeout(lookAgain, wait));
+  lostAt = Date.now();
+  if (!S.on || S.draft || S.grabbing || W.isTrying()) return;
+  // With a thread open, only its own pin is looked for (its dialog filled in after it opened): the card follows it.
+  const back = W.threads().filter((c) => {
+    if (!lostIds.has(c.id) || (S.openId && c.id !== S.openId)) return false;
+    const at = W.placeOf(c);
+    return !at.moved && at.why !== 'hidden' && !at.under;
+  });
+  if (!back.length && cover === coverWas) return;
+  // A popup is placed a frame after it is put in (Floating UI): its pins are drawn then, not at the window's corner
+  // before it moved (Leo, 28 Nov: "opening priority fee modal glitching these pins").
+  cover === coverWas ? W.render() : ((coverWas = cover), requestAnimationFrame(() => requestAnimationFrame(W.render)));
+  if (back.some((c) => c.spotChange || c.anchor?.dialog !== undefined || c.anchor?.view)) W.relook(); // a dialog opened: its pins say where they are now
+};
+export function watchLost(w: unknown, ids: Set<string>) {
+  W = w;
+  lostIds = ids;
+  coverWas = W.dlgKit().covering; // (what these pins were drawn with: a popup opened before the page had pins, then closed, is a change)
+  // Watched while one is off its spot, and while the page has pins at all: a modal opening covers them.
+  if ((!ids.size && !W.threads().some((c) => !W.isPage(c))) || !document.body) {
+    clearTimeout(lostTimer);
+    lostWatch?.disconnect();
+    lostWatch = null;
+    return;
+  }
+  if (lostWatch) return;
+  lostWatch = new MutationObserver((list) => list.some((m) => m.target !== W.host) && lookAgain());
+  lostWatch.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open', 'data-closed'] });
+}
+
 // A box of the page that scrolls (a trade page's panels and lists): its pins are placed by the script, a step behind the
 // box on a phone, so they trailed after the words (Leo, 28 Nov, iPhone: "still lagging and ghosting pins behind"). While
 // it scrolls they fade out, and come back on their spots once it stands still (comments.js sends each scroll here).

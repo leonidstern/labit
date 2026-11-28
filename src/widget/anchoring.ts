@@ -734,7 +734,7 @@ let across: ((a) => Element | null) | null = null;
 export const useAcross = (f: (a) => Element | null) => void (across = f);
 function waitFor(a): Wait | null {
   const name = dialogOf(a);
-  const view = a.view || route(location.pathname), away = viewApart(view, true);
+  const view = a.view || route(location.pathname), away = (a.view || location.search) && viewApart(view, true);
   if (away) return { label: `on ${away}`, view };
   // Lost only when its own dialog is open without it: the same name (or no name, an old pin), and half its other words.
   // A look-alike open, or its button not on the page (a phone layout hides it, the app is in another state): it waits.

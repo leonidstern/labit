@@ -162,6 +162,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     get relook() { return relook; },
     letPin,
     render,
+    isTrying,
     get repliesOf() { return repliesOf; },
     get root() { return root; },
     get scrim() { return scrim; },
@@ -2346,53 +2347,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     onBoard(pin, a); // a board's pin the browser doesn't hold: held to the screen
     return held;
   };
-  // A pin whose spot isn't on the page when the pins are drawn (its element not built yet, words being written again, a
-  // closed tab) is left off, and only a scroll, a resize or new comments drew the pins again: a page that rewrites its
-  // words in place without changing size (a live subtitle) kept such a pin off for good, so hiding and showing the
-  // comments at the wrong moment lost it (Leo, 25 Nov: "some pins don't come back"). While one is lost, each change of
-  // the page (at most every 250 ms) looks for its spot again, and the pins are drawn once one is back. Only finding
-  // counts: a pin on words that come and go isn't taken off again at each change. With every pin on its spot, nothing is
-  // watched.
-  let lostIds = new Set();
-  let lostWatch = null;
-  let lostAt = 0;
-  let lostTimer = /** @type {any} */ (0);
-  const lookAgain = () => {
-    clearTimeout(lostTimer);
-    // A modal opened or closed: the page's pins under it hide, or come back, at once (not up to 250 ms later: Leo, 28 Nov,
-    // "when modal disappears hiding pins are laggy").
-    const cover = S.openId ? coverWas : dlgKit().covering;
-    const wait = cover === coverWas && lostAt + 100 - Date.now();
-    if (wait > 0) return void (lostTimer = setTimeout(lookAgain, wait));
-    lostAt = Date.now();
-    if (!S.on || S.draft || S.grabbing || isTrying()) return;
-    // With a thread open, only its own pin is looked for (its dialog filled in after it opened): the card follows it.
-    const back = threads().filter((c) => {
-      if (!lostIds.has(c.id) || (S.openId && c.id !== S.openId)) return false;
-      const at = placeOf(c);
-      return !at.moved && at.why !== 'hidden' && !at.under;
-    });
-    if (!back.length && cover === coverWas) return;
-    // A popup is placed a frame after it is put in (Floating UI): its pins are drawn then, not at the window's corner
-    // before it moved (Leo, 28 Nov: "opening priority fee modal glitching these pins").
-    cover === coverWas ? render() : ((coverWas = cover), requestAnimationFrame(() => requestAnimationFrame(render)));
-    if (back.some((c) => c.spotChange || c.anchor?.dialog !== undefined || c.anchor?.view)) relook(); // a dialog opened: its pins say where they are now
-  };
-  let coverWas = 0;
-  const watchLost = (ids) => {
-    lostIds = ids;
-    coverWas = dlgKit().covering; // (what these pins were drawn with: a popup opened before the page had pins, then closed, is a change)
-    // Watched while one is off its spot, and while the page has pins at all: a modal opening covers them.
-    if ((!ids.size && !threads().some((c) => !isPage(c))) || !document.body) {
-      clearTimeout(lostTimer);
-      lostWatch?.disconnect();
-      lostWatch = null;
-      return;
-    }
-    if (lostWatch) return;
-    lostWatch = new MutationObserver((list) => list.some((m) => m.target !== host) && lookAgain());
-    lostWatch.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open', 'data-closed'] });
-  };
+  // A pin off its spot is looked for again as the page changes (pins.ts watchLost, once loaded).
+  const watchLost = (ids) => pinsPart?.watchLost(W, ids);
   // Scrolling an inner box or the page growing only moves the pins: their places are read together, then written.
   // A full redraw happens only when something is open (a card or a composer follows its pin) or the pins changed.
   // After a scroll, the pins the browser holds are left alone.
