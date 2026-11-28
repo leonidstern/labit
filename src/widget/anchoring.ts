@@ -629,7 +629,8 @@ function stateOf(el) {
 // close, and a closed one read as deleted: the agent was told to re-pin, Leo 28 Nov), and is looked for only in its own.
 const DLG = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]';
 const dlgOf = (n: Element): Element | null => n.closest(DLG);
-const openDlgs = () => [...document.querySelectorAll(DLG)].filter((d) => !host.contains(d) && d.checkVisibility?.() !== false && d.getClientRects().length > 0);
+// Read once per read of the page (it changes: read again), not once per pin: a live page redraws its pins often.
+const openDlgs = () => (read().dlgs ||= [...document.querySelectorAll(DLG)].filter((d) => !host.contains(d) && d.checkVisibility?.() !== false && d.getClientRects().length > 0));
 const openers = new WeakMap<Element, Element>();
 const dlgName = (d: Element) => short(d.getAttribute('aria-label') || (d.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || '').join(' ') || d.querySelector('h1, h2, h3, h4, [class*="title" i]')?.textContent || firstWords(d), 60);
 const firstWords = (d: Element) => {
@@ -983,7 +984,7 @@ type Fp = { h: string; t: string; u: number; k: number; x: string; l: number; o:
 type Proof = { node: Element | null; sure?: boolean; alike?: boolean };
 // One read of the page, shared by every pin until the page changes (a MutationObserver says so; takeRecords makes it
 // true at once too, in the same task): each element's words, the elements by tag and by words, and each pin's proof.
-type Read = { words: Map<Element, string>; tags: Map<string, Element[]>; said: Map<string, Map<string, Element[]>>; got: WeakMap<object, Proof>; lead: Map<Element, string>; heads?: Element[]; roots?: ShadowRoot[] };
+type Read = { words: Map<Element, string>; tags: Map<string, Element[]>; said: Map<string, Map<string, Element[]>>; got: WeakMap<object, Proof>; lead: Map<Element, string>; heads?: Element[]; roots?: ShadowRoot[]; dlgs?: Element[] };
 let seen: Read | null = null;
 let watch: MutationObserver | null = null;
 // What names an element that has no words (a field, an icon button, a picture: with its file's name).
@@ -1252,6 +1253,10 @@ function prove(a): Proof {
 const proof = (a): Proof => {
   const got = read().got;
   if (!got.has(a)) {
+    // Its dialog is not open, or it is on another view: not looked for at all (it waits). Searching the page for each
+    // such pin, on a live page that changes every moment, took ~2 ms a pin a drawing (Leo, 28 Nov: "it lags on mobile
+    // safari", 15 waiting pins on Cooking's trade page).
+    if ((a.view && viewApart(a.view)) || (dialogOf(a) !== undefined && !openDlgs().some((d) => mineDlg(a, d)))) return got.set(a, { node: null }).get(a)!;
     const p = prove(a);
     // In a dialog that is not its own (another one is open: they share Cancel, Save and ×): not it, it waits for its own.
     const d = p.node && dialogOf(a) !== undefined && dlgOf(p.node);
