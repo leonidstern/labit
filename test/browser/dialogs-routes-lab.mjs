@@ -238,6 +238,24 @@ try {
     check(eng, 'its panel row opens the menu and its card beside the pin', near.menu && near.pin.shown && near.pin.inMenu && near.gap >= 0 && near.gap < 40, JSON.stringify(near));
     await p.keyboard.press('Escape');
     await sleep(400);
+    // 15. Leo, 28 Nov ("text select on pin is back?"): a click, a double-click, a triple-click or a hold on a placed pin
+    // selects none of the page's words (text is selected only with Shift).
+    await p.goto(`${B}${page}-sel?tab=team`);
+    await ready();
+    await pin('#ada', `${eng} select pin`);
+    await p.keyboard.press('Escape');
+    await sleep(400);
+    const pc = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot; const k = r.querySelector('button.pin').getBoundingClientRect(); return [k.left + k.width / 2, k.top + k.height / 2];`));
+    const sels = {};
+    for (const [how, go] of [['click', () => p.mouse.click(pc[0], pc[1])], ['double', () => p.mouse.dblclick(pc[0], pc[1])], ['triple', () => p.mouse.click(pc[0], pc[1], { clickCount: 3 })], ['hold', async () => { await p.mouse.move(pc[0], pc[1]); await p.mouse.down(); await sleep(700); await p.mouse.up(); }]]) {
+      await p.evaluate(() => getSelection().removeAllRanges());
+      await go();
+      await sleep(300);
+      sels[how] = await p.evaluate(() => String(getSelection()));
+      await p.keyboard.press('Escape');
+      await sleep(300);
+    }
+    check(eng, 'a click, double-click, triple-click or hold on a pin selects none of the page\'s words', Object.values(sels).every((t) => t === ''), JSON.stringify(sels));
     // 14. Leo, 28 Nov ("opening priority fee modal glitching these pins: they show once then they don't disappear"): its pins
     // never show at the window's corner as it opens, sit on it once placed, and go when it closes though it stays in the page.
     await p.goto(`${B}${page}-fee`);
