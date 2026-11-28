@@ -6,14 +6,14 @@
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let W: any;
-const TABS = ['open', 'done', 'all'] as const;
 const ago = (at: string) => {
   const m = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 60000));
   return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
 };
 
-// Its looks come with it (the page script carries only where the panel sits and how it comes and goes: styles.css).
-const CSS = `.pinswin .msgs { padding: 0 6px 8px; display: flex; flex-direction: column; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .tab { border: 0; background: none; font: inherit; color: var(--_muted); padding: 5px 9px; border-radius: var(--_r-s); cursor: pointer; } .pinswin .tab:hover { color: var(--_fg); } .pinswin .tab.on { background: var(--_soft); color: var(--_fg); font-weight: 600; } .pinswin .ph { padding: 12px 8px 4px; font-size: 11px; letter-spacing: 0; color: var(--_muted); } .pinswin .pr { display: flex; flex-direction: column; gap: 2px; border: 0; background: none; font: inherit; color: inherit; text-align: left; padding: 8px; border-radius: var(--_r-s); cursor: pointer; } .pinswin .pr:is(:hover, .cur) { background: var(--_soft); } .pinswin .pr.lost { opacity: .6; } .pinswin .pr.new .n, .pinswin .pr.new .meta { color: var(--_green-fg); font-weight: 600; } .pinswin .pr.new .n::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 4px 1px 0; border-radius: 50%; background: var(--_green); } .pinswin .top { display: flex; gap: 6px; align-items: baseline; } .pinswin .n { font-variant-numeric: tabular-nums; } .pinswin .nm { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pinswin :is(.ago, .meta) { color: var(--_muted); font-size: 12px; letter-spacing: 0; } .pinswin .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .acts { display: flex; gap: 2px; opacity: 0; transition: opacity var(--_t-quick) var(--_ease-out); } .pinswin .pr:is(:hover, :focus-within, .cur) .acts { opacity: 1; } .pinswin .act { border: 0; background: none; font: inherit; color: var(--_muted); width: 24px; height: 22px; border-radius: var(--_r-s); cursor: pointer; } .pinswin .act:hover { background: var(--_hover); color: var(--_fg); } .pinswin .pa { padding: 0 4px 8px; } @media (pointer: coarse) { .pinswin .acts { opacity: 1; } .pinswin .act { width: 36px; height: 32px; } } .pinswin .ph .new { color: var(--_green-fg); font-weight: 600; font-size: inherit; }`;
+// Its looks come with it (the page script carries only where the panel sits).
+// The ⋯ menu's parts and measures, nothing new: 13 px words, 12 px muted lines, rows of 7 × 10 px with the soft hover, // text buttons of 6 × 9 px.
+const CSS = `.pinswin { animation: lab-fade var(--_fade); } .pinswin .tabs { align-items: center; flex-wrap: nowrap; padding: 8px 4px 4px 14px; } .pinswin .hd { flex: 1; font-weight: 600; } .pinswin :is(.tb, .act) { border: 0; background: none; font: inherit; color: var(--_muted); padding: 6px 9px; border-radius: var(--_r-s); cursor: pointer; } .pinswin :is(.tb, .act):hover, .pinswin .tb.on { background: var(--_soft); color: var(--_fg); } .pinswin .msgs { padding: 0 4px 4px; gap: 0; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .ph { padding: 8px 10px 2px; font-size: 12px; color: var(--_muted); } .pinswin .pr { padding: 7px 10px; border-radius: var(--_r-s); cursor: pointer; } .pinswin .pr:is(:hover, .cur) { background: var(--_soft); } .pinswin .pr.lost { opacity: .6; } .pinswin :is(.top, .meta, .top span) { font-size: 12px; color: var(--_muted); } .pinswin .ph .new { font-size: 12px; } .pinswin .top { display: flex; align-items: center; gap: 4px; min-height: 20px; } .pinswin .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pinswin .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .pr.new :is(.n, .meta), .pinswin .ph .new { color: var(--_green-fg); } .pinswin .acts { margin-left: auto; display: flex; opacity: 0; } .pinswin .act { padding: 0 6px; } .pinswin .pr:is(:hover, :focus-within, .cur) .acts { opacity: 1; } .pinswin .pa { padding: 0 0 4px; } @media (pointer: coarse) { .pinswin .acts { opacity: 1; } }`;
 
 /** Draws the open panel (places: where each pin is now, comments.js render's). */
 export function drawPins(w: unknown, places: Map<string, any>) {
@@ -22,16 +22,18 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   const box: HTMLElement = W.pinsEl;
   const all = W.threads().filter((c) => !W.isPage(c));
   const done = (c) => c.resolved || W.workState(c)[0] === 'done';
-  const tab: (typeof TABS)[number] = W.S.pinsTab || 'open';
-  const count = { open: all.filter((c) => !done(c)).length, done: all.filter(done).length, all: all.length };
-  W.patchKids(W.$('.tabs', box), TABS.map((t) => {
-    const b = W.el('button', { type: 'button', class: `tab${t === tab ? ' on' : ''}`, 'aria-pressed': String(t === tab) }, `${t} · ${count[t]}`);
-    b.addEventListener('click', () => ((W.S.pinsTab = t), W.render()));
-    return b;
-  }));
+  // One list, open ones; a small switch shows the done ones too (the same as D, and as the ⋯ menu's show done).
+  const shut = all.filter(done).length;
+  // As the ⋯ menu says it: "show done · 1", "hide done · 1".
+  const sw = W.el('button', { type: 'button', class: 'tb', 'aria-pressed': String(Boolean(W.S.showDone)) }, `${W.S.showDone ? 'hide' : 'show'} done · ${shut}`);
+  sw.addEventListener('click', () => W.toggleDone());
+  // Its way to close on a computer, pointing to the edge it goes to (phones swipe the sheet down).
+  const x = W.el('button', { type: 'button', class: 'tb', title: 'hide (Esc)', 'aria-label': 'hide pins' }, W.S.pinsLeft ? '‹' : '›');
+  x.addEventListener('click', () => ((W.S.pinsOpen = false), W.render()));
+  W.patchKids(W.$('.tabs', box), [W.el('b', { class: 'hd' }, `pins · ${all.length}`), sw, ...(W.coarse ? [] : [x])]);
   // Groups in this order: on the page (top to bottom), each closed dialog, each other view, hidden now, lost.
   const groups = new Map<string, { rank: number; items: [any, any][] }>();
-  for (const c of all.filter((c) => tab === 'all' || (tab === 'done') === done(c))) {
+  for (const c of all.filter((c) => W.S.showDone || !done(c))) {
     const at = places.get(c.id) || W.placeOf(c);
     const [rank, name] = at.moved ? [4, 'lost'] : at.wait ? [at.wait.dialog !== undefined ? 1 : 2, at.wait.label] : at.why === 'hidden' ? [3, 'hidden now'] : [0, 'on the page'];
     (groups.get(name) || groups.set(name, { rank, items: [] }).get(name)!).items.push([c, at]);
@@ -46,7 +48,7 @@ export function drawPins(w: unknown, places: Map<string, any>) {
     // A reply box stays under its row while it holds unsent words (saved as typed: the page closing or reloading keeps them).
     for (const [c] of g.items) rows.push(row(c, g.rank === 4), ...(W.S.pinsReply === c.id || W.store.get(`lab-typing:${W.S.page}:${c.id}`) ? [replyBox(c)] : []));
   }
-  if (!rows.length) rows.push(W.el('div', { class: 'none', 'data-id': 'none' }, tab === 'open' ? 'No open pins on this page.' : 'No pins here.'));
+  if (!rows.length) rows.push(W.el('div', { class: 'none', 'data-id': 'none' }, 'No open pins on this page.'));
   W.patchKids(W.$('.msgs', box), rows);
   // A reply box just opened takes the cursor once it is on the page.
   if (W.S.pinsFocus) (W.$(`[data-id="r:${W.S.pinsFocus}"] textarea`, box) as HTMLElement | null)?.focus({ preventScroll: true }), (W.S.pinsFocus = null);
@@ -85,12 +87,12 @@ function row(c, lost: boolean) {
   const acts = W.el('span', { class: 'acts' });
   acts.append(act('↩', 'reply here', () => ((W.S.pinsReply = W.S.pinsFocus = W.S.pinsReply === c.id ? null : c.id), W.render())));
   if (W.mayResolve(c)) acts.append(act(c.resolved ? '↺' : '✓', c.resolved ? 'open it again' : 'resolve', () => W.toggleResolved(c)));
-  top.append(W.el('b', { class: 'n' }, String(W.numberOf(c))), W.el('span', { class: 'nm' }, c.name || ''), W.el('span', { class: 'ago' }, ago(c.createdAt)), acts);
-  const said = W.el('span', { class: 't' }, String(c.text || '').replace(/\s+/g, ' ').slice(0, 140));
+  top.append(W.el('span', { class: 'n' }, String(W.numberOf(c))), '·', W.el('span', { class: 'nm' }, c.name || ''), '·', W.el('span', {}, ago(c.createdAt)), acts);
+  const said = W.el('div', { class: 't' }, String(c.text || '').replace(/\s+/g, ' ').slice(0, 140));
   const replies = W.repliesOf(c.id).length;
   const state = W.lineUp().get(c.id)?.s;
   const meta = [replies ? `${replies} repl${replies > 1 ? 'ies' : 'y'}` : '', n ? `${n} new` : '', state === 'now' ? 'agent on it' : state === 'asks' ? 'agent asks' : c.resolved ? 'resolved' : state === 'done' ? 'done' : ''].filter(Boolean).join(' · ');
-  r.append(top, said, ...(meta ? [W.el('span', { class: 'meta' }, meta)] : []));
+  r.append(top, said, ...(meta ? [W.el('div', { class: 'meta' }, meta)] : []));
   const pin = () => W.pinsById.get(c.id);
   r.addEventListener('pointerenter', () => pin()?.classList.add('lit'));
   r.addEventListener('pointerleave', () => pin()?.classList.remove('lit'));

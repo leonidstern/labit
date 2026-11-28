@@ -121,12 +121,15 @@ try {
     await p.keyboard.press('Escape');
     await sleep(300);
     await p.evaluate(new Function(`${PANEL}
-      return wait(() => r.querySelector('.pinswin:not([hidden]) .tab')).then(() => {
-        [...r.querySelectorAll('.pinswin .tab')].find((t) => t.textContent.startsWith('all')).click();
-        return wait(() => [...r.querySelectorAll('.pinswin .pr')].find((x) => x.textContent.includes('billing pin')));
-      }).then((row) => row.querySelector('.act[title=resolve]').click());`));
+      return wait(() => [...r.querySelectorAll('.pinswin:not([hidden]) .pr')].find((x) => x.textContent.includes('billing pin'))).then((row) => row.querySelector('.act[title=resolve]').click());`));
     await sleep(800);
     check(eng, 'the ✓ on a row resolves its pin', (await list(page)).find((c) => c.text === `${eng} billing pin`)?.resolved === true);
+    // Done ones show with the panel's switch (the same as D): off, the resolved one leaves the list.
+    const sw = await p.evaluate(new Function(`${PANEL}
+      const has = () => [...r.querySelectorAll('.pinswin .pr')].some((x) => x.textContent.includes('billing pin'));
+      const on = has(); r.querySelector('.pinswin .tb[aria-pressed]').click();
+      return new Promise((res) => setTimeout(() => { const off = has(); r.querySelector('.pinswin .tb[aria-pressed]').click(); res([on, off]); }, 300));`));
+    check(eng, 'show done in the panel: on lists the resolved pin, off leaves it out', sw[0] === true && sw[1] === false, JSON.stringify(sw));
     await p.evaluate(new Function(`${PANEL}
       return wait(() => [...r.querySelectorAll('.pinswin .pr')].find((x) => x.textContent.includes('route b pin'))).then((row) => row.querySelector('.act[title="reply here"]').click());`));
     await sleep(400);

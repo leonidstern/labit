@@ -68,7 +68,7 @@
     "lab-pin",
     "lab-halo",
     "lab-card-in",
-    "lab-undo", "lab-scrolled-top", "lab-scrolled-end", "lab-side"
+    "lab-undo", "lab-scrolled-top", "lab-scrolled-end"
   ],
   "$where": "Files that may own a part: the drawer's gestures live in sheets.ts (comments.js wires them up); the keyboard fit is measured in comments.js and the sheets read it (--lab-kb).",
   "gestures": [

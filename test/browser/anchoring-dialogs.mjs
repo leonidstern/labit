@@ -57,7 +57,7 @@ const LIFE = {
   'deleted (dialog and button)': { run: `document.querySelector('[data-portal]').remove(); document.getElementById('open-invite').remove()`, want: 'gone' },
 };
 // What each life must come to: R on it, H waiting (not lost, nothing told to the agent), L lost.
-const WANT = { 'closed (taken out)': 'H', 'closed (kept, hidden)': 'H', 'opened again': 'R', 'opened again after a toast': 'R', 'opened again, title reworded': 'R', 'other dialog open': 'H', 'opened again without it': 'L', 'deleted (dialog and button)': 'L' };
+const WANT = { 'closed (taken out)': 'H', 'closed (kept, hidden)': 'H', 'opened again': 'R', 'opened again after a toast': 'R', 'opened again, title reworded': 'R', 'other dialog open': 'H', 'opened again without it': 'L', 'deleted (dialog and button)': 'H' }; // (its button gone may be a phone layout or another state of the app: it waits, listed under its dialog; lost once the dialog opens without it)
 
 const rows = [];
 try {

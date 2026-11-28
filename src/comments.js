@@ -23,6 +23,7 @@ import {
   pageEnd,
   position,
   openWait,
+  closeDialogs,
   readable,
   selectorFor,
   winW,
@@ -114,11 +115,13 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     get movedBtn() { return movedBtn; },
     get setMenu() { return setMenu; },
     get pinsEl() { return pinsEl; },
+    get toggleDone() { return toggleDone; },
     get mayResolve() { return mayResolve; },
     toggleResolved,
     workState,
     lineUp,
     openWait,
+    closeDialogs,
     get boardsBtn() { return boardsBtn; },
     drawList,
     get el() { return el; },
@@ -1201,13 +1204,13 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     if (open && !pinsPart) void loadPins();
     const shown = Boolean(open && pinsPart);
     pinsEl.classList.toggle('left', Boolean(S.pinsLeft));
-    pinsEdge.classList.toggle('left', Boolean(S.pinsLeft && shown));
     pinsEl.hidden = !shown;
     if (shown) pinsPart.drawPins(W, places);
     const fresh = all.filter((c) => unread(c).length).length;
-    pinsEdge.hidden = !S.on || coarse || !all.length;
-    pinsEdge.classList.toggle('open', shown);
-    pinsEdge.replaceChildren(shown !== Boolean(S.pinsLeft) ? '›' : '‹', el('b', { class: `cnt${fresh ? '' : ' zero'}` }, String(fresh || all.length)));
+    // (Gone while the panel is open: the panel has its own way to close, and a click outside it closes it.)
+    pinsEdge.hidden = !S.on || coarse || !all.length || shown;
+    pinsEdge.classList.toggle('new', fresh > 0);
+    pinsEdge.textContent = String(fresh || all.length);
     const gone = all.filter((c) => (!c.resolved || S.showDone || unread(c).length) && (places.get(c.id) || placeOf(c)).moved).length;
     const says = `pins · ${all.length}${fresh ? ` · ${fresh} new` : ''}${gone ? ` · ${gone} lost` : ''}`; // (what the ⋯ entry says on a phone)
     pinsEdge.title = says;
@@ -1884,6 +1887,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   }, true);
   const typing = (e) => e.composedPath().some(field);
   const onDocKey = (e) => {
+    if (e.labOwn) return; // (the Escape goTo sends a page's dialog to close it: not the widget's)
     const inOtherWidget = document.activeElement?.localName.includes('-') && document.activeElement !== host; // e.g. an input in a closed shadow root
     const bare = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey; // no modifier held
     if (actionOf(e) === 'toggle' && bare && !e.repeat && !typing(e) && !inOtherWidget) {

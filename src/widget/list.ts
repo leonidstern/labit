@@ -10,12 +10,15 @@ export function bindList(w: unknown) {
 }
 
 let going = 0; // the latest goTo: a board that opens late opens its pin only if nothing else was picked meanwhile
-export const goTo = (c, keys = false, opened = false) => {
+export const goTo = (c, keys = false, step = 0) => {
   const mine = ++going;
   // A pin on a board this page links (overlay.ts): the board opens over the page and the pin opens on it; the page stays.
   const a = c.anchor || {};
   // In a closed dialog or on another view (the ⋯ row, "new", the list): that opens first, then the pin, once it is drawn.
-  if (!opened && a.kind !== 'board' && W.position(a).wait) return void (W.openWait(a), setTimeout(() => mine === going && goTo(c, keys, true), 400));
+  // A dialog open over the page that it is not in goes first, then its own dialog or view opens: one step each.
+  const next = (ms: number) => setTimeout(() => mine === going && goTo(c, keys, step + 1), ms);
+  if (a.kind !== 'board' && step < 1 && W.closeDialogs(a)) return void next(300);
+  if (a.kind !== 'board' && step < 2 && W.position(a).wait) return void ((step = 1), W.openWait(a), next(400));
   const view = (window as unknown as { __labBoard?: { name?: string; look?: (a: unknown) => void }; __labBoardView?: { show: (n: string) => Promise<unknown> } });
   // On its board, open: the camera goes to it (a frame is drawn whole: the board moves, no frame scrolls).
   const open = () => (view.__labBoard?.look?.(a), (W.S.openId = c.id), (W.S.draft = null), W.render());

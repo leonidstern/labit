@@ -645,12 +645,16 @@ const openerOf = (d: Element) => [d.id && document.querySelector(`[aria-controls
 // The dialog a pin was made in (a pin from before 28 Nov says it in its state): its name, '' for one without; undefined: none.
 const dialogOf = (a): string | undefined => a.dialog ?? /inside open dialog "([^"]*)"/.exec(a.state || '')?.[1]?.replace(/…$/, '');
 // Is this the pin's dialog? Its name, or opened by its button, or half its other words still in it (its title reworded).
+// Opened by the pin's button: the one clicked just before it showed, or the one that says it controls it.
+const openedBy = (a, d: Element) => {
+  const op = a.opener && openerNow(a);
+  return Boolean(op && (op === openers.get(d) || (d.id && (op.getAttribute('aria-controls') || '').split(/\s+/).includes(d.id))));
+};
 const mineDlg = (a, d: Element) => {
   const name = dialogOf(a)!;
   // (A dialog that says nothing besides the pin's own words can't be told from another: its name is those words.)
   if (!a.dlgText || (name && alike(dlgName(d), name) >= 0.8)) return true;
-  const op = a.opener && openerNow(a);
-  if (op && (op === openers.get(d) || (d.id && (op.getAttribute('aria-controls') || '').split(/\s+/).includes(d.id)))) return true;
+  if (openedBy(a, d)) return true;
   const want = tokensOf(a.dlgText);
   const have = new Set(tokensOf(spaced(d)));
   return want.length > 0 && want.filter((t) => have.has(t)).length * 2 >= want.length;
@@ -708,8 +712,22 @@ function waitFor(a): Wait | null {
   const name = dialogOf(a);
   const away = a.view && viewApart(a.view);
   if (away) return { label: `on ${away}`, view: a.view };
-  if (name === undefined || openDlgs().some((d) => mineDlg(a, d)) || (a.opener && !openerNow(a))) return null;
+  // Lost only when its own dialog is open without it: the same name (or no name, an old pin), and half its other words.
+  // A look-alike open, or its button not on the page (a phone layout hides it, the app is in another state): it waits.
+  if (name === undefined || openDlgs().some((d) => (!name || alike(dlgName(d), name) >= 0.8 || openedBy(a, d)) && mineDlg(a, d))) return null;
   return { label: `in ${short(name || a.openerText || 'a dialog', 28)}`, dialog: name };
+}
+/** Closes the dialogs open over the page that a pin is not in (Leo, 28 Nov: "if modal opened and need another or behind
+ *  it why its not closing it"): Escape, as a person would, then its close button if it is still there. True when one was. */
+export function closeDialogs(a): boolean {
+  const name = dialogOf(a);
+  const other = openDlgs().filter((d) => d.matches('dialog, [role="dialog"], [role="alertdialog"]') && !(name !== undefined && (!name || alike(dlgName(d), name) >= 0.8) && mineDlg(a, d)));
+  if (!other.length) return false;
+  const esc = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true, composed: true });
+  (esc as KeyboardEvent & { labOwn?: 1 }).labOwn = 1; // (the widget's own keys leave it: comments.js onDocKey)
+  (document.activeElement || document.body).dispatchEvent(esc);
+  setTimeout(() => other.forEach((d) => d.isConnected && d.checkVisibility() && (d.querySelector('[aria-label*="close" i], button[class*="close" i]') as HTMLElement | null)?.click()), 150);
+  return true;
 }
 /** Shows a waiting pin's place: opens its dialog (clicks the button that opened it) or goes to its view. */
 export function openWait(a) {

@@ -49,8 +49,6 @@ try {
       const openLost = () => shadow(() => {
         if (r.querySelector('.pinswin').hidden) r.querySelector('.pins-edge').click();
         return new Promise((res) => (function at(i) {
-          const all = [...r.querySelectorAll('.pinswin:not([hidden]) .tab')].find((t) => t.textContent.startsWith('all'));
-          if (all && !all.classList.contains('on')) all.click(); // (done ones too)
           const x = r.querySelector('.pinswin:not([hidden]) .pr.lost');
           if (x || !i) { x?.click(); setTimeout(res, 500); } else setTimeout(at, 50, i - 1);
         })(40));
