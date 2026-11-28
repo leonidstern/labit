@@ -422,18 +422,17 @@ export function start(w: unknown) {
   const keys: Set<string> = W.dlgKit().keys;
   const keep = () => W.store.set('lab-state-keys', [...keys].join(' '));
   for (const k of String(W.store.get('lab-state-keys') || '').split(' ')) if (k) keys.add(k);
-  for (const how of ['pushState', 'replaceState'] as const) {
-    const was = history[how];
-    history[how] = function (...args: Parameters<History['pushState']>) {
-      const from = new URL(location.href);
-      was.apply(this, args);
-      const to = new URL(location.href), n = keys.size;
-      if (from.pathname !== to.pathname) return; // (another page: what changed is no sign)
-      const changed = [...new Set([...from.searchParams.keys(), ...to.searchParams.keys()])].filter((k) => from.searchParams.get(k) !== to.searchParams.get(k));
-      for (const k of changed) how === 'replaceState' ? keys.add(k) : keys.delete(k);
-      if (keys.size !== n) keep();
-    };
-  }
+  // Heard through the Navigation API's navigate (push or replace, before the address changes): the page's own history
+  // is left alone (native.mjs: never patched, as the widget's other listening is).
+  const nav = (globalThis as any).navigation;
+  nav?.addEventListener?.('navigate', (e: any) => {
+    if (e.navigationType !== 'push' && e.navigationType !== 'replace') return;
+    const from = new URL(location.href), to = new URL(e.destination.url), n = keys.size;
+    if (from.pathname !== to.pathname) return; // (another page: what changed is no sign)
+    const changed = [...new Set([...from.searchParams.keys(), ...to.searchParams.keys()])].filter((k) => from.searchParams.get(k) !== to.searchParams.get(k));
+    for (const k of changed) e.navigationType === 'replace' ? keys.add(k) : keys.delete(k);
+    if (keys.size !== n) keep();
+  });
   W.useAcross((a) => {
     const tag = /^<([\w-]+)/.exec(a.element || '')?.[1], t = String(a.fp?.t || a.text || '').slice(0, 80);
     const role = / role="([^"]+)"/.exec(a.element || '')?.[1];
