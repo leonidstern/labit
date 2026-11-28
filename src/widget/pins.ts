@@ -425,20 +425,24 @@ export function start(w: unknown) {
     const flat = (x: string) => x.replace(/\s+/g, '');
     let l = [...document.getElementsByTagName(tag)].filter((n) => !W.host.contains(n) && flat(k.words(n).slice(0, 80)) === flat(t) && (!role || n.getAttribute('role') === role) && n.getClientRects().length > 0 && n.checkVisibility?.() !== false);
     if (l.length > 1 && a.section) l = l.filter((n) => k.inSection(n, a.section));
-    // A live value (the phone's "Vol$90.8K" is "Vol$90.4K" a minute later): the one element of its kind saying the same
-    // apart from its digits (Leo, 28 Nov: "still some points missing", pin #2).
+    // A live value ("$90.8K" after "Vol" on the phone, "$90.4K" after "Vol" a minute later on the computer, in another
+    // element): the one of its shape right after the same words (Leo, 28 Nov: "still some points missing", pin #2).
     const shape = (x: string) => flat(x).replace(/\d/g, '9').replace(/9+/g, '9');
-    if (!l.length && /\d/.test(t) && /\D{2}/.test(flat(t))) {
-      const v = [...document.getElementsByTagName(tag)].filter((n) => !W.host.contains(n) && shape(k.words(n).slice(0, 80)) === shape(t) && n.getClientRects().length > 0);
-      if (v.length === 1) return v[0];
-    }
-    // Not there, but its dialog is open (the phone's Indicators sheet is the computer's Indicators menu, with no title):
-    // on that dialog, not in the panel (Leo, 28 Nov: "opens wrong place").
+    const before = flat(String(a.fp?.b || '').split('\u0001')[0]);
+    const byValue = (root: ParentNode) => {
+      if (!/\d/.test(t) || !before) return [];
+      const all = [...root.querySelectorAll('*')].filter((n) => !W.host.contains(n) && !n.children.length && shape(k.words(n)) === shape(t) && n.getClientRects().length > 0);
+      const after = (n: Element) => { const w = flat(k.words(n.parentElement || n)), i = w.lastIndexOf(flat(k.words(n))); return i > 0 && w.slice(0, i).endsWith(before); };
+      const next = (n: Element) => { const p = n.previousElementSibling || n.parentElement?.previousElementSibling; return Boolean(p) && flat(k.words(p)).endsWith(before); };
+      const one = all.filter(after);
+      return one.length === 1 ? one : all.filter(next);
+    };
+    if (!l.length && !k.dialogOf(a)) { const v = byValue(document); if (v.length === 1) return v[0]; }
     if (l.length === 1) return l[0];
     // The same control by its name (aria-label): the phone's "High" risk button says "High", the computer's says "Risk
     // High", both named "High risk, show the checks" (Leo, 28 Nov: "still some points missing", pin #15).
     const named = / aria-label="([^"]+)"/.exec(a.element || '')?.[1];
-    const same = named ? [...document.querySelectorAll(`[aria-label="${globalThis.CSS.escape(named)}"]`)].filter((n) => !W.host.contains(n) && n.getClientRects().length > 0) : [];
+    const same = named ? [...document.querySelectorAll(`${tag}[aria-label="${globalThis.CSS.escape(named)}"]`)].filter((n) => !W.host.contains(n) && !n.closest('[data-closed], [data-state="closed"]') && n.getClientRects().length > 0 && n.checkVisibility?.() !== false) : [];
     if (same.length === 1) return same[0];
     const d = k.dialogOf(a) !== undefined ? k.openDlgs().findLast((d: Element) => k.mineDlg(a, d)) : null;
     if (!d) return null;
@@ -448,12 +452,7 @@ export function start(w: unknown) {
     let inner = m.filter((n) => !m.some((o) => o !== n && n.contains(o)));
     // A live number (+7.50% then, +6.13% now): one of its shape after the same words as before it ("$0.05", the row's
     // price), as the page's own pins follow theirs (Leo, 28 Nov: pin #5 in the search's Trending list).
-    const before = String(a.fp?.b || '').split('\u0001')[0];
-    if (!inner.length && /\d/.test(t) && before) {
-      const all = [...d.querySelectorAll('*')].filter((n) => !n.children.length && shape(k.words(n)) === shape(t) && n.getClientRects().length > 0);
-      inner = all.filter((n) => { const w = k.words(n.parentElement || n); const i = w.lastIndexOf(k.words(n)); return i > 0 && w.slice(0, i).trim().endsWith(before); });
-      if (inner.length !== 1) inner = all.filter((n) => { const p = n.previousElementSibling || n.parentElement?.previousElementSibling; return Boolean(p) && k.words(p).trim().endsWith(before); });
-    }
+    if (!inner.length) inner = byValue(d);
     // None of it: on the dialog itself only for its title (the phone's sheet title, which the computer's menu has not); a
     // row's words or a number gone from it wait (it landed on the list's edge, pin #5).
     return inner.length === 1 ? inner[0] : /^h[1-6]$/.test(tag) || /title/i.test(a.element || '') ? d : null;
