@@ -1249,6 +1249,19 @@ function prove(a): Proof {
     : set.length ? guess(set.find((n) => n === at), true)
     : guess(ex.length === fp.u ? ex[fp.k] : ex.find((n) => n === at), true);
   if (byWords && byWords.node) return byWords;
+  // A live number (a price, a count, a time) changed where it stood: the element at its path, of its kind, with its classes,
+  // saying the same apart from its digits, shown as changed. Its box and neighbours change with it (a trade page ticks
+  // every second), so neither its company nor its neighbours can prove it (Cooking, 28 Nov: "spots gone a lot").
+  const skel = (t: string) => t.replace(/[\d.,:]+/g, '#');
+  // (Its saved tag is cut at 60 letters: its last class may be a piece of one, so all but one have to be there.)
+  const live = /\d/.test(fp.t) && skel(fp.t).length < 40 && ((n: Element) => n.localName === tag && cls.filter((c) => n.classList.contains(c)).length >= cls.length - 1 && skel(words(n)) === skel(fp.t));
+  if (live && at && live(at)) return guess(at);
+  // Its path gone too (a portal put elsewhere, rows sorted again): of its kind in its own dialog, the one nearest its place.
+  const own = live && dialogOf(a) !== undefined && openDlgs().find((d) => mineDlg(a, d));
+  if (live && own) {
+    const l = [...own.getElementsByTagName(tag)].filter(live);
+    if (l.length) return guess(near(l) || l[0], l.length > 1);
+  }
   const found = tag && tag !== 'body' && tag !== 'html' ? search(a, fp, at, tag, co) : { node: at };
   if (found.node || fp.u > 1) return found;
   // Its words rewritten where it stood (a status, a button's label): the element at its path, of its kind, with its
