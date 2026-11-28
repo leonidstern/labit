@@ -117,7 +117,7 @@ type Box = { left: number; top: number; width: number; height: number };
 
 /** Where a pin shows: its point, the area it marks (if any), and whether its spot changed. */
 /** Where a pin that is not shown now waits to be shown: in its dialog (closed now), or on another view of the address. */
-export type Wait = { label: string; dialog?: string; view?: string };
+type Wait = { label: string; dialog?: string; view?: string };
 type Spot = { left: number; top: number; zone: Box | null; moved?: boolean; clipped?: boolean; hidden?: boolean; guess?: boolean; wait?: Wait };
 
 type Deps = {
@@ -704,7 +704,7 @@ const openerNow = (a) => {
 };
 /** Where a pin not on the page now waits: its dialog is closed (and the button that opens it is still there), or it was
  *  made on another view. Null: it is not waiting, so it is lost (its dialog is open without it: deleted, Leo's rule). */
-export function waitFor(a): Wait | null {
+function waitFor(a): Wait | null {
   const name = dialogOf(a);
   const away = a.view && viewApart(a.view);
   if (away) return { label: `on ${away}`, view: a.view };

@@ -32,7 +32,7 @@ import { numberOf as pinNumber } from '../lib/schema.mjs';
 import { flushPins, heldPin, holdPin, letPin, newPass, readPins } from './widget/pinhold.ts';
 import { bindMessages, foldRow, foldStatus, isStatus, stamped, stampOf } from './widget/messages.ts';
 import { afterLeave, backFromReveal, bindSheets, backCloses, fromTap, holdKeyboard, leave, letGo, liftedDraft, revealDraft, roomFor, slideAway, startSheets, swipeDown } from './widget/sheets.ts';
-import { bindList, drawList, goTo, lineOf, lineUp, noteOpened, ord, revealOpen, stepBack, stepMoved, stepNew, workState } from './widget/list.ts';
+import { bindList, drawList, goTo, lineOf, lineUp, noteOpened, ord, revealOpen, stepBack, stepNew, workState } from './widget/list.ts';
 import { bindThread, choicesEl, grab, openAsk, moveTicked, pickByKey, pickTicked, placeBeside, placeCard, threadCard } from './widget/thread.ts';
 import { isTrying, pauseTry, relight } from './widget/trial.ts';
 import { bindLive, startLive, MARK_PATHS } from './widget/live.ts';
@@ -113,6 +113,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     get doneBtn() { return doneBtn; },
     get movedBtn() { return movedBtn; },
     get setMenu() { return setMenu; },
+    get pinsEl() { return pinsEl; },
+    workState,
+    lineUp,
     openWait,
     get boardsBtn() { return boardsBtn; },
     drawList,
@@ -339,6 +342,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
 <div class="layer"></div>\
 <div class="ui"><div class="hint" role="status" hidden></div>\
 <div class="list chatwin" hidden><div class="tabs"></div><div class="msgs"></div><div class="chat"></div></div>\
+<div class="list pinswin" hidden><div class="tabs"></div><div class="msgs"></div></div>\
 <div class="left"><button class="secondary copy-all" type="button" hidden>copy link</button></div>\
 <div class="bar" hidden>\
 <button class="secondary fold" type="button" hidden aria-expanded="true"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3"/></svg></button>\
@@ -347,7 +351,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
 <button class="secondary list-btn" type="button" hidden>list</button>\
 <button class="secondary boards-btn" type="button" hidden aria-expanded="false" aria-controls="lab-more" title="this page's boards"></button>\
 <button class="secondary done-btn" type="button" hidden title="show or hide done pins on the page"></button>\
-<button class="secondary moved-btn" type="button" hidden title="pins whose spot is gone from the page: open one to drop it on a new spot, or close it"></button>\
+<button class="secondary moved-btn" type="button" hidden title="every pin of this page: on it, in a dialog, on another view, or lost"></button>\
 <span class="mode" hidden><button type="button" data-m="comment" data-t="comment, links and buttons too (⌥ click uses them)"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="body" d="M8 1.5a5 5 0 0 1 5 5c0 3.6-5 8-5 8s-5-4.4-5-8a5 5 0 0 1 5-5z"/><path class="plus" d="M8 4.5v4M6 6.5h4"/></svg></button><button type="button" data-m="use" data-t="use the page (⌥ click comments)"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="body" d="M4 2l8.5 7H8.3l2.4 4.6-1.6.8-2.4-4.6L4 12.6z"/></svg></button></span>\
 <button class="toggle" type="button"></button>\
 <button class="secondary more" type="button" hidden aria-label="more options" aria-expanded="false" aria-controls="lab-more">⋯</button>\
@@ -389,6 +393,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     render();
   };
   const chatEl = $('.chatwin');
+  const pinsEl = $('.pinswin');
   const chatBtn = /** @type {HTMLElement} */ (root.querySelector('.chat-btn'));
   chatBtn.title = `chat (${KEYS.chat.toUpperCase()})`;
   // Walkie-talkie (src/widget/walkie.ts, its own file): talk while you point, with the computer's own dictation (no
@@ -397,6 +402,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   walkieBtn.title = "Talk while you point. Uses your computer's own dictation, no microphone here. The agent gets what you said and where.";
   S.refit = () => {}; // phones: fit the sheets to the keyboard again (below)
   S.chatOpen = false;
+  S.pinsOpen = false;
 
   const el = (tag, attrs = {}, text) => {
     const node = document.createElement(tag);
@@ -980,7 +986,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   function placeBar() {
     if (S.penTool && !boardShown()) S.penTool = S.dKey = false;
     drawBtn.textContent = S.penTool ? 'stop drawing' : 'draw';
-    const inMenu = !S.on ? [] : S.menuBoards ? (S.menuRows ??= boardRows()) : [...(labHead ? [labHead, labsBtn] : []), ...(boardShown() ? [drawBtn] : []), doneBtn, movedBtn, ...(S.waitRows || []), ...(!globalThis.__LAB_CO__ && !S.board && self === top ? [newBoardBtn] : []), ...(globalThis.__LAB_CO__ ? [] : [copyBtn]), ...(coarse && mo ? [motionBtn] : []), toggleBtn, ...(expBox ? [expBox] : []), ...(coarse ? [] : [pageHeld]), ...(versionLine ? [versionLine] : [])];
+    const inMenu = !S.on ? [] : S.menuBoards ? (S.menuRows ??= boardRows()) : [...(labHead ? [labHead, labsBtn] : []), ...(boardShown() ? [drawBtn] : []), doneBtn, movedBtn, ...(!globalThis.__LAB_CO__ && !S.board && self === top ? [newBoardBtn] : []), ...(globalThis.__LAB_CO__ ? [] : [copyBtn]), ...(coarse && mo ? [motionBtn] : []), toggleBtn, ...(expBox ? [expBox] : []), ...(coarse ? [] : [pageHeld]), ...(versionLine ? [versionLine] : [])];
     // In this order every time: a part that came back (hide comments, after showing them again) went to the end, below
     // the version line.
     if (S.on && (inMenu.some((b, i) => moreMenu.children[i] !== b) || moreMenu.children.length !== inMenu.length)) moreMenu.replaceChildren(...inMenu);
@@ -1176,6 +1182,15 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     if (chatEl.hidden && chatEl.contains(root.activeElement)) /** @type {HTMLElement} */ (root.activeElement).blur(); // a closed chat keeps no focus, so keys work again
     if (!chatEl.hidden) chatPart.drawMsgs(W, msgs, byId, opening);
   }
+  // The pins panel (pins.ts, its own file): loaded the first time it opens.
+  let pinsPart = null;
+  let pinsAsked = null;
+  function drawPins(places) {
+    const open = Boolean(S.on && S.pinsOpen);
+    if (open && !pinsPart) void (pinsAsked ??= part('pins').then((m) => ((pinsPart = m), S.pinsOpen && render())).catch(() => (pinsAsked = null)));
+    pinsEl.hidden = !(open && pinsPart);
+    if (!pinsEl.hidden) pinsPart.drawPins(W, places);
+  }
   function render() {
     // The bar shows from its first drawing on: as it comes in the page's source it holds one empty button with a dot, and that
     // dot stood where the menu comes for as long as the comments took to arrive (Leo, 21 Nov, on his phone over wifi:
@@ -1250,7 +1265,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       if (coarse && prev?.classList.contains('float') && !prev.classList.contains('out') && !root.querySelector('.float:not(.out)')) setTimeout(backFromReveal, ms('slow'));
       // Phones: a sheet that opens grows out of what was tapped (sheets.ts).
       if (coarse) {
-        const sheet = /** @type {HTMLElement | null} */ (root.querySelector('.card:not(.out), .float:not(.out)')) || (S.chatOpen ? chatEl : null);
+        const sheet = /** @type {HTMLElement | null} */ (root.querySelector('.card:not(.out), .float:not(.out)')) || (S.chatOpen ? chatEl : null) || (S.pinsOpen ? pinsEl : null);
         const key = sheet && (S.draft ? 'draft' : S.openId || (S.chatOpen ? 'chat' : ''));
         if (sheet && key !== S.sheetKey) fromTap(sheet);
         S.sheetKey = key;
@@ -1278,7 +1293,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     // "talk", its key marked in it: tal(k) (Leo, 25 Nov: shorter than walkie-talkie).
     if (!walkieBtn.firstChild) walkieBtn.append(keyLabel('talk', KEYS.walkie));
     host.toggleAttribute('data-labs', Boolean(!coarse && S.labsOpen)); // the page dims behind labs & pages (the widget's .scrim)
-    host.toggleAttribute('data-sheet', Boolean((coarse && (S.labsOpen || S.motionOpen)) || (S.on && (S.draft || S.openId || S.chatOpen)))); // phones: the sheet has the screen's bottom
+    host.toggleAttribute('data-sheet', Boolean((coarse && (S.labsOpen || S.motionOpen)) || (S.on && (S.draft || S.openId || S.chatOpen || S.pinsOpen)))); // phones: the sheet has the screen's bottom
     // The first sheet after the page loads slides in once its first frame is drawn (see data-opening in styles.css): laying
     // it out took 130 ms and ate the slide. Later ones start with their first frame, a frame sooner: their layout is quick
     // (iOS 27 simulator, 27 Nov: 10-20 ms) and waiting two frames only made the tap feel slower.
@@ -1296,6 +1311,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     copyBtn.hidden = globalThis.__LAB_CO__ || !S.on || !S.isAdmin || list.every((c) => c.resolved);
     drawList(places);
     drawChat();
+    drawPins(places);
     if (!S.on) return done();
     list.forEach((c) => {
       if (isPage(c)) return; // in the chat, not on the page
@@ -1781,7 +1797,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     const phone = setInterval(() => (moAsked ? clearInterval(phone) : document.hidden || lookForMotion()), 1000);
   }
   doneBtn.addEventListener('click', toggleDone);
-  movedBtn.addEventListener('click', () => (setMenu(false), stepMoved()));
+  movedBtn.addEventListener('click', () => (setMenu(false), (S.pinsOpen = !S.pinsOpen) && (S.chatOpen = false), render()));
   // Option-click (or Option-drag) with comments hidden still pins: comments come back with the new one.
   const showAgain = () => {
     if (S.on) return;
@@ -1810,7 +1826,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   });
   chatBtn.addEventListener('click', () => {
     S.chatOpen = !S.chatOpen;
-    if (S.chatOpen) closeOthers(true);
+    if (S.chatOpen) closeOthers(true), (S.pinsOpen = false);
     goOut(hint, () => (hint.hidden = true));
     render();
     // Computers: the cursor goes in the message box (phones wait for a tap, so the keyboard doesn't cover the chat), once
@@ -1925,8 +1941,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       S.openId = null;
       e.preventDefault(); // this press was this one's: whatever listens after (the board's Esc) leaves it
       render();
-    } else if (e.key === 'Escape' && S.chatOpen) {
-      S.chatOpen = false;
+    } else if (e.key === 'Escape' && (S.chatOpen || S.pinsOpen)) {
+      S.chatOpen = S.pinsOpen = false;
       e.preventDefault();
       render();
     }
@@ -2016,13 +2032,13 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   const scrim = /** @type {HTMLElement} */ (root.querySelector('.scrim'));
   // The open sheet (phones): a thread, a new comment, the list or the chat.
   /** @returns {HTMLElement | null} */
-  const openSheet = () => (S.motionOpen && mo?.motionSheet()) || (S.labsOpen && labs?.switcherSheet()) || root.querySelector('.card:not(.out), .float:not(.out)') || (S.chatOpen ? chatEl : null);
+  const openSheet = () => (S.motionOpen && mo?.motionSheet()) || (S.labsOpen && labs?.switcherSheet()) || root.querySelector('.card:not(.out), .float:not(.out)') || (S.chatOpen ? chatEl : null) || (S.pinsOpen ? pinsEl : null);
   const closeAll = () => {
     if (S.motionOpen) return mo?.closeMotion(); // the motion sheet sits over the others: only it goes
     if (S.labsOpen) return labs?.closeSwitcher(); // labs & pages sits over the others: only it goes
     S.draft = null;
     S.openId = null;
-    S.chatOpen = false;
+    S.chatOpen = S.pinsOpen = false;
     render();
   };
   // Unsent words: the card or sheet shakes sideways ("no") instead of closing, on a computer (⌥W) and a phone alike.
@@ -2082,6 +2098,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   const vv = window.visualViewport;
   startSheets();
   swipeDown(chatEl, () => ((S.chatOpen = false), render()), true);
+  swipeDown(pinsEl, () => ((S.pinsOpen = false), render()), true);
   S.press = null;
   const stopPress = () => S.press && (clearTimeout(S.press.timer), (S.press = null));
   // The page can't be selected while a finger is down on it (see lab-press in the CSS below), and can again a frame

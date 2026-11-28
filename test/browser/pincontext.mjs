@@ -149,7 +149,7 @@ try {
       const unchanged = async (when) => {
         await sleep(4500); // the widget looks again for its pins 3 s after the page loaded and tells the lab what it did not find
         const r = await root();
-        const state = await r.evaluate((s) => ({ moved: !s.querySelector('.moved-btn')?.hidden, pins: s.querySelectorAll('button.pin:not(.moved)').length }));
+        const state = await r.evaluate((s) => ({ moved: / lost$/.test(s.querySelector('.moved-btn')?.textContent || ''), pins: s.querySelectorAll('button.pin:not(.moved)').length }));
         const text = await agent(`shadow${n}`);
         const c = (await comments(`shadow${n}`)).find((x) => x.text === 'shadow pin');
         check(eng, `${when}: a pin inside a web component is not listed as moved`, !state.moved && state.pins >= 1, JSON.stringify(state));

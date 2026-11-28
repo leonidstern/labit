@@ -5,6 +5,7 @@
     "boardcam.ts": "a board in the page: showing it, a tap on it that closes a comment, its camera moving the pins with it, and the page's pins hiding under its view",
     "sheetmove.ts": "how a drawer moves under a finger and after it lets go (glide, carry, the throw that closes it): the comment drawers (sheets.ts)",
     "lifttap.ts": "phones: which touches are taps that act on the finger's lift (a pin, the dimmed page under a sheet) instead of on the click iOS may hold back: the slop and time a tap may take (comments.js; sheets.ts reads the slop)",
+    "pins.ts": "the pins panel: every pin of the page by where it is (on it, in a closed dialog, on another view, lost); its own file (public/_lab/pins.js), loaded when it first opens from the ⋯ menu (pins · N)",
     "chat.ts": "the chat sheet's messages; its own file (public/_lab/chat.js), loaded as the chat button shows (its button and count are drawChat in comments.js)",
     "components.ts": "which component drew an element (React, Vue, Svelte), for a pin; its own file (public/_lab/components.js), loaded only on a page a framework drew",
     "composer.ts": "the text box for a comment or a reply, and its send button",

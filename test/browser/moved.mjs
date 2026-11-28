@@ -1,5 +1,5 @@
 // Pins whose spot is gone from the page, in real browsers (WebKit and Chrome's engine): off the page, counted in the ⋯
-// menu ("moved · N"), opened from there to drop on a new spot or close, and closed on their own when the agent is done.
+// menu ("pins · N · M lost", the pins panel), opened from there to drop on a new spot or close, and closed on their own when the agent is done.
 // Not part of `npm test`; CI runs it in the `browser` job.
 // Run: node test/browser/moved.mjs (needs playwright; NODE_PATH can point at a node_modules that has it).
 import fs from 'node:fs';
@@ -44,12 +44,22 @@ try {
       await p.goto(B + '/');
       await sleep(1800);
       const shadow = (fn, arg) => p.evaluate(([f, a]) => new Function('r', 'a', f)([...document.querySelectorAll('*')].find((n) => n.shadowRoot).shadowRoot, a), [fn.toString().replace(/^[^{]*{|}$/g, ''), arg]);
-      const state = () => shadow(() => { return { pins: r.querySelectorAll('button.pin').length, moved: r.querySelector('.moved-btn').textContent, shown: !r.querySelector('.moved-btn').hidden }; });
+      const state = () => shadow(() => { const t = r.querySelector('.moved-btn').textContent; return { pins: r.querySelectorAll('button.pin').length, moved: (/ (\d+) lost$/.exec(t) || [])[1] || '0', shown: / lost$/.test(t) }; });
+      // The ⋯ menu's pins opens the pins panel, and its first lost row opens that pin.
+      const openLost = () => shadow(() => {
+        if (r.querySelector('.pinswin').hidden) { r.querySelector('.more').click(); r.querySelector('.moved-btn').click(); }
+        return new Promise((res) => (function at(i) {
+          const all = [...r.querySelectorAll('.pinswin:not([hidden]) .tab')].find((t) => t.textContent.startsWith('all'));
+          if (all && !all.classList.contains('on')) all.click(); // (done ones too)
+          const x = r.querySelector('.pinswin:not([hidden]) .pr.lost');
+          if (x || !i) { x?.click(); setTimeout(res, 500); } else setTimeout(at, 50, i - 1);
+        })(40));
+      });
       let s = await state();
       check(eng, 'a pin whose spot is gone is not drawn on the page', s.pins === 3, JSON.stringify(s)); // stays, rewritten, hidden
       // The lost one, and the lost one the agent finished (#569): its answer is unread, and done ones are shown. A pin in a
       // closed details is hidden, not moved.
-      check(eng, 'the ⋯ menu counts the lost ones, the done one too; a closed-details pin is not moved', s.shown && s.moved === 'moved · 2', JSON.stringify(s));
+      check(eng, 'the ⋯ menu counts the lost ones, the done one too; a closed-details pin is not moved', s.shown && s.moved === '2', JSON.stringify(s));
       const look = await shadow(() => {
         const pins = [...r.querySelectorAll('button.pin')];
         return { unsure: pins.filter((b) => b.classList.contains('unsure')).length, hiddenPins: pins.filter((b) => b.style.visibility === 'hidden').length, marks: r.querySelectorAll('.lostmark').length };
@@ -67,7 +77,7 @@ try {
       check(eng, 'the agent finishing it closed it on its own', c.resolved === true, String(c.resolved));
 
       // Open it from the menu: it shows, on the left edge, and drops on a new spot by dragging.
-      await shadow(() => { r.querySelector('.more').click(); r.querySelector('.moved-btn').click(); return new Promise((res) => setTimeout(res, 500)); });
+      await openLost();
       const at = await shadow(() => { const b = r.querySelector('button.pin.moved'); if (!b) return null; const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; });
       check(eng, 'opened from the menu it shows on the page', Boolean(at), JSON.stringify(at));
       const lostLine = await shadow(() => { return r.querySelector('.card .spotnote')?.textContent || ''; });
@@ -84,9 +94,9 @@ try {
       await p.keyboard.press('Escape');
       await sleep(300);
       s = await state();
-      check(eng, 'after the drop it is back on the page; the done one is still counted', s.pins === 4 && s.moved === 'moved · 1', JSON.stringify(s));
+      check(eng, 'after the drop it is back on the page; the done one is still counted', s.pins === 4 && s.moved === '1', JSON.stringify(s));
       // The done one opens from the menu, its answer readable and the thread can be opened again (#569).
-      await shadow(() => { r.querySelector('.more').click(); r.querySelector('.moved-btn').click(); return new Promise((res) => setTimeout(res, 500)); });
+      await openLost();
       const card = await shadow(() => { return r.querySelector('.card')?.textContent || ''; });
       check(eng, 'the done one opens from the menu with its answer and a reopen', /it is fixed/.test(card) && /reopen/.test(card), card.slice(0, 120));
       await p.keyboard.press('Escape');

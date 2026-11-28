@@ -91,24 +91,23 @@ try {
     await sleep(3600);
     const hc = (await list(page)).find((c) => c.text === `${eng} route b pin`);
     check(eng, 'hash route B pin, page loaded on #/a: the agent is NOT told its spot is gone', hc && !hc.spotChange?.gone, JSON.stringify(hc?.spotChange || {}));
-    const menu = () => p.evaluate(() => {
-      const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot;
-      const moved = r.querySelector('.moved-btn');
-      return { moved: moved.hidden ? '' : moved.textContent, rows: [...r.querySelectorAll('.more-menu button')].map((b) => b.textContent).filter((t) => / · \d+$/.test(t) && /^(in|on) /.test(t)) };
-    });
+    // The ⋯ menu's pins opens the pins panel: its group headings say where each pin is.
+    const PANEL = `const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
+      const wait = (f, i = 60) => new Promise((res) => (function at(k) { const x = f(); x || !k ? res(x) : setTimeout(at, 50, k - 1); })(i));
+      if (r.querySelector('.pinswin').hidden) r.querySelector('.moved-btn').click();`;
+    const menu = () => p.evaluate(new Function(`${PANEL}
+      return wait(() => r.querySelector('.pinswin:not([hidden]) .ph')).then(() => ({ moved: / lost$/.test(r.querySelector('.moved-btn').textContent) ? r.querySelector('.moved-btn').textContent : '', rows: [...r.querySelectorAll('.pinswin .ph')].map((h) => h.textContent) }));`));
     const m = await menu();
     check(eng, 'on #/a no pin from another place is listed as moved', !m.moved, m.moved);
     // (The dialog was opened on the page with no #route: on #/a that is another view.)
-    check(eng, 'the ⋯ menu has a row for each place it was made on', [`on ${page} · 1`, 'on ?tab=billing · 1', 'on #/b · 1'].every((t) => m.rows.includes(t)), JSON.stringify(m.rows));
+    check(eng, 'the pins panel has a heading for each place it was made on', [`on ${page} · 1`, 'on ?tab=billing · 1', 'on #/b · 1'].every((t) => m.rows.includes(t)), JSON.stringify(m.rows));
     const text = await (await fetch(`${B}/_lab/agent${page}`)).text();
     check(eng, 'the agent is told the dialog and the view, not that they are gone', /in dialog: "Invite member", opened by "Invite member"/.test(text) && /view: .*\?tab=billing/.test(text) && !/are gone from the page/.test(text), (text.match(/(in dialog|view|spot changed).*$/gm) || []).join(' | '));
     // 4. Its row opens the dialog, and the pin is on it.
     await p.goto(`${B}${page}?tab=team`);
     await ready();
-    await p.evaluate(() => {
-      const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
-      [...r.querySelectorAll('.more-menu button')].find((b) => b.textContent.startsWith('in Invite member')).click();
-    });
+    await p.evaluate(new Function(`${PANEL}
+      return wait(() => [...r.querySelectorAll('.pinswin:not([hidden]) .ph')].find((h) => h.textContent.startsWith('in Invite member'))).then((h) => h.nextElementSibling.click());`));
     await sleep(1200);
     const open = await p.evaluate(() => {
       const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;

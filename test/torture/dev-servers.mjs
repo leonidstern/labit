@@ -361,7 +361,7 @@ const INFO = () => {
     hosts: hosts.length,
     scripts: document.querySelectorAll('script[src*="/_lab/comments.js"]').length,
     pins: r ? [...r.querySelectorAll('button.pin')].map((p) => ({ label: p.getAttribute('aria-label') || '', cls: p.className, rect: rect(p) })) : null,
-    moved: moved && !moved.hidden ? moved.textContent.trim() : '',
+    moved: moved && / lost$/.test(moved.textContent) ? moved.textContent.trim() : '', // "pins · 3 · 1 lost"
     els: { 'anchor-a': rect(el('anchor-a')), 'tok-page': rect(el('tok-page')), 'tok-comp': rect(el('tok-comp')) },
     route: el('tok-page')?.dataset.route ?? null,
     v: { page: el('tok-page')?.dataset.v ?? null, comp: el('tok-comp')?.dataset.v ?? null, mod: el('tok-mod')?.dataset.v ?? null, css: getComputedStyle(document.documentElement).getPropertyValue('--v').trim() || null },

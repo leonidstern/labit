@@ -74,10 +74,11 @@ export function drawList(places?: Map<string, { moved?: boolean; wait?: { label:
   W.listBtn.disabled = !freshAll;
   W.listBtn.classList.toggle('quiet', !freshAll);
   const doneCount = all.filter((c) => !W.isPage(c) && (c.resolved || workState(c)[0] === 'done') && !W.unread(c).length).length;
-  const gone = movedPins(places);
-  waitRows(places);
-  W.movedBtn.hidden = !W.S.on || !gone.length;
-  W.movedBtn.textContent = `moved · ${gone.length}`;
+  // The pins panel's entry (pins.ts): every pin of the page, and how many of them are lost.
+  const pins = all.filter((c) => !W.isPage(c)).length;
+  const gone = movedPins(places).length;
+  W.movedBtn.hidden = !W.S.on || !pins;
+  W.movedBtn.textContent = `${W.S.pinsOpen ? 'hide pins' : 'pins'} · ${pins}${gone ? ` · ${gone} lost` : ''}`;
   const boards = W.S.pageBoards?.length || 0; // this page's boards (boardcam.ts): the bar's part while there are any
   W.boardsBtn.hidden = !W.S.on || !boards;
   W.boardsBtn.textContent = `boards · ${boards}`;
@@ -197,25 +198,3 @@ export const stepBack = () => {
 // answer came, and the pin was nowhere to read it or open it again).
 const movedPins = (places?: Map<string, { moved?: boolean }>) =>
   W.threads().filter((c) => !W.isPage(c) && (!c.resolved || W.S.showDone || W.unread(c).length) && (places?.get(c.id) || W.placeOf(c)).moved);
-// Pins waiting in a closed dialog or on another view (anchoring.ts waitFor): a row each place in the ⋯ menu, "in Invite
-// member · 2" (Leo, 28 Nov: pins on modals got lost). A click opens it (clicks the button that opened the dialog, or goes
-// to the view) and then its first pin.
-let rows = new Map<string, HTMLButtonElement>();
-function waitRows(places?: Map<string, { wait?: { label: string } }>) {
-  const by = new Map<string, any[]>(); // eslint-disable-line @typescript-eslint/no-explicit-any
-  for (const c of W.threads()) {
-    const w = !W.isPage(c) && (!c.resolved || W.S.showDone || W.unread(c).length) && (places?.get(c.id) || W.placeOf(c)).wait;
-    if (w) by.set(w.label, [...(by.get(w.label) || []), c]);
-  }
-  rows = new Map([...by].map(([label, l]) => {
-    const b = rows.get(label) || W.el('button', { type: 'button', title: 'pins in a dialog or a view that is not open now: open it' });
-    b.textContent = `${label} · ${l.length}`;
-    b.onclick = (e) => (e.stopPropagation(), W.setMenu(false), goTo(l[0]));
-    return [label, b];
-  }));
-  W.S.waitRows = [...rows.values()];
-}
-export const stepMoved = () => {
-  const all = movedPins();
-  if (all.length) goTo(all[(all.findIndex((c) => c.id === W.S.openId) + 1) % all.length]);
-};
