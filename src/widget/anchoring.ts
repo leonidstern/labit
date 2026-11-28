@@ -637,7 +637,8 @@ function stateOf(el) {
 
 // Dialogs, sheets, popovers and menus: a pin in one waits while it is closed (portal dialogs leave the page when they
 // close, and a closed one read as deleted: the agent was told to re-pin, Leo 28 Nov), and is looked for only in its own.
-const DLG = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]';
+// (not a board's view: the board hides the page's pins itself, at once both ways; boardhidepins)
+const DLG = 'dialog, [role="dialog"]:not([data-lab-board-view]), [role="alertdialog"], [role="menu"], [role="listbox"], [popover]';
 const dlgOf = (n: Element): Element | null => n.closest(DLG);
 // Read once per read of the page (it changes: read again), not once per pin: a live page redraws its pins often.
 // One closing (Base UI's data-closed while it fades) is closed: its pins go as it starts to fade,
