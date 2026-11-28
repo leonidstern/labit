@@ -35,15 +35,16 @@ export function drawPins(w: unknown, places: Map<string, any>) {
     if (pin) (pin.classList.remove('found'), void pin.offsetWidth, pin.classList.add('found'), setTimeout(() => pin.classList.remove('found'), 800));
   }
   const all = W.threads().filter((c) => !W.isPage(c));
-  // Which pins are on a modal: they show only while one is open, the page's only while none is (CSS on the host's
-  // data-modal, below).
+  // Which pins are on the modal on top: they show only while it is open, the page's only while none is (CSS on the host's
+  // data-modal, below), and a modal's own not while a confirm is open over it (Leo, 28 Nov: drawn on the confirm).
   // (once this drawing is over: the pins are made after this part is drawn)
   queueMicrotask(() => {
     nodes.clear();
+    const top = topModal();
     for (const c of all) {
       const pin = W.pinsById.get(c.id), node = pin && W.findTarget(c.anchor || {});
       if (!pin) continue;
-      pin.classList.toggle('inm', Boolean(node?.closest(MODAL)));
+      pin.classList.toggle('inm', Boolean(node && top?.contains(node)));
       if (node) pin.classList.toggle('shut', Boolean(node.closest(SHUT))), nodes.set(pin, node); // (one waiting keeps it: not drawn anyway)
     }
   });
@@ -94,7 +95,8 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   W.patchKids(W.$('.tabs', box), [W.el('b', {}, onlyNew ? `new · ${fresh}` : `pins · ${all.length}`), ...(fresh ? [nw] : []), sw, ...(gone ? [lw] : []), ...(W.coarse ? [] : [x])]);
   // Groups in this order: on the page (top to bottom), each closed dialog, each other view, hidden now, lost.
   const groups = new Map<string, { rank: number; items: [any, any][] }>();
-  for (const c of all.filter((c) => (W.S.showDone || !done(c)) && (!onlyNew || W.unread(c).length))) {
+  // (A done one with something new in it is listed, as the page draws it and "new · N" counts it: Leo, 28 Nov.)
+  for (const c of all.filter((c) => (W.S.showDone || !done(c) || W.unread(c).length) && (!onlyNew || W.unread(c).length))) {
     const at = places.get(c.id) || W.placeOf(c);
     if (at.moved && hideLost) continue;
     const [rank, name] = at.moved ? [4, 'lost'] : at.wait ? [at.wait.dialog !== undefined ? 1 : 2, at.wait.label] : at.why === 'hidden' ? [3, 'hidden now'] : [0, 'on the page'];
@@ -217,6 +219,23 @@ const nodes = new Map<HTMLElement, Element>(); // each drawn pin's element, for 
 const SHUT = '[data-closed], [data-state="closed"], [hidden]';
 const MODAL = '[aria-modal="true"], [data-modal-popup], dialog:modal';
 const DLG = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]';
+const all = (sel: string) => {
+  try {
+    return [...document.querySelectorAll(sel)].filter((d) => d !== W.host && !W.host.contains(d));
+  } catch {
+    return []; // (a browser with no popovers: no :popover-open)
+  }
+};
+// The top layer (a showModal <dialog>, a popover, full screen) in the order its elements opened: a later one is above.
+let order: Element[] = [];
+const tops = () => {
+  const now = all(':modal, :popover-open');
+  order = order.filter((d) => now.includes(d));
+  for (const d of now) if (!order.includes(d)) order.push(d);
+  return order;
+};
+// The modal on top: the last one opened in the top layer, else the last open one in the page (a confirm portalled after its modal).
+const topModal = () => tops().filter((d) => d.matches(MODAL)).at(-1) || all(MODAL).filter((d) => !d.matches('[data-closed], [data-state="closed"]') && d.getClientRects().length > 0).at(-1) || null;
 export function start(w: unknown) {
   W = w;
   // A modal opening or closing hides the page's pins, or its own, all at once with one attribute on the widget's host,
@@ -225,22 +244,54 @@ export function start(w: unknown) {
   // safari", "maybe u need to borrow how we fixed it for boards"). The pins are drawn again a moment later as usual.
   // A popup starting to close (data-closed, data-state=closed, hidden): its pins go in the same frame, not once the pins
   // are drawn again (~130 ms on Cooking's priority fee popover; Leo, 28 Nov: "now fast but feels could be faster").
+  // Which popups are open is read again on each change that may open or close one (a popover's showPopover and a menu
+  // kept in the page, hidden or display:none, change nothing read() in anchoring.ts watches: their pins stayed as they
+  // were until something else changed; Leo, 28 Nov). One opened or closed: the page is read again and its pins drawn
+  // again in the next frame. A drawn pin's element taken out (a dialog's step 2 put in its place): drawn again too.
+  const host: HTMLElement = W.host;
+  let was: Element[] = [];
+  let topWas: Element | null = null;
   const look = (l: MutationRecord[] = []) => {
     for (const m of l) if (m.type === 'attributes' && (m.target as Element).matches?.(SHUT)) for (const [pin, node] of nodes) if ((m.target as Element).contains(node)) pin.classList.add('shut');
-    lookModal();
+    const el = (n: Node) => n instanceof Element && n !== host;
+    if (l.length && !l.some((m) => (m.type === 'childList' ? [...m.addedNodes, ...m.removedNodes].some(el) : el(m.target) && ((m.target as Element).matches(DLG) || (m.target as Element).querySelector(DLG))))) return;
+    const k = W.dlgKit(), now: Element[] = k.dlgsIn();
+    const moved = now.length !== was.length || now.some((d, i) => d !== was[i]);
+    if (moved) (was = now), k.reread();
+    lift(l.some((m) => [...m.addedNodes].some((n) => n instanceof Element && (n.matches(DLG) || n.querySelector(DLG)))));
+    const top = topModal();
+    host.toggleAttribute('data-modal', Boolean(top));
+    if (top !== topWas) for (const [pin, n] of nodes) pin.classList.toggle('inm', Boolean(top?.contains(n)));
+    topWas = top;
+    if (moved || [...nodes.values()].some((n) => !n.isConnected)) W.reflow();
   };
-  const lookModal = () => W.host.toggleAttribute('data-modal', [...document.querySelectorAll(MODAL)].some((d) => !W.host.contains(d) && !d.matches('[data-closed], [data-state="closed"]') && d.getClientRects().length > 0));
-  new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-closed', 'data-state', 'open', 'aria-modal', 'hidden'] });
+  // The widget sits in the top layer's last element, shown as a popover over it, while one is open: outside it a modal
+  // <dialog> makes the widget inert (no pin could be written on it) and the top layer covers its pins (Leo, 28 Nov: a pin
+  // under a popover). Else, a popup put in <body> after the widget: the widget goes last again, at once (before the pins
+  // are drawn), not while typing in it (a move blurs it). After it, a popup at the top z-index covered its pins (Leo,
+  // 28 Nov: "opens wrong place", pin #8 under Cooking's Indicators menu), and its pins were not held by the browser
+  // (pinhold.ts fixedAfter): placed by the script where the popup was before it was positioned, at the window's corner
+  // ("opening priority fee modal glitching these pins").
+  let liftedTo: Element | null = null;
+  const lift = (dlg = false, gone?: EventTarget | null) => {
+    const top = tops().filter((d) => d !== gone).at(-1) || null;
+    if (top ? top === liftedTo && host.parentNode === top : host.parentNode === document.body && !(dlg && host.nextElementSibling)) return;
+    if (!top && host.parentNode === document.body && document.activeElement === host) return;
+    const f = W.root.activeElement as HTMLElement | null;
+    (top || document.body).append(host); // (a popover put elsewhere closes)
+    liftedTo = top;
+    if (top) (host.popover = 'manual'), host.showPopover();
+    f?.focus({ preventScroll: true });
+  };
+  new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-closed', 'data-state', 'open', 'aria-modal', 'hidden', 'style', 'class'] });
+  // A popover shows and hides with no change to the page: its toggle says so. One closing with the widget in it: the
+  // widget leaves it first (in it, it would go with it).
+  document.addEventListener('beforetoggle', (e) => {
+    if (e.target === host) return;
+    if ((e as ToggleEvent).newState === 'closed' && (e.target as Element).contains?.(host)) lift(false, e.target);
+    queueMicrotask(look);
+  }, true);
   look();
-  // A popup put in <body> after the widget: the widget goes last again, at once (before the pins are drawn), not while
-  // typing in it (a move blurs it). After it, a popup at the top z-index covered its pins (Leo, 28 Nov: "opens wrong
-  // place", pin #8 under Cooking's Indicators menu), and its pins were not held by the browser (pinhold.ts fixedAfter):
-  // placed by the script where the popup was before it was positioned, at the window's corner ("opening priority fee
-  // modal glitching these pins").
-  new MutationObserver((l) => {
-    const dlg = l.some((m) => [...m.addedNodes].some((n) => n instanceof Element && (n.matches(DLG) || n.querySelector(DLG))));
-    if (dlg && W.host.nextElementSibling && document.activeElement !== W.host) document.body.append(W.host);
-  }).observe(document.body, { childList: true });
   W.useAcross((a) => {
     const tag = /^<([\w-]+)/.exec(a.element || '')?.[1], t = String(a.fp?.t || a.text || '').slice(0, 80);
     const role = / role="([^"]+)"/.exec(a.element || '')?.[1];
@@ -250,6 +301,13 @@ export function start(w: unknown) {
     if (l.length > 1 && a.section) l = l.filter((n) => k.inSection(n, a.section));
     // Not there, but its dialog is open (the phone's Indicators sheet is the computer's Indicators menu, with no title):
     // on that dialog, not in the panel (Leo, 28 Nov: "opens wrong place").
-    return l.length === 1 ? l[0] : k.dialogOf(a) !== undefined ? k.openDlgs().findLast((d) => k.mineDlg(a, d)) || null : null;
+    if (l.length === 1) return l[0];
+    const d = k.dialogOf(a) !== undefined ? k.openDlgs().findLast((d: Element) => k.mineDlg(a, d)) : null;
+    if (!d) return null;
+    // In its own open dialog, by its words alone: the phone's VWAP row is a <button role=menuitemcheckbox>, the computer's
+    // a <div> (Leo, 28 Nov: "is it right spot?", pin #9 sat on the menu's edge). The innermost one that says them, if one.
+    const m = [...d.querySelectorAll('*')].filter((n) => k.words(n).slice(0, 80) === t && n.getClientRects().length > 0);
+    const inner = m.filter((n) => !m.some((o) => o !== n && n.contains(o)));
+    return inner.length === 1 ? inner[0] : d;
   });
 }

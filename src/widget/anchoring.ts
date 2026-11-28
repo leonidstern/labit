@@ -59,6 +59,9 @@ type Anchor = {
   dlgText?: string;
   opener?: string;
   openerText?: string;
+  /** The button that opened the menu its opener is in (More, then Rename): pressed first. */
+  via?: string;
+  viaText?: string;
   /** The address it was made on, beyond the page's name: ?tab=, #/route, a path the page pushed itself. */
   view?: string;
   cssText?: string;
@@ -130,12 +133,18 @@ type Deps = {
 let host: Deps['host'], layer: Deps['layer'], el: Deps['el'];
 export function bindAnchoring(deps: Deps) {
   ({ host, layer, el } = deps);
-  // The button that opened a dialog, for a pin made in it later: what was clicked outside any dialog just before it showed.
-  document.addEventListener('click', (e) => {
-    const t = (e.target as Element | null)?.closest?.('button, a, summary, [role="button"], [aria-haspopup]');
-    if (!t || host.contains(t) || dlgOf(t)) return;
-    const was = new Set(openDlgs());
-    setTimeout(() => openDlgs().forEach((d) => was.has(d) || openers.has(d) || openers.set(d, t)), 600);
+  // The button that opened a dialog, for a pin made in it later: what was pressed just before it showed (the last such
+  // press: More, then its Rename), as the pointer goes down too (Radix opens a menu then, before the click). One in a menu
+  // keeps the button that opened the menu, pressed first to get to it (Leo, 28 Nov: a menu item's dialog).
+  for (const ev of ['pointerdown', 'click']) document.addEventListener(ev, (e) => {
+    const t = (e.target as Element | null)?.closest?.('button, a, summary, [role="button"], [role="menuitem"], [aria-haspopup]');
+    if (!t || host.contains(t)) return;
+    const was = new Set(dlgsIn()), m = dlgOf(t), o: Op = { n: t, opener: selectorFor(t), openerText: openerWords(t) };
+    setTimeout(() => {
+      const v = m && openerOf(m);
+      if (v) Object.assign(o, { via: v.opener, viaText: v.openerText });
+      dlgsIn().forEach((d) => was.has(d) || openers.set(d, o));
+    }, 600);
   }, true);
   // Astro's dev toolbar takes data-astro-source-file and -loc off every element once the page is up: what they said is kept
   // here, from each removal as it happens (the old value comes with it). Until then (or with the toolbar off) they are read live.
@@ -197,10 +206,12 @@ export function selectorFor(node) {
   if (scope !== document) return `${selectorFor((scope as ShadowRoot).host)}${SHADOW}${parts.join(' > ')}`;
   return parts.length ? (/^[#[]/.test(parts[0]) ? '' : 'body > ') + parts.join(' > ') : 'body';
 }
-// The element a selector leads to (the first), through the shadow roots it names. Throws on a selector that is not valid.
+// The element a selector leads to (the first), through the shadow roots it names. None for a selector that is not valid.
 const query = (selector: string): Element | null => {
   let node: Element | null = null;
-  for (const [i, part] of selector.split(SHADOW).entries()) if (!(node = (i ? node?.shadowRoot : document)?.querySelector(part) ?? null)) break;
+  try {
+    for (const [i, part] of selector.split(SHADOW).entries()) if (!(node = (i ? node?.shadowRoot : document)?.querySelector(part) ?? null)) break;
+  } catch {}
   return node;
 };
 
@@ -632,8 +643,11 @@ const dlgOf = (n: Element): Element | null => n.closest(DLG);
 // Read once per read of the page (it changes: read again), not once per pin: a live page redraws its pins often.
 // One closing (Base UI's data-closed while it fades) is closed: its pins go as it starts to fade,
 // not after (Leo, 28 Nov: "when modal disappears hiding pins are laggy", ~280 ms on Cooking's Create alert).
-const openDlgs = () => (read().dlgs ||= [...document.querySelectorAll(DLG)].filter((d) => !host.contains(d) && !d.hasAttribute('data-closed') && d.checkVisibility?.() !== false && d.getClientRects().length > 0));
-const openers = new WeakMap<Element, Element>();
+// (dlgsIn reads them now: pins.ts asks on each change of the page, as nothing read() watches says a popover or a hidden menu opened.)
+const dlgsIn = () => [...document.querySelectorAll(DLG)].filter((d) => !host.contains(d) && !d.hasAttribute('data-closed') && d.checkVisibility?.() !== false && d.getClientRects().length > 0);
+const openDlgs = () => (read().dlgs ||= dlgsIn());
+type Op = { n: Element; opener: string; openerText: string; via?: string; viaText?: string };
+const openers = new WeakMap<Element, Op>();
 const dlgName = (d: Element) => short(d.getAttribute('aria-label') || (d.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || '').join(' ') || d.querySelector('h1, h2, h3, h4, [class*="title" i]')?.textContent || firstWords(d), 60);
 const firstWords = (d: Element) => {
   const w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
@@ -642,15 +656,18 @@ const firstWords = (d: Element) => {
 };
 // A modal's backdrop (fixed, beside its dialog in the portal: Base UI, Radix) is part of it: a click outside the box lands there.
 const backdropOf = (n: Element) => (getComputedStyle(n).position === 'fixed' && [...(n.parentElement?.children || [])].map((c) => (c.matches(DLG) ? c : c.querySelector(DLG))).find((d) => d && openDlgs().includes(d))) || null;
-// The button that opened it: the one that says it controls it, else the one clicked just before it showed. Never one inside a dialog (it goes when that one closes) or no longer on the page.
-const openerOf = (d: Element) => [d.id && document.querySelector(`[aria-controls~="${CSS.escape(d.id)}"]`), openers.get(d)].find((o): o is Element => Boolean(o && o.isConnected && !dlgOf(o) && !host.contains(o))) || null;
+// The button that opened it: the one that says it controls it, else the one pressed just before it showed.
+const openerOf = (d: Element): Op | undefined => {
+  const o = d.id && document.querySelector(`[aria-controls~="${CSS.escape(d.id)}"]`);
+  return o && !dlgOf(o) && !host.contains(o) ? { n: o, opener: selectorFor(o), openerText: openerWords(o) } : openers.get(d);
+};
 // The dialog a pin was made in (a pin from before 28 Nov says it in its state): its name, '' for one without; undefined: none.
 const dialogOf = (a): string | undefined => a.dialog ?? /inside open dialog "([^"]*)"/.exec(a.state || '')?.[1]?.replace(/…$/, '');
 // Is this the pin's dialog? Its name, or opened by its button, or half its other words still in it (its title reworded).
 // Opened by the pin's button: the one clicked just before it showed, or the one that says it controls it.
 const openedBy = (a, d: Element) => {
   const op = a.opener && openerNow(a);
-  return Boolean(op && (op === openers.get(d) || (d.id && (op.getAttribute('aria-controls') || '').split(/\s+/).includes(d.id))));
+  return Boolean(op && (op === openers.get(d)?.n || (d.id && (op.getAttribute('aria-controls') || '').split(/\s+/).includes(d.id))));
 };
 const mineDlg = (a, d: Element) => {
   const name = dialogOf(a)!;
@@ -677,7 +694,7 @@ function placeIn(n: Element): Partial<Anchor> {
     out.dialog = dlgName(d);
     out.dlgText = short(spaced(d, n), 300); // without its own words: it may go
     const op = openerOf(d);
-    if (op) Object.assign(out, { opener: selectorFor(op), openerText: openerWords(op) });
+    if (op) Object.assign(out, { opener: op.opener, openerText: op.openerText, via: op.via, viaText: op.viaText });
   }
   const view = viewNow();
   if (view !== route(location.pathname)) out.view = view;
@@ -691,18 +708,16 @@ const viewNow = () => {
 const openerWords = (n: Element) => short(words(n), 60); // (anchorAt's own `words` is a flag)
 // How a pin's view differs from the address now, as a short label ('' when it is this view): another path or #route, or a
 // ?param both have with another value (tab=billing, mint=…). A param only one of them has is state an app adds or drops
-// (Cooking's trade page writes interval=, orderSide=, coin= after it loads): it does not make another view.
-const viewApart = (view: string) => {
+// (Cooking's trade page writes interval=, orderSide=, coin= after it loads): it does not make another view, but `any`: a pin
+// not found while the address has one it had not (?tab=billing, the pin made on the default tab with none) waits on its own.
+const viewApart = (view: string, any?: boolean) => {
   const was = new URL(view, location.href), now = new URL(viewNow(), location.href);
   if (was.pathname !== now.pathname) return was.pathname + was.search;
-  const q = [...was.searchParams].filter(([k, v]) => now.searchParams.has(k) && now.searchParams.get(k) !== v).map(([k, v]) => `${k}=${short(v, 14)}`);
-  return (q.length ? '?' + q.join('&') : '') + (was.hash !== now.hash ? was.hash || (q.length ? '' : was.pathname) : ''); // (a #route: viewNow keeps no #heading)
+  const q = [...was.searchParams].filter(([k, v]) => (any || now.searchParams.has(k)) && now.searchParams.get(k) !== v).map(([k, v]) => `${k}=${short(v, 14)}`);
+  return (q.length ? '?' + q.join('&') : '') + (was.hash !== now.hash ? was.hash || (q.length ? '' : was.pathname) : '') || (any && [...now.searchParams.keys()].some((k) => !was.searchParams.has(k)) ? was.pathname + was.search : ''); // (a #route: viewNow keeps no #heading)
 };
 const openerNow = (a) => {
-  let at: Element | null = null;
-  try {
-    at = query(a.opener);
-  } catch {}
+  const at = query(a.opener);
   const says = (n: Element | null) => n && !host.contains(n) && openerWords(n) === (a.openerText || '');
   // One that is shown first: a phone layout hides the computer's button and has its own (a click on a hidden one opens nothing).
   const all = [at, ...document.querySelectorAll('button, a, summary, [role="button"], [aria-haspopup]')].filter(says) as Element[];
@@ -713,23 +728,24 @@ const openerNow = (a) => {
 // A pin made on a phone seen on a computer, or the other way round: the page is laid out another way (Cooking's phone and
 // computer pages are two different trees), so a guess there is a wrong spot; it waits under "made on a phone" instead.
 const PHONE = 640;
-const otherLayout = (a) => a.width > 0 && (a.width < PHONE) !== (innerWidth < PHONE);
+const otherLayout = (a, at = [PHONE]) => a.width > 0 && at.some((w) => (a.width < w) !== (innerWidth < w));
 // The same thing on the page's other layout (a phone's pin on a computer): pins.ts finds it (useAcross), once loaded.
 let across: ((a) => Element | null) | null = null;
 export const useAcross = (f: (a) => Element | null) => void (across = f);
 function waitFor(a): Wait | null {
   const name = dialogOf(a);
-  const away = a.view && viewApart(a.view);
+  const away = viewApart(a.view || route(location.pathname), true);
   if (away) return { label: `on ${away}`, view: a.view };
   // Lost only when its own dialog is open without it: the same name (or no name, an old pin), and half its other words.
   // A look-alike open, or its button not on the page (a phone layout hides it, the app is in another state): it waits.
   // Made on the other layout and not found there: it waits under that (never lost: that layout may simply not show it).
   const open = name !== undefined && openDlgs().some((d) => (!name || alike(dlgName(d), name) >= 0.8 || openedBy(a, d)) && mineDlg(a, d));
   if (name !== undefined && !open) return { label: `in ${short(name || a.openerText || 'a dialog', 28)}`, dialog: name };
-  return otherLayout(a) ? { label: `made on a ${a.width < PHONE ? 'phone' : 'computer'}` } : null;
+  // (Not found across Tailwind's md breakpoint too: an app's phone tree may go up to 768 px.)
+  return otherLayout(a, [PHONE, 768]) ? { label: `made on a ${a.width < innerWidth ? 'phone' : 'computer'}` } : null;
 }
 /** What the pins panel (pins.ts, its own file) needs to open a pin's dialog or view, and to close a dialog in the way. */
-export const dlgKit = () => ({ covering: openDlgs().length, openDlgs, dialogOf, dlgName, mineDlg, openerNow, waitFor, words, inSection, alike });
+export const dlgKit = () => ({ covering: openDlgs().length, openDlgs, dlgsIn, reread: () => void (seen = null), dialogOf, dlgName, mineDlg, openerNow, waitFor, words, inSection, alike });
 
 export function openingTag(node) {
   const attrs = [...node.attributes]
@@ -1201,10 +1217,7 @@ function search(a, fp: Fp, at: Element | null, tag: string, co: (n: Element) => 
 // look-alikes as before: wherever it went), or shown where its words or its place say it is and told to the agent (a
 // guess). Never an element only because it came to sit at the old path.
 function prove(a): Proof {
-  let at: Element | null = null;
-  try {
-    at = query(a.selector);
-  } catch {}
+  let at = query(a.selector);
   const tag = /^<([\w-]+)/.exec(a.element || '')?.[1] || at?.localName || '';
   if (at && (at === document.body || at.localName !== tag || host.contains(at))) at = null;
   const fp: Fp = a.fp || standIn(a);
@@ -1281,7 +1294,8 @@ const proof = (a): Proof => {
     // Its dialog is not open, or it is on another view: not looked for at all (it waits). Searching the page for each
     // such pin, on a live page that changes every moment, took ~2 ms a pin a drawing (Leo, 28 Nov: "it lags on mobile
     // safari", 15 waiting pins on Cooking's trade page).
-    if ((a.view && viewApart(a.view)) || (dialogOf(a) !== undefined && !openDlgs().some((d) => mineDlg(a, d)))) return got.set(a, { node: null }).get(a)!;
+    // (Its element there as it was, with its words, on another value of a param: the same view, Cooking's interval=4h.)
+    if ((a.view && viewApart(a.view) && a.fp?.h !== ((n) => n && hash(words(n)))(query(a.selector))) || (dialogOf(a) !== undefined && !openDlgs().some((d) => mineDlg(a, d)))) return got.set(a, { node: null }).get(a)!;
     // Not found a moment ago, and no dialog opened or closed since: not searched for again yet (a pin in an open dialog is:
     // the dialog fills in after it opens, and its pins came 400 ms late; Leo, 28 Nov: "could be faster"). A live page changes every
     // moment and each change read the page again, so each lost pin was searched for on every drawing (~1 ms each).
@@ -1289,7 +1303,8 @@ const proof = (a): Proof => {
     if (was && performance.now() - was.t < 400 && was.dlgs === dlgs && a.dialog === undefined) return got.set(a, { node: null }).get(a)!;
     let p = prove(a);
     // On the other layout (a phone's pin on a computer): only what that layout clearly has too (see across).
-    if (otherLayout(a) && !p.sure) p = { node: across?.(a) || null, sure: true };
+    // Its element not shown at this width (both layouts in the page, @media hides one): the one that is, on the other.
+    if (otherLayout(a) && (!p.sure || p.node?.checkVisibility() === false)) p = { node: across?.(a) || (p.sure ? p.node : null), sure: true };
     // In a dialog that is not its own (another one is open: they share Cancel, Save and ×): not it, it waits for its own.
     const d = p.node && dialogOf(a) !== undefined && dlgOf(p.node);
     got.set(a, d && !mineDlg(a, d) ? { node: null } : p);
@@ -1330,10 +1345,7 @@ function holder(anchor, keep: (n: Element) => boolean): Element | null {
   const parts = String(anchor?.selector || '').split(' > ');
   while (parts.length > 1) {
     parts.pop();
-    let node: Element | null = null;
-    try {
-      node = query(parts.join(' > '));
-    } catch {}
+    const node = query(parts.join(' > '));
     if (node && !/^(html|body)$/.test(node.localName) && !host.contains(node) && keep(node)) return node;
   }
   return null;
@@ -1601,10 +1613,7 @@ function wordsOnPage(anchor, fresh = false) {
 export function foundAt(anchor) {
   if (otherLayout(anchor)) return null; // made on the other layout: its spot there is never saved over it
   const { node, sure } = proof(anchor);
-  let at = null;
-  try {
-    at = query(anchor.selector);
-  } catch {}
+  const at = query(anchor.selector);
   if (!node || (anchor.section && !sure && !inSection(node, anchor.section))) return null;
   const now: Partial<Anchor> = sure || (!anchor.fp && node === at && words(node).startsWith(short(anchor.text, 40))) ? { ...around(node), element: openingTag(node), fp: fingerprint(node), ...(node.textContent!.length < 400 && !anchor.quote ? { text: short(node.textContent, 80) } : {}) } : {};
   return node === at && !Object.entries(now).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(anchor[k])) ? null : { ...placeOf(node, anchor), ...now };
