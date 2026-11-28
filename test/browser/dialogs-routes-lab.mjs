@@ -25,6 +25,8 @@ document.addEventListener('click', (e) => { const a = e.target.closest('nav a');
 addEventListener('popstate', draw); addEventListener('hashchange', draw);
 document.getElementById('open').onclick = () => document.body.insertAdjacentHTML('beforeend', '<div data-portal><div role="dialog" aria-modal="true" id="radix-:r' + Math.random().toString(36).slice(2, 5) + ':" class="dlg"><h2>Invite member</h2><p id="dp">They get an email with a link to join this team.</p><button id="close">Cancel</button></div></div>');
 document.addEventListener('click', (e) => e.target.id === 'close' && document.querySelector('[data-portal]').remove());
+// A modal that fades out as Base UI's do: data-closed for 300 ms, then taken out.
+window.fadeShut = () => { const d = document.querySelector('[data-portal] [role=dialog]'); d.setAttribute('data-closed', ''); d.style.transition = 'opacity .3s'; d.style.opacity = '0'; setTimeout(() => document.querySelector('[data-portal]')?.remove(), 300); };
 // A menu as Cooking's computer layout has it: put last in <body>, at the top z-index, with no title (the phone shows it as
 // a sheet titled "Indicators").
 document.getElementById('ind').onclick = () => { window.indN = (window.indN || 0) + 1; const m = document.querySelector('[data-menu]'); if (m) return m.remove(); document.body.insertAdjacentHTML('beforeend', '<div data-menu style="position:fixed;z-index:2147483647;top:60px;left:120px"><div role="dialog" aria-label="Indicators" style="width:220px;background:#222;color:#fff;padding:8px"><p>On chart</p><p id="ma">Moving Average</p><p>EMA</p><p>Bollinger Bands</p><p>Volume</p><p>MACD</p></div></div>'); };
@@ -160,6 +162,20 @@ try {
     await sleep(900);
     const shut8 = await vis();
     check(eng, 'a modal open hides the page\'s pins and shows its own; closed, they come back', before >= 1 && open8 === 1 && shut8 === before, JSON.stringify({ before, open8, shut8 }));
+    // A modal that fades out (data-closed while it fades): its pins go and the page's come back as it starts to fade, not
+    // once it is gone (Leo, 28 Nov: "when modal disappears hiding pins are laggy", ~280 ms on Cooking).
+    await p.evaluate(() => document.getElementById('open').click());
+    await sleep(900);
+    await p.evaluate(() => { for (let i = 0; i < 20; i++) document.body.append(Object.assign(document.createElement('i'), { hidden: true })); }); // (a live page: changes just before)
+    const fade = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
+      const d = document.querySelector('[data-portal] [role=dialog]').getBoundingClientRect();
+      const shown = () => [...r.querySelectorAll('button.pin')].filter((b) => b.style.visibility !== 'hidden' && getComputedStyle(b).visibility !== 'hidden').map((b) => b.getBoundingClientRect());
+      const onDlg = (l) => l.filter((k) => k.left + k.width / 2 > d.left && k.left + k.width / 2 < d.right && k.top + k.height / 2 > d.top - 30 && k.top + k.height / 2 < d.bottom).length;
+      const was = onDlg(shown());
+      window.fadeShut();
+      return new Promise((res) => setTimeout(() => { const l = shown(); res({ was, onDlg: onDlg(l), all: l.length }); }, 80));`));
+    check(eng, 'a modal fading out: its pin goes and the page\'s come back within 80 ms, not once it is gone', fade.was === 1 && fade.onDlg === 0 && fade.all === before, JSON.stringify({ before, ...fade }));
+    await sleep(500);
     // 9-12. Leo, 28 Nov ("opens wrong place", "or pin not visible"): a pin made on a phone in the Indicators sheet, on its
     // title, seen on a computer where Indicators is a menu with no title, at the top z-index, put last in <body>.
     const mp = `${page}-menu`;

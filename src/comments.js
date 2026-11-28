@@ -359,7 +359,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
 <button class="secondary list-btn" type="button" hidden>list</button>\
 <button class="secondary boards-btn" type="button" hidden aria-expanded="false" aria-controls="lab-more" title="this page's boards"></button>\
 <button class="secondary done-btn" type="button" hidden title="show or hide done pins on the page"></button>\
-<button class="secondary moved-btn" type="button" hidden title="every pin of this page: on it, in a dialog, on another view, or lost"></button>\
+<button class="secondary moved-btn" type="button" hidden></button>\
 <span class="mode" hidden><button type="button" data-m="comment" data-t="comment, links and buttons too (⌥ click uses them)"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="body" d="M8 1.5a5 5 0 0 1 5 5c0 3.6-5 8-5 8s-5-4.4-5-8a5 5 0 0 1 5-5z"/><path class="plus" d="M8 4.5v4M6 6.5h4"/></svg></button><button type="button" data-m="use" data-t="use the page (⌥ click comments)"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="body" d="M4 2l8.5 7H8.3l2.4 4.6-1.6.8-2.4-4.6L4 12.6z"/></svg></button></span>\
 <button class="toggle" type="button"></button>\
 <button class="secondary more" type="button" hidden aria-label="more options" aria-expanded="false" aria-controls="lab-more">⋯</button>\
@@ -2359,7 +2359,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   let lostTimer = /** @type {any} */ (0);
   const lookAgain = () => {
     clearTimeout(lostTimer);
-    const wait = lostAt + 250 - Date.now();
+    // A modal opened or closed: the page's pins under it hide, or come back, at once (not up to 250 ms later: Leo, 28 Nov,
+    // "when modal disappears hiding pins are laggy").
+    const cover = S.openId ? coverWas : dlgKit().covering;
+    const wait = cover === coverWas && lostAt + 250 - Date.now();
     if (wait > 0) return void (lostTimer = setTimeout(lookAgain, wait));
     lostAt = Date.now();
     if (!S.on || S.draft || S.grabbing || isTrying()) return;
@@ -2369,8 +2372,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       const at = placeOf(c);
       return !at.moved && at.why !== 'hidden' && !at.under;
     });
-    // A modal opened or closed: the page's pins under it hide, or come back.
-    const cover = S.openId ? coverWas : dlgKit().covering;
     if (!back.length && cover === coverWas) return;
     coverWas = cover;
     render();
@@ -2388,7 +2389,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     }
     if (lostWatch) return;
     lostWatch = new MutationObserver((list) => list.some((m) => m.target !== host) && lookAgain());
-    lostWatch.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open'] });
+    lostWatch.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open', 'data-closed'] });
   };
   // Scrolling an inner box or the page growing only moves the pins: their places are read together, then written.
   // A full redraw happens only when something is open (a card or a composer follows its pin) or the pins changed.

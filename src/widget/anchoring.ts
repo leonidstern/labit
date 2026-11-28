@@ -630,7 +630,9 @@ function stateOf(el) {
 const DLG = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]';
 const dlgOf = (n: Element): Element | null => n.closest(DLG);
 // Read once per read of the page (it changes: read again), not once per pin: a live page redraws its pins often.
-const openDlgs = () => (read().dlgs ||= [...document.querySelectorAll(DLG)].filter((d) => !host.contains(d) && d.checkVisibility?.() !== false && d.getClientRects().length > 0));
+// One closing (Base UI's data-closed while it fades) is closed: its pins go as it starts to fade,
+// not after (Leo, 28 Nov: "when modal disappears hiding pins are laggy", ~280 ms on Cooking's Create alert).
+const openDlgs = () => (read().dlgs ||= [...document.querySelectorAll(DLG)].filter((d) => !host.contains(d) && !d.hasAttribute('data-closed') && d.checkVisibility?.() !== false && d.getClientRects().length > 0));
 const openers = new WeakMap<Element, Element>();
 const dlgName = (d: Element) => short(d.getAttribute('aria-label') || (d.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || '').join(' ') || d.querySelector('h1, h2, h3, h4, [class*="title" i]')?.textContent || firstWords(d), 60);
 const firstWords = (d: Element) => {
@@ -997,7 +999,7 @@ let seen: Read | null = null;
 let watch: MutationObserver | null = null;
 // What names an element that has no words (a field, an icon button, a picture: with its file's name).
 const NAMING = ['alt', 'aria-label', 'placeholder', 'name', 'title', 'for', 'href', 'type'];
-const WATCH: MutationObserverInit = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: NAMING };
+const WATCH: MutationObserverInit = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: [...NAMING, 'data-closed'] }; // (a dialog starting to close: its pins go at once)
 // The widget's own stylesheets in the page's head (data-lab-own: the held pins' rules, the page style, the pointer) say
 // nothing about the page's words: their changes keep what was read. The held pins' sheet is written as pins are drawn, and
 // each write threw the whole read away (every pin's words and proof read again: ~20 ms a drawing on a phone, 27 Nov).
