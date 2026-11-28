@@ -44,7 +44,7 @@ export function drawPins(w: unknown, places: Map<string, any>) {
     for (const c of all) {
       const pin = W.pinsById.get(c.id), node = pin && W.findTarget(c.anchor || {});
       if (!pin) continue;
-      pin.classList.toggle('inm', Boolean(node && top?.contains(node)));
+      pin.classList.toggle('inm', inm(node, top));
       if (node) pin.classList.toggle('shut', Boolean(node.closest(SHUT))), nodes.set(pin, node); // (one waiting keeps it: not drawn anyway)
     }
   });
@@ -161,20 +161,41 @@ export function reach(w: unknown, a, then: () => void): boolean {
     setTimeout(() => other.forEach((d: Element) => d.isConnected && d.checkVisibility() && (d.querySelector('[aria-label*="close" i], button[class*="close" i]') as HTMLElement | null)?.click()), 150);
   }
   if (!other.length && !W.position(a).wait) return false;
-  setTimeout(() => {
+  // A press as a person's: the pointer goes down and up, then a click, unless the pointer going down opened it (Radix's
+  // menus open then, and a click alone opens nothing; Leo, 28 Nov).
+  const press = (n: Element | null) => {
+    if (!n) return false;
+    const was = k.dlgsIn().length;
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) n.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, composed: true, button: 0, isPrimary: true, pointerType: 'mouse' }));
+    setTimeout(() => k.dlgsIn().length === was && (n as HTMLElement).click(), 50);
+    return true;
+  };
+  // Its button, shown. None shown with its very words: a popup button shown that starts with its first word (a phone's
+  // icon button says "Search" where the computer's said "Search /"); else the one not shown.
+  const first = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).find(Boolean);
+  const find = (opener: string, openerText = ''): Element | null => {
+    const op: Element | null = k.openerNow({ opener, openerText });
+    return op?.getClientRects().length ? op : [...document.querySelectorAll('[aria-haspopup]')].find((n) => n.getClientRects().length > 0 && !W.host.contains(n) && first(k.words(n)) === first(openerText)) || op;
+  };
+  // Step by step, each once, as what it waits for says: its view (?tab=, #/route), then the menu its button is in (More,
+  // then Rename), then its dialog's button (Leo, 28 Nov: a dialog on another tab, or opened from a menu's item, never
+  // opened: one step was taken, then the pin's thread opened beside nothing).
+  const did = new Set<string>();
+  const step = () => {
     const w = k.waitFor(a);
-    if (w?.view) {
+    let went = false;
+    if (w?.view && !did.has('v')) {
+      did.add('v');
       const u = new URL(w.view, location.href);
       if (u.pathname === location.pathname && u.search === location.search) location.hash = u.hash;
       else (history.pushState(null, '', u), dispatchEvent(new PopStateEvent('popstate')));
-    } else if (w?.dialog !== undefined && a.opener) {
-      // None shown with its very words: a popup button shown that starts with its first word (a phone's icon button says
-      // "Search" where the computer's said "Search /").
-      const first = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).find(Boolean);
-      let op: Element | null = k.openerNow(a);
-      if (!op?.getClientRects().length) op = [...document.querySelectorAll('[aria-haspopup]')].find((n) => n.getClientRects().length > 0 && !W.host.contains(n) && first(k.words(n)) === first(a.openerText || '')) || op;
-      (op as HTMLElement | null)?.click();
+      went = true;
+    } else if (w?.dialog !== undefined && a.opener && !did.has('o')) {
+      const op = find(a.opener, a.openerText);
+      if (!op?.getClientRects().length && a.via && !did.has('m')) went = (did.add('m'), press(find(a.via, a.viaText)));
+      else went = (did.add('o'), press(op));
     }
+    if (went) return void setTimeout(step, 300);
     // Its pin, once it is drawn: a dialog fills in a moment after it opens (a search's results), so it is looked for a
     // few times before its thread opens (iPhone: it opened at once, on a dialog not filled yet, and said "spot is gone").
     // On a phone the dialog's own field lets go of the cursor, so its keyboard does not come up under the thread.
@@ -186,7 +207,8 @@ export function reach(w: unknown, a, then: () => void): boolean {
       then();
     };
     setTimeout(ready, 150);
-  }, other.length ? 300 : 0);
+  };
+  setTimeout(step, other.length ? 300 : 0);
   return true;
 }
 
@@ -229,13 +251,15 @@ const all = (sel: string) => {
 // The top layer (a showModal <dialog>, a popover, full screen) in the order its elements opened: a later one is above.
 let order: Element[] = [];
 const tops = () => {
-  const now = all(':modal, :popover-open');
+  const now = all(':modal, :popover-open').filter((d) => !d.matches('video, iframe, img, canvas, embed, object')); // (nothing is drawn inside those)
   order = order.filter((d) => now.includes(d));
   for (const d of now) if (!order.includes(d)) order.push(d);
   return order;
 };
 // The modal on top: the last one opened in the top layer, else the last open one in the page (a confirm portalled after its modal).
 const topModal = () => tops().filter((d) => d.matches(MODAL)).at(-1) || all(MODAL).filter((d) => !d.matches('[data-closed], [data-state="closed"]') && d.getClientRects().length > 0).at(-1) || null;
+// On a modal (one closing too: hidden with the page's own, CSS below), and on the one on top while several are open.
+const inm = (n: Element | null | undefined, top: Element | null) => Boolean(n?.closest(MODAL) && (!top || top.contains(n)));
 export function start(w: unknown) {
   W = w;
   // A modal opening or closing hides the page's pins, or its own, all at once with one attribute on the widget's host,
@@ -258,12 +282,14 @@ export function start(w: unknown) {
     const k = W.dlgKit(), now: Element[] = k.dlgsIn();
     const moved = now.length !== was.length || now.some((d, i) => d !== was[i]);
     if (moved) (was = now), k.reread();
-    lift(l.some((m) => [...m.addedNodes].some((n) => n instanceof Element && (n.matches(DLG) || n.querySelector(DLG)))));
+    lift(l.some((m) => [...m.addedNodes].some((n) => el(n) && ((n as Element).matches(DLG) || (n as Element).querySelector(DLG)))));
     const top = topModal();
     host.toggleAttribute('data-modal', Boolean(top));
-    if (top !== topWas) for (const [pin, n] of nodes) pin.classList.toggle('inm', Boolean(top?.contains(n)));
+    if (top !== topWas) for (const [pin, n] of nodes) pin.classList.toggle('inm', inm(n, top));
     topWas = top;
-    if (moved || [...nodes.values()].some((n) => !n.isConnected)) W.reflow();
+    let out = false;
+    for (const [pin, n] of nodes) if (!n.isConnected) (out = true), nodes.delete(pin);
+    if (moved || out) W.reflow();
   };
   // The widget sits in the top layer's last element, shown as a popover over it, while one is open: outside it a modal
   // <dialog> makes the widget inert (no pin could be written on it) and the top layer covers its pins (Leo, 28 Nov: a pin
@@ -307,7 +333,16 @@ export function start(w: unknown) {
     // In its own open dialog, by its words alone: the phone's VWAP row is a <button role=menuitemcheckbox>, the computer's
     // a <div> (Leo, 28 Nov: "is it right spot?", pin #9 sat on the menu's edge). The innermost one that says them, if one.
     const m = [...d.querySelectorAll('*')].filter((n) => k.words(n).slice(0, 80) === t && n.getClientRects().length > 0);
-    const inner = m.filter((n) => !m.some((o) => o !== n && n.contains(o)));
+    let inner = m.filter((n) => !m.some((o) => o !== n && n.contains(o)));
+    // A live number (+7.50% then, +6.13% now): one of its shape after the same words as before it ("$0.05", the row's
+    // price), as the page's own pins follow theirs (Leo, 28 Nov: pin #5 in the search's Trending list).
+    const shape = (x: string) => x.replace(/\d/g, '9').replace(/9+/g, '9');
+    const before = String(a.fp?.b || '').split('\u0001')[0];
+    if (!inner.length && /\d/.test(t) && before) {
+      const all = [...d.querySelectorAll('*')].filter((n) => !n.children.length && shape(k.words(n)) === shape(t) && n.getClientRects().length > 0);
+      inner = all.filter((n) => { const w = k.words(n.parentElement || n); const i = w.lastIndexOf(k.words(n)); return i > 0 && w.slice(0, i).trim().endsWith(before); });
+      if (inner.length !== 1) inner = all.filter((n) => { const p = n.previousElementSibling || n.parentElement?.previousElementSibling; return Boolean(p) && k.words(p).trim().endsWith(before); });
+    }
     return inner.length === 1 ? inner[0] : d;
   });
 }

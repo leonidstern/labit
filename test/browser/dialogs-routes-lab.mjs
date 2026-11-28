@@ -38,7 +38,7 @@ document.getElementById('fee').onclick = () => {
 window.fadeShut = () => { const d = document.querySelector('[data-portal] [role=dialog]'); d.setAttribute('data-closed', ''); d.style.transition = 'opacity .3s'; d.style.opacity = '0'; setTimeout(() => document.querySelector('[data-portal]')?.remove(), 300); };
 // A menu as Cooking's computer layout has it: put last in <body>, at the top z-index, with no title (the phone shows it as
 // a sheet titled "Indicators").
-document.getElementById('ind').onclick = () => { window.indN = (window.indN || 0) + 1; const m = document.querySelector('[data-menu]'); if (m) return m.remove(); document.body.insertAdjacentHTML('beforeend', '<div data-menu style="position:fixed;z-index:2147483647;top:60px;left:120px"><div role="dialog" aria-label="Indicators" style="width:220px;background:#222;color:#fff;padding:8px"><p>On chart</p><p id="ma">Moving Average</p><p id="ema">EMA</p><p>Bollinger Bands</p><p>Volume</p><p id=\"macd\">MACD</p></div></div>'); };
+document.getElementById('ind').onclick = () => { window.indN = (window.indN || 0) + 1; const m = document.querySelector('[data-menu]'); if (m) return m.remove(); document.body.insertAdjacentHTML('beforeend', '<div data-menu style="position:fixed;z-index:2147483647;top:60px;left:120px"><div role="dialog" aria-label="Indicators" style="width:220px;background:#222;color:#fff;padding:8px"><p>On chart</p><p id="ma">Moving Average</p><p id="ema">EMA</p><p>Bollinger Bands</p><p>Volume</p><p id=\"macd\">MACD</p><div><span>$2.84</span> <span>+2.84%</span></div><div><span>$0.05</span> <span id=\"pct\">+6.13%</span></div></div></div>'); };
 draw();
 </script>`;
 const app = http.createServer((req, res) => (req.url === '/favicon.ico' ? res.writeHead(404).end() : (res.writeHead(200, { 'content-type': 'text/html' }), res.end(APP))));
@@ -205,6 +205,17 @@ try {
       const k = [...r.querySelectorAll('button.pin')].map((b) => b.getBoundingClientRect()).find((k) => Math.abs(k.bottom - (e.top + e.height / 2)) < 30 && k.left > e.left - 30 && k.left < e.right);
       return { on: Boolean(k), e: [e.left, e.top], pins: [...r.querySelectorAll('button.pin')].map((b) => { const q = b.getBoundingClientRect(); return [Math.round(q.left), Math.round(q.bottom)]; }) };`));
     check(eng, 'a phone pin on a menu row that is another element on a computer lands on that row, by its words', row.on, JSON.stringify(row));
+    // A phone pin on a live number in a list (+7.50% then, +6.13% now): the one of its shape after the same price.
+    await post({ page: mp, name: 'leo', text: `${eng} phone number pin`, anchor: { kind: 'element', selector: '#nope3', x: 0.5, y: 0.5, width: 393, height: 852, element: '<span class="pct">', text: '+7.50%', fp: { h: 'a1', t: '+7.50%', u: 1, k: 0, x: 'b2', l: 1, o: [0, 1], b: '$0.05\u0001' }, dialog: 'Indicators', dlgText: 'On chart Moving Average EMA Bollinger Bands Volume MACD', opener: '#base-ui-_r_81_', openerText: 'Indicators', state: 'inside open dialog "Indicators"' } });
+    await p.reload();
+    await ready();
+    await p.evaluate(() => document.getElementById('ind').click());
+    await sleep(1200);
+    const num = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
+      const e = document.getElementById('pct').getBoundingClientRect();
+      const k = [...r.querySelectorAll('button.pin')].map((b) => b.getBoundingClientRect()).find((k) => Math.abs(k.bottom - (e.top + e.height / 2)) < 20 && k.left > e.left - 30 && k.left < e.right);
+      return { on: Boolean(k), e: [e.left, e.top] };`));
+    check(eng, 'a phone pin on a live number in a dialog\'s list lands on that row\'s number, now another value', num.on, JSON.stringify(num));
     const TOP = `const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot, host = r.host;
       const m = document.querySelector('[data-menu] [role=dialog]')?.getBoundingClientRect();
       const at = (who) => { const b = [...r.querySelectorAll('button.pin')].find((x) => x.getAttribute('aria-label')?.includes(who)); if (!b || getComputedStyle(b).visibility === 'hidden') return { shown: false }; const k = b.getBoundingClientRect(), x = k.left + k.width / 2, y = k.top + k.height / 2; return { shown: true, top: document.elementFromPoint(x, y) === host, inMenu: Boolean(m) && x >= m.left - 20 && x <= m.right + 20 && y >= m.top - 20 && y <= m.bottom + 20, x, y }; };`;

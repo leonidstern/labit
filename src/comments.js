@@ -1194,10 +1194,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   let pinsPart = null;
   let pinsAsked = null;
   // The pins panel, the tab on the window's edge and the ⋯ entry are drawn by its own file (pins.ts), loaded as soon as
-  // the page has pins, as the chat's is with its button.
+  // comments show, with no pins yet too.
   const loadPins = () => (pinsAsked ??= part('pins').then((m) => ((pinsPart = m), m.start(W), render())).catch(() => (pinsAsked = null)));
   function drawPins(places) {
-    if (S.on && threads().some((c) => !isPage(c))) void loadPins();
+    if (S.on) void loadPins(); // (also with none yet: it lifts the widget over a modal <dialog>, which makes the rest inert)
     pinsEl.hidden = !(S.on && S.pinsOpen && pinsPart);
     pinsPart?.drawPins(W, places);
   }

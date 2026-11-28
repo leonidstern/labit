@@ -140,11 +140,10 @@ export function bindAnchoring(deps: Deps) {
     const t = (e.target as Element | null)?.closest?.('button, a, summary, [role="button"], [role="menuitem"], [aria-haspopup]');
     if (!t || host.contains(t)) return;
     const was = new Set(dlgsIn()), m = dlgOf(t), o: Op = { n: t, opener: selectorFor(t), openerText: openerWords(t) };
-    setTimeout(() => {
-      const v = m && openerOf(m);
-      if (v) Object.assign(o, { via: v.opener, viaText: v.openerText });
-      dlgsIn().forEach((d) => was.has(d) || openers.set(d, o));
-    }, 600);
+    const v = m && (openerOf(m) || last); // (pressed before it is known: the last press outside a popup)
+    if (v) Object.assign(o, { via: v.opener, viaText: v.openerText });
+    if (!m) last = o;
+    setTimeout(() => dlgsIn().forEach((d) => was.has(d) || openers.set(d, o)), 600);
   }, true);
   // Astro's dev toolbar takes data-astro-source-file and -loc off every element once the page is up: what they said is kept
   // here, from each removal as it happens (the old value comes with it). Until then (or with the toolbar off) they are read live.
@@ -648,6 +647,7 @@ const dlgsIn = () => [...document.querySelectorAll(DLG)].filter((d) => !host.con
 const openDlgs = () => (read().dlgs ||= dlgsIn());
 type Op = { n: Element; opener: string; openerText: string; via?: string; viaText?: string };
 const openers = new WeakMap<Element, Op>();
+let last: Op | undefined;
 const dlgName = (d: Element) => short(d.getAttribute('aria-label') || (d.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || '').join(' ') || d.querySelector('h1, h2, h3, h4, [class*="title" i]')?.textContent || firstWords(d), 60);
 const firstWords = (d: Element) => {
   const w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
@@ -734,8 +734,8 @@ let across: ((a) => Element | null) | null = null;
 export const useAcross = (f: (a) => Element | null) => void (across = f);
 function waitFor(a): Wait | null {
   const name = dialogOf(a);
-  const away = viewApart(a.view || route(location.pathname), true);
-  if (away) return { label: `on ${away}`, view: a.view };
+  const view = a.view || route(location.pathname), away = viewApart(view, true);
+  if (away) return { label: `on ${away}`, view };
   // Lost only when its own dialog is open without it: the same name (or no name, an old pin), and half its other words.
   // A look-alike open, or its button not on the page (a phone layout hides it, the app is in another state): it waits.
   // Made on the other layout and not found there: it waits under that (never lost: that layout may simply not show it).
