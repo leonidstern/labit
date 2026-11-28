@@ -22,6 +22,7 @@ import {
   nameLine,
   pageEnd,
   position,
+  openWait,
   readable,
   selectorFor,
   winW,
@@ -111,6 +112,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     get sayMode() { return sayMode; },
     get doneBtn() { return doneBtn; },
     get movedBtn() { return movedBtn; },
+    get setMenu() { return setMenu; },
+    openWait,
     get boardsBtn() { return boardsBtn; },
     drawList,
     get el() { return el; },
@@ -481,11 +484,14 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       if (quick === true && !bare) continue;
       const edit = store.get(`lab-edit:${c.id}`) || undefined;
       if ((c.resolved && !bare) || looked.has(c.id + c.anchor?.selector + c.resolved) || !(S.isAdmin || edit) || !c.anchor?.selector || c.anchor.gone || c.anchor.kind === 'board') continue; // (a board pin's element is in its frame's page, not this one)
+      if (position(c.anchor).wait) continue; // in a closed dialog or on another view: not gone, looked at once it shows (lookAgain)
       looked.add(c.id + c.anchor.selector + c.resolved); // a pin moved to a new selector (pin move) or reopened is looked at again
       const anchor = !c.resolved && foundAt(c.anchor);
       // Its words or element were changed or taken away (the agent's edit): the lab says so on the pin's next wait.
       const changed = !c.resolved && spotChanged(c.anchor);
-      if (anchor || changed) send({ action: 'move', id: c.id, found: true, ...(anchor ? { anchor } : {}), ...(changed ? { changed } : {}), edit }).then(({ comment }) => Object.assign(c, comment), () => {});
+      // Told gone before and on the page again (its dialog open): no longer gone.
+      const back = !changed && c.spotChange?.gone && findTarget(c.anchor);
+      if (anchor || changed || back) send({ action: 'move', id: c.id, found: true, ...(anchor ? { anchor } : {}), ...(changed ? { changed } : {}), ...(back ? { back: true } : {}), edit }).then(({ comment }) => Object.assign(c, comment, back ? { spotChange: comment.spotChange } : {}), () => {});
       // A bare pin learns what a person's pin carries, once, so it survives edits (done ones too: a placed pin went to
       // the next card when one before it was deleted, Leo 27 Nov); an agent's open one whose selector finds nothing says
       // so (the agent is told), and fills in when it is found later.
@@ -974,7 +980,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   function placeBar() {
     if (S.penTool && !boardShown()) S.penTool = S.dKey = false;
     drawBtn.textContent = S.penTool ? 'stop drawing' : 'draw';
-    const inMenu = !S.on ? [] : S.menuBoards ? (S.menuRows ??= boardRows()) : [...(labHead ? [labHead, labsBtn] : []), ...(boardShown() ? [drawBtn] : []), doneBtn, movedBtn, ...(!globalThis.__LAB_CO__ && !S.board && self === top ? [newBoardBtn] : []), ...(globalThis.__LAB_CO__ ? [] : [copyBtn]), ...(coarse && mo ? [motionBtn] : []), toggleBtn, ...(expBox ? [expBox] : []), ...(coarse ? [] : [pageHeld]), ...(versionLine ? [versionLine] : [])];
+    const inMenu = !S.on ? [] : S.menuBoards ? (S.menuRows ??= boardRows()) : [...(labHead ? [labHead, labsBtn] : []), ...(boardShown() ? [drawBtn] : []), doneBtn, movedBtn, ...(S.waitRows || []), ...(!globalThis.__LAB_CO__ && !S.board && self === top ? [newBoardBtn] : []), ...(globalThis.__LAB_CO__ ? [] : [copyBtn]), ...(coarse && mo ? [motionBtn] : []), toggleBtn, ...(expBox ? [expBox] : []), ...(coarse ? [] : [pageHeld]), ...(versionLine ? [versionLine] : [])];
     // In this order every time: a part that came back (hide comments, after showing them again) went to the end, below
     // the version line.
     if (S.on && (inMenu.some((b, i) => moreMenu.children[i] !== b) || moreMenu.children.length !== inMenu.length)) moreMenu.replaceChildren(...inMenu);
@@ -2325,12 +2331,14 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     if (wait > 0) return void (lostTimer = setTimeout(lookAgain, wait));
     lostAt = Date.now();
     if (!S.on || S.openId || S.draft || S.grabbing || isTrying()) return;
-    const back = threads().some((c) => {
+    const back = threads().filter((c) => {
       if (!lostIds.has(c.id)) return false;
       const at = placeOf(c);
       return !at.moved && at.why !== 'hidden';
     });
-    if (back) render();
+    if (!back.length) return;
+    render();
+    if (back.some((c) => c.spotChange || c.anchor?.dialog !== undefined || c.anchor?.view)) relook(); // a dialog opened: its pins say where they are now
   };
   const watchLost = (ids) => {
     lostIds = ids;

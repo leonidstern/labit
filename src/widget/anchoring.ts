@@ -53,6 +53,14 @@ type Anchor = {
   box?: string;
   chosen?: string;
   state?: string;
+  /** In an open dialog, sheet, popover or menu (Leo, 28 Nov: pins on modals got lost): its name, its words, and the button
+   *  that opened it (its path and words). While it is closed the pin waits; only an open one without it makes it lost. */
+  dialog?: string;
+  dlgText?: string;
+  opener?: string;
+  openerText?: string;
+  /** The address it was made on, beyond the page's name: ?tab=, #/route, a path the page pushed itself. */
+  view?: string;
   cssText?: string;
   quote?: Quote;
   /** What proves its element is the one pinned (see fingerprint). */
@@ -108,7 +116,9 @@ type Anchor = {
 type Box = { left: number; top: number; width: number; height: number };
 
 /** Where a pin shows: its point, the area it marks (if any), and whether its spot changed. */
-type Spot = { left: number; top: number; zone: Box | null; moved?: boolean; clipped?: boolean; hidden?: boolean; guess?: boolean };
+/** Where a pin that is not shown now waits to be shown: in its dialog (closed now), or on another view of the address. */
+export type Wait = { label: string; dialog?: string; view?: string };
+type Spot = { left: number; top: number; zone: Box | null; moved?: boolean; clipped?: boolean; hidden?: boolean; guess?: boolean; wait?: Wait };
 
 type Deps = {
   host: HTMLElement;
@@ -120,6 +130,13 @@ type Deps = {
 let host: Deps['host'], layer: Deps['layer'], el: Deps['el'];
 export function bindAnchoring(deps: Deps) {
   ({ host, layer, el } = deps);
+  // The button that opened a dialog, for a pin made in it later: what was clicked outside any dialog just before it showed.
+  document.addEventListener('click', (e) => {
+    const t = (e.target as Element | null)?.closest?.('button, a, summary, [role="button"], [aria-haspopup]');
+    if (!t || host.contains(t) || dlgOf(t)) return;
+    const was = new Set(openDlgs());
+    setTimeout(() => openDlgs().forEach((d) => was.has(d) || openers.has(d) || openers.set(d, t)), 600);
+  }, true);
   // Astro's dev toolbar takes data-astro-source-file and -loc off every element once the page is up: what they said is kept
   // here, from each removal as it happens (the old value comes with it). Until then (or with the toolbar off) they are read live.
   new MutationObserver((list) => {
@@ -608,6 +625,83 @@ function stateOf(el) {
   return short(out.join('; '), 200);
 }
 
+// Dialogs, sheets, popovers and menus: a pin in one waits while it is closed (portal dialogs leave the page when they
+// close, and a closed one read as deleted: the agent was told to re-pin, Leo 28 Nov), and is looked for only in its own.
+const DLG = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]';
+const dlgOf = (n: Element): Element | null => n.closest(DLG);
+const openDlgs = () => [...document.querySelectorAll(DLG)].filter((d) => !host.contains(d) && d.checkVisibility?.() !== false && d.getClientRects().length > 0);
+const openers = new WeakMap<Element, Element>();
+const dlgName = (d: Element) => short(d.getAttribute('aria-label') || (d.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || '').join(' ') || d.querySelector('h1, h2, h3, h4, [class*="title" i]')?.textContent || '', 60);
+// The button that opened it: the one that says it controls it, else the one clicked just before it showed, else an
+// expanded popup button. Never one inside a dialog (it goes when that one closes) or no longer on the page.
+const openerOf = (d: Element) => [d.id && document.querySelector(`[aria-controls~="${CSS.escape(d.id)}"]`), openers.get(d), document.querySelector('[aria-haspopup][aria-expanded="true"]')].find((o): o is Element => Boolean(o && o.isConnected && !dlgOf(o) && !host.contains(o))) || null;
+// The dialog a pin was made in (a pin from before 28 Nov says it in its state): its name, '' for one without; undefined: none.
+const dialogOf = (a): string | undefined => a.dialog ?? /inside open dialog "([^"]*)"/.exec(a.state || '')?.[1]?.replace(/…$/, '');
+// Is this the pin's dialog? Its name, or opened by its button, or half its other words still in it (its title reworded).
+const mineDlg = (a, d: Element) => {
+  const name = dialogOf(a)!;
+  if (name ? dlgName(d) === name : !a.dlgText) return true;
+  const op = a.opener && openerNow(a);
+  if (op && (op === openers.get(d) || (d.id && (op.getAttribute('aria-controls') || '').split(/\s+/).includes(d.id)))) return true;
+  const want = tokensOf(a.dlgText);
+  const have = new Set(tokensOf(spaced(d)));
+  return want.length > 0 && want.filter((t) => have.has(t)).length * 2 >= want.length;
+};
+// A box's words with a space between each piece (textContent runs "Rename" and "Duplicate" together), but those in `but`.
+const spaced = (d: Element, but?: Element) => {
+  const out: string[] = [];
+  const w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
+  for (let t = w.nextNode(); t && out.length < 400; t = w.nextNode()) if (!but?.contains(t)) out.push((t as Text).data);
+  return short(out.join(' '), 1000);
+};
+/** Where an element is beyond its page: the dialog it is in (its name, its other words, the button that opened it), and
+ *  the view of the address (?tab=, #/route). */
+function placeIn(n: Element): Partial<Anchor> {
+  const out: Partial<Anchor> = {};
+  const d = n !== document.body && dlgOf(n);
+  if (d) {
+    out.dialog = dlgName(d);
+    out.dlgText = short(spaced(d, n), 300); // without its own words: it may go
+    const op = openerOf(d);
+    if (op) Object.assign(out, { opener: selectorFor(op), openerText: openerWords(op) });
+  }
+  const view = viewNow();
+  if (view !== route(location.pathname)) out.view = view;
+  return out;
+}
+// The address as a pin keeps it: the path, ?query and a #route (not a #heading the page has, which only scrolls).
+const viewNow = () => {
+  const h = location.hash.length > 1 && !document.getElementById(decodeURIComponent(location.hash.slice(1))) ? location.hash : '';
+  return route(location.pathname) + location.search + h;
+};
+const openerWords = (n: Element) => short(words(n), 60); // (anchorAt's own `words` is a flag)
+const openerNow = (a) => {
+  let at: Element | null = null;
+  try {
+    at = query(a.opener);
+  } catch {}
+  const says = (n: Element | null) => n && !host.contains(n) && openerWords(n) === (a.openerText || '');
+  return says(at) ? at : [...document.querySelectorAll('button, a, summary, [role="button"], [aria-haspopup]')].find(says) || null;
+};
+/** Where a pin not on the page now waits: its dialog is closed (and the button that opens it is still there), or it was
+ *  made on another view. Null: it is not waiting, so it is lost (its dialog is open without it: deleted, Leo's rule). */
+export function waitFor(a): Wait | null {
+  const name = dialogOf(a);
+  const here = !a.view || a.view === viewNow();
+  if (!here) return { label: `on ${a.view.replace(/^[^?#]*(?=[?#])/, '')}`, view: a.view };
+  if (name === undefined || openDlgs().some((d) => mineDlg(a, d)) || (a.opener && !openerNow(a))) return null;
+  return { label: `in ${name || a.openerText || 'a dialog'}`, dialog: name };
+}
+/** Shows a waiting pin's place: opens its dialog (clicks the button that opened it) or goes to its view. */
+export function openWait(a) {
+  const w = waitFor(a);
+  if (w?.view) {
+    const u = new URL(w.view, location.href);
+    if (u.pathname === location.pathname && u.search === location.search) location.hash = u.hash;
+    else (history.pushState(null, '', u), dispatchEvent(new PopStateEvent('popstate')));
+  } else if (w?.dialog !== undefined && a.opener) (openerNow(a) as HTMLElement | null)?.click();
+}
+
 export function openingTag(node) {
   const attrs = [...node.attributes]
     .filter((a) => /^(id|class|alt|role|aria-label|href|data-(?!lab-(?!action))[\w-]+)$/.test(a.name))
@@ -693,6 +787,7 @@ export function anchorAt(clickX, clickY, words = false, onto = null, later = fal
   }
   const state = stateOf(target);
   if (state) anchor.state = state;
+  Object.assign(anchor, placeIn(target));
   // Text that CSS adds with ::before / ::after content (a badge, a label): it isn't in the HTML.
   for (const el of [target, target.parentElement]) {
     if (!el || el === document.body) continue;
@@ -834,7 +929,7 @@ function around(target: Element): Pick<Anchor, 'inside' | 'section' | 'block'> {
 export function fillAt(anchor) {
   const node = findTarget(anchor);
   if (!node) return null;
-  const out: Partial<Anchor> = { ...placeOf(node, anchor), element: openingTag(node), ...around(node), fp: fingerprint(node) };
+  const out: Partial<Anchor> = { ...placeOf(node, anchor), element: openingTag(node), ...around(node), fp: fingerprint(node), ...placeIn(node) };
   if (node !== document.body && (node.textContent || '').length < 400 && !anchor.quote) out.text = short(node.textContent, 80);
   return out;
 }
@@ -1138,7 +1233,12 @@ function prove(a): Proof {
 }
 const proof = (a): Proof => {
   const got = read().got;
-  if (!got.has(a)) got.set(a, prove(a));
+  if (!got.has(a)) {
+    const p = prove(a);
+    // In a dialog that is not its own (another one is open: they share Cancel, Save and ×): not it, it waits for its own.
+    const d = p.node && dialogOf(a) !== undefined && dlgOf(p.node);
+    got.set(a, d && !mineDlg(a, d) ? { node: null } : p);
+  }
   return got.get(a)!;
 };
 
@@ -1269,7 +1369,10 @@ function spotOf(anchor): Spot {
   if (anchor.gone) return { left: anchor.docX * docWidth(), top: inPage(anchor.docY, anchor.docH || 0), zone: null, moved: true }; // the agent said its spot was removed (labit pin gone)
   const node = findTarget(anchor);
   // On the page but not shown (a closed details or tab, display:none): hidden, not lost. It comes back with its element.
-  if (node && node.checkVisibility?.() === false) return { left: anchor.docX * docWidth(), top: inPage(anchor.docY, anchor.docH || 0), zone: null, hidden: true };
+  if (node && node.checkVisibility?.() === false) return { left: anchor.docX * docWidth(), top: inPage(anchor.docY, anchor.docH || 0), zone: null, hidden: true, wait: (dialogOf(anchor) !== undefined && waitFor(anchor)) || undefined };
+  // Not on the page because its dialog is closed, or it is on another view: it waits there (not lost, the agent is not told).
+  const wait = !node && anchor.kind !== 'page' && waitFor(anchor);
+  if (wait) return { left: anchor.docX * docWidth(), top: inPage(anchor.docY, anchor.docH || 0), zone: null, hidden: true, wait };
   const hasWords = anchor.quote?.exact;
   // Words straight in the page (findTarget never returns the page itself): looked for in the whole page.
   const box = node || (hasWords && /^<(body|html)[\s>]/.test(anchor.element || '') ? document.body : null);

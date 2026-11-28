@@ -1,0 +1,129 @@
+// Pins on a dialog and on another view, in a real lab (Leo, 28 Nov: "if user comments on modals or different pages pins get
+// lost"): the page loaded with the dialog closed, or on another tab of the same address (?tab=, #/route), tells the agent
+// nothing is gone, lists no pin as moved, and the ⋯ menu has a row for each place that opens it and its pin.
+// Run: NODE_PATH=<node_modules with playwright> node test/browser/dialogs-routes-lab.mjs
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { claimPort } from './port.mjs';
+import { playwright, engines, tmp, labEnv, startLab, stopLab, labUp, sleep, check, finish } from './harness.mjs';
+
+const pw = playwright({ ciFails: true });
+const DIR = fs.realpathSync(tmp('labit-dlgroutes-'));
+const PORT = claimPort(11400, 40);
+const APP_PORT = PORT + 40;
+const B = `http://localhost:${PORT}`;
+fs.writeFileSync(`${DIR}/labit.json`, JSON.stringify({ port: PORT }));
+// An app with a client-side router: tabs by ?tab=, routes by #/, and a dialog that is put in <body> when opened and taken
+// out when closed (as Radix and Headless UI do).
+const APP = `<!doctype html><meta charset="utf-8"><title>app</title><style>body{margin:20px;font:16px/1.4 sans-serif}.dlg{position:fixed;top:100px;left:200px;width:380px;background:#fff;border:1px solid #999;padding:16px}</style>
+<body><nav><a href="?tab=team" id="t-team">Team</a> <a href="?tab=billing" id="t-billing">Billing</a> <a href="#/a" id="h-a">A</a> <a href="#/b" id="h-b">B</a> <button id="open">Invite member</button></nav><main id="view"></main>
+<script>
+const views = { team: '<h1>Team</h1><p id="ada">Ada Byron owns this workspace and pays for it.</p>', billing: '<h1>Billing</h1><p id="card">Card ending 4242 is charged on the first of every month.</p>', a: '<h2>Route A</h2><p id="ra">Words that only route A shows on its page.</p>', b: '<h2>Route B</h2><p id="rb">Words that only route B shows on its page.</p>' };
+const draw = () => { const h = location.hash.slice(2), t = new URLSearchParams(location.search).get('tab') || 'team'; document.getElementById('view').innerHTML = views[h] || views[t]; };
+document.addEventListener('click', (e) => { const a = e.target.closest('nav a'); if (!a) return; e.preventDefault(); history.pushState({}, '', a.getAttribute('href')); draw(); });
+addEventListener('popstate', draw); addEventListener('hashchange', draw);
+document.getElementById('open').onclick = () => document.body.insertAdjacentHTML('beforeend', '<div data-portal><div role="dialog" aria-modal="true" id="radix-:r' + Math.random().toString(36).slice(2, 5) + ':" class="dlg"><h2>Invite member</h2><p id="dp">They get an email with a link to join this team.</p><button id="close">Cancel</button></div></div>');
+document.addEventListener('click', (e) => e.target.id === 'close' && document.querySelector('[data-portal]').remove());
+draw();
+</script>`;
+const app = http.createServer((req, res) => (req.url === '/favicon.ico' ? res.writeHead(404).end() : (res.writeHead(200, { 'content-type': 'text/html' }), res.end(APP))));
+await new Promise((r) => app.listen(APP_PORT, r));
+const server = startLab(DIR, labEnv(), { args: ['--proxy', String(APP_PORT)] });
+await labUp(B);
+const list = async (page) => (await (await fetch(`${B}/_lab/api/comments?page=${encodeURIComponent(page)}`)).json()).comments || [];
+
+try {
+  for (const eng of engines('chromium,webkit')) {
+    const browser = await pw[eng].launch();
+    const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+    await ctx.addInitScript(() => { localStorage.setItem('lab-name', 'leo'); localStorage.setItem('lab-on', '1'); });
+    const p = await ctx.newPage();
+    const ready = () => p.waitForFunction(() => [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.scrim')) && document.readyState === 'complete', null, { timeout: 8000 }).then(() => sleep(500));
+    const pin = async (sel, text) => {
+      await p.keyboard.press('Escape');
+      await sleep(300);
+      const b = await p.locator(sel).boundingBox();
+      await p.mouse.click(b.x + 20, b.y + b.height / 2);
+      await p.waitForFunction(() => [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot.querySelector('.float textarea'), null, { timeout: 5000 }).catch(() => {});
+      await p.keyboard.insertText(text);
+      await p.keyboard.press('Enter');
+      await sleep(800);
+      await p.keyboard.press('Escape');
+    };
+    const page = `/${eng}`;
+    // 1. A pin on the open dialog, then the page loaded again with it closed.
+    await p.goto(`${B}${page}?tab=team`);
+    await ready();
+    await p.evaluate(() => document.getElementById('open').click());
+    await sleep(800); // (the button that opened it is known 600 ms after the click)
+    await pin('#dp', `${eng} dialog pin`);
+    const dc = (await list(page)).find((c) => c.text === `${eng} dialog pin`);
+    const onDlg = await p.evaluate(() => {
+      const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
+      const b = r.querySelector('.pin')?.getBoundingClientRect(), d = document.getElementById('dp').getBoundingClientRect();
+      return Boolean(b && Math.abs(b.bottom - d.top) < 60 && b.left >= d.left - 30 && b.left <= d.right) || JSON.stringify([b && [b.left, b.bottom], [d.left, d.top]]);
+    });
+    check(eng, 'the new pin shows on the open dialog', onDlg === true, String(onDlg));
+    check(eng, 'a pin on the open dialog keeps its dialog and the button that opened it', dc?.anchor.dialog === 'Invite member' && dc.anchor.openerText === 'Invite member', JSON.stringify(dc?.anchor && [dc.anchor.dialog, dc.anchor.openerText, dc.anchor.view]));
+    await p.reload();
+    await ready();
+    await sleep(3600); // found() runs 3 s after the list loads
+    const dc2 = (await list(page)).find((c) => c.text === `${eng} dialog pin`);
+    check(eng, 'dialog closed on load: the agent is NOT told its spot is gone', !dc2?.spotChange?.gone, JSON.stringify(dc2?.spotChange || {}));
+    // 2. A pin on the Billing tab (?tab=billing), then the page loaded on the Team tab.
+    await p.evaluate(() => document.getElementById('t-billing').click());
+    await sleep(500);
+    await pin('#card', `${eng} billing pin`);
+    const bc = (await list(page)).find((c) => c.text === `${eng} billing pin`);
+    check(eng, 'a pin on ?tab=billing keeps its view', bc?.anchor.view === `${page}?tab=billing`, String(bc?.anchor.view));
+    await p.goto(`${B}${page}?tab=team`);
+    await ready();
+    await sleep(3600);
+    const bc2 = (await list(page)).find((c) => c.text === `${eng} billing pin`);
+    check(eng, 'other tab on load: the agent is NOT told its spot is gone', !bc2?.spotChange?.gone, JSON.stringify(bc2?.spotChange || {}));
+    // 3. A hash route.
+    await p.evaluate(() => document.getElementById('h-b').click());
+    await sleep(500);
+    await pin('#rb', `${eng} route b pin`);
+    await p.goto(`${B}${page}#/a`);
+    await ready();
+    await sleep(3600);
+    const hc = (await list(page)).find((c) => c.text === `${eng} route b pin`);
+    check(eng, 'hash route B pin, page loaded on #/a: the agent is NOT told its spot is gone', hc && !hc.spotChange?.gone, JSON.stringify(hc?.spotChange || {}));
+    const menu = () => p.evaluate(() => {
+      const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot;
+      const moved = r.querySelector('.moved-btn');
+      return { moved: moved.hidden ? '' : moved.textContent, rows: [...r.querySelectorAll('.more-menu button')].map((b) => b.textContent).filter((t) => / · \d+$/.test(t) && /^(in|on) /.test(t)) };
+    });
+    const m = await menu();
+    check(eng, 'on #/a no pin from another place is listed as moved', !m.moved, m.moved);
+    // (The dialog was opened on ?tab=team, the route pin made there too: their view comes first.)
+    check(eng, 'the ⋯ menu has a row for each place it was made on', ['on ?tab=team · 1', 'on ?tab=billing · 1', 'on ?tab=team#/b · 1'].every((t) => m.rows.includes(t)), JSON.stringify(m.rows));
+    const text = await (await fetch(`${B}/_lab/agent${page}`)).text();
+    check(eng, 'the agent is told the dialog and the view, not that they are gone', /in dialog: "Invite member", opened by "Invite member"/.test(text) && /view: .*\?tab=billing/.test(text) && !/are gone from the page/.test(text), (text.match(/(in dialog|view|spot changed).*$/gm) || []).join(' | '));
+    // 4. Its row opens the dialog, and the pin is on it.
+    await p.goto(`${B}${page}?tab=team`);
+    await ready();
+    await p.evaluate(() => {
+      const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
+      [...r.querySelectorAll('.more-menu button')].find((b) => b.textContent.startsWith('in Invite member')).click();
+    });
+    await sleep(1200);
+    const open = await p.evaluate(() => {
+      const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
+      const pin = r.querySelector('.pin.open');
+      const d = document.getElementById('dp')?.getBoundingClientRect();
+      const b = pin?.getBoundingClientRect();
+      return { dialog: Boolean(d), near: Boolean(d && b && Math.abs(b.bottom - d.top) < 60 && b.left >= d.left - 30 && b.left <= d.right), d: d && [d.left, d.top, d.right], b: b && [b.left, b.bottom], pins: [...r.querySelectorAll('.pin')].map((p) => p.className) };
+    });
+    check(eng, 'its row opens the dialog and the pin opens on it', open.dialog && open.near, JSON.stringify(open));
+    await ctx.close();
+    await browser.close();
+  }
+} finally {
+  await stopLab(server);
+  app.close();
+  app.closeAllConnections();
+}
+finish();

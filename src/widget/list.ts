@@ -10,10 +10,12 @@ export function bindList(w: unknown) {
 }
 
 let going = 0; // the latest goTo: a board that opens late opens its pin only if nothing else was picked meanwhile
-export const goTo = (c, keys = false) => {
+export const goTo = (c, keys = false, opened = false) => {
   const mine = ++going;
   // A pin on a board this page links (overlay.ts): the board opens over the page and the pin opens on it; the page stays.
   const a = c.anchor || {};
+  // In a closed dialog or on another view (the ⋯ row, "new", the list): that opens first, then the pin, once it is drawn.
+  if (!opened && a.kind !== 'board' && W.position(a).wait) return void (W.openWait(a), setTimeout(() => mine === going && goTo(c, keys, true), 400));
   const view = (window as unknown as { __labBoard?: { name?: string; look?: (a: unknown) => void }; __labBoardView?: { show: (n: string) => Promise<unknown> } });
   // On its board, open: the camera goes to it (a frame is drawn whole: the board moves, no frame scrolls).
   const open = () => (view.__labBoard?.look?.(a), (W.S.openId = c.id), (W.S.draft = null), W.render());
@@ -57,7 +59,7 @@ export function revealOpen() {
   scrollPageTo(pinTop - Math.max(40, (innerHeight - card.offsetHeight) / 2));
 }
 
-export function drawList(places?: Map<string, { moved?: boolean }>) {
+export function drawList(places?: Map<string, { moved?: boolean; wait?: { label: string } }>) {
   const all = W.threads();
   W.paintWho?.(); // the pill's words and a phone sheet's line follow the agent's work
   const freshAll = all.filter((c) => !W.isPage(c)).reduce((n, c) => n + W.unread(c).length, 0); // a new message in a done thread counts too
@@ -73,6 +75,7 @@ export function drawList(places?: Map<string, { moved?: boolean }>) {
   W.listBtn.classList.toggle('quiet', !freshAll);
   const doneCount = all.filter((c) => !W.isPage(c) && (c.resolved || workState(c)[0] === 'done') && !W.unread(c).length).length;
   const gone = movedPins(places);
+  waitRows(places);
   W.movedBtn.hidden = !W.S.on || !gone.length;
   W.movedBtn.textContent = `moved · ${gone.length}`;
   const boards = W.S.pageBoards?.length || 0; // this page's boards (boardcam.ts): the bar's part while there are any
@@ -194,6 +197,24 @@ export const stepBack = () => {
 // answer came, and the pin was nowhere to read it or open it again).
 const movedPins = (places?: Map<string, { moved?: boolean }>) =>
   W.threads().filter((c) => !W.isPage(c) && (!c.resolved || W.S.showDone || W.unread(c).length) && (places?.get(c.id) || W.placeOf(c)).moved);
+// Pins waiting in a closed dialog or on another view (anchoring.ts waitFor): a row each place in the ⋯ menu, "in Invite
+// member · 2" (Leo, 28 Nov: pins on modals got lost). A click opens it (clicks the button that opened the dialog, or goes
+// to the view) and then its first pin.
+let rows = new Map<string, HTMLButtonElement>();
+function waitRows(places?: Map<string, { wait?: { label: string } }>) {
+  const by = new Map<string, any[]>(); // eslint-disable-line @typescript-eslint/no-explicit-any
+  for (const c of W.threads()) {
+    const w = !W.isPage(c) && (!c.resolved || W.S.showDone || W.unread(c).length) && (places?.get(c.id) || W.placeOf(c)).wait;
+    if (w) by.set(w.label, [...(by.get(w.label) || []), c]);
+  }
+  rows = new Map([...by].map(([label, l]) => {
+    const b = rows.get(label) || W.el('button', { type: 'button', title: 'pins in a dialog or a view that is not open now: open it' });
+    b.textContent = `${label} · ${l.length}`;
+    b.onclick = (e) => (e.stopPropagation(), W.setMenu(false), goTo(l[0]));
+    return [label, b];
+  }));
+  W.S.waitRows = [...rows.values()];
+}
 export const stepMoved = () => {
   const all = movedPins();
   if (all.length) goTo(all[(all.findIndex((c) => c.id === W.S.openId) + 1) % all.length]);

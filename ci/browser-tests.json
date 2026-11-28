@@ -98,5 +98,7 @@
   "ipadchat": 10,
   "deleteask": 4,
   "boarddraw": 20,
-  "anchoring-usecases": 200
+  "anchoring-usecases": 200,
+  "anchoring-dialogs": 20,
+  "dialogs-routes-lab": 30
 }
