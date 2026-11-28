@@ -17,7 +17,7 @@ fs.writeFileSync(`${DIR}/labit.json`, JSON.stringify({ port: PORT }));
 // An app with a client-side router: tabs by ?tab=, routes by #/, and a dialog that is put in <body> when opened and taken
 // out when closed (as Radix and Headless UI do).
 const APP = `<!doctype html><meta charset="utf-8"><title>app</title><style>body{margin:20px;font:16px/1.4 sans-serif}.dlg{position:fixed;top:100px;left:200px;width:380px;background:#fff;border:1px solid #999;padding:16px}</style>
-<body><nav><a href="?tab=team" id="t-team">Team</a> <a href="?tab=billing" id="t-billing">Billing</a> <a href="#/a" id="h-a">A</a> <a href="#/b" id="h-b">B</a> <button id="open">Invite member</button> <button id="ind">Indicators</button> <button id="fee">10%</button></nav><main id="view"></main><div id="sb" style="height:120px;overflow:auto;margin-top:220px;width:300px"><p id="sp" style="margin-top:20px">Words in a box that scrolls.</p><div style="height:600px"></div></div>
+<body><nav><a href="?tab=team" id="t-team">Team</a> <a href="?tab=billing" id="t-billing">Billing</a> <a href="#/a" id="h-a">A</a> <a href="#/b" id="h-b">B</a> <button id="open">Invite member</button> <button id="ind">Indicators</button> <span id="volw">Vol <span id="vol">$90.4K</span></span> <button id="risk" aria-label="High risk, show the checks">Risk High</button> <button id="fee">10%</button></nav><main id="view"></main><div id="sb" style="height:120px;overflow:auto;margin-top:220px;width:300px"><p id="sp" style="margin-top:20px">Words in a box that scrolls.</p><div style="height:600px"></div></div>
 <script>
 const views = { team: '<h1>Team</h1><p id="ada">Ada Byron owns this workspace and pays for it.</p>', billing: '<h1>Billing</h1><p id="card">Card ending 4242 is charged on the first of every month.</p>', a: '<h2>Route A</h2><p id="ra">Words that only route A shows on its page.</p>', b: '<h2>Route B</h2><p id="rb">Words that only route B shows on its page.</p>' };
 const draw = () => { const h = location.hash.slice(2), t = new URLSearchParams(location.search).get('tab') || 'team'; document.getElementById('view').innerHTML = views[h] || views[t]; };
@@ -222,9 +222,18 @@ try {
     check(eng, 'a phone pin on a live number in a dialog\'s list lands on that row\'s number, now another value', num.on, JSON.stringify(num));
     // A pin that can't show here (made in a phone-only sheet): its row opens its card beside the row, not wherever its
     // spot was saved (real Safari, Leo, 28 Nov: "pins opened not in their place", cards at the window's corner).
+    // Phone pins on a computer (Leo, 28 Nov: "still some points missing"): a live value after its label ("$90.8K" after
+    // "Vol" then, "$90.4K" now, in another element) and a control by its name (the phone's "High", the computer's "Risk High").
+    await post({ page: mp, name: 'leo', text: `${eng} phone vol pin`, anchor: { kind: 'element', selector: '#nope5', x: 0.5, y: 0.5, width: 393, height: 852, element: '<p class="stat">', text: '$90.8K', fp: { h: 'a3', t: '$90.8K', u: 1, k: 0, x: 'b3', l: 1, o: [0, 1], b: 'Vol\u0001' } } });
+    await post({ page: mp, name: 'leo', text: `${eng} phone risk pin`, anchor: { kind: 'element', selector: '#nope6', x: 0.5, y: 0.5, width: 393, height: 852, element: '<button aria-label="High risk, show the checks" class="risk">', text: 'High', fp: { h: 'a4', t: 'High', u: 1, k: 0, x: 'b4', l: 1, o: [0, 1], b: '\u0001' } } });
     await post({ page: mp, name: 'leo', text: `${eng} phone sheet pin`, anchor: { kind: 'element', selector: '#nope4', x: 0.5, y: 0.5, docX: 0.01, docY: 5, width: 393, height: 852, element: '<h2 class="title">', text: 'More', dialog: 'More', dlgText: 'Markers Bubblemaps', opener: '#phone-more', openerText: 'More', state: 'inside open dialog "More"' } });
     await p.reload();
     await ready();
+    await sleep(1500);
+    const onIt = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
+      const near = (sel) => { const e = document.querySelector(sel).getBoundingClientRect(); return [...r.querySelectorAll('button.pin')].some((b) => { const k = b.getBoundingClientRect(); return getComputedStyle(b).visibility !== 'hidden' && Math.abs(k.bottom - (e.top + e.height / 2)) < 24 && k.left > e.left - 30 && k.left < e.right; }); };
+      return { vol: near('#vol'), risk: near('#risk'), at: [...r.querySelectorAll('.pinswin .choice')].filter((b) => /phone (vol|risk) pin/.test(b.textContent)).map((b) => b.textContent.slice(0, 90)), pins: [...r.querySelectorAll('button.pin')].map((b) => { const k = b.getBoundingClientRect(); return Math.round(k.left) + ',' + Math.round(k.bottom) + getComputedStyle(b).visibility[0]; }), vr: (() => { const e = document.querySelector('#vol').getBoundingClientRect(); return [e.left, e.top, e.height]; })() };`));
+    check(eng, 'a phone pin on a live value shows on the same label\'s value here, and one on a control on the control of that name', onIt.vol && onIt.risk, JSON.stringify(onIt));
     const beside = await p.evaluate(new Function(`${PANEL}
       return wait(() => [...r.querySelectorAll('.pinswin:not([hidden]) .choice')].find((b) => b.textContent.includes('phone sheet pin'))).then((b) => { const row = b.closest('.pr').getBoundingClientRect(); b.click();
         return new Promise((res) => setTimeout(() => { const c = r.querySelector('.card:not(.out)')?.getBoundingClientRect(), w = r.querySelector('.pinswin').getBoundingClientRect();

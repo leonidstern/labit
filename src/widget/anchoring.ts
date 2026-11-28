@@ -735,7 +735,7 @@ const PHONE = 640;
 const otherLayout = (a, at = [PHONE]) => a.width > 0 && at.some((w) => (a.width < w) !== (innerWidth < w));
 // The same thing on the page's other layout (a phone's pin on a computer): pins.ts finds it (useAcross), once loaded.
 let across: ((a) => Element | null) | null = null;
-export const useAcross = (f: (a) => Element | null) => void (across = f);
+export const useAcross = (f: (a) => Element | null) => void ((across = f), (misses = new WeakMap()), (seen = null)); // (a miss before it came is looked again, on a page that does not change too)
 function waitFor(a): Wait | null {
   const name = dialogOf(a);
   const view = a.view || route(location.pathname), away = (a.view || location.search) && viewApart(view, true);
