@@ -17,7 +17,7 @@ fs.writeFileSync(`${DIR}/labit.json`, JSON.stringify({ port: PORT }));
 // An app with a client-side router: tabs by ?tab=, routes by #/, and a dialog that is put in <body> when opened and taken
 // out when closed (as Radix and Headless UI do).
 const APP = `<!doctype html><meta charset="utf-8"><title>app</title><style>body{margin:20px;font:16px/1.4 sans-serif}.dlg{position:fixed;top:100px;left:200px;width:380px;background:#fff;border:1px solid #999;padding:16px}</style>
-<body><nav><a href="?tab=team" id="t-team">Team</a> <a href="?tab=billing" id="t-billing">Billing</a> <a href="#/a" id="h-a">A</a> <a href="#/b" id="h-b">B</a> <button id="open">Invite member</button></nav><main id="view"></main><div id="sb" style="height:120px;overflow:auto;margin-top:220px;width:300px"><p id="sp" style="margin-top:20px">Words in a box that scrolls.</p><div style="height:600px"></div></div>
+<body><nav><a href="?tab=team" id="t-team">Team</a> <a href="?tab=billing" id="t-billing">Billing</a> <a href="#/a" id="h-a">A</a> <a href="#/b" id="h-b">B</a> <button id="open">Invite member</button> <button id="ind">Indicators</button></nav><main id="view"></main><div id="sb" style="height:120px;overflow:auto;margin-top:220px;width:300px"><p id="sp" style="margin-top:20px">Words in a box that scrolls.</p><div style="height:600px"></div></div>
 <script>
 const views = { team: '<h1>Team</h1><p id="ada">Ada Byron owns this workspace and pays for it.</p>', billing: '<h1>Billing</h1><p id="card">Card ending 4242 is charged on the first of every month.</p>', a: '<h2>Route A</h2><p id="ra">Words that only route A shows on its page.</p>', b: '<h2>Route B</h2><p id="rb">Words that only route B shows on its page.</p>' };
 const draw = () => { const h = location.hash.slice(2), t = new URLSearchParams(location.search).get('tab') || 'team'; document.getElementById('view').innerHTML = views[h] || views[t]; };
@@ -25,12 +25,17 @@ document.addEventListener('click', (e) => { const a = e.target.closest('nav a');
 addEventListener('popstate', draw); addEventListener('hashchange', draw);
 document.getElementById('open').onclick = () => document.body.insertAdjacentHTML('beforeend', '<div data-portal><div role="dialog" aria-modal="true" id="radix-:r' + Math.random().toString(36).slice(2, 5) + ':" class="dlg"><h2>Invite member</h2><p id="dp">They get an email with a link to join this team.</p><button id="close">Cancel</button></div></div>');
 document.addEventListener('click', (e) => e.target.id === 'close' && document.querySelector('[data-portal]').remove());
+// A menu as Cooking's computer layout has it: put last in <body>, at the top z-index, with no title (the phone shows it as
+// a sheet titled "Indicators").
+document.getElementById('ind').onclick = () => { window.indN = (window.indN || 0) + 1; const m = document.querySelector('[data-menu]'); if (m) return m.remove(); document.body.insertAdjacentHTML('beforeend', '<div data-menu style="position:fixed;z-index:2147483647;top:60px;left:120px"><div role="dialog" aria-label="Indicators" style="width:220px;background:#222;color:#fff;padding:8px"><p>On chart</p><p id="ma">Moving Average</p><p>EMA</p><p>Bollinger Bands</p><p>Volume</p><p>MACD</p></div></div>'); };
 draw();
 </script>`;
 const app = http.createServer((req, res) => (req.url === '/favicon.ico' ? res.writeHead(404).end() : (res.writeHead(200, { 'content-type': 'text/html' }), res.end(APP))));
 await new Promise((r) => app.listen(APP_PORT, r));
 const server = startLab(DIR, labEnv(), { args: ['--proxy', String(APP_PORT)] });
 await labUp(B);
+const keys = () => JSON.parse(fs.readFileSync(path.join(DIR, '.lab/server.json'), 'utf8'));
+const post = (body) => fetch(`${B}/_lab/api/comments`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B, 'x-lab-admin': keys().token }, body: JSON.stringify(body) }).then((r) => r.json());
 const list = async (page) => (await (await fetch(`${B}/_lab/api/comments?page=${encodeURIComponent(page)}`)).json()).comments || [];
 
 try {
@@ -155,6 +160,53 @@ try {
     await sleep(900);
     const shut8 = await vis();
     check(eng, 'a modal open hides the page\'s pins and shows its own; closed, they come back', before >= 1 && open8 === 1 && shut8 === before, JSON.stringify({ before, open8, shut8 }));
+    // 9-12. Leo, 28 Nov ("opens wrong place", "or pin not visible"): a pin made on a phone in the Indicators sheet, on its
+    // title, seen on a computer where Indicators is a menu with no title, at the top z-index, put last in <body>.
+    const mp = `${page}-menu`;
+    await p.goto(`${B}${mp}`);
+    await ready();
+    await p.evaluate(() => document.getElementById('ind').click());
+    await sleep(900);
+    await pin('#ma', `${eng} menu pin`);
+    await post({ page: mp, name: 'mia', text: `${eng} phone title pin`, anchor: { kind: 'element', selector: '#nope', x: 0.03, y: 0.5, width: 393, height: 852, element: '<h2 id="nope" class="title">', text: 'Indicators', dialog: 'Indicators', dlgText: 'On chart Moving Average EMA Bollinger Bands Volume MACD', opener: '#base-ui-_r_81_', openerText: 'Indicators', state: 'inside open dialog "Indicators"' } });
+    await p.reload();
+    await ready();
+    await p.evaluate(() => document.getElementById('ind').click());
+    await sleep(1200);
+    const TOP = `const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot, host = r.host;
+      const m = document.querySelector('[data-menu] [role=dialog]')?.getBoundingClientRect();
+      const at = (who) => { const b = [...r.querySelectorAll('button.pin')].find((x) => x.getAttribute('aria-label')?.includes(who)); if (!b || getComputedStyle(b).visibility === 'hidden') return { shown: false }; const k = b.getBoundingClientRect(), x = k.left + k.width / 2, y = k.top + k.height / 2; return { shown: true, top: document.elementFromPoint(x, y) === host, inMenu: Boolean(m) && x >= m.left - 20 && x <= m.right + 20 && y >= m.top - 20 && y <= m.bottom + 20, x, y }; };`;
+    const mine = await p.evaluate(new Function(`${TOP} return at('leo');`));
+    check(eng, 'a pin in a menu at the top z-index, last in <body>, is drawn above it', mine.shown && mine.top && mine.inMenu, JSON.stringify(mine));
+    const phone = await p.evaluate(new Function(`${TOP} return at('mia');`));
+    check(eng, 'a phone pin on its sheet\'s title shows on the computer\'s menu (no title there), above it', phone.shown && phone.top && phone.inMenu, JSON.stringify(phone));
+    await p.evaluate(() => document.getElementById('ind').click()); // (closed: the row below opens it)
+    await sleep(600);
+    // 11. "new" in the panel's header lists only unread pins; "all" lists them all again. 12. The header stays one line.
+    const nw = await p.evaluate(new Function(`${PANEL}
+      const rows = () => [...r.querySelectorAll('.pinswin .choice')].map((b) => b.textContent.includes('phone title pin') ? 'mia' : b.textContent.includes('menu pin') ? 'leo' : '?');
+      return wait(() => r.querySelector('.pinswin:not([hidden]) .tabs .btn.new')).then(async (btn) => {
+        const tabs = r.querySelector('.pinswin .tabs'), b = tabs.querySelector('b'), all = rows(), label = btn.textContent;
+        const oneLine = tabs.getBoundingClientRect().height < 40 && b.getBoundingClientRect().height < 24;
+        btn.click(); await new Promise((res) => setTimeout(res, 300));
+        const only = rows(), back = r.querySelector('.pinswin .tabs .btn.new'), backLabel = back?.textContent;
+        back?.click(); await new Promise((res) => setTimeout(res, 300));
+        return { label, all, only, backLabel, again: rows(), oneLine };
+      });`));
+    check(eng, 'the panel\'s "new" lists only unread pins and "all" brings the rest back', nw.label === 'new · 1' && nw.all.includes('leo') && nw.all.includes('mia') && nw.only.join() === 'mia' && /^all · /.test(nw.backLabel) && nw.again.length === nw.all.length, JSON.stringify(nw));
+    check(eng, 'the panel\'s header stays on one line', nw.oneLine, JSON.stringify(nw));
+    // Its row in the panel, with the menu closed: opens the menu, and the card opens beside the pin, not elsewhere.
+    await p.keyboard.press('Escape');
+    await sleep(300);
+    await p.evaluate(new Function(`${PANEL}
+      return wait(() => [...r.querySelectorAll('.pinswin:not([hidden]) .choice')].find((b) => b.textContent.includes('phone title pin'))).then((b) => b.click());`));
+    await sleep(1500);
+    const near = await p.evaluate(new Function(`${TOP} const pin = r.querySelector('.pin.open')?.getBoundingClientRect(), c = r.querySelector('.card:not(.out), .float:not(.out)')?.getBoundingClientRect();
+      const gap = pin && c ? Math.max(c.left - pin.right, pin.left - c.right, c.top - pin.bottom, pin.top - c.bottom, 0) : -1;
+      return { menu: Boolean(m), pin: at('mia'), gap, clicks: window.indN, open: r.querySelector('.pin.open')?.getAttribute('aria-label'), groups: [...r.querySelectorAll('.pinswin .spotnote')].map((h) => h.textContent) };`));
+    check(eng, 'its panel row opens the menu and its card beside the pin', near.menu && near.pin.shown && near.pin.inMenu && near.gap >= 0 && near.gap < 40, JSON.stringify(near));
+    await p.keyboard.press('Escape');
+    await sleep(400);
     await ctx.close();
     await browser.close();
   }
