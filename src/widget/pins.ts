@@ -64,12 +64,12 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   const says = `pins · ${listed.length}${fresh ? ` · ${fresh} new` : ''}${gone ? ` · ${gone} lost` : ''}`;
   const shown = !W.pinsEl.hidden;
   // The tab is gone while the panel is open (the panel's › and a click outside close it).
-  edge.hidden = !W.S.on || W.coarse || !all.length || shown;
+  edge.hidden = true; // (no tab on the window's edge: the panel opens from the ⋯ menu, as on a phone; Leo, 28 Nov: "open from ... remove ear")
   edge.classList.toggle('new', fresh > 0);
   edge.textContent = String(fresh || listed.length);
   edge.title = says;
   edge.setAttribute('aria-label', says);
-  W.movedBtn.hidden = !W.S.on || !all.length || !W.coarse;
+  W.movedBtn.hidden = !W.S.on || !all.length;
   const label = W.el('span'); // one piece: the menu's rows put a second one at their far end (a key)
   label.append(`${shown ? 'hide pins' : 'pins'} · ${listed.length}`, ...(fresh ? [W.el('b', { class: 'new' }, ` · ${fresh} new`)] : []), gone ? ` · ${gone} lost` : '');
   W.movedBtn.replaceChildren(label);

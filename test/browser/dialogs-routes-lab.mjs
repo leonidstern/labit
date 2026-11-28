@@ -113,6 +113,12 @@ try {
       if (r.querySelector('.pinswin').hidden) r.querySelector('.edge').click();`;
     const menu = () => p.evaluate(new Function(`${PANEL}
       return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then(() => ({ moved: / lost$/.test(r.querySelector('.edge').getAttribute('aria-label')) ? r.querySelector('.edge').getAttribute('aria-label') : '', rows: [...r.querySelectorAll('.pinswin .choice .at')].map((h) => h.textContent) }));`));
+    // The panel opens from the ⋯ menu on a computer too, with no tab on the window's edge (Leo, 28 Nov: "open from ...
+    // remove ear").
+    const fromMenu = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
+      const b = r.querySelector('.moved-btn'), e = r.querySelector('.edge'); const row = Boolean(b && !b.hidden), edgeShown = Boolean(e && !e.hidden && e.getClientRects().length);
+      b?.click(); return new Promise((res) => setTimeout(() => { const open = !r.querySelector('.pinswin').hidden; r.querySelector('.pinswin').hidden || b.click(); res({ row, edgeShown, open, label: b?.textContent }); }, 300));`));
+    check(eng, 'the ⋯ menu has the pins row and opens the panel; no tab on the window\'s edge', fromMenu.row && !fromMenu.edgeShown && fromMenu.open, JSON.stringify(fromMenu));
     const m = await menu();
     check(eng, 'on #/a no pin from another place is listed as moved', !m.moved, m.moved);
     // (The dialog was opened on the page with no #route: on #/a that is another view.)
