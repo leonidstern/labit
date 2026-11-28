@@ -5,7 +5,7 @@
      what inherits from here (italic, caps, centred, rtl, visibility, pointer-events) nor hide, move, scale or fade the
      widget. --lab-fx/fy/fz are set by the widget (comments.js fit) when a page's own box or zoom moves the corner. */
   all: initial !important; display: block !important; position: absolute !important; left: var(--lab-fx, 0px) !important; top: var(--lab-fy, 0px) !important;
-  width: 0 !important; height: 0 !important; z-index: 2147483000 !important; direction: ltr !important; unicode-bidi: normal !important; zoom: var(--lab-fz, 1) !important;
+  width: 0 !important; height: 0 !important; z-index: 2147483647 !important; direction: ltr !important; unicode-bidi: normal !important; zoom: var(--lab-fz, 1) !important;
   --_bg: var(--lab-bg, #fff); --_fg: var(--lab-fg, #141414);
   --_accent: var(--lab-accent, #141414); --_accent-fg: var(--lab-accent-fg, #fff);
   --_pill-h: 37px /* the bar's height: the bar, the ⋯ and the listening mark are all this tall */; --_radius: var(--lab-radius, 12px); --_r-s: 6px /* two corners in all: 6 px small (keys, rows, tabs, text buttons), 12 px boxes and buttons; circles only for dots */;
