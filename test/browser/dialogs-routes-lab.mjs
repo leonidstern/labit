@@ -142,6 +142,19 @@ try {
       document.getElementById('sb').scrollTop = 10;
       return new Promise((res) => setTimeout(() => { const during = r.querySelectorAll('.pin.scrolling').length; setTimeout(() => res({ during, after: r.querySelectorAll('.pin.scrolling').length }), 500); }, 50));`));
     check(eng, 'a pin in a box that scrolls fades while it scrolls and comes back after', sc.during === 1 && sc.after === 0, JSON.stringify(sc));
+    // 8. A modal open covers the page: the page's pins hide, its own show; closed, they come back.
+    const vis = () => p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
+      return [...r.querySelectorAll('button.pin')].filter((b) => b.style.visibility !== 'hidden' && getComputedStyle(b).visibility !== 'hidden').length;`));
+    await p.evaluate(() => document.querySelectorAll('[data-portal]').forEach((n) => n.remove())); // (the one step 4 opened)
+    await sleep(600);
+    const before = await vis();
+    await p.evaluate(() => document.getElementById('open').click());
+    await sleep(900);
+    const open8 = await vis();
+    await p.evaluate(() => document.getElementById('close').click());
+    await sleep(900);
+    const shut8 = await vis();
+    check(eng, 'a modal open hides the page\'s pins and shows its own; closed, they come back', before >= 1 && open8 === 1 && shut8 === before, JSON.stringify({ before, open8, shut8 }));
     await ctx.close();
     await browser.close();
   }

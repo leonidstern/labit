@@ -1324,8 +1324,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       if (isPage(c)) return; // in the chat, not on the page
       // Done pins with nothing new in them step aside when done ones are hidden (D); an open one stays.
       if (!S.showDone && S.openId !== c.id && (c.resolved || workState(c)[0] === 'done') && !unread(c).length) return;
-      const { left, top, moved, zone, clipped, why } = places.get(c.id) || placeOf(c);
-      if (moved || why === 'hidden') lost.add(c.id);
+      const { left, top, moved, zone, clipped, why, under } = places.get(c.id) || placeOf(c);
+      if (moved || why === 'hidden' || under) lost.add(c.id); // (under a modal: back when it closes)
       // A pin whose spot is gone is off the page: the ⋯ menu lists them ("moved · N"); an open one shows, to drop on a
       // new spot (drag) or close. The agent finishing one closes it.
       if (moved) {
@@ -2363,15 +2363,20 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     const back = threads().filter((c) => {
       if (!lostIds.has(c.id)) return false;
       const at = placeOf(c);
-      return !at.moved && at.why !== 'hidden';
+      return !at.moved && at.why !== 'hidden' && !at.under;
     });
-    if (!back.length) return;
+    // A modal opened or closed: the page's pins under it hide, or come back.
+    const cover = dlgKit.covering();
+    if (!back.length && cover === coverWas) return;
+    coverWas = cover;
     render();
     if (back.some((c) => c.spotChange || c.anchor?.dialog !== undefined || c.anchor?.view)) relook(); // a dialog opened: its pins say where they are now
   };
+  let coverWas = 0;
   const watchLost = (ids) => {
     lostIds = ids;
-    if (!ids.size || !document.body) {
+    // Watched while one is off its spot, and while the page has pins at all: a modal opening covers them.
+    if ((!ids.size && !threads().some((c) => !isPage(c))) || !document.body) {
       clearTimeout(lostTimer);
       lostWatch?.disconnect();
       lostWatch = null;
@@ -2393,7 +2398,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     const all = threads().filter(pinPlaced);
     const skip = (c) => scrolled && heldPin(pinsById.get(c.id));
     const read = all.filter((c) => !skip(c)).map((c) => [pinsById.get(c.id), placeOf(c), c]);
-    watchLost(new Set(read.filter(([, at]) => at.moved || at.why === 'hidden').map(([, , c]) => c.id)));
+    watchLost(new Set(read.filter(([, at]) => at.moved || at.why === 'hidden' || at.under).map(([, , c]) => c.id)));
     const places = read.filter(([, at]) => !at.moved);
     readPins(places.map(([, , c]) => (c.anchor?.kind === 'board' ? frameBox(c.anchor) : findTarget(c.anchor || {}))));
     if (places.length + all.filter(skip).length !== pinsById.size || places.some(([pin]) => !pin)) return render(); // one lost or found its spot

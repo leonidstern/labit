@@ -718,8 +718,15 @@ function waitFor(a): Wait | null {
   if (name === undefined || openDlgs().some((d) => (!name || alike(dlgName(d), name) >= 0.8 || openedBy(a, d)) && mineDlg(a, d))) return null;
   return { label: `in ${short(name || a.openerText || 'a dialog', 28)}`, dialog: name };
 }
+// The open dialogs that cover the page: modal ones (dialog.showModal, aria-modal, Base UI's modal popups), or one with a
+// backdrop over the whole window beside it (Radix, Headless UI). Not a popover, a menu or a list that opens beside its button.
+const covers = (n: Element | null) => {
+  const r = n?.getBoundingClientRect();
+  return Boolean(r && r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9 && getComputedStyle(n!).position === 'fixed');
+};
+const modals = () => (read().modal ||= openDlgs().filter((d) => d.matches('dialog:modal, [aria-modal="true"], [data-modal-popup]') || [...(d.parentElement?.children || []), ...(d.parentElement?.parentElement?.children || [])].some((x) => x !== d && !x.contains(d) && covers(x))));
 /** What the pins panel (pins.ts, its own file) needs to open a pin's dialog or view, and to close a dialog in the way. */
-export const dlgKit = { openDlgs, dialogOf, dlgName, mineDlg, openerNow, waitFor, alike: (x: string, y: string) => alike(x, y) };
+export const dlgKit = { covering: () => modals().length, openDlgs, dialogOf, dlgName, mineDlg, openerNow, waitFor, alike: (x: string, y: string) => alike(x, y) };
 
 export function openingTag(node) {
   const attrs = [...node.attributes]
@@ -984,7 +991,7 @@ type Fp = { h: string; t: string; u: number; k: number; x: string; l: number; o:
 type Proof = { node: Element | null; sure?: boolean; alike?: boolean };
 // One read of the page, shared by every pin until the page changes (a MutationObserver says so; takeRecords makes it
 // true at once too, in the same task): each element's words, the elements by tag and by words, and each pin's proof.
-type Read = { words: Map<Element, string>; tags: Map<string, Element[]>; said: Map<string, Map<string, Element[]>>; got: WeakMap<object, Proof>; lead: Map<Element, string>; heads?: Element[]; roots?: ShadowRoot[]; dlgs?: Element[] };
+type Read = { words: Map<Element, string>; tags: Map<string, Element[]>; said: Map<string, Map<string, Element[]>>; got: WeakMap<object, Proof>; lead: Map<Element, string>; heads?: Element[]; roots?: ShadowRoot[]; dlgs?: Element[]; modal?: Element[] };
 let seen: Read | null = null;
 let watch: MutationObserver | null = null;
 // What names an element that has no words (a field, an icon button, a picture: with its file's name).
@@ -1327,7 +1334,11 @@ export function position(anchor) {
   if (anchor.kind === 'board') return at;
   if (!at.zone) at.left = reachable(at.left);
   // (A board's view over the page hides the page's pins by one attribute, styles.css .onp, not pin by pin.)
-  return { ...at, why: at.hidden ? 'hidden' : at.guess ? 'changed' : doubt(), clipped: at.hidden || clippedAt(findTarget(anchor), at.left - scrollX - (anchor.sx || 0), at.top - scrollY) }; // a pin beside its line: its line's spot is what a scroll box hides
+  const node = findTarget(anchor);
+  // Under an open modal (it covers the page): not shown until it closes, only the modal's own pins are (Leo, 28 Nov:
+  // "show and hide pins only with affected screens/modals"). They stood over the modal as ghosts of the page behind it.
+  const under = Boolean(node) && modals().some((d) => !d.contains(node));
+  return { ...at, under, why: at.hidden ? 'hidden' : at.guess ? 'changed' : doubt(), clipped: at.hidden || under || clippedAt(node, at.left - scrollX - (anchor.sx || 0), at.top - scrollY) }; // a pin beside its line: its line's spot is what a scroll box hides
 }
 // A pin is never left where the page can't be scrolled to (Leo, 23 Nov: "be sure board pin wont became stray out of
 // viewport"): its element past the window's right edge on a page that cuts off sideways scrolling (overflow-x hidden), or
