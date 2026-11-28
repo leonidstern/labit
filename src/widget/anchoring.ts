@@ -717,27 +717,8 @@ function waitFor(a): Wait | null {
   if (name === undefined || openDlgs().some((d) => (!name || alike(dlgName(d), name) >= 0.8 || openedBy(a, d)) && mineDlg(a, d))) return null;
   return { label: `in ${short(name || a.openerText || 'a dialog', 28)}`, dialog: name };
 }
-/** Closes the dialogs open over the page that a pin is not in (Leo, 28 Nov: "if modal opened and need another or behind
- *  it why its not closing it"): Escape, as a person would, then its close button if it is still there. True when one was. */
-export function closeDialogs(a): boolean {
-  const name = dialogOf(a);
-  const other = openDlgs().filter((d) => d.matches('dialog, [role="dialog"], [role="alertdialog"]') && !(name !== undefined && (!name || alike(dlgName(d), name) >= 0.8) && mineDlg(a, d)));
-  if (!other.length) return false;
-  const esc = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true, composed: true });
-  (esc as KeyboardEvent & { labOwn?: 1 }).labOwn = 1; // (the widget's own keys leave it: comments.js onDocKey)
-  (document.activeElement || document.body).dispatchEvent(esc);
-  setTimeout(() => other.forEach((d) => d.isConnected && d.checkVisibility() && (d.querySelector('[aria-label*="close" i], button[class*="close" i]') as HTMLElement | null)?.click()), 150);
-  return true;
-}
-/** Shows a waiting pin's place: opens its dialog (clicks the button that opened it) or goes to its view. */
-export function openWait(a) {
-  const w = waitFor(a);
-  if (w?.view) {
-    const u = new URL(w.view, location.href);
-    if (u.pathname === location.pathname && u.search === location.search) location.hash = u.hash;
-    else (history.pushState(null, '', u), dispatchEvent(new PopStateEvent('popstate')));
-  } else if (w?.dialog !== undefined && a.opener) (openerNow(a) as HTMLElement | null)?.click();
-}
+/** What the pins panel (pins.ts, its own file) needs to open a pin's dialog or view, and to close a dialog in the way. */
+export const dlgKit = { openDlgs, dialogOf, dlgName, mineDlg, openerNow, waitFor, alike: (x: string, y: string) => alike(x, y) };
 
 export function openingTag(node) {
   const attrs = [...node.attributes]

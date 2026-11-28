@@ -337,15 +337,6 @@ button.btn.undo { color: var(--_fg); }
 }
 @keyframes lab-scrolled-top { to { mask-position: 0 0; } }
 .list .none { padding: 8px; color: var(--_muted); }
-/* The pins panel (pins.ts): docked down the window's right side, above the bar; a sheet on phones, as the chat. */
-.pinswin { top: 16px; max-height: none; }
-.more-menu .new { color: var(--_green-fg); font-weight: 600; } /* new pins: green, as the bar's counts */
-.pinswin.left { right: auto; left: 16px; }
-/* The tab on the window's right edge (computers): opens the pins panel, and sits on its edge to close it. */
-.pins-edge { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 2; min-width: 20px; padding: 10px 4px; border: 0; border-radius: var(--_r-s) 0 0 var(--_r-s);
-  background: var(--_bg); color: var(--_muted); box-shadow: var(--_shadow-low); font: 12px/1 var(--lab-font, system-ui); font-variant-numeric: tabular-nums; cursor: pointer; }
-.pins-edge.new { color: var(--_green-fg); font-weight: 600; } /* new pins: green, as the bar's counts */
-button.pin.lit { box-shadow: var(--_on); scale: 1.15; } /* its row in the pins panel is under the pointer */
 /* Thin scrollbars inside the dialogs (chat, threads, the list), like macOS overlay ones, on a clear track. */
 /* Leo, 20 Nov (pick C): a 4 px bar flush against the box's edge, no inset. Safari and Chrome draw it from the
    ::-webkit-scrollbar rules (the standard properties would override those, so only Firefox gets them). */
@@ -671,7 +662,6 @@ kbd::before { content: '('; } kbd::after { content: ')'; } /* read as a hint: ch
   :host([data-opening]) :is(.card.in, .float.in, .scrim) { animation-play-state: paused; }
   /* Leaving (see leave() in sheets.ts): the dimmed page stays until the sheet is gone, fading on the sheet's curve. */
   :host([data-leaving]) .scrim { display: block; }
-  .pinswin { top: auto; height: var(--_sheet-max); } /* a sheet, as the chat */
   .list { width: auto; max-height: var(--_sheet-max); overflow: visible;
           font-size: 15px; letter-spacing: -.016em; z-index: 3; }
   /* The chat keeps one height (new messages don't move its top) and opens at the newest. */

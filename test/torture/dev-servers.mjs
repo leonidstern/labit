@@ -356,7 +356,7 @@ const INFO = () => {
     return [b.left, b.top, b.width, b.height].map((x) => Math.round(x * 10) / 10);
   };
   const el = (id) => document.getElementById(id);
-  const moved = r?.querySelector('.pins-edge');
+  const moved = r?.querySelector('.edge');
   return {
     hosts: hosts.length,
     scripts: document.querySelectorAll('script[src*="/_lab/comments.js"]').length,

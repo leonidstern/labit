@@ -11,95 +11,95 @@ const ago = (at: string) => {
   return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
 };
 
-// Its looks come with it (the page script carries only where the panel sits).
-// The ⋯ menu's parts and measures, nothing new: 13 px words, 12 px muted lines, rows of 7 × 10 px with the soft hover, // text buttons of 6 × 9 px.
-const CSS = `.pinswin { animation: lab-fade var(--_fade); } .pinswin .tabs { align-items: center; flex-wrap: nowrap; padding: 8px 4px 4px 14px; } .pinswin .hd { flex: 1; font-weight: 600; } .pinswin :is(.tb, .act) { border: 0; background: none; font: inherit; color: var(--_muted); padding: 6px 9px; border-radius: var(--_r-s); cursor: pointer; } .pinswin :is(.tb, .act):hover, .pinswin .tb.on { background: var(--_soft); color: var(--_fg); } .pinswin .msgs { padding: 0 4px 4px; gap: 0; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .ph { padding: 8px 10px 2px; font-size: 12px; color: var(--_muted); } .pinswin .pr { padding: 7px 10px; border-radius: var(--_r-s); cursor: pointer; } .pinswin .pr:is(:hover, .cur) { background: var(--_soft); } .pinswin .pr.lost { opacity: .6; } .pinswin :is(.top, .meta, .top span) { font-size: 12px; color: var(--_muted); } .pinswin .ph .new { font-size: 12px; } .pinswin .top { display: flex; align-items: center; gap: 4px; min-height: 20px; } .pinswin .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pinswin .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .pr.new :is(.n, .meta), .pinswin .ph .new { color: var(--_green-fg); } .pinswin .acts { margin-left: auto; display: flex; opacity: 0; } .pinswin .act { padding: 0 6px; } .pinswin .pr:is(:hover, :focus-within, .cur) .acts { opacity: 1; } .pinswin .pa { padding: 0 0 4px; } @media (pointer: coarse) { .pinswin .acts { opacity: 1; } }`;
+// Its looks come with it, made of the widget's own parts: the question rows (button.choice) for its rows, the card's text
+// buttons (button.btn) for resolve, show done and hide, the spot note's line (.spotnote) for its group names, the chat's
+// list box (.list) for the panel. Only where it sits, the tab on the window's edge and how a row's lines stack are its own.
+const CSS = `.pinswin { top: 16px; max-height: none; animation: lab-fade var(--_fade); } .pinswin.left { right: auto; left: 16px; } @media (pointer: coarse) and (max-width: 560px), (pointer: coarse) and (max-height: 500px) { .pinswin { top: auto; height: var(--_sheet-max); } } .edge { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 2; min-width: 20px; padding: 10px 4px; border: 0; border-radius: var(--_r-s) 0 0 var(--_r-s); background: var(--_bg); color: var(--_muted); box-shadow: var(--_shadow-low); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; cursor: pointer; } :is(.edge, .pinswin small, .more-menu b).new { color: var(--_green-fg); } button.pin.lit { box-shadow: var(--_on); scale: 1.15; } .pinswin .tabs { flex-wrap: nowrap; align-items: baseline; gap: 12px; padding: 10px 14px 2px; } .pinswin .tabs > b { flex: 1; font-weight: 600; } .pinswin .msgs { padding: 0 4px 4px; gap: 0; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .spotnote { padding-left: 10px; } .pinswin .pr { position: relative; } .pinswin .choice { flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; } .pinswin .cur .choice { background: var(--_soft); } .pinswin .lost { opacity: .6; } .pinswin small { font-size: 12px; letter-spacing: 0; color: var(--_muted); } .pinswin .choice small b { font-size: inherit; color: inherit; } .pinswin .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .pr > .btn { position: absolute; top: 7px; right: 10px; opacity: 0; } .pinswin .pr:is(:hover, :focus-within, .cur) > .btn { opacity: 1; } @media (pointer: coarse) { .pinswin .pr > .btn { opacity: 1; } }`;
 
-/** Draws the open panel (places: where each pin is now, comments.js render's). */
+let edge: HTMLButtonElement;
+/** Draws, on every drawing: the tab on the window's edge (computers) and the ⋯ entry (phones), with the page's pin count,
+ *  green when some are new, and the panel while it is open (places: where each pin is now, comments.js render's). */
 export function drawPins(w: unknown, places: Map<string, any>) {
   W = w;
-  if (!W.root.querySelector('style[data-pins]')) W.root.append(W.el('style', { 'data-pins': '' }, CSS));
-  const box: HTMLElement = W.pinsEl;
+  if (!edge) {
+    W.root.append(W.el('style', {}, CSS), (edge = W.el('button', { type: 'button', class: 'edge' })));
+    edge.addEventListener('click', () => W.togglePins());
+  }
   const all = W.threads().filter((c) => !W.isPage(c));
   const done = (c) => c.resolved || W.workState(c)[0] === 'done';
+  const fresh = all.filter((c) => W.unread(c).length).length;
+  const gone = all.filter((c) => (!c.resolved || W.S.showDone || W.unread(c).length) && (places.get(c.id) || W.placeOf(c)).moved).length;
+  const says = `pins · ${all.length}${fresh ? ` · ${fresh} new` : ''}${gone ? ` · ${gone} lost` : ''}`;
+  const shown = !W.pinsEl.hidden;
+  // The tab is gone while the panel is open (the panel's › and a click outside close it).
+  edge.hidden = !W.S.on || W.coarse || !all.length || shown;
+  edge.classList.toggle('new', fresh > 0);
+  edge.textContent = String(fresh || all.length);
+  edge.title = says;
+  edge.setAttribute('aria-label', says);
+  W.movedBtn.hidden = !W.S.on || !all.length || !W.coarse;
+  W.movedBtn.replaceChildren(`${shown ? 'hide pins' : 'pins'} · ${all.length}`, ...(fresh ? [W.el('b', { class: 'new' }, ` · ${fresh} new`)] : []), gone ? ` · ${gone} lost` : '');
+  W.pinsEl.classList.toggle('left', Boolean(W.S.pinsLeft));
+  if (!shown) return;
+  const box: HTMLElement = W.pinsEl;
   // One list, open ones; a small switch shows the done ones too (the same as D, and as the ⋯ menu's show done).
   const shut = all.filter(done).length;
   // As the ⋯ menu says it: "show done · 1", "hide done · 1".
-  const sw = W.el('button', { type: 'button', class: 'tb', 'aria-pressed': String(Boolean(W.S.showDone)) }, `${W.S.showDone ? 'hide' : 'show'} done · ${shut}`);
+  const sw = W.el('button', { type: 'button', class: 'btn', 'aria-pressed': String(Boolean(W.S.showDone)) }, `${W.S.showDone ? 'hide' : 'show'} done · ${shut}`);
   sw.addEventListener('click', () => W.toggleDone());
   // Its way to close on a computer, pointing to the edge it goes to (phones swipe the sheet down).
-  const x = W.el('button', { type: 'button', class: 'tb', title: 'hide (Esc)', 'aria-label': 'hide pins' }, W.S.pinsLeft ? '‹' : '›');
+  const x = W.el('button', { type: 'button', class: 'btn', title: 'hide (Esc)' }, 'hide');
   x.addEventListener('click', () => ((W.S.pinsOpen = false), W.render()));
-  W.patchKids(W.$('.tabs', box), [W.el('b', { class: 'hd' }, `pins · ${all.length}`), sw, ...(W.coarse ? [] : [x])]);
+  // Lost ones the same way, kept for next time (Leo, 28 Nov: "also add hide lost"); only while there are some.
+  const hideLost = W.store.get('lab-hide-lost') === '1';
+  const lw = W.el('button', { type: 'button', class: 'btn', 'aria-pressed': String(!hideLost) }, `${hideLost ? 'show' : 'hide'} lost · ${gone}`);
+  lw.addEventListener('click', () => (W.store.set('lab-hide-lost', hideLost ? '' : '1'), W.render()));
+  W.patchKids(W.$('.tabs', box), [W.el('b', {}, `pins · ${all.length}`), sw, ...(gone ? [lw] : []), ...(W.coarse ? [] : [x])]);
   // Groups in this order: on the page (top to bottom), each closed dialog, each other view, hidden now, lost.
   const groups = new Map<string, { rank: number; items: [any, any][] }>();
   for (const c of all.filter((c) => W.S.showDone || !done(c))) {
     const at = places.get(c.id) || W.placeOf(c);
+    if (at.moved && hideLost) continue;
     const [rank, name] = at.moved ? [4, 'lost'] : at.wait ? [at.wait.dialog !== undefined ? 1 : 2, at.wait.label] : at.why === 'hidden' ? [3, 'hidden now'] : [0, 'on the page'];
     (groups.get(name) || groups.set(name, { rank, items: [] }).get(name)!).items.push([c, at]);
   }
   const rows: HTMLElement[] = [];
   for (const [name, g] of [...groups].sort((a, b) => a[1].rank - b[1].rank || a[0].localeCompare(b[0]))) {
     const fresh = g.items.filter(([c]) => W.unread(c).length).length;
-    const h = W.el('div', { class: 'ph', 'data-id': 'h:' + name }, `${name} · ${g.items.length}`);
-    if (fresh) h.append(W.el('b', { class: 'new' }, ` · ${fresh} new`));
+    const h = W.el('div', { class: 'spotnote', 'data-id': 'h:' + name }, `${name} · ${g.items.length}`);
+    if (fresh) h.append(W.el('small', { class: 'new' }, ` · ${fresh} new`));
     rows.push(h);
     if (!g.rank) g.items.sort((a, b) => a[1].top - b[1].top || a[1].left - b[1].left);
-    // A reply box stays under its row while it holds unsent words (saved as typed: the page closing or reloading keeps them).
-    for (const [c] of g.items) rows.push(row(c, g.rank === 4), ...(W.S.pinsReply === c.id || W.store.get(`lab-typing:${W.S.page}:${c.id}`) ? [replyBox(c)] : []));
+    for (const [c] of g.items) rows.push(row(c, g.rank === 4));
   }
   if (!rows.length) rows.push(W.el('div', { class: 'none', 'data-id': 'none' }, 'No open pins on this page.'));
   W.patchKids(W.$('.msgs', box), rows);
-  // A reply box just opened takes the cursor once it is on the page.
-  if (W.S.pinsFocus) (W.$(`[data-id="r:${W.S.pinsFocus}"] textarea`, box) as HTMLElement | null)?.focus({ preventScroll: true }), (W.S.pinsFocus = null);
-}
-
-// A reply typed in the panel, under its row (Leo, 28 Nov: "resolving pins from there and maybe answering"): the thread's own
-// box (composer.ts), kept across redraws so the words and the cursor stay while new messages come in.
-const boxes = new Map<string, HTMLElement>();
-function replyBox(c) {
-  let b = boxes.get(c.id);
-  if (!b) {
-    b = W.el('div', { class: 'pa', 'data-id': 'r:' + c.id });
-    b.append(W.composer({ placeholder: `reply to ${W.numberOf(c)}`, autofocus: W.S.pinsReply === c.id, draftKey: `lab-typing:${W.S.page}:${c.id}`, onSubmit: async (name, text) => {
-      const { comment } = await W.send({ name, text, parent: c.id });
-      W.addComment(comment, 1);
-      if (c.resolved) c.resolved = false; // writing in a done thread opens it again (the lab does the same)
-      boxes.delete(c.id);
-      W.S.pinsReply = null;
-      W.render();
-    } }));
-    boxes.set(c.id, b);
-  }
-  return b;
 }
 
 function row(c, lost: boolean) {
   const n = W.unread(c).length;
-  const r = W.el('div', { class: `pr${lost ? ' lost' : ''}${W.S.openId === c.id ? ' cur' : ''}${n ? ' new' : ''}`, 'data-id': c.id, role: 'button', tabindex: '0' });
-  const top = W.el('span', { class: 'top' });
-  // Its actions, on hover (always on a phone): reply here, and resolve (or open again) when you may.
-  const act = (label: string, title: string, fn: () => void) => {
-    const b = W.el('button', { type: 'button', class: 'act', title, 'aria-label': title }, label);
-    b.addEventListener('click', (e) => (e.stopPropagation(), fn()));
-    return b;
-  };
-  const acts = W.el('span', { class: 'acts' });
-  acts.append(act('↩', 'reply here', () => ((W.S.pinsReply = W.S.pinsFocus = W.S.pinsReply === c.id ? null : c.id), W.render())));
-  if (W.mayResolve(c)) acts.append(act(c.resolved ? '↺' : '✓', c.resolved ? 'open it again' : 'resolve', () => W.toggleResolved(c)));
-  top.append(W.el('span', { class: 'n' }, String(W.numberOf(c))), '·', W.el('span', { class: 'nm' }, c.name || ''), '·', W.el('span', {}, ago(c.createdAt)), acts);
-  const said = W.el('div', { class: 't' }, String(c.text || '').replace(/\s+/g, ' ').slice(0, 140));
+  const r = W.el('div', { class: `pr${lost ? ' lost' : ''}${W.S.openId === c.id ? ' cur' : ''}`, 'data-id': c.id });
+  // A question's row (button.choice): its number, who and when, its words, then its replies and where it stands.
+  const go = W.el('button', { type: 'button', class: 'choice' });
   const replies = W.repliesOf(c.id).length;
   const state = W.lineUp().get(c.id)?.s;
   const meta = [replies ? `${replies} repl${replies > 1 ? 'ies' : 'y'}` : '', n ? `${n} new` : '', state === 'now' ? 'agent on it' : state === 'asks' ? 'agent asks' : c.resolved ? 'resolved' : state === 'done' ? 'done' : ''].filter(Boolean).join(' · ');
-  r.append(top, said, ...(meta ? [W.el('div', { class: 'meta' }, meta)] : []));
+  const who = W.el('small', { class: n ? 'new' : '' });
+  who.append(`${W.numberOf(c)} · `, W.nameLine(c.name), ` · ${ago(c.createdAt)}`);
+  go.append(who, W.el('span', { class: 't' }, String(c.text || '').replace(/\s+/g, ' ').slice(0, 140)), ...(meta ? [W.el('small', { class: n ? 'new' : '' }, meta)] : []));
+  r.append(go);
+  // Resolve (or open again) when you may, as the card's text button says it; replies are written in the card.
+  if (W.mayResolve(c)) {
+    const b = W.el('button', { type: 'button', class: 'btn' }, c.resolved ? 'reopen' : 'resolve');
+    b.addEventListener('click', () => W.toggleResolved(c));
+    r.append(b);
+  }
   const pin = () => W.pinsById.get(c.id);
   r.addEventListener('pointerenter', () => pin()?.classList.add('lit'));
   r.addEventListener('pointerleave', () => pin()?.classList.remove('lit'));
   // A phone has room for one sheet: the panel goes and the pin's thread comes. A computer keeps the panel open beside it,
   // unless the pin is under it (a popup at the window's right edge, as Cooking's fee settings).
-  r.addEventListener('keydown', (e) => e.target === r && e.key === 'Enter' && r.click());
-  r.addEventListener('click', () => {
+  go.addEventListener('click', () => {
     pin()?.classList.remove('lit');
     if (W.coarse) W.S.pinsOpen = false;
     W.goTo(c);
@@ -110,4 +110,29 @@ function row(c, lost: boolean) {
     }, 450);
   });
   return r;
+}
+
+// Going to a pin (list.ts goTo): a dialog open over the page that it is not in closes first (Escape, as a person would, then
+// its close button if it is still there), then its own dialog or view opens, then the pin. True when it started that.
+export function reach(w: unknown, a, then: () => void): boolean {
+  W = w;
+  const k = W.dlgKit;
+  const name = k.dialogOf(a);
+  const other = k.openDlgs().filter((d: Element) => d.matches('dialog, [role="dialog"], [role="alertdialog"]') && !(name !== undefined && (!name || k.alike(k.dlgName(d), name) >= 0.8) && k.mineDlg(a, d)));
+  if (other.length) {
+    const esc = Object.assign(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true, composed: true }), { labOwn: 1 }); // (the widget's own keys leave it)
+    (document.activeElement || document.body).dispatchEvent(esc);
+    setTimeout(() => other.forEach((d: Element) => d.isConnected && d.checkVisibility() && (d.querySelector('[aria-label*="close" i], button[class*="close" i]') as HTMLElement | null)?.click()), 150);
+  }
+  if (!other.length && !W.position(a).wait) return false;
+  setTimeout(() => {
+    const w = k.waitFor(a);
+    if (w?.view) {
+      const u = new URL(w.view, location.href);
+      if (u.pathname === location.pathname && u.search === location.search) location.hash = u.hash;
+      else (history.pushState(null, '', u), dispatchEvent(new PopStateEvent('popstate')));
+    } else if (w?.dialog !== undefined && a.opener) (k.openerNow(a) as HTMLElement | null)?.click();
+    setTimeout(then, 400);
+  }, other.length ? 300 : 0);
+  return true;
 }

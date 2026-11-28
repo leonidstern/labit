@@ -531,7 +531,7 @@ const IN_PAGE = () => {
   /** The widget as it shows: its pins (each with the tip it points with), what it lists as moved, an open box. */
   const shown = (marks = []) => {
     const r = root();
-    const moved = r?.querySelector('.pins-edge'); // its label: "pins · 3 · 1 lost"
+    const moved = r?.querySelector('.edge'); // its label: "pins · 3 · 1 lost"
     const box = r?.querySelector('.float textarea');
     return {
       widget: Boolean(r), ready: Boolean(r?.querySelector('.scrim')) && document.readyState === 'complete',

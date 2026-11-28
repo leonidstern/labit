@@ -44,12 +44,12 @@ try {
       await p.goto(B + '/');
       await sleep(1800);
       const shadow = (fn, arg) => p.evaluate(([f, a]) => new Function('r', 'a', f)([...document.querySelectorAll('*')].find((n) => n.shadowRoot).shadowRoot, a), [fn.toString().replace(/^[^{]*{|}$/g, ''), arg]);
-      const state = () => shadow(() => { const t = r.querySelector('.pins-edge').getAttribute('aria-label') || ''; return { pins: r.querySelectorAll('button.pin').length, moved: (/ (\d+) lost$/.exec(t) || [])[1] || '0', shown: / lost$/.test(t) }; });
+      const state = () => shadow(() => { const t = r.querySelector('.edge').getAttribute('aria-label') || ''; return { pins: r.querySelectorAll('button.pin').length, moved: (/ (\d+) lost$/.exec(t) || [])[1] || '0', shown: / lost$/.test(t) }; });
       // The ⋯ menu's pins opens the pins panel, and its first lost row opens that pin.
       const openLost = () => shadow(() => {
-        if (r.querySelector('.pinswin').hidden) r.querySelector('.pins-edge').click();
+        if (r.querySelector('.pinswin').hidden) r.querySelector('.edge').click();
         return new Promise((res) => (function at(i) {
-          const x = r.querySelector('.pinswin:not([hidden]) .pr.lost');
+          const x = r.querySelector('.pinswin:not([hidden]) .pr.lost .choice');
           if (x || !i) { x?.click(); setTimeout(res, 500); } else setTimeout(at, 50, i - 1);
         })(40));
       });
@@ -74,6 +74,16 @@ try {
       const c = (await list()).find((x) => x.id === done.id);
       check(eng, 'the agent finishing it closed it on its own', c.resolved === true, String(c.resolved));
 
+      // The panel's hide lost takes the lost rows out, and shows them again.
+      const hl = await shadow(() => {
+        r.querySelector('.edge').click();
+        const btn = () => [...r.querySelectorAll('.pinswin .btn')].find((b) => / lost · /.test(b.textContent));
+        const lost = () => r.querySelectorAll('.pinswin .pr.lost').length;
+        return new Promise((res) => setTimeout(() => { const on = lost(); btn().click(); setTimeout(() => { const off = lost(); btn().click(); setTimeout(() => res([on, off, lost()]), 200); }, 200); }, 600));
+      });
+      check(eng, 'hide lost in the pins panel takes the lost rows out and back', hl[0] > 0 && hl[1] === 0 && hl[2] === hl[0], JSON.stringify(hl));
+      await p.keyboard.press('Escape');
+      await sleep(300);
       // Open it from the menu: it shows, on the left edge, and drops on a new spot by dragging.
       await openLost();
       const at = await shadow(() => { const b = r.querySelector('button.pin.moved'); if (!b) return null; const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; });

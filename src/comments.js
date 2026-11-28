@@ -22,8 +22,7 @@ import {
   nameLine,
   pageEnd,
   position,
-  openWait,
-  closeDialogs,
+  dlgKit,
   readable,
   selectorFor,
   winW,
@@ -120,8 +119,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     toggleResolved,
     workState,
     lineUp,
-    openWait,
-    closeDialogs,
+    dlgKit,
+    get pinsPart() { return pinsPart; },
+    get togglePins() { return togglePins; },
     get boardsBtn() { return boardsBtn; },
     drawList,
     get el() { return el; },
@@ -348,7 +348,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
 <div class="ui"><div class="hint" role="status" hidden></div>\
 <div class="list chatwin" hidden><div class="tabs"></div><div class="msgs"></div><div class="chat"></div></div>\
 <div class="list pinswin" hidden><div class="tabs"></div><div class="msgs"></div></div>\
-<button class="pins-edge" type="button" hidden aria-label="pins"></button>\
 <div class="left"><button class="secondary copy-all" type="button" hidden>copy link</button></div>\
 <div class="bar" hidden>\
 <button class="secondary fold" type="button" hidden aria-expanded="true"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3"/></svg></button>\
@@ -400,7 +399,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   };
   const chatEl = $('.chatwin');
   const pinsEl = $('.pinswin');
-  const pinsEdge = $('.pins-edge');
   const chatBtn = /** @type {HTMLElement} */ (root.querySelector('.chat-btn'));
   chatBtn.title = `chat (${KEYS.chat.toUpperCase()})`;
   // Walkie-talkie (src/widget/walkie.ts, its own file): talk while you point, with the computer's own dictation (no
@@ -1192,29 +1190,13 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // The pins panel (pins.ts, its own file): loaded the first time it opens.
   let pinsPart = null;
   let pinsAsked = null;
-  // It comes in at once from the window's edge (a quick slide, as the chat opens: its file is loaded beforehand, as soon as
-  // the page has pins) and goes at once. A pin it went to that sits under it: it moves to the window's other side (Leo,
-  // 28 Nov: "if pin behind panel dont close it, swap sides"). On a computer a tab on the window's edge opens and closes it,
-  // with the page's pin count, green when some are new (Leo, 28 Nov: "small helper arrow from sides", "new pins with green").
-  const loadPins = () => (pinsAsked ??= part('pins').then((m) => ((pinsPart = m), S.pinsOpen && render())).catch(() => (pinsAsked = null)));
+  // The pins panel, the tab on the window's edge and the ⋯ entry are drawn by its own file (pins.ts), loaded as soon as
+  // the page has pins, as the chat's is with its button.
+  const loadPins = () => (pinsAsked ??= part('pins').then((m) => ((pinsPart = m), render())).catch(() => (pinsAsked = null)));
   function drawPins(places) {
-    const all = threads().filter((c) => !isPage(c));
-    if (S.on && all.length && !pinsAsked) setTimeout(loadPins, 1500); // ready before it is first opened
-    const open = Boolean(S.on && S.pinsOpen);
-    if (open && !pinsPart) void loadPins();
-    const shown = Boolean(open && pinsPart);
-    pinsEl.classList.toggle('left', Boolean(S.pinsLeft));
-    pinsEl.hidden = !shown;
-    if (shown) pinsPart.drawPins(W, places);
-    const fresh = all.filter((c) => unread(c).length).length;
-    // (Gone while the panel is open: the panel has its own way to close, and a click outside it closes it.)
-    pinsEdge.hidden = !S.on || coarse || !all.length || shown;
-    pinsEdge.classList.toggle('new', fresh > 0);
-    pinsEdge.textContent = String(fresh || all.length);
-    const gone = all.filter((c) => (!c.resolved || S.showDone || unread(c).length) && (places.get(c.id) || placeOf(c)).moved).length;
-    const says = `pins · ${all.length}${fresh ? ` · ${fresh} new` : ''}${gone ? ` · ${gone} lost` : ''}`; // (what the ⋯ entry says on a phone)
-    pinsEdge.title = says;
-    pinsEdge.setAttribute('aria-label', says);
+    if (S.on && threads().some((c) => !isPage(c))) void loadPins();
+    pinsEl.hidden = !(S.on && S.pinsOpen && pinsPart);
+    pinsPart?.drawPins(W, places);
   }
   function render() {
     // The bar shows from its first drawing on: as it comes in the page's source it holds one empty button with a dot, and that
@@ -1792,7 +1774,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   addEventListener('pointerdown', (e) => {
     S.menuShut = 0;
     // The pins panel too, for a press on the page only (a pin, its card or the bar keep it open beside them); the click it
-    // ends pins nothing. A reply being written in it stays: its box is kept, its words saved as you type.
+    // ends pins nothing.
     if (!coarse && S.pinsOpen && e.button === 0 && !e.composedPath().includes(host)) return void ((S.pinsOpen = false), (S.menuShut = Date.now() + 1500), render());
     const open = popMenu ? moreMenu.matches(':popover-open') : !moreMenu.hidden && !moreMenu.classList.contains('out');
     if (!open || e.composedPath().some((n) => n === moreMenu || n === moreBtn || n === boardsBtn)) return;
@@ -1827,7 +1809,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   doneBtn.addEventListener('click', toggleDone);
   const togglePins = () => ((S.pinsOpen = !S.pinsOpen), S.pinsOpen && (S.chatOpen = false), render());
   movedBtn.addEventListener('click', () => (setMenu(false), togglePins()));
-  pinsEdge.addEventListener('click', togglePins);
   // Option-click (or Option-drag) with comments hidden still pins: comments come back with the new one.
   const showAgain = () => {
     if (S.on) return;

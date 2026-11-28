@@ -14,11 +14,8 @@ export const goTo = (c, keys = false, step = 0) => {
   const mine = ++going;
   // A pin on a board this page links (overlay.ts): the board opens over the page and the pin opens on it; the page stays.
   const a = c.anchor || {};
-  // In a closed dialog or on another view (the ⋯ row, "new", the list): that opens first, then the pin, once it is drawn.
-  // A dialog open over the page that it is not in goes first, then its own dialog or view opens: one step each.
-  const next = (ms: number) => setTimeout(() => mine === going && goTo(c, keys, step + 1), ms);
-  if (a.kind !== 'board' && step < 1 && W.closeDialogs(a)) return void next(300);
-  if (a.kind !== 'board' && step < 2 && W.position(a).wait) return void ((step = 1), W.openWait(a), next(400));
+  // A dialog in the way closes, and its own dialog or view opens first (pins.ts reach), then the pin, once it is drawn.
+  if (!step && a.kind !== 'board' && W.pinsPart?.reach(W, a, () => mine === going && goTo(c, keys, 1))) return;
   const view = (window as unknown as { __labBoard?: { name?: string; look?: (a: unknown) => void }; __labBoardView?: { show: (n: string) => Promise<unknown> } });
   // On its board, open: the camera goes to it (a frame is drawn whole: the board moves, no frame scrolls).
   const open = () => (view.__labBoard?.look?.(a), (W.S.openId = c.id), (W.S.draft = null), W.render());
@@ -77,12 +74,6 @@ export function drawList(places?: Map<string, { moved?: boolean; wait?: { label:
   W.listBtn.disabled = !freshAll;
   W.listBtn.classList.toggle('quiet', !freshAll);
   const doneCount = all.filter((c) => !W.isPage(c) && (c.resolved || workState(c)[0] === 'done') && !W.unread(c).length).length;
-  // The pins panel's entry (pins.ts): every pin of the page, and how many of them are lost.
-  const pins = all.filter((c) => !W.isPage(c)).length;
-  const gone = movedPins(places).length;
-  W.movedBtn.hidden = !W.S.on || !pins || !W.coarse; // a phone's way in (⋯); a computer has the tab on the window's edge
-  const fresh = all.filter((c) => !W.isPage(c) && W.unread(c).length).length; // new ones: green, as the bar's counts
-  W.movedBtn.replaceChildren(`${W.S.pinsOpen ? 'hide pins' : 'pins'} · ${pins}`, ...(fresh ? [W.el('b', { class: 'new' }, ` · ${fresh} new`)] : []), gone ? ` · ${gone} lost` : '');
   const boards = W.S.pageBoards?.length || 0; // this page's boards (boardcam.ts): the bar's part while there are any
   W.boardsBtn.hidden = !W.S.on || !boards;
   W.boardsBtn.textContent = `boards · ${boards}`;
@@ -197,8 +188,3 @@ export const stepBack = () => {
   goTo(c, !W.coarse);
 };
 
-// Pins whose spot is gone from the page: off the page, listed in the ⋯ menu as "moved · N". A done one is listed as a done
-// pin on the page is shown: while show done is on or it has something unread (#569: the agent's edit took its spot, its
-// answer came, and the pin was nowhere to read it or open it again).
-const movedPins = (places?: Map<string, { moved?: boolean }>) =>
-  W.threads().filter((c) => !W.isPage(c) && (!c.resolved || W.S.showDone || W.unread(c).length) && (places?.get(c.id) || W.placeOf(c)).moved);
