@@ -343,6 +343,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
 <div class="ui"><div class="hint" role="status" hidden></div>\
 <div class="list chatwin" hidden><div class="tabs"></div><div class="msgs"></div><div class="chat"></div></div>\
 <div class="list pinswin" hidden><div class="tabs"></div><div class="msgs"></div></div>\
+<button class="pins-edge" type="button" hidden aria-label="pins"></button>\
 <div class="left"><button class="secondary copy-all" type="button" hidden>copy link</button></div>\
 <div class="bar" hidden>\
 <button class="secondary fold" type="button" hidden aria-expanded="true"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3"/></svg></button>\
@@ -394,6 +395,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   };
   const chatEl = $('.chatwin');
   const pinsEl = $('.pinswin');
+  const pinsEdge = $('.pins-edge');
   const chatBtn = /** @type {HTMLElement} */ (root.querySelector('.chat-btn'));
   chatBtn.title = `chat (${KEYS.chat.toUpperCase()})`;
   // Walkie-talkie (src/widget/walkie.ts, its own file): talk while you point, with the computer's own dictation (no
@@ -1185,11 +1187,24 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // The pins panel (pins.ts, its own file): loaded the first time it opens.
   let pinsPart = null;
   let pinsAsked = null;
+  // It slides in from the window's edge and back out; while the thread of a pin it went to sits under it, it steps aside and
+  // comes back once that thread closes (S.pinsAside). On a computer a tab on the window's right edge opens and closes it, with
+  // the page's pin count, green when some are new (Leo, 28 Nov: "small helper arrow from sides", "new pins with green").
+  let pinsShut = /** @type {any} */ (0);
   function drawPins(places) {
-    const open = Boolean(S.on && S.pinsOpen);
+    if (S.pinsAside && S.openId !== S.pinsAside) S.pinsAside = null;
+    const open = Boolean(S.on && S.pinsOpen && !S.pinsAside);
     if (open && !pinsPart) void (pinsAsked ??= part('pins').then((m) => ((pinsPart = m), S.pinsOpen && render())).catch(() => (pinsAsked = null)));
-    pinsEl.hidden = !(open && pinsPart);
-    if (!pinsEl.hidden) pinsPart.drawPins(W, places);
+    const shown = Boolean(open && pinsPart);
+    clearTimeout(pinsShut);
+    if (shown) pinsEl.classList.remove('out'), (pinsEl.hidden = false), pinsPart.drawPins(W, places);
+    else if (!pinsEl.hidden) pinsEl.classList.add('out'), (pinsShut = setTimeout(() => ((pinsEl.hidden = true), pinsEl.classList.remove('out')), ms('base')));
+    const all = threads().filter((c) => !isPage(c));
+    const fresh = all.filter((c) => unread(c).length).length;
+    pinsEdge.hidden = !S.on || coarse || !all.length;
+    pinsEdge.classList.toggle('open', shown);
+    pinsEdge.replaceChildren(shown ? '›' : '‹', el('b', { class: `cnt${fresh ? '' : ' zero'}` }, String(fresh || all.length)));
+    pinsEdge.title = shown ? 'hide pins (Esc)' : `pins · ${all.length}${fresh ? ` · ${fresh} new` : ''}`;
   }
   function render() {
     // The bar shows from its first drawing on: as it comes in the page's source it holds one empty button with a dot, and that
@@ -1797,7 +1812,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     const phone = setInterval(() => (moAsked ? clearInterval(phone) : document.hidden || lookForMotion()), 1000);
   }
   doneBtn.addEventListener('click', toggleDone);
-  movedBtn.addEventListener('click', () => (setMenu(false), (S.pinsOpen = !S.pinsOpen) && (S.chatOpen = false), render()));
+  const togglePins = () => ((S.pinsOpen = !(S.pinsOpen && !S.pinsAside)), (S.pinsAside = null), S.pinsOpen && (S.chatOpen = false), render());
+  movedBtn.addEventListener('click', () => (setMenu(false), togglePins()));
+  pinsEdge.addEventListener('click', togglePins);
   // Option-click (or Option-drag) with comments hidden still pins: comments come back with the new one.
   const showAgain = () => {
     if (S.on) return;

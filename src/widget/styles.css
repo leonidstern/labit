@@ -339,18 +339,16 @@ button.btn.undo { color: var(--_fg); }
 .list .none { padding: 8px; color: var(--_muted); }
 /* The pins panel (pins.ts): docked down the window's right side, above the bar; a sheet on phones, as the chat. */
 .pinswin { top: 16px; max-height: none; }
-.pinswin .msgs { padding: 0 6px 8px; display: flex; flex-direction: column; }
-.pinswin .msgs > :first-child { margin-top: 0; }
-.pinswin .tab { border: 0; background: none; font: inherit; color: var(--_muted); padding: 5px 9px; border-radius: var(--_r-s); cursor: pointer; }
-.pinswin .tab:hover { color: var(--_fg); } .pinswin .tab.on { background: var(--_soft); color: var(--_fg); font-weight: 600; }
-.pinswin .ph { padding: 12px 8px 4px; font-size: 11px; letter-spacing: 0; color: var(--_muted); }
-.pinswin .pr { display: flex; flex-direction: column; gap: 2px; border: 0; background: none; font: inherit; color: inherit; text-align: left; padding: 8px; border-radius: var(--_r-s); cursor: pointer; }
-.pinswin .pr:is(:hover, .cur) { background: var(--_soft); }
-.pinswin .pr.lost { opacity: .6; }
-.pinswin .top { display: flex; gap: 6px; align-items: baseline; }
-.pinswin .n { font-variant-numeric: tabular-nums; } .pinswin .nm { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pinswin :is(.ago, .meta) { color: var(--_muted); font-size: 12px; letter-spacing: 0; }
-.pinswin .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.more-menu .new { color: var(--_green-fg); font-weight: 600; } /* new pins: green, as the bar's counts */
+.pinswin { animation: lab-side var(--_t-base) var(--_ease); } .pinswin.out { animation: lab-side var(--_t-base) var(--_ease-in) reverse forwards; pointer-events: none; }
+@keyframes lab-side { from { translate: 24px 0; opacity: 0; } }
+/* The tab on the window's right edge (computers): opens the pins panel, and sits on its edge to close it. */
+.pins-edge { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px 8px 6px;
+  border: 0; border-radius: var(--_r-s) 0 0 var(--_r-s); background: var(--_bg); color: var(--_muted); box-shadow: var(--_shadow-low); font: 600 13px/1 var(--lab-font, system-ui); cursor: pointer;
+  transition: right var(--_t-base) var(--_ease), color var(--_t-quick) var(--_ease-out); }
+.pins-edge:hover { color: var(--_fg); }
+.pins-edge .cnt { font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--_fg); } .pins-edge .cnt:not(.zero) { color: var(--_green-fg); font-weight: 600; }
+.pins-edge.open { right: calc(min(340px, 100vw - 32px) + 16px); }
 button.pin.lit { box-shadow: var(--_on); scale: 1.15; } /* its row in the pins panel is under the pointer */
 /* Thin scrollbars inside the dialogs (chat, threads, the list), like macOS overlay ones, on a clear track. */
 /* Leo, 20 Nov (pick C): a 4 px bar flush against the box's edge, no inset. Safari and Chrome draw it from the

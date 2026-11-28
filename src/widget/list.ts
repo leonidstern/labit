@@ -78,7 +78,8 @@ export function drawList(places?: Map<string, { moved?: boolean; wait?: { label:
   const pins = all.filter((c) => !W.isPage(c)).length;
   const gone = movedPins(places).length;
   W.movedBtn.hidden = !W.S.on || !pins;
-  W.movedBtn.textContent = `${W.S.pinsOpen ? 'hide pins' : 'pins'} · ${pins}${gone ? ` · ${gone} lost` : ''}`;
+  const fresh = all.filter((c) => !W.isPage(c) && W.unread(c).length).length; // new ones: green, as the bar's counts
+  W.movedBtn.replaceChildren(`${W.S.pinsOpen ? 'hide pins' : 'pins'} · ${pins}`, ...(fresh ? [W.el('b', { class: 'new' }, ` · ${fresh} new`)] : []), gone ? ` · ${gone} lost` : '');
   const boards = W.S.pageBoards?.length || 0; // this page's boards (boardcam.ts): the bar's part while there are any
   W.boardsBtn.hidden = !W.S.on || !boards;
   W.boardsBtn.textContent = `boards · ${boards}`;
