@@ -72,6 +72,7 @@ button:focus-visible { outline: 2px solid var(--_accent); outline-offset: 2px; }
    the one you point at or have open gets a green edge. */
 /* No lift on hover: a placed pin sits under the pointer and seemed to jump 1 px (Leo, 20 Nov). */
 /* The open one only gets the green edge, no lift: clicking away then changes nothing but the edge (Leo, 18 Nov). */
+.pin.scrolling { opacity: 0 !important; } /* its box is scrolling: back once it stops (comments.js) */
 button.pin { --_on: 0 0 0 1.5px var(--_green-fg), 0 2px 8px rgba(0,0,0,.16); }
 button.pin.open, button.pin.open:is(:hover, :active) { box-shadow: var(--_on); }
 /* Pointed at: only with a mouse. iOS keeps :hover on the last thing tapped, so a pin whose thread was swiped away (no tap
