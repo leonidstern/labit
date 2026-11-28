@@ -23,6 +23,7 @@ import {
   pageEnd,
   position,
   dlgKit,
+  useAcross,
   readable,
   selectorFor,
   winW,
@@ -121,6 +122,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     workState,
     lineUp,
     dlgKit,
+    useAcross,
     get pinsPart() { return pinsPart; },
     get togglePins() { return togglePins; },
     get boardsBtn() { return boardsBtn; },
@@ -1193,7 +1195,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   let pinsAsked = null;
   // The pins panel, the tab on the window's edge and the ⋯ entry are drawn by its own file (pins.ts), loaded as soon as
   // the page has pins, as the chat's is with its button.
-  const loadPins = () => (pinsAsked ??= part('pins').then((m) => ((pinsPart = m), render())).catch(() => (pinsAsked = null)));
+  const loadPins = () => (pinsAsked ??= part('pins').then((m) => ((pinsPart = m), m.start(W), render())).catch(() => (pinsAsked = null)));
   function drawPins(places) {
     if (S.on && threads().some((c) => !isPage(c))) void loadPins();
     pinsEl.hidden = !(S.on && S.pinsOpen && pinsPart);
@@ -2368,7 +2370,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       return !at.moved && at.why !== 'hidden' && !at.under;
     });
     // A modal opened or closed: the page's pins under it hide, or come back.
-    const cover = S.openId ? coverWas : dlgKit.covering();
+    const cover = S.openId ? coverWas : dlgKit().covering;
     if (!back.length && cover === coverWas) return;
     coverWas = cover;
     render();
@@ -2490,7 +2492,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     S.page = pageNow();
     // The same page on another view (?tab=, #/route, a path the page pushed itself): its pins are drawn again, so the ones
     // on the view that went wait and the ones on this one come back (pins.wait in anchoring.ts).
-    if (S.page === was) return void (location.href !== hrefWas && ((hrefWas = location.href), requestAnimationFrame(() => render()), setTimeout(() => render(), 400))); // (a framework draws the new view a moment later)
+    if (S.page === was) return void (location.href !== hrefWas && ((hrefWas = location.href), requestAnimationFrame(render), setTimeout(render, 400))); // (a framework draws the new view a moment later)
     hrefWas = location.href;
     S.seen = readSeen();
     pass = null;

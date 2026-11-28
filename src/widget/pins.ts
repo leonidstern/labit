@@ -18,6 +18,7 @@ const CSS = `.pinswin { top: 16px; max-height: none; animation: lab-fade var(--_
 
 let edge: HTMLButtonElement;
 let opened = '';
+let flipped = '';
 /** Draws, on every drawing: the tab on the window's edge (computers) and the ⋯ entry (phones), with the page's pin count,
  *  green when some are new, and the panel while it is open (places: where each pin is now, comments.js render's). */
 export function drawPins(w: unknown, places: Map<string, any>) {
@@ -51,6 +52,16 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   W.movedBtn.replaceChildren(label);
   W.pinsEl.classList.toggle('left', Boolean(W.S.pinsLeft));
   if (!shown) return;
+  // An open pin, or its card, under the panel (however it was opened: a row, "new", a tap): the panel moves to the
+  // window's other side, once for that pin, and stays there (Leo, 28 Nov: "panel not switching sides").
+  if (W.S.openId && flipped !== W.S.openId) requestAnimationFrame(() => {
+    const c = W.threads().find((t) => t.id === W.S.openId), b = W.pinsEl.getBoundingClientRect();
+    const card = W.S.openCard?.isConnected && W.S.openCard.getBoundingClientRect(), x = c && W.position(c.anchor || {}).left - scrollX;
+    if (!c || W.pinsEl.hidden || !((card && card.right > b.left && card.left < b.right) || (x > b.left - 40 && x < b.right + 40))) return;
+    flipped = c.id;
+    W.S.pinsLeft = !W.S.pinsLeft;
+    W.render();
+  });
   const box: HTMLElement = W.pinsEl;
   // One list, open ones; a small switch shows the done ones too (the same as D, and as the ⋯ menu's show done).
   const shut = all.filter(done).length;
@@ -115,11 +126,6 @@ function row(c, lost: boolean) {
     pin()?.classList.remove('lit');
     if (W.coarse) W.S.pinsOpen = false;
     W.goTo(c);
-    // Under the panel: it moves to the window's other side (comments.js drawPins), and stays there.
-    setTimeout(() => {
-      const x = W.position(c.anchor || {}).left - scrollX, b = W.pinsEl.getBoundingClientRect();
-      if (W.S.pinsOpen && W.S.openId === c.id && x > b.left - 40 && x < b.right + 40) (W.S.pinsLeft = !W.S.pinsLeft), W.render();
-    }, 450);
   });
   return r;
 }
@@ -128,7 +134,7 @@ function row(c, lost: boolean) {
 // its close button if it is still there), then its own dialog or view opens, then the pin. True when it started that.
 export function reach(w: unknown, a, then: () => void): boolean {
   W = w;
-  const k = W.dlgKit;
+  const k = W.dlgKit();
   const name = k.dialogOf(a);
   const other = k.openDlgs().filter((d: Element) => d.matches('dialog, [role="dialog"], [role="alertdialog"]') && !(name !== undefined && (!name || k.alike(k.dlgName(d), name) >= 0.8) && k.mineDlg(a, d)));
   if (other.length) {
@@ -143,7 +149,14 @@ export function reach(w: unknown, a, then: () => void): boolean {
       const u = new URL(w.view, location.href);
       if (u.pathname === location.pathname && u.search === location.search) location.hash = u.hash;
       else (history.pushState(null, '', u), dispatchEvent(new PopStateEvent('popstate')));
-    } else if (w?.dialog !== undefined && a.opener) (k.openerNow(a) as HTMLElement | null)?.click();
+    } else if (w?.dialog !== undefined && a.opener) {
+      // None shown with its very words: a popup button shown that starts with its first word (a phone's icon button says
+      // "Search" where the computer's said "Search /").
+      const first = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).find(Boolean);
+      let op: Element | null = k.openerNow(a);
+      if (!op?.getClientRects().length) op = [...document.querySelectorAll('[aria-haspopup]')].find((n) => n.getClientRects().length > 0 && !W.host.contains(n) && first(k.words(n)) === first(a.openerText || '')) || op;
+      (op as HTMLElement | null)?.click();
+    }
     // Its pin, once it is drawn: a dialog fills in a moment after it opens (a search's results), so it is looked for a
     // few times before its thread opens (iPhone: it opened at once, on a dialog not filled yet, and said "spot is gone").
     // On a phone the dialog's own field lets go of the cursor, so its keyboard does not come up under the thread.
@@ -177,4 +190,22 @@ export function scrolled(w: unknown, box: Node) {
     W.reflow(true);
     requestAnimationFrame(() => requestAnimationFrame(() => (scrolling.forEach((p) => p.classList.remove('scrolling')), scrolling.clear())));
   }, 120);
+}
+
+// The same thing on the page's other layout (anchoring.ts useAcross): an element of its kind (and role) that is shown
+// and says its words, in its section when several do. One only, or none: a pin is never put on one of several
+// look-alikes (a phone's Buy button is not the computer's Buy in the trades list). Cooking's phone and computer pages are
+// two different trees, so a pin made on one is matched by what it says and what it is on the other (Leo, 28 Nov:
+// "should be cross compatible").
+export function start(w: unknown) {
+  W = w;
+  W.useAcross((a) => {
+    const tag = /^<([\w-]+)/.exec(a.element || '')?.[1], t = String(a.fp?.t || a.text || '').slice(0, 80);
+    const role = / role="([^"]+)"/.exec(a.element || '')?.[1];
+    if (!tag || !t.trim()) return null;
+    const k = W.dlgKit();
+    let l = [...document.getElementsByTagName(tag)].filter((n) => !W.host.contains(n) && k.words(n).slice(0, 80) === t && (!role || n.getAttribute('role') === role) && n.getClientRects().length > 0 && n.checkVisibility?.() !== false);
+    if (l.length > 1 && a.section) l = l.filter((n) => k.inSection(n, a.section));
+    return l.length === 1 ? l[0] : null;
+  });
 }

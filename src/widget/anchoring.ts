@@ -705,23 +705,27 @@ const openerNow = (a) => {
   const says = (n: Element | null) => n && !host.contains(n) && openerWords(n) === (a.openerText || '');
   // One that is shown first: a phone layout hides the computer's button and has its own (a click on a hidden one opens nothing).
   const all = [at, ...document.querySelectorAll('button, a, summary, [role="button"], [aria-haspopup]')].filter(says) as Element[];
-  const shown = (n: Element) => n.getClientRects().length > 0;
-  // None shown with its very words: a popup button shown that starts with its first word (a phone's icon button says
-  // "Search" where the computer's said "Search /").
-  const first = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).find(Boolean);
-  const key = first(a.openerText || '');
-  return all.find(shown) || (key && [...document.querySelectorAll('[aria-haspopup]')].find((n) => !host.contains(n) && shown(n) && first(openerWords(n)) === key)) || all[0] || null;
+  return all.find((n) => n.getClientRects().length) || all[0] || null; // (one not shown: pins.ts reach looks wider)
 };
 /** Where a pin not on the page now waits: its dialog is closed (and the button that opens it is still there), or it was
  *  made on another view. Null: it is not waiting, so it is lost (its dialog is open without it: deleted, Leo's rule). */
+// A pin made on a phone seen on a computer, or the other way round: the page is laid out another way (Cooking's phone and
+// computer pages are two different trees), so a guess there is a wrong spot; it waits under "made on a phone" instead.
+const PHONE = 640;
+const otherLayout = (a) => a.width > 0 && (a.width < PHONE) !== (innerWidth < PHONE);
+// The same thing on the page's other layout (a phone's pin on a computer): pins.ts finds it (useAcross), once loaded.
+let across: ((a) => Element | null) | null = null;
+export const useAcross = (f: (a) => Element | null) => void ((across = f), (seen = null));
 function waitFor(a): Wait | null {
   const name = dialogOf(a);
   const away = a.view && viewApart(a.view);
   if (away) return { label: `on ${away}`, view: a.view };
   // Lost only when its own dialog is open without it: the same name (or no name, an old pin), and half its other words.
   // A look-alike open, or its button not on the page (a phone layout hides it, the app is in another state): it waits.
-  if (name === undefined || openDlgs().some((d) => (!name || alike(dlgName(d), name) >= 0.8 || openedBy(a, d)) && mineDlg(a, d))) return null;
-  return { label: `in ${short(name || a.openerText || 'a dialog', 28)}`, dialog: name };
+  // Made on the other layout and not found there: it waits under that (never lost: that layout may simply not show it).
+  const open = name !== undefined && openDlgs().some((d) => (!name || alike(dlgName(d), name) >= 0.8 || openedBy(a, d)) && mineDlg(a, d));
+  if (name !== undefined && !open) return { label: `in ${short(name || a.openerText || 'a dialog', 28)}`, dialog: name };
+  return otherLayout(a) ? { label: `made on a ${a.width < PHONE ? 'phone' : 'computer'}` } : null;
 }
 // The open dialogs that cover the page: modal ones (dialog.showModal, aria-modal, Base UI's modal popups), or one with a
 // backdrop over the whole window beside it (Radix, Headless UI). Not a popover, a menu or a list that opens beside its button.
@@ -731,7 +735,7 @@ const covers = (n: Element | null) => {
 };
 const modals = () => (read().modal ||= openDlgs().filter((d) => d.matches('dialog:modal, [aria-modal="true"], [data-modal-popup]') || [...(d.parentElement?.children || []), ...(d.parentElement?.parentElement?.children || [])].some((x) => x !== d && !x.contains(d) && covers(x))));
 /** What the pins panel (pins.ts, its own file) needs to open a pin's dialog or view, and to close a dialog in the way. */
-export const dlgKit = { covering: () => modals().length, openDlgs, dialogOf, dlgName, mineDlg, openerNow, waitFor, alike: (x: string, y: string) => alike(x, y) };
+export const dlgKit = () => ({ covering: modals().length, openDlgs, dialogOf, dlgName, mineDlg, openerNow, waitFor, words, inSection, alike });
 
 export function openingTag(node) {
   const attrs = [...node.attributes]
@@ -1283,7 +1287,9 @@ const proof = (a): Proof => {
     // such pin, on a live page that changes every moment, took ~2 ms a pin a drawing (Leo, 28 Nov: "it lags on mobile
     // safari", 15 waiting pins on Cooking's trade page).
     if ((a.view && viewApart(a.view)) || (dialogOf(a) !== undefined && !openDlgs().some((d) => mineDlg(a, d)))) return got.set(a, { node: null }).get(a)!;
-    const p = prove(a);
+    let p = prove(a);
+    // On the other layout (a phone's pin on a computer): only what that layout clearly has too (see across).
+    if (otherLayout(a) && !p.sure) p = { node: across?.(a) || null, sure: true };
     // In a dialog that is not its own (another one is open: they share Cancel, Save and ×): not it, it waits for its own.
     const d = p.node && dialogOf(a) !== undefined && dlgOf(p.node);
     got.set(a, d && !mineDlg(a, d) ? { node: null } : p);
@@ -1589,6 +1595,7 @@ function wordsOnPage(anchor, fresh = false) {
 // fingerprints gets its own the first time its path and words agree. Null when nothing differs, or when the find is in
 // another section than the pin's own and not proven (never saved silently).
 export function foundAt(anchor) {
+  if (otherLayout(anchor)) return null; // made on the other layout: its spot there is never saved over it
   const { node, sure } = proof(anchor);
   let at = null;
   try {
