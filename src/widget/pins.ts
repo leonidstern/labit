@@ -49,19 +49,22 @@ export function drawPins(w: unknown, places: Map<string, any>) {
     }
   });
   const done = (c) => c.resolved || W.workState(c)[0] === 'done';
+  // What the panel lists: done ones only while they are shown (or have something new). The tab's number is that, so it
+  // says the rows the panel opens with (Leo, 28 Nov: "pins · 3" over one row, two of them done and hidden).
+  const listed = all.filter((c) => W.S.showDone || !done(c) || W.unread(c).length);
   const fresh = all.filter((c) => W.unread(c).length).length;
   const gone = all.filter((c) => (!c.resolved || W.S.showDone || W.unread(c).length) && (places.get(c.id) || W.placeOf(c)).moved).length;
-  const says = `pins · ${all.length}${fresh ? ` · ${fresh} new` : ''}${gone ? ` · ${gone} lost` : ''}`;
+  const says = `pins · ${listed.length}${fresh ? ` · ${fresh} new` : ''}${gone ? ` · ${gone} lost` : ''}`;
   const shown = !W.pinsEl.hidden;
   // The tab is gone while the panel is open (the panel's › and a click outside close it).
   edge.hidden = !W.S.on || W.coarse || !all.length || shown;
   edge.classList.toggle('new', fresh > 0);
-  edge.textContent = String(fresh || all.length);
+  edge.textContent = String(fresh || listed.length);
   edge.title = says;
   edge.setAttribute('aria-label', says);
   W.movedBtn.hidden = !W.S.on || !all.length || !W.coarse;
   const label = W.el('span'); // one piece: the menu's rows put a second one at their far end (a key)
-  label.append(`${shown ? 'hide pins' : 'pins'} · ${all.length}`, ...(fresh ? [W.el('b', { class: 'new' }, ` · ${fresh} new`)] : []), gone ? ` · ${gone} lost` : '');
+  label.append(`${shown ? 'hide pins' : 'pins'} · ${listed.length}`, ...(fresh ? [W.el('b', { class: 'new' }, ` · ${fresh} new`)] : []), gone ? ` · ${gone} lost` : '');
   W.movedBtn.replaceChildren(label);
   W.pinsEl.classList.toggle('west', Boolean(W.S.pinsLeft)); // (not .left: the corner pill's class, a flex row that squeezed the list)
   if (!shown) return;
@@ -96,7 +99,7 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   // Groups in this order: on the page (top to bottom), each closed dialog, each other view, hidden now, lost.
   const groups = new Map<string, { rank: number; items: [any, any][] }>();
   // (A done one with something new in it is listed, as the page draws it and "new · N" counts it: Leo, 28 Nov.)
-  for (const c of all.filter((c) => (W.S.showDone || !done(c) || W.unread(c).length) && (!onlyNew || W.unread(c).length))) {
+  for (const c of listed.filter((c) => !onlyNew || W.unread(c).length)) {
     const at = places.get(c.id) || W.placeOf(c);
     if (at.moved && hideLost) continue;
     const [rank, name] = at.moved ? [4, 'lost'] : at.wait ? [at.wait.dialog !== undefined ? 1 : 2, at.wait.label] : at.why === 'hidden' ? [3, 'hidden now'] : [0, 'on the page'];
@@ -158,7 +161,9 @@ export function reach(w: unknown, a, then: () => void): boolean {
   if (other.length) {
     const esc = Object.assign(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true, composed: true }), { labOwn: 1 }); // (the widget's own keys leave it)
     (document.activeElement || document.body).dispatchEvent(esc);
-    setTimeout(() => other.forEach((d: Element) => d.isConnected && d.checkVisibility() && (d.querySelector('[aria-label*="close" i], button[class*="close" i]') as HTMLElement | null)?.click()), 150);
+    // A native <dialog> or a popover takes no Escape sent by a script, and its buttons may say nothing of closing ("Keep
+    // editing"): it is closed by its own call (Leo, 28 Nov: a showModal confirm stayed open over the pin's dialog).
+    setTimeout(() => other.forEach((d: Element) => d.isConnected && d.checkVisibility() && (d instanceof HTMLDialogElement ? d.close() : d.matches(':popover-open') ? (d as HTMLElement).hidePopover() : (d.querySelector('[aria-label*="close" i], button[class*="close" i]') as HTMLElement | null)?.click())), 150);
   }
   if (!other.length && !W.position(a).wait) return false;
   // A press as a person's: the pointer goes down and up, then a click, unless the pointer going down opened it (Radix's
@@ -326,20 +331,31 @@ export function start(w: unknown) {
   let was: Element[] = [];
   let topWas: Element | null = null;
   const look = (l: MutationRecord[] = []) => {
-    for (const m of l) if (m.type === 'attributes' && (m.target as Element).matches?.(SHUT)) for (const [pin, node] of nodes) if ((m.target as Element).contains(node)) pin.classList.add('shut');
+    // Opened again before it left (Radix keeps the node through its exit animation and sets data-state=open again): its
+    // pins are back in the same frame, as they went (Leo, 28 Nov: the pin never came back).
+    for (const m of l) if (m.type === 'attributes' && /^(data-state|data-closed|hidden)$/.test(m.attributeName || '')) for (const [pin, node] of nodes) if ((m.target as Element).contains(node)) pin.classList.toggle('shut', Boolean(node.closest(SHUT)));
     const el = (n: Node) => n instanceof Element && n !== host;
-    if (l.length && !l.some((m) => (m.type === 'childList' ? [...m.addedNodes, ...m.removedNodes].some(el) : el(m.target) && ((m.target as Element).matches(DLG) || (m.target as Element).querySelector(DLG))))) return;
+    const dlg = (n: Node) => el(n) && ((n as Element).matches(DLG) || Boolean((n as Element).querySelector(DLG)));
+    if (l.length && !l.some((m) => (m.type === 'childList' ? [...m.addedNodes, ...m.removedNodes].some(el) : dlg(m.target)))) return;
+    // A popup moved by its style (Floating UI's transform as autoUpdate places it again): its pins follow it in the next
+    // frame, where the browser does not hold them (pinhold.ts).
+    const shifted = l.some((m) => m.type === 'attributes' && /^(style|class)$/.test(m.attributeName || '') && dlg(m.target) && [...nodes.values()].some((n) => (m.target as Element).contains(n)));
     const k = W.dlgKit(), now: Element[] = k.dlgsIn();
     const moved = now.length !== was.length || now.some((d, i) => d !== was[i]);
     if (moved) (was = now), k.reread();
-    lift(l.some((m) => [...m.addedNodes].some((n) => el(n) && ((n as Element).matches(DLG) || (n as Element).querySelector(DLG)))));
+    const added = l.some((m) => [...m.addedNodes].some(dlg));
+    lift(added);
     const top = topModal();
     host.toggleAttribute('data-modal', Boolean(top));
     if (top !== topWas) for (const [pin, n] of nodes) pin.classList.toggle('inm', inm(n, top));
     topWas = top;
     let out = false;
     for (const [pin, n] of nodes) if (!n.isConnected) (out = true), nodes.delete(pin);
-    if (moved || out) W.reflow();
+    // A popup just put in is placed a frame or two later (Floating UI puts it at the window's corner, then moves it by its
+    // transform): its pins are drawn after that, never at the corner first (Leo, 28 Nov: "opening priority fee modal
+    // glitching these pins"; seen in Safari, where such a pin is placed by the script).
+    if (added) requestAnimationFrame(() => requestAnimationFrame(() => W.reflow()));
+    else if (moved || out || shifted) W.reflow();
   };
   // The widget sits in the top layer's last element, shown as a popover over it, while one is open: outside it a modal
   // <dialog> makes the widget inert (no pin could be written on it) and the top layer covers its pins (Leo, 28 Nov: a pin
@@ -351,12 +367,15 @@ export function start(w: unknown) {
   let liftedTo: Element | null = null;
   const lift = (dlg = false, gone?: EventTarget | null) => {
     const top = tops().filter((d) => d !== gone).at(-1) || null;
-    if (top ? top === liftedTo && host.parentNode === top : host.parentNode === document.body && !(dlg && host.nextElementSibling)) return;
+    // (In it but not shown: a popover shown while another one was closing stays closed, and the widget sat inside its menu,
+    // placed by it and under it; Leo, 28 Nov, a sub-menu.)
+    if (top ? top === liftedTo && host.parentNode === top && host.matches(':popover-open') : host.parentNode === document.body && !(dlg && host.nextElementSibling)) return;
     if (!top && host.parentNode === document.body && document.activeElement === host) return;
     const f = W.root.activeElement as HTMLElement | null;
     (top || document.body).append(host); // (a popover put elsewhere closes)
     liftedTo = top;
-    if (top) (host.popover = 'manual'), host.showPopover();
+    // (Shown while another popover closes, it throws: "during another show operation". It is shown just after, by look.)
+    if (top) try { (host.popover = 'manual'), host.showPopover(); } catch { /* look shows it */ }
     f?.focus({ preventScroll: true });
   };
   new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-closed', 'data-state', 'open', 'aria-modal', 'hidden', 'style', 'class'] });
@@ -364,10 +383,29 @@ export function start(w: unknown) {
   // widget leaves it first (in it, it would go with it).
   document.addEventListener('beforetoggle', (e) => {
     if (e.target === host) return;
-    if ((e as ToggleEvent).newState === 'closed' && (e.target as Element).contains?.(host)) lift(false, e.target);
     queueMicrotask(look);
+    if ((e as ToggleEvent).newState === 'closed' && (e.target as Element).contains?.(host)) lift(false, e.target);
   }, true);
   look();
+  // Which params of the address are the app's state, not a view: the ones it changes with replaceState (Cooking's trade
+  // page writes interval=, orderSide=, coin= so; a tab is a link or pushState). A pin made at interval=1h is on the same
+  // view at 4h: found there (its words may have changed with it), and lost there when its element is deleted (Leo, 28 Nov:
+  // it waited "on ?interval=1h" forever). One the app pushes again is a view again. Kept for the next load too.
+  const keys: Set<string> = W.dlgKit().keys;
+  const keep = () => W.store.set('lab-state-keys', [...keys].join(' '));
+  for (const k of String(W.store.get('lab-state-keys') || '').split(' ')) if (k) keys.add(k);
+  for (const how of ['pushState', 'replaceState'] as const) {
+    const was = history[how];
+    history[how] = function (...args: Parameters<History['pushState']>) {
+      const from = new URL(location.href);
+      was.apply(this, args);
+      const to = new URL(location.href), n = keys.size;
+      if (from.pathname !== to.pathname) return; // (another page: what changed is no sign)
+      const changed = [...new Set([...from.searchParams.keys(), ...to.searchParams.keys()])].filter((k) => from.searchParams.get(k) !== to.searchParams.get(k));
+      for (const k of changed) how === 'replaceState' ? keys.add(k) : keys.delete(k);
+      if (keys.size !== n) keep();
+    };
+  }
   W.useAcross((a) => {
     const tag = /^<([\w-]+)/.exec(a.element || '')?.[1], t = String(a.fp?.t || a.text || '').slice(0, 80);
     const role = / role="([^"]+)"/.exec(a.element || '')?.[1];

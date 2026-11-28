@@ -1777,9 +1777,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // canvas closing menu not opening pin"). A popover closes itself (light dismiss); the click is still the page's.
   addEventListener('pointerdown', (e) => {
     S.menuShut = 0;
-    // The pins panel too, for a press on the page only (a pin, its card or the bar keep it open beside them); the click it
-    // ends pins nothing.
-    if (!coarse && S.pinsOpen && e.button === 0 && !e.composedPath().includes(host)) return void ((S.pinsOpen = false), (S.menuShut = Date.now() + 1500), render());
+    // The pins panel too, for a person's press on the page only (a pin, its card or the bar keep it open beside them); the
+    // click it ends pins nothing. Not the press a row sends to a dialog's button (pins.ts reach; Leo, 28 Nov: it closed the panel).
+    if (!coarse && S.pinsOpen && e.isTrusted && !e.button && !e.composedPath().includes(host)) return void ((S.pinsOpen = false), (S.menuShut = Date.now() + 1500), render());
     const open = popMenu ? moreMenu.matches(':popover-open') : !moreMenu.hidden && !moreMenu.classList.contains('out');
     if (!open || e.composedPath().some((n) => n === moreMenu || n === moreBtn || n === boardsBtn)) return;
     S.menuShut = Date.now() + 1500;

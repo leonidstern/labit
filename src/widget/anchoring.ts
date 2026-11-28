@@ -710,8 +710,11 @@ const openerWords = (n: Element) => short(words(n), 60); // (anchorAt's own `wor
 // ?param both have with another value (tab=billing, mint=…). A param only one of them has is state an app adds or drops
 // (Cooking's trade page writes interval=, orderSide=, coin= after it loads): it does not make another view, but `any`: a pin
 // not found while the address has one it had not (?tab=billing, the pin made on the default tab with none) waits on its own.
+// The app's own state (keys: params it changes with replaceState, pins.ts) is never a view.
+const keys = new Set<string>();
 const viewApart = (view: string, any?: boolean) => {
   const was = new URL(view, location.href), now = new URL(viewNow(), location.href);
+  for (const k of keys) was.searchParams.delete(k), now.searchParams.delete(k);
   if (was.pathname !== now.pathname) return was.pathname + was.search;
   const q = [...was.searchParams].filter(([k, v]) => (any || now.searchParams.has(k)) && now.searchParams.get(k) !== v).map(([k, v]) => `${k}=${short(v, 14)}`);
   return (q.length ? '?' + q.join('&') : '') + (was.hash !== now.hash ? was.hash || (q.length ? '' : was.pathname) : '') || (any && [...now.searchParams.keys()].some((k) => !was.searchParams.has(k)) ? was.pathname + was.search : ''); // (a #route: viewNow keeps no #heading)
@@ -745,7 +748,7 @@ function waitFor(a): Wait | null {
   return otherLayout(a, [PHONE, 768]) ? { label: `made on a ${a.width < innerWidth ? 'phone' : 'computer'}` } : null;
 }
 /** What the pins panel (pins.ts, its own file) needs to open a pin's dialog or view, and to close a dialog in the way. */
-export const dlgKit = () => ({ covering: openDlgs().length, openDlgs, dlgsIn, reread: () => void (seen = null), dialogOf, dlgName, mineDlg, openerNow, waitFor, words, inSection, alike });
+export const dlgKit = () => ({ keys, covering: openDlgs().length, openDlgs, dlgsIn, reread: () => void (seen = null), dialogOf, dlgName, mineDlg, openerNow, waitFor, words, inSection, alike });
 
 export function openingTag(node) {
   const attrs = [...node.attributes]
@@ -1294,14 +1297,16 @@ const proof = (a): Proof => {
     // Its dialog is not open, or it is on another view: not looked for at all (it waits). Searching the page for each
     // such pin, on a live page that changes every moment, took ~2 ms a pin a drawing (Leo, 28 Nov: "it lags on mobile
     // safari", 15 waiting pins on Cooking's trade page).
-    // (Its element there as it was, with its words, on another value of a param: the same view, Cooking's interval=4h.)
-    if ((a.view && viewApart(a.view) && a.fp?.h !== ((n) => n && hash(words(n)))(query(a.selector))) || (dialogOf(a) !== undefined && !openDlgs().some((d) => mineDlg(a, d)))) return got.set(a, { node: null }).get(a)!;
+    if ((a.view && viewApart(a.view)) || (dialogOf(a) !== undefined && !openDlgs().some((d) => mineDlg(a, d)))) return got.set(a, { node: null }).get(a)!;
     // Not found a moment ago, and no dialog opened or closed since: not searched for again yet (a pin in an open dialog is:
     // the dialog fills in after it opens, and its pins came 400 ms late; Leo, 28 Nov: "could be faster"). A live page changes every
     // moment and each change read the page again, so each lost pin was searched for on every drawing (~1 ms each).
     const was = misses.get(a), dlgs = openDlgs().length;
     if (was && performance.now() - was.t < 400 && was.dlgs === dlgs && a.dialog === undefined) return got.set(a, { node: null }).get(a)!;
     let p = prove(a);
+    // Not proven while the address has a param its view had not (a tab, its default without one): another view's look-alike
+    // (Billing's heading where Team's was; Leo, 28 Nov). It waits for its view.
+    if (!p.sure && (a.view || location.search) && viewApart(a.view || route(location.pathname), true)) p = { node: null };
     // On the other layout (a phone's pin on a computer): only what that layout clearly has too (see across).
     // Its element not shown at this width (both layouts in the page, @media hides one): the one that is, on the other.
     if (otherLayout(a) && (!p.sure || p.node?.checkVisibility() === false)) p = { node: across?.(a) || (p.sure ? p.node : null), sure: true };
@@ -1378,7 +1383,9 @@ export function position(anchor) {
   // Modal ones cover the whole page (aria-modal, which Radix and Headless UI set; Base UI's modal; a showModal dialog is above the pins anyway
   // popups); a popup open over its spot (a popover, a menu, a non-modal dialog) covers it too, while it is open.
   const x = at.left - scrollX, y = at.top - scrollY;
-  const under = Boolean(node) && openDlgs().some((d) => !d.contains(node) && (d.matches('[aria-modal="true"], [data-modal-popup]') || ((r) => x > r.left && x < r.right && y > r.top && y < r.bottom)(d.getBoundingClientRect())));
+  // Only one after its own popup in the page covers it (a confirm over a modal, a sub-menu), never the modal under its confirm.
+  const o = openDlgs(), i = o.indexOf(node && dlgOf(node));
+  const under = Boolean(node) && o.some((d, j) => j > i && !d.contains(node) && (d.matches('[aria-modal="true"], [data-modal-popup]') || ((r) => x > r.left && x < r.right && y > r.top && y < r.bottom)(d.getBoundingClientRect())));
   return { ...at, under, why: at.hidden ? 'hidden' : at.guess ? 'changed' : doubt(), clipped: at.hidden || under || clippedAt(node, at.left - scrollX - (anchor.sx || 0), at.top - scrollY) }; // a pin beside its line: its line's spot is what a scroll box hides
 }
 // A pin is never left where the page can't be scrolled to (Leo, 23 Nov: "be sure board pin wont became stray out of
@@ -1407,9 +1414,9 @@ export function pageBottom() {
 // until its spot is back in view, instead of floating over the page outside that box.
 function clippedAt(node, x, y) {
   for (let el = node?.parentElement; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
-    if (getComputedStyle(el).overflow === 'visible') continue;
-    const r = el.getBoundingClientRect();
-    if (x < r.left - 1 || x > r.right + 1 || y < r.top - 1 || y > r.bottom + 1) return true;
+    const s = getComputedStyle(el), r = el.getBoundingClientRect();
+    if (s.overflow !== 'visible' && (x < r.left - 1 || x > r.right + 1 || y < r.top - 1 || y > r.bottom + 1)) return true;
+    if (s.position === 'fixed') break; // (nothing around a fixed box cuts it: a sub-menu popover outside its menu)
   }
   return false;
 }
@@ -1444,7 +1451,7 @@ function spotOf(anchor): Spot {
   if (anchor.gone) return { left: anchor.docX * docWidth(), top: inPage(anchor.docY, anchor.docH || 0), zone: null, moved: true }; // the agent said its spot was removed (labit pin gone)
   const node = findTarget(anchor);
   // On the page but not shown (a closed details or tab, display:none): hidden, not lost. It comes back with its element.
-  if (node && node.checkVisibility?.() === false) return { left: anchor.docX * docWidth(), top: inPage(anchor.docY, anchor.docH || 0), zone: null, hidden: true, wait: (dialogOf(anchor) !== undefined && waitFor(anchor)) || undefined };
+  if (node && node.checkVisibility?.() === false) return { left: anchor.docX * docWidth(), top: inPage(anchor.docY, anchor.docH || 0), zone: null, hidden: true, wait: waitFor(anchor) || undefined }; // (made on a phone, its element hidden here by @media: waits under that)
   // Not on the page because its dialog is closed, or it is on another view: it waits there (not lost, the agent is not told).
   const wait = !node && anchor.kind !== 'page' && waitFor(anchor);
   if (wait) return { left: anchor.docX * docWidth(), top: inPage(anchor.docY, anchor.docH || 0), zone: null, hidden: true, wait };

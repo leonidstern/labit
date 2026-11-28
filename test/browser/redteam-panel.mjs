@@ -26,8 +26,9 @@ const APP = `<!doctype html><meta charset="utf-8"><title>app</title><style>body{
 <button id="more" aria-haspopup="menu" aria-expanded="false">More</button>
 <button id="srch" class="wide">Search /</button><button id="srch-i" class="narrow" aria-label="Search"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="7" cy="7" r="5" fill="none" stroke="#000"/></svg></button>
 <button id="gear" aria-label="Settings"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" fill="#000"/></svg></button>
-<button id="inv">Invite member</button> <button id="flt">Filters</button> <button id="ind" aria-haspopup="menu" aria-expanded="false">Indicators</button></nav>
-<main id="view"></main><div id="grid"></div><p id="tick">0</p>
+<button id="inv">Invite member</button> <button id="flt">Filters</button> <button id="ind" aria-haspopup="menu" aria-expanded="false">Indicators</button> <button id="disc">Discard draft</button></nav>
+<main id="view"></main><p id="hint" class="narrow">Swipe up for more markets.</p><div id="grid"></div><p id="tick">0</p>
+<dialog id="nd"><p id="ndp">Discard this draft? It cannot be brought back.</p><form method="dialog"><button>Keep editing</button> <button>Discard</button></form></dialog>
 <script>
 const views = { team: '<h1>Team</h1><p id="ada">Ada Byron owns this workspace and pays for it.</p>', billing: '<h1>Billing</h1><p id="card">Card ending 4242 is charged on the first of every month.</p><button id="chg">Change card</button>' };
 const draw = () => { const t = new URLSearchParams(location.search).get('tab') || 'team'; document.getElementById('view').innerHTML = views[t] || views.team; };
@@ -44,12 +45,18 @@ document.addEventListener('click', (e) => {
   if (t.id === 'chg') return dlg('Change card', 'cc', 'The new card is charged from the next bill on.');
   if (t.id === 'srch' || t.id === 'srch-i') return dlg('Search', 'sr', 'Type to search pages, people and files.');
   if (t.id === 'gear') return dlg('Settings', 'st', 'Choose how often you get emails from this team.');
+  if (t.id === 'disc') return document.getElementById('nd').showModal();
   if (t.id === 'inv') return dlg('Invite member', 'iv', 'They get an email with a link to join this team.');
   if (t.id === 'flt') { document.querySelector('.drawer')?.remove(); document.body.insertAdjacentHTML('beforeend', '<div class="drawer" role="dialog" aria-modal="true" aria-label="Filters"><h2>Filters</h2><p id="fl">Only show orders that were paid in the last week.</p></div>'); requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector('.drawer').classList.add('in'))); }
 });
 if (location.pathname.endsWith('-perf')) {
   document.getElementById('grid').innerHTML = Array.from({ length: 40 }, (_, i) => '<p id="p' + i + '">Row ' + i + ' of the live list, its price and its size.</p>').join('');
   let n = 0; setInterval(() => { document.getElementById('tick').textContent = String(++n); document.getElementById('p' + (n % 40)).dataset.v = String(n); }, 50);
+}
+// A live list as a non-keyed re-render draws it: every row made again, 20 times a second.
+if (location.pathname.endsWith('-rerender')) {
+  let n = 0; const rows = () => Array.from({ length: 40 }, (_, i) => '<div><p id="p' + i + '">Row ' + i + ' of the live list, its price and its size.</p><span>' + (n + i) + '</span></div>').join('');
+  document.getElementById('grid').innerHTML = rows(); setInterval(() => { n++; document.getElementById('grid').innerHTML = rows(); document.getElementById('tick').textContent = String(n); }, 50);
 }
 // A dropdown as Radix's opens it: on the pointer going down (button 0), not on click; keys Enter/Space too.
 const ind = document.getElementById('ind');
@@ -258,6 +265,125 @@ try {
     const shown = await p.evaluate(new Function(`${R} return [...r.querySelectorAll('button.pin')].filter((b) => getComputedStyle(b).visibility !== 'hidden').length;`));
     const on = await busy();
     check(eng, 'a page that changes every 50 ms with 40 pins (8 waiting): the widget keeps the main thread busy < 15% more than without pins', shown >= 30 && on.held - off.held < 450, JSON.stringify({ shown, off, on, extraMsPer3s: on.held - off.held }));
+
+    // ---- Round 2 ----
+    const panelBox = () => p.evaluate(new Function(`${R} const w = r.querySelector('.pinswin'); const k = w.hidden ? null : w.getBoundingClientRect();
+      const b = r.querySelector('button.pin.open')?.getBoundingClientRect(), c = r.querySelector('.card:not(.out)')?.getBoundingClientRect();
+      const over = (a) => Boolean(k && a && a.right > k.left && a.left < k.right && a.bottom > k.top && a.top < k.bottom);
+      return { panelOpen: !w.hidden, panel: k && [Math.round(k.left), Math.round(k.right)], west: w.classList.contains('west'), pinUnder: over(b), cardUnder: over(c) };`));
+
+    // 9. On a computer the panel stays open beside the pin a row went to (the row's comment: "A computer keeps the panel
+    // open beside it"): a pin in a closed dialog on the window's left, the panel on the right; its row opens the dialog
+    // and the pin, and the panel is still there to go to the next one.
+    const pk = `/${eng}-stay`;
+    await p.goto(`${B}${pk}`);
+    await ready();
+    await p.evaluate(() => document.getElementById('inv').click());
+    await sleep(800);
+    await pin('#iv', `${eng} stay pin`);
+    await p.reload();
+    await ready();
+    const r10 = await row('stay pin');
+    const m10 = await reached('#iv');
+    await sleep(400);
+    const k10 = await panelBox();
+    check(eng, 'a computer: the row of a pin in a closed dialog opens it and the pin, and the panel stays open beside them', r10 === true && m10.on && k10.panelOpen && !k10.pinUnder && !k10.cardUnder, JSON.stringify({ row: r10, on: m10.on, ...k10 }));
+    await p.keyboard.press('Escape');
+    await p.keyboard.press('Escape');
+    await sleep(300);
+
+    // 10. A native modal <dialog> (showModal: "Discard this draft?") is open when the row of a pin in another dialog is
+    // pressed: it closes first, as Escape closes it for a person, then the pin's dialog opens and the pin is on it, not
+    // drawn over the confirm while its dialog sits underneath.
+    const pn = `/${eng}-native`;
+    await p.goto(`${B}${pn}`);
+    await ready();
+    await p.evaluate(() => document.getElementById('inv').click());
+    await sleep(800);
+    await pin('#iv', `${eng} native pin`);
+    await p.reload();
+    await ready();
+    await p.evaluate(() => document.getElementById('disc').click());
+    await sleep(500);
+    const r11 = await row('native pin');
+    const m11 = await reached('#iv');
+    await sleep(300);
+    const nd = await p.evaluate(() => ({ confirmOpen: document.getElementById('nd').open, inviteOpen: Boolean(document.getElementById('iv')) }));
+    check(eng, 'a native modal <dialog> open: the row of a pin in another dialog closes it, opens the pin\'s dialog, and the pin opens on it', r11 === true && m11.on && !nd.confirmOpen && nd.inviteOpen, JSON.stringify({ row: r11, ...nd, on: m11.on, pin: m11.pin }));
+    await p.evaluate(() => document.getElementById('nd').open && document.getElementById('nd').close());
+    await p.keyboard.press('Escape');
+    await sleep(300);
+
+    // 11. A pin made on a phone, on an element only the phone layout shows (both layouts in the page, @media hides one:
+    // "Swipe up for more markets."), seen on a computer: it waits, listed under "made on a phone", and is not drawn.
+    const pp = `/${eng}-phone`;
+    await api({ page: pp, name: 'mia', text: `${eng} phone hint pin`, anchor: { kind: 'element', selector: '#hint', x: 0.2, y: 0.5, width: 390, height: 844, element: '<p id="hint" class="narrow">', text: 'Swipe up for more markets.' } });
+    await p.goto(`${B}${pp}`);
+    await ready();
+    const m12 = await p.evaluate(new Function(`${PANEL} return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then(() => ({
+      groups: [...r.querySelectorAll('.pinswin .spotnote')].map((h) => h.textContent),
+      drawn: [...r.querySelectorAll('button.pin')].filter((b) => getComputedStyle(b).visibility !== 'hidden' && getComputedStyle(b).display !== 'none' && b.getClientRects().length).length }));`));
+    check(eng, 'a phone pin on a phone-only element, seen on a computer: listed under "made on a phone", not drawn', m12.groups.some((g) => g.startsWith('made on a phone')) && m12.drawn === 0, JSON.stringify(m12));
+    await p.keyboard.press('Escape');
+
+    // 12. Done ones hidden and nothing new: the edge tab's number is the number of rows the panel lists (3 pins, 2 of them
+    // resolved and read: "1", not "3").
+    const pq = `/${eng}-count2`;
+    const mk2 = (text) => api({ page: pq, name: 'leo', text, anchor: { kind: 'element', selector: '#ada', x: 0.1, y: 0.5, width: 1000, height: 700, element: '<p id="ada">', text: 'Ada Byron owns this workspace and pays for it.' } });
+    await mk2(`${eng} still open`);
+    for (const t of ['done a', 'done b']) { const d = await mk2(`${eng} ${t}`); await api({ page: pq, action: 'resolve', id: d.comment?.id }); }
+    await p.evaluate(() => localStorage.setItem('lab-hide-done', '1'));
+    await p.goto(`${B}${pq}`);
+    await ready();
+    const m13 = await p.evaluate(new Function(`${R} const e = r.querySelector('.edge'); const tab = { n: e.textContent, green: e.classList.contains('new'), label: e.getAttribute('aria-label') };
+      e.click();
+      return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then(() => ({ tab, rows: [...r.querySelectorAll('.pinswin .choice .t')].map((t) => t.textContent) }));`));
+    await p.evaluate(() => localStorage.removeItem('lab-hide-done'));
+    check(eng, 'done hidden, nothing new: the edge tab\'s number is the rows the panel lists', !m13.tab.green && Number(m13.tab.n) === m13.rows.length, JSON.stringify(m13));
+    await p.keyboard.press('Escape');
+
+    // 13. A page pin at the window's right edge, under the open panel: its row opens it and the panel moves to the other
+    // side (neither the pin nor its card under it). A press on the page then closes the panel and makes no new pin.
+    const pe = `/${eng}-flip`;
+    await api({ page: pe, name: 'mia', text: `${eng} right pin`, anchor: { kind: 'element', selector: '#tick', x: 0.97, y: 0.5, width: 1000, height: 700, element: '<p id="tick">', text: '0' } });
+    await p.goto(`${B}${pe}`);
+    await ready();
+    await p.evaluate(() => { const t = document.getElementById('tick'); t.style.cssText = 'position:absolute;top:300px;right:20px;width:200px;text-align:right'; });
+    await sleep(300);
+    const r14 = await row('right pin');
+    await sleep(700);
+    const k14 = await panelBox();
+    await p.keyboard.press('Escape'); // the card
+    await sleep(300);
+    const wasOpen = (await panelBox()).panelOpen;
+    await p.mouse.click(k14.west ? 700 : 300, 600);
+    await sleep(500);
+    const after = await p.evaluate(new Function(`${R} return { panelOpen: !r.querySelector('.pinswin').hidden, draft: Boolean(r.querySelector('.float:not(.out) textarea')) };`));
+    check(eng, 'a page pin under the panel: its row moves the panel aside; a press on the page then closes it and starts no pin', r14 === true && k14.panelOpen && !k14.pinUnder && !k14.cardUnder && (!wasOpen || (!after.panelOpen && !after.draft)), JSON.stringify({ row: r14, ...k14, beforePress: wasOpen, after }));
+    await p.keyboard.press('Escape');
+
+    // 14. Speed on a page that draws its 40 rows again every 50 ms (a non-keyed re-render: every row a new element), 40
+    // pins on them, 8 waiting in a closed dialog: the widget keeps the main thread busy < 15% more than without pins, and
+    // the pins stay on their rows (none blinks off).
+    const pr2 = `/${eng}-rerender`;
+    const pins2 = [];
+    for (let i = 0; i < 32; i++) pins2.push({ page: pr2, name: 'mia', text: `${eng} live pin ${i}`, anchor: { kind: 'element', selector: `#p${i}`, x: 0.05 + (i % 5) * 0.1, y: 0.5, width: 1000, height: 700, element: `<p id="p${i}">`, text: `Row ${i} of the live list, its price and its size.` } });
+    for (let i = 0; i < 8; i++) pins2.push({ page: pr2, name: 'mia', text: `${eng} live dialog pin ${i}`, anchor: { kind: 'element', selector: '#iv', x: 0.1 + i * 0.1, y: 0.5, width: 1000, height: 700, element: '<p id="iv">', text: 'They get an email with a link to join this team.', dialog: 'Invite member', dlgText: 'Invite member Cancel', opener: '#inv', openerText: 'Invite member' } });
+    for (const b of pins2) await api(b);
+    await p.evaluate(() => localStorage.setItem('lab-on', '0'));
+    await p.goto(`${B}${pr2}`);
+    await ready();
+    await sleep(1000);
+    const off2 = await busy();
+    await p.evaluate(() => localStorage.setItem('lab-on', '1'));
+    await p.goto(`${B}${pr2}`);
+    await ready();
+    await sleep(1500);
+    // Pins shown, sampled each frame for 1.5 s while the rows are drawn again: the fewest seen.
+    const seen2 = await p.evaluate(new Function(`${R} return new Promise((res) => { let min = 99, max = 0; const t0 = performance.now();
+      (function f() { const n = [...r.querySelectorAll('button.pin')].filter((b) => getComputedStyle(b).visibility !== 'hidden' && getComputedStyle(b).opacity !== '0' && b.getClientRects().length).length; min = Math.min(min, n); max = Math.max(max, n); performance.now() - t0 < 1500 ? requestAnimationFrame(f) : res({ min, max }); })(); });`));
+    const on2 = await busy();
+    check(eng, 'a page that draws its 40 rows again every 50 ms, 40 pins (8 waiting): < 15% more main-thread work, pins never blink off', seen2.min >= 30 && on2.held - off2.held < 450, JSON.stringify({ seen2, off2, on2, extraMsPer3s: on2.held - off2.held }));
     await ctx.close();
     await browser.close();
   }

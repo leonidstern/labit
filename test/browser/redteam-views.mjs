@@ -1,4 +1,4 @@
-// Red team (round 1), views and layouts: pins made on another view of the address (?tab=, client router pushState,
+// Red team (rounds 1 and 2), views and layouts: pins made on another view of the address (?tab=, client router pushState,
 // back/forward), with params the app writes after load, in a dialog that only one view has, on a live number that is
 // remounted with a new generated id, in a box that scrolls inside a dialog, and on the page's other layout (a window
 // resized across the phone breakpoint, an app whose phone and computer layouts are different trees).
@@ -21,23 +21,25 @@ fs.writeFileSync(`${DIR}/labit.json`, JSON.stringify({ port: PORT }));
 // change it with replaceState. A path with "lay" has both layouts in the page, one hidden by @media at 640 px (Tailwind's
 // `hidden sm:block`). A path with "tw" draws one layout or the other at 768 px (Tailwind md, React's useMediaQuery): two
 // different trees. Billing has "Edit card", a dialog only that view has (put in <body> with generated ids, as Radix).
-// Team has "Pick token", a dialog with a list that scrolls, and a live price remounted with a new generated id each tick.
+// "Remove card" deletes Billing's card for good. Both tabs end with "Save changes" (a settings page's tabs). A path with "late" draws the new tab 150 ms after the address
+// changed (a router that loads the tab's data first). Team has "Pick token", a dialog with a list that scrolls, and a live price remounted with a new generated id each tick.
 const APP = `<!doctype html><meta charset="utf-8"><title>app</title><style>body{margin:20px;font:16px/1.4 sans-serif}.dlg{position:fixed;top:80px;left:200px;width:380px;background:#fff;border:1px solid #999;padding:16px}
 .mob{display:none;margin-left:180px}@media (max-width:639px){.desk{display:none}.mob{display:block}}#lst{height:200px;overflow:auto;border:1px solid #ccc}#lst p{height:30px;margin:0;line-height:30px}</style>
-<body><nav><a href="?tab=team" id="t-team">Team</a> <a href="?tab=billing" id="t-billing">Billing</a> <button id="i1h">1h</button> <button id="i4h">4h</button></nav><p id="ivl">Chart</p><main id="view"></main><section id="lay"></section>
+<body><nav><a href="?tab=team" id="t-team">Team</a> <a href="?tab=billing" id="t-billing">Billing</a> <button id="i1h">1h</button> <button id="i4h">4h</button> <button id="rm">Remove card</button></nav><p id="ivl">Chart</p><main id="view"></main><section id="lay"></section>
 <script>
 const gid = () => ':r' + Math.random().toString(36).slice(2, 6) + ':';
 const views = {
-  team: '<h1>Team</h1><p id="ada">Ada Byron owns this workspace and pays for it.</p><p>SOL <span id="pxw"></span></p><button id="pick">Pick token</button>',
-  billing: '<h1>Billing</h1><p id="card">Card ending 4242 is charged on the first of every month.</p><button id="' + gid() + '" class="edit">Edit card</button>',
+  team: '<h1>Team</h1><p id="ada">Ada Byron owns this workspace and pays for it.</p><p>SOL <span id="pxw"></span></p><button id="pick">Pick token</button><button class="save">Save changes</button>',
+  billing: '<h1>Billing</h1><p id="card">Card ending 4242 is charged on the first of every month.</p><button id="' + gid() + '" class="edit">Edit card</button><button class="save">Save changes</button>',
 };
 const q = () => new URLSearchParams(location.search);
 const draw = () => { document.getElementById('view').innerHTML = views[q().get('tab') || 'team']; price(); };
 const price = () => { const w = document.getElementById('pxw'); if (w) w.innerHTML = '<span class="px" id="' + gid() + '">$' + (140 + Math.random() * 5).toFixed(2) + '</span>'; };
 setInterval(price, 300);
-document.addEventListener('click', (e) => { const a = e.target.closest('nav a'); if (!a) return; e.preventDefault(); const u = new URL(a.getAttribute('href'), location.href); const i = q().get('interval'); if (i) u.searchParams.set('interval', i); history.pushState({}, '', u); draw(); });
+document.addEventListener('click', (e) => { const a = e.target.closest('nav a'); if (!a) return; e.preventDefault(); const u = new URL(a.getAttribute('href'), location.href); const i = q().get('interval'); if (i) u.searchParams.set('interval', i); history.pushState({}, '', u); location.pathname.includes('late') ? setTimeout(draw, 150) : draw(); });
 addEventListener('popstate', draw);
 const iv = (v) => { const u = new URL(location.href); u.searchParams.set('interval', v); history.replaceState(history.state, '', u); document.getElementById('ivl').textContent = 'Chart: ' + v + ' candles'; };
+document.getElementById('rm').onclick = () => document.getElementById('card')?.remove();
 document.getElementById('i1h').onclick = () => iv('1h'); document.getElementById('i4h').onclick = () => iv('4h');
 if (location.pathname.includes('chart')) setTimeout(() => iv('1h'), 200);
 const portal = (html) => document.body.insertAdjacentHTML('beforeend', '<div data-portal><div role="dialog" aria-modal="true" id="radix-' + gid() + '" class="dlg">' + html + '<button class="close" aria-label="Close">×</button></div></div>');
@@ -254,6 +256,119 @@ try {
       const g = await groups();
       await shut();
       check(eng, 'a pin on the phone tree of an app whose breakpoint is 768 px (made at 700 px), seen at 1000 px: waits, not told gone, not lost', c && !c.spotChange?.gone && !g.some((h) => h.startsWith('lost')), JSON.stringify({ width: c?.anchor?.width, spotChange: c?.spotChange, groups: g }));
+    }
+
+    // Round 2.
+    const count = () => p.evaluate(new Function(`${SHOWN} return shown().map((k) => [Math.round(k.left), Math.round(k.top)]);`));
+    // 9. A pin on the default tab's heading (no ?tab=, the heading has no id), then Billing clicked (pushState): Team's
+    // view is not shown, so its pin waits; it is not drawn on Billing's heading (the same place, other words).
+    {
+      const pg = `${base}-head`;
+      await p.setViewportSize({ width: 1000, height: 700 });
+      await p.goto(`${B}${pg}`);
+      await ready();
+      await pin('#view h1', `${eng} team heading pin`);
+      const made = await shownOn('#view h1');
+      await p.evaluate(() => document.getElementById('t-billing').click());
+      await sleep(600);
+      const on = await count();
+      const g = await groups();
+      await shut();
+      const c = (await list(pg)).find((x) => x.text === `${eng} team heading pin`);
+      const h1 = await p.evaluate(() => [document.querySelector('#view h1').getBoundingClientRect()].map((r) => [Math.round(r.left), Math.round(r.top)])[0]);
+      check(eng, 'a pin on the default tab\'s heading (no ?tab=), Billing clicked: it waits under "on …", it is not drawn on Billing\'s heading', made >= 0 && on.length === 0 && g.some((h) => h.startsWith('on ')), JSON.stringify({ made, shownOnBilling: on, billingH1: h1, groups: g, selector: c?.anchor?.selector, view: c?.anchor?.view }));
+    }
+
+    // 10. Settings tabs that each end with "Save changes" at the same place: a pin on Billing's Save, then Team clicked
+    // (?tab=team): Billing's view is not shown, so its pin waits; it is not drawn on Team's own Save button.
+    {
+      const pg = `${base}-save`;
+      await p.goto(`${B}${pg}?tab=billing`);
+      await ready();
+      await pin('#view .save', `${eng} billing save pin`);
+      const made = await shownOn('#view .save');
+      await p.evaluate(() => document.getElementById('t-team').click());
+      await sleep(600);
+      const on = await shownOn('#view .save', 300);
+      const g = await groups();
+      await shut();
+      const c = (await list(pg)).find((x) => x.text === `${eng} billing save pin`);
+      check(eng, 'a pin on Billing\'s "Save changes", Team clicked: it waits under "on ?tab=billing", not drawn on Team\'s own "Save changes"', made >= 0 && on < 0 && g.some((h) => h.includes('tab=billing')), JSON.stringify({ made, shownOnTeamSaveMs: on, groups: g, selector: c?.anchor?.selector, view: c?.anchor?.view }));
+    }
+
+    // 11. A param the app writes after load (interval=1h), changed by its 4h button (replaceState): the same view. A pin on
+    // the chart's own label (its words name the interval, as a chart's title does) stays on it: changed, not waiting.
+    {
+      const pg = `${base}-chartlbl`;
+      await p.goto(`${B}${pg}?tab=billing`);
+      await ready();
+      await p.waitForFunction(() => location.search.includes('interval=1h'));
+      await pin('#ivl', `${eng} chart label pin`);
+      const before = await shownOn('#ivl');
+      await p.evaluate(() => document.getElementById('i4h').click());
+      const after = await shownOn('#ivl', 1500);
+      const g = await groups();
+      await shut();
+      check(eng, 'interval=1h → 4h (written by the app): a pin on the chart label whose words say the interval stays on the label, not "on ?interval=1h"', before >= 0 && after >= 0 && !g.some((h) => h.includes('interval')), JSON.stringify({ before, after, groups: g, url: await p.evaluate(() => location.search) }));
+    }
+
+    // 12. A router that draws the new tab 150 ms after the address changed (it loads the tab's data first): Billing's
+    // pin is on its card within 100 ms of the card being drawn, and Team's pin goes within 100 ms of Team's words going.
+    {
+      const pg = `${base}-late`;
+      await p.goto(`${B}${pg}?tab=billing`);
+      await ready();
+      await pin('#card', `${eng} late billing pin`);
+      await p.evaluate(() => document.getElementById('t-team').click());
+      await p.waitForFunction(() => document.getElementById('ada'));
+      await sleep(600);
+      await pin('#ada', `${eng} late team pin`);
+      const r = await p.evaluate(new Function(`${SHOWN}
+        document.getElementById('t-billing').click();
+        const t0 = performance.now(); let card = -1, pinAt = -1, adaGone = -1, teamGone = -1;
+        return new Promise((res) => { const step = () => { const t = Math.round(performance.now() - t0), s = shown();
+          if (card < 0 && document.getElementById('card')) card = t;
+          if (adaGone < 0 && !document.getElementById('ada')) adaGone = t;
+          if (teamGone < 0 && !s.some((k) => k.top < 140 && k.top > 40 && Math.abs(k.left - 30) < 60 && !document.getElementById('ada'))) teamGone = adaGone >= 0 ? t : -1;
+          if (card >= 0 && pinAt < 0 && s.some((k) => on(k, '#card'))) pinAt = t;
+          if ((pinAt >= 0 && teamGone >= 0) || t > 1500) return res({ card, pinAt, adaGone, teamGone, lag: pinAt < 0 ? -1 : pinAt - card }); requestAnimationFrame(step); }; step(); });`));
+      check(eng, 'a router that draws the new tab 150 ms late: the tab\'s pin is on its card within 100 ms of the card being drawn', r.pinAt >= 0 && r.lag <= 100, JSON.stringify(r));
+    }
+
+    // 13. Two different trees switched at 768 px (Tailwind md), the window narrowed from 1000 to 700 px mid-session (no
+    // reload): a pin on the computer tree's hint (the phone tree has no such line) waits; not told gone, not lost.
+    {
+      const pg = `${base}-twlive`;
+      await p.setViewportSize({ width: 1000, height: 700 });
+      await p.goto(`${B}${pg}`);
+      await ready();
+      await pin('#d-hint', `${eng} desk hint pin`);
+      await p.setViewportSize({ width: 700, height: 700 });
+      await sleep(4000);
+      const c = (await list(pg)).find((x) => x.text === `${eng} desk hint pin`);
+      const on = await count();
+      const g = await groups();
+      await shut();
+      await p.setViewportSize({ width: 1000, height: 700 });
+      check(eng, 'two trees at 768 px, narrowed 1000 → 700 mid-session: the computer-only pin waits (not shown, not told gone, not lost)', c && !c.spotChange?.gone && on.length === 0 && !g.some((h) => h.startsWith('lost')), JSON.stringify({ spotChange: c?.spotChange, shown: on, groups: g }));
+    }
+
+
+    // 14. Deleted means lost, also after a param the app writes changed: a pin on Billing's card, the chart switched to 4h
+    // (replaceState, the same view), then the card removed: it is listed as lost, not waiting "on ?interval=1h".
+    {
+      const pg = `${base}-chartdel`;
+      await p.goto(`${B}${pg}?tab=billing`);
+      await ready();
+      await p.waitForFunction(() => location.search.includes('interval=1h'));
+      await pin('#card', `${eng} deleted card pin`);
+      await p.evaluate(() => document.getElementById('i4h').click());
+      await sleep(300);
+      await p.evaluate(() => document.getElementById('rm').click());
+      await sleep(800);
+      const g = await groups();
+      await shut();
+      check(eng, 'a pin on a card that is deleted after the app changed interval=1h → 4h: listed as lost, not waiting "on ?interval=1h"', g.some((h) => h.startsWith('lost')) && !g.some((h) => h.includes('interval')), JSON.stringify({ groups: g, url: await p.evaluate(() => location.search) }));
     }
 
     await ctx.close();
