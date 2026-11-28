@@ -53,7 +53,7 @@ try {
   for (const eng of engines('chromium,webkit')) {
     const browser = await pw[eng].launch();
     const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
-    await ctx.addInitScript(() => { localStorage.setItem('lab-name', 'leo'); localStorage.setItem('lab-on', '1'); });
+    await ctx.addInitScript(() => { localStorage.setItem('lab-name', 'leo'); localStorage.setItem('lab-pins-other', '1'); /* (phone pins shown: these cases are about them) */ localStorage.setItem('lab-on', '1'); });
     const p = await ctx.newPage();
     const ready = () => p.waitForFunction(() => [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.scrim')) && document.readyState === 'complete', null, { timeout: 8000 }).then(() => sleep(500));
     const pin = async (sel, text) => {
@@ -234,6 +234,14 @@ try {
       const near = (sel) => { const e = document.querySelector(sel).getBoundingClientRect(); return [...r.querySelectorAll('button.pin')].some((b) => { const k = b.getBoundingClientRect(); return getComputedStyle(b).visibility !== 'hidden' && Math.abs(k.bottom - (e.top + e.height / 2)) < 24 && k.left > e.left - 30 && k.left < e.right; }); };
       return { vol: near('#vol'), risk: near('#risk'), at: [...r.querySelectorAll('.pinswin .choice')].filter((b) => /phone (vol|risk) pin/.test(b.textContent)).map((b) => b.textContent.slice(0, 90)), pins: [...r.querySelectorAll('button.pin')].map((b) => { const k = b.getBoundingClientRect(); return Math.round(k.left) + ',' + Math.round(k.bottom) + getComputedStyle(b).visibility[0]; }), vr: (() => { const e = document.querySelector('#vol').getBoundingClientRect(); return [e.left, e.top, e.height]; })() };`));
     check(eng, 'a phone pin on a live value shows on the same label\'s value here, and one on a control on the control of that name', onIt.vol && onIt.risk, JSON.stringify(onIt));
+    // Kept apart (Leo, 28 Nov: "maybe dont mix with phone maded pins"): "phone · N" off, they are neither drawn nor listed.
+    const apart = await p.evaluate(new Function(`${PANEL}
+      const sw = () => [...r.querySelectorAll('.pinswin .tabs .btn')].find((b) => /^phone · /.test(b.textContent));
+      return wait(() => sw()).then((b) => { const label = b.textContent; b.click();
+        return new Promise((res) => setTimeout(() => { const rows = [...r.querySelectorAll('.pinswin .choice')].filter((x) => /phone (vol|risk) pin/.test(x.textContent)).length;
+          const drawn = [...r.querySelectorAll('button.pin.apart')].length; const shown = [...r.querySelectorAll('button.pin')].filter((x) => getComputedStyle(x).visibility !== 'hidden').length;
+          sw()?.click(); setTimeout(() => res({ label, rows, apart: drawn, shown }), 300); }, 400)); });`));
+    check(eng, 'phone pins kept apart: "phone · N" off, none of them listed or drawn', /^phone · \d+$/.test(apart.label) && apart.rows === 0 && apart.apart >= 2, JSON.stringify(apart));
     const beside = await p.evaluate(new Function(`${PANEL}
       return wait(() => [...r.querySelectorAll('.pinswin:not([hidden]) .choice')].find((b) => b.textContent.includes('phone sheet pin'))).then((b) => { const row = b.closest('.pr').getBoundingClientRect(); b.click();
         return new Promise((res) => setTimeout(() => { const c = r.querySelector('.card:not(.out)')?.getBoundingClientRect(), w = r.querySelector('.pinswin').getBoundingClientRect();

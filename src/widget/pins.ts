@@ -14,7 +14,7 @@ const ago = (at: string) => {
 // Its looks come with it, made of the widget's own parts: the question rows (button.choice) for its rows, the card's text
 // buttons (button.btn) for resolve, show done and hide, the spot note's line (.spotnote) for its group names, the chat's
 // list box (.list) for the panel. Only where it sits, the tab on the window's edge and how a row's lines stack are its own.
-const CSS = `.pinswin { top: 16px; max-height: none; animation: lab-fade var(--_fade); } .pinswin.aside { visibility: hidden; } @media (pointer: coarse) and (max-width: 560px), (pointer: coarse) and (max-height: 500px) { .pinswin { top: auto; height: var(--_sheet-max); } } .edge { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 2; min-width: 20px; padding: 10px 4px; border: 0; border-radius: var(--_r-s) 0 0 var(--_r-s); background: var(--_bg); color: var(--_muted); box-shadow: var(--_shadow-low); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; cursor: pointer; } :is(.edge, .pinswin .new, .more-menu b.new) { color: var(--_green-fg); } .pin.scrolling { opacity: 0 !important; } .card.byrow { position: fixed !important; left: var(--lab-rx) !important; top: var(--lab-ry) !important; } .pin.shut { visibility: hidden !important; transition: none !important; } :host([data-modal]) .pin:not(.inm), :host(:not([data-modal])) .pin.inm { visibility: hidden !important; } button.pin:is(.lit, .open) { box-shadow: var(--_on); } button.pin.found::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; --_halo: color-mix(in srgb, var(--_green) 75%, transparent); animation: lab-halo calc(var(--_t-slow) * 2.5) var(--_ease-out) both; } .pinswin .tabs { flex-wrap: nowrap; align-items: baseline; gap: 10px; padding: 10px 14px 2px; } .pinswin .tabs > * { white-space: nowrap; } .pinswin .tabs > b { flex: 1; font-weight: 600; } .pinswin .msgs { padding: 0 4px 4px; gap: 0; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .spotnote { padding-left: 10px; } .pinswin .pr { position: relative; } .pinswin .choice { flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; } .pinswin .lost { opacity: .6; } .pinswin small { font-size: 12px; letter-spacing: 0; color: var(--_muted); } .pinswin :is(small, .spotnote) :is(b, span) { font-size: inherit; color: inherit; } .pinswin .done .t { opacity: .5; } .pinswin .t { max-width: 70%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .pr > .btn { position: absolute; top: 7px; right: 10px; opacity: 0; } .pinswin .pr:has(> .btn) small { padding-right: 64px; } .pinswin .pr:is(:hover, :focus-within, .cur) > .btn { opacity: 1; } @media (pointer: coarse) { .pinswin .pr > .btn { opacity: 1; } }`;
+const CSS = `.pinswin { top: 16px; max-height: none; animation: lab-fade var(--_fade); } .pinswin.aside { visibility: hidden; } @media (pointer: coarse) and (max-width: 560px), (pointer: coarse) and (max-height: 500px) { .pinswin { top: auto; height: var(--_sheet-max); } } .edge { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 2; min-width: 20px; padding: 10px 4px; border: 0; border-radius: var(--_r-s) 0 0 var(--_r-s); background: var(--_bg); color: var(--_muted); box-shadow: var(--_shadow-low); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; cursor: pointer; } :is(.edge, .pinswin .new, .more-menu b.new) { color: var(--_green-fg); } .pin.scrolling { opacity: 0 !important; } .pin.apart { visibility: hidden !important; } .card.byrow { position: fixed !important; left: var(--lab-rx) !important; top: var(--lab-ry) !important; } .pin.shut { visibility: hidden !important; transition: none !important; } :host([data-modal]) .pin:not(.inm), :host(:not([data-modal])) .pin.inm { visibility: hidden !important; } button.pin:is(.lit, .open) { box-shadow: var(--_on); } button.pin.found::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; --_halo: color-mix(in srgb, var(--_green) 75%, transparent); animation: lab-halo calc(var(--_t-slow) * 2.5) var(--_ease-out) both; } .pinswin .tabs { flex-wrap: nowrap; align-items: baseline; gap: 10px; padding: 10px 14px 2px; } .pinswin .tabs > * { white-space: nowrap; } .pinswin .tabs > b { flex: 1; font-weight: 600; } .pinswin .msgs { padding: 0 4px 4px; gap: 0; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .spotnote { padding-left: 10px; } .pinswin .pr { position: relative; } .pinswin .choice { flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; } .pinswin .lost { opacity: .6; } .pinswin small { font-size: 12px; letter-spacing: 0; color: var(--_muted); } .pinswin :is(small, .spotnote) :is(b, span) { font-size: inherit; color: inherit; } .pinswin .done .t { opacity: .5; } .pinswin .t { max-width: 70%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .pr > .btn { position: absolute; top: 7px; right: 10px; opacity: 0; } .pinswin .pr:has(> .btn) small { padding-right: 64px; } .pinswin .pr:is(:hover, :focus-within, .cur) > .btn { opacity: 1; } @media (pointer: coarse) { .pinswin .pr > .btn { opacity: 1; } }`;
 
 let edge: HTMLButtonElement;
 let opened = '';
@@ -34,16 +34,22 @@ export function drawPins(w: unknown, places: Map<string, any>) {
     const pin = W.pinsById.get(opened);
     if (pin) (pin.classList.remove('found'), void pin.offsetWidth, pin.classList.add('found'), setTimeout(() => pin.classList.remove('found'), 800));
   }
-  const all = W.threads().filter((c) => !W.isPage(c));
+  const every = W.threads().filter((c) => !W.isPage(c));
+  // Pins made on the other layout (a phone's, seen on a computer) are kept apart: not drawn, not counted, not listed,
+  // until "phone · N" shows them (Leo, 28 Nov: "maybe dont mix with phone maded pins and it would help a lot?").
+  const showOther = W.store.get('lab-pins-other') === '1';
+  const others = every.filter(otherLayout);
+  const all = showOther ? every : every.filter((c) => !otherLayout(c));
   // Which pins are on the modal on top: they show only while it is open, the page's only while none is (CSS on the host's
   // data-modal, below), and a modal's own not while a confirm is open over it (Leo, 28 Nov: drawn on the confirm).
   // (once this drawing is over: the pins are made after this part is drawn)
   queueMicrotask(() => {
     nodes.clear();
     const top = topModal();
-    for (const c of all) {
+    for (const c of every) {
       const pin = W.pinsById.get(c.id), node = pin && W.findTarget(c.anchor || {});
       if (!pin) continue;
+      pin.classList.toggle('apart', !showOther && otherLayout(c));
       pin.classList.toggle('inm', inm(node, top));
       if (node) pin.classList.toggle('shut', shutIn(node)), nodes.set(pin, node); // (one waiting keeps it: not drawn anyway)
     }
@@ -96,7 +102,9 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   const onlyNew = fresh > 0 && W.store.get('lab-pins-new') === '1';
   const nw = W.el('button', { type: 'button', class: 'btn new', 'aria-pressed': String(onlyNew) }, onlyNew ? `all · ${all.length}` : `new · ${fresh}`);
   nw.addEventListener('click', () => (W.store.set('lab-pins-new', onlyNew ? '' : '1'), W.render()));
-  W.patchKids(W.$('.tabs', box), [W.el('b', {}, onlyNew ? `new · ${fresh}` : `pins · ${all.length}`), ...(fresh ? [nw] : []), sw, ...(gone ? [lw] : []), ...(W.coarse ? [] : [x])]);
+  const ow = W.el('button', { type: 'button', class: 'btn', 'aria-pressed': String(showOther) }, `${innerWidth < 640 ? 'computer' : 'phone'} · ${others.length}`);
+  ow.addEventListener('click', () => (W.store.set('lab-pins-other', showOther ? '' : '1'), W.render()));
+  W.patchKids(W.$('.tabs', box), [W.el('b', {}, onlyNew ? `new · ${fresh}` : `pins · ${all.length}`), ...(fresh ? [nw] : []), sw, ...(gone ? [lw] : []), ...(others.length ? [ow] : []), ...(W.coarse ? [] : [x])]);
   // One list in the order they were made, each row saying where its pin is (in a dialog, on another view, hidden now,
   // lost): grouped by place and sorted by where on the page, rows jumped as the page moved and pins came and went
   // (Leo, 28 Nov: "panel glitching pins there jumping, show all there sorted by time").
@@ -304,6 +312,8 @@ const SHUT = '[data-closed], [data-state="closed"], [hidden]';
 // In a popup that is closing: only a dialog's or a popup's own (a tab panel the router hides is no popup: its pins wait for
 // their view as usual; redteam-views, a router drawing the tab late).
 const shutIn = (node: Element) => Boolean(node.closest(SHUT)?.closest(DLG));
+// Made on the other layout: a phone's pin (narrower than 640 px) on a computer, or the other way round (anchoring.ts PHONE).
+const otherLayout = (c) => { const w = c.anchor?.width || 0; return w > 0 && (w < 640) !== (innerWidth < 640); };
 const MODAL = '[aria-modal="true"], [data-modal-popup], dialog:modal';
 const DLG = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]';
 const all = (sel: string) => {

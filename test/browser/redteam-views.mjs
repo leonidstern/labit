@@ -72,7 +72,7 @@ try {
   for (const eng of engines('chromium,webkit')) {
     const browser = await pw[eng].launch();
     const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
-    await ctx.addInitScript(() => { localStorage.setItem('lab-name', 'leo'); localStorage.setItem('lab-on', '1'); });
+    await ctx.addInitScript(() => { localStorage.setItem('lab-name', 'leo'); localStorage.setItem('lab-pins-other', '1'); /* (phone pins shown: these cases are about them) */ localStorage.setItem('lab-on', '1'); });
     const p = await ctx.newPage();
     const ready = () => p.waitForFunction(() => [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.scrim')) && document.readyState === 'complete', null, { timeout: 8000 }).then(() => sleep(500));
     const pin = async (sel, text) => {
