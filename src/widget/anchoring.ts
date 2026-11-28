@@ -744,9 +744,11 @@ function waitFor(a): Wait | null {
   // A look-alike open, or its button not on the page (a phone layout hides it, the app is in another state): it waits.
   // Made on the other layout and not found there: it waits under that (never lost: that layout may simply not show it).
   const open = name !== undefined && openDlgs().some((d) => (!name || alike(dlgName(d), name) >= 0.8 || openedBy(a, d)) && mineDlg(a, d));
-  if (name !== undefined && !open) return { label: `in ${short(name || a.openerText || 'a dialog', 28)}`, dialog: name };
-  // (Not found across Tailwind's md breakpoint too: an app's phone tree may go up to 768 px.)
-  return otherLayout(a, [PHONE, 768]) ? { label: `made on a ${a.width < innerWidth ? 'phone' : 'computer'}` } : null;
+  // (Not found across Tailwind's md breakpoint too: an app's phone tree may go up to 768 px.) A dialog of the other layout
+  // whose button this one has not (the phone's More sheet): said so, or the card asks where its pin is (Leo, 28 Nov).
+  const lay = otherLayout(a, [PHONE, 768]) ? `made on a ${a.width < innerWidth ? 'phone' : 'computer'}` : '';
+  if (name !== undefined && !open) return { label: `in ${short(name || a.openerText || 'a dialog', 28)}${lay && !openerNow(a) ? ' · ' + lay : ''}`, dialog: name };
+  return lay ? { label: lay } : null;
 }
 /** What the pins panel (pins.ts, its own file) needs to open a pin's dialog or view, and to close a dialog in the way. */
 export const dlgKit = () => ({ keys, covering: openDlgs().length, openDlgs, dlgsIn, reread: () => void (seen = null), dialogOf, dlgName, mineDlg, openerNow, waitFor, words, inSection, alike });

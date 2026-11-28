@@ -45,7 +45,7 @@ export function drawPins(w: unknown, places: Map<string, any>) {
       const pin = W.pinsById.get(c.id), node = pin && W.findTarget(c.anchor || {});
       if (!pin) continue;
       pin.classList.toggle('inm', inm(node, top));
-      if (node) pin.classList.toggle('shut', Boolean(node.closest(SHUT))), nodes.set(pin, node); // (one waiting keeps it: not drawn anyway)
+      if (node) pin.classList.toggle('shut', shutIn(node)), nodes.set(pin, node); // (one waiting keeps it: not drawn anyway)
     }
   });
   const done = (c) => c.resolved || W.workState(c)[0] === 'done';
@@ -294,6 +294,9 @@ export function scrolled(w: unknown, box: Node) {
 // "should be cross compatible").
 const nodes = new Map<HTMLElement, Element>(); // each drawn pin's element, for a popup closing (start)
 const SHUT = '[data-closed], [data-state="closed"], [hidden]';
+// In a popup that is closing: only a dialog's or a popup's own (a tab panel the router hides is no popup: its pins wait for
+// their view as usual; redteam-views, a router drawing the tab late).
+const shutIn = (node: Element) => Boolean(node.closest(SHUT)?.closest(DLG));
 const MODAL = '[aria-modal="true"], [data-modal-popup], dialog:modal';
 const DLG = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]';
 const all = (sel: string) => {
@@ -333,7 +336,7 @@ export function start(w: unknown) {
   const look = (l: MutationRecord[] = []) => {
     // Opened again before it left (Radix keeps the node through its exit animation and sets data-state=open again): its
     // pins are back in the same frame, as they went (Leo, 28 Nov: the pin never came back).
-    for (const m of l) if (m.type === 'attributes' && /^(data-state|data-closed|hidden)$/.test(m.attributeName || '')) for (const [pin, node] of nodes) if ((m.target as Element).contains(node)) pin.classList.toggle('shut', Boolean(node.closest(SHUT)));
+    for (const m of l) if (m.type === 'attributes' && /^(data-state|data-closed|hidden)$/.test(m.attributeName || '')) for (const [pin, node] of nodes) if ((m.target as Element).contains(node)) pin.classList.toggle('shut', shutIn(node));
     const el = (n: Node) => n instanceof Element && n !== host;
     const dlg = (n: Node) => el(n) && ((n as Element).matches(DLG) || Boolean((n as Element).querySelector(DLG)));
     if (l.length && !l.some((m) => (m.type === 'childList' ? [...m.addedNodes, ...m.removedNodes].some(el) : dlg(m.target)))) return;
