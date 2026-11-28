@@ -195,6 +195,12 @@ try {
       });`));
     check(eng, 'the panel\'s "new" lists only unread pins and "all" brings the rest back', nw.label === 'new · 1' && nw.all.includes('leo') && nw.all.includes('mia') && nw.only.join() === 'mia' && /^all · /.test(nw.backLabel) && nw.again.length === nw.all.length, JSON.stringify(nw));
     check(eng, 'the panel\'s header stays on one line', nw.oneLine, JSON.stringify(nw));
+    // 13. On the left (it swaps sides when the open pin is behind it), its list is as wide as it, the scrollbar on its edge,
+    // as on the right and in the chat (Leo, 28 Nov: "scroll same as in chat"; .left was the corner pill's flex class).
+    const sides = await p.evaluate(new Function(`${PANEL}
+      const w = r.querySelector('.pinswin'), m = w.querySelector('.msgs'), at = () => { const a = w.getBoundingClientRect(), b = m.getBoundingClientRect(); return [Math.round(a.left - b.left), Math.round(a.right - b.right)]; };
+      return wait(() => !w.hidden).then(() => { const right = at(); w.classList.add('west'); const left = at(); w.classList.remove('west'); return { right, left }; });`));
+    check(eng, 'the pins list fills the panel on either side (scrollbar on its edge)', sides.right.join() === '0,0' && sides.left.join() === '0,0', JSON.stringify(sides));
     // Its row in the panel, with the menu closed: opens the menu, and the card opens beside the pin, not elsewhere.
     await p.keyboard.press('Escape');
     await sleep(300);
