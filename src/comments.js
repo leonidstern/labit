@@ -1779,7 +1779,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     S.menuShut = 0;
     // The pins panel too, for a person's press on the page only (a pin, its card or the bar keep it open beside them); the
     // click it ends pins nothing. Not the press a row sends to a dialog's button (pins.ts reach; Leo, 28 Nov: it closed the panel).
-    if (!coarse && S.pinsOpen && e.isTrusted && !e.button && !e.composedPath().includes(host)) return void ((S.pinsOpen = false), (S.menuShut = Date.now() + 1500), render());
+    if (!coarse && S.pinsOpen && !S.openId && e.isTrusted && !e.button && !e.composedPath().includes(host)) return void ((S.pinsOpen = false), (S.menuShut = Date.now() + 1500), render()); // (an open pin first: its card closes, the panel stays; Leo, 28 Nov: "to close pin i need to click twice")
     const open = popMenu ? moreMenu.matches(':popover-open') : !moreMenu.hidden && !moreMenu.classList.contains('out');
     if (!open || e.composedPath().some((n) => n === moreMenu || n === moreBtn || n === boardsBtn)) return;
     S.menuShut = Date.now() + 1500;

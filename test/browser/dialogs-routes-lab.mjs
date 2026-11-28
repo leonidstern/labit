@@ -150,6 +150,14 @@ try {
       const on = has(); r.querySelector('.pinswin .btn[aria-pressed]').click();
       return new Promise((res) => setTimeout(() => { const off = has(); r.querySelector('.pinswin .btn[aria-pressed]').click(); res([on, off]); }, 300));`));
     check(eng, 'show done in the panel: on lists the resolved pin, off leaves it out', sw[0] === true && sw[1] === false, JSON.stringify(sw));
+    // 6a. A pin opened from the panel: one press on the page closes its card and keeps the panel (Leo, 28 Nov: "to close pin
+    // i need to click twice").
+    await p.evaluate(new Function(`${PANEL} return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then((b) => b.click());`));
+    await sleep(1200);
+    await p.mouse.click(500, 600);
+    await sleep(600);
+    const one = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot; return { card: Boolean(r.querySelector('.card:not(.out)')), panel: !r.querySelector('.pinswin').hidden };`));
+    check(eng, 'a pin opened from the panel: one press on the page closes its card, the panel stays', !one.card && one.panel, JSON.stringify(one));
     // 6. A press on the page closes the panel and pins nothing.
     await p.evaluate(new Function(`${PANEL} return wait(() => r.querySelector('.pinswin:not([hidden]) .pr'));`));
     await p.mouse.click(500, 600);
