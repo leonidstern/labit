@@ -29,7 +29,7 @@ document.addEventListener('click', (e) => e.target.id === 'close' && document.qu
 // once closed (data-closed, faded out), as Cooking's priority fee one is.
 document.getElementById('fee').onclick = () => {
   let pos = document.querySelector('[data-pos]');
-  if (pos && !pos.firstChild.hasAttribute('data-closed')) return void (pos.firstChild.setAttribute('data-closed', ''), (pos.firstChild.style.opacity = '0'));
+  if (pos && !pos.firstChild.hasAttribute('data-closed')) return void (pos.firstChild.setAttribute('data-closed', ''), (pos.firstChild.style.opacity = '0'), Object.assign(pos.style, { left: '0px', top: '0px' })); // (real Safari: the closing popup goes back to the corner)
   pos?.remove();
   document.body.insertAdjacentHTML('beforeend', '<div data-pos style="position:fixed;left:0;top:0;z-index:50"><div role="dialog" aria-label="Priority fee" style="width:240px;background:#fff;border:1px solid #999;padding:12px"><p id="fee-p">Priority fee goes to the validator.</p><p>Max fee 0.01 SOL.</p></div></div>');
   requestAnimationFrame(() => requestAnimationFrame(() => Object.assign(document.querySelector('[data-pos]').style, { left: '560px', top: '300px' })));
@@ -295,6 +295,15 @@ try {
     check(eng, 'a popover opening: its pin never shows at the window\'s corner before it is placed', corner.length === 0, JSON.stringify(corner.slice(0, 3)));
     check(eng, 'a popover opened: its pin is on it', last.pins.length === 1 && last.pins[0][0] > last.d[0] && last.pins[0][1] > last.d[1] - 30, JSON.stringify(last));
     check(eng, 'a popover closed but kept in the page: its pin is not shown', fee.closedShown === 0 && fee.after === 0, JSON.stringify({ closedShown: fee.closedShown, after: fee.after, dbg: fee.dbg }));
+    // Closing, the popup is put back at the window's corner (real Safari, Leo's Mac, 28 Nov): its pin is never seen there,
+    // not even fading out.
+    await p.evaluate(() => document.getElementById('fee').click());
+    await sleep(900);
+    const shut = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
+      document.getElementById('fee').click();
+      const seen = [], t0 = performance.now();
+      return new Promise((res) => { const step = () => { for (const b of r.querySelectorAll('button.pin')) { const k = b.getBoundingClientRect(); if (getComputedStyle(b).visibility !== 'hidden' && k.left < 300 && k.top < 260) seen.push([Math.round(performance.now() - t0), Math.round(k.left), Math.round(k.top), getComputedStyle(b).opacity]); } performance.now() - t0 < 400 ? requestAnimationFrame(step) : res(seen.slice(0, 3)); }; requestAnimationFrame(step); });`));
+    check(eng, 'a popover closing back at the window\'s corner: its pin is never seen there, not even fading', shut.length === 0, JSON.stringify(shut));
     await ctx.close();
     await browser.close();
   }
