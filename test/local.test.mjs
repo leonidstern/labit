@@ -397,6 +397,25 @@ test('labit publish puts a page in the one pages lab, starts it once, and publis
     const linked = await new Promise((r) => execFile(process.execPath, [LAB, 'publish', path.join(home, 'pages-link/heading-options.html')], { cwd: home, env }, (err, out) => r(String(out).split('\n')[0])));
     assert.equal(linked, link);
     assert.match(fs.readFileSync(path.join(home, 'lab-pages/heading-options.html'), 'utf8'), /<h1>two<\/h1>/);
+    // --wait: the link, then it listens for that page's pins in the same command (a page is never live unheard).
+    const heard = await new Promise((r) => execFile(process.execPath, [LAB, 'publish', 'Heading options.html', '--wait', '--timeout', '2'], { cwd: home, env }, (err, out) => r({ code: err?.code ?? 0, out: String(out) })));
+    assert.equal(heard.code, 0, 'it ends with the wait');
+    assert.equal(heard.out.split('\n')[0], link, 'the link first');
+    assert.match(heard.out, /No new comments yet/, 'then a wait on the page');
+    assert.doesNotMatch(heard.out, /Listen for its pins:/, 'no line to run by hand');
+    // A page that links lab.css without <body class="lab"> gets a warning (it would show browser defaults), and still goes up.
+    fs.writeFileSync(path.join(home, 'Bare.html'), '<!doctype html><link rel="stylesheet" href="/_lab/lab.css"><body><h1>bare</h1>');
+    const bare = await new Promise((r) => execFile(process.execPath, [LAB, 'publish', 'Bare.html'], { cwd: home, env }, (err, out, errOut) => r({ code: err?.code ?? 0, said: String(errOut) })));
+    assert.equal(bare.code, 0);
+    assert.match(bare.said, /no class="lab"/);
+    fs.writeFileSync(path.join(home, 'Kit.html'), '<!doctype html><link rel="stylesheet" href="/_lab/lab.css"><body class="lab"><main><h1>kit</h1></main>');
+    const kit = await new Promise((r) => execFile(process.execPath, [LAB, 'publish', 'Kit.html'], { cwd: home, env }, (err, out, errOut) => r({ code: err?.code ?? 0, said: String(errOut) })));
+    assert.equal(kit.code, 0);
+    assert.doesNotMatch(kit.said, /class="lab"/, 'no warning with the class');
+    // lab-dark alone isn't the lab class: still warned.
+    fs.writeFileSync(path.join(home, 'Near.html'), '<!doctype html><link rel="stylesheet" href="/_lab/lab.css"><body class="lab-dark"><h1>near</h1>');
+    const near = await new Promise((r) => execFile(process.execPath, [LAB, 'publish', 'Near.html'], { cwd: home, env }, (err, out, errOut) => r(String(errOut))));
+    assert.match(near, /no class="lab"/);
   } finally {
     if (pid) process.kill(pid);
     await sleep(300);

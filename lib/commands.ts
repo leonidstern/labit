@@ -25,7 +25,7 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
   // it isn't running; the link is printed. Publishing again replaces it, same link. No folder or lab of its own.
   if (pos[0] === 'publish') {
     const src = pos[1] && path.resolve(pos[1]);
-    if (!src || !fs.existsSync(src)) die(`Usage: ${CMD} publish <page.html | folder> [--name "topic"]`);
+    if (!src || !fs.existsSync(src)) die(`Usage: ${CMD} publish <page.html | folder> [--name "topic"] [--wait [--bg]]`);
     const home = String(loadSettings(HERE, {}).values.pagesFolder || '~/lab-pages').replace(/^~(?=$|\/)/, os.homedir());
     fs.mkdirSync(home, { recursive: true });
     const root = fs.realpathSync(home);
@@ -34,6 +34,17 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     const slug = dashed(topic) || 'page';
     if (!dir && !/\.html?$/i.test(src)) die(`${src}: give an .html file, or a folder of pages`);
     const dest = path.join(root, dir ? slug : `${slug}.html`);
+    // lab.css styles only what sits in <body class="lab"> (Leo, 28 Nov: a page that linked it without the class came
+    // out as bare browser defaults, "ugly af"): say so, the page still goes up.
+    const page = dir ? path.join(src, 'index.html') : src;
+    try {
+      const html = fs.readFileSync(page, 'utf8');
+      // The body's class list must hold the token lab itself (not lab-dark), as the stylesheet's body.lab reads it.
+      const classes = /<body\b[^>]*?\sclass\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(html);
+      const hasLab = !!classes && (classes[1] ?? classes[2] ?? classes[3] ?? '').split(/\s+/).includes('lab');
+      if (/\/_lab\/lab\.css/.test(html) && !hasLab)
+        console.warn(`${path.basename(page)} links /_lab/lab.css but its <body> has no class="lab": lab.css styles only inside body.lab, so the page shows browser defaults. Use <body class="lab"><main>… (the skill's "How a page you write looks").`);
+    } catch { /* no index.html: nothing to check */ }
     // The page's old copy is removed first, so the source must not be that copy, in it or around it: a folder
     // published under the name of the folder it sits in (or through a link to the pages folder) used to delete itself.
     const from = fs.realpathSync(src);
@@ -66,8 +77,15 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     const key = keyFor(path.relative(root, dir ? path.join(dest, 'index.html') : dest)); // "/topic", or "/topic/index"
     console.log(`http://localhost:${lab.port}${key.replace(/\/index$/, '/')}`);
     console.log(`In the pages lab (${root.replace(os.homedir(), '~')}). Publish again to update it, same link.`);
-    console.log(`Listen for its pins: cd ${root} && ${CMD} wait --bg --pages ${key}`);
-    process.exit(0);
+    // --wait: it listens for the page's pins at once, in the same command (a wait with --pages), so a page is never live
+    // with nobody listening (Leo, 28 Nov: a published page's pin sat unheard; the agent had skipped the line below).
+    if (!opts.wait) {
+      console.log(`Listen for its pins: cd ${root} && ${CMD} wait --bg --pages ${key}`);
+      process.exit(0);
+    }
+    const flags = [...(opts.bg ? ['--bg'] : []), ...['timeout', 'model'].flatMap((k) => (opts[k] ? [`--${k}`, String(opts[k])] : []))]; // (its --name is the page's topic, not the wait's)
+    const listen = spawn(process.execPath, [ME, 'wait', '--pages', key, ...flags], { cwd: root, env: process.env, stdio: 'inherit' });
+    await new Promise(() => listen.on('exit', (code) => process.exit(code ?? 0))); // it ends with the wait
   }
 
   // `labit gc`: what each lab keeps in its .lab and what could go. Only reports (lib/gc.ts).
