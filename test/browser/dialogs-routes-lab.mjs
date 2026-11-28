@@ -17,7 +17,7 @@ fs.writeFileSync(`${DIR}/labit.json`, JSON.stringify({ port: PORT }));
 // An app with a client-side router: tabs by ?tab=, routes by #/, and a dialog that is put in <body> when opened and taken
 // out when closed (as Radix and Headless UI do).
 const APP = `<!doctype html><meta charset="utf-8"><title>app</title><style>body{margin:20px;font:16px/1.4 sans-serif}.dlg{position:fixed;top:100px;left:200px;width:380px;background:#fff;border:1px solid #999;padding:16px}</style>
-<body><nav><a href="?tab=team" id="t-team">Team</a> <a href="?tab=billing" id="t-billing">Billing</a> <a href="#/a" id="h-a">A</a> <a href="#/b" id="h-b">B</a> <button id="open">Invite member</button> <button id="ind">Indicators</button></nav><main id="view"></main><div id="sb" style="height:120px;overflow:auto;margin-top:220px;width:300px"><p id="sp" style="margin-top:20px">Words in a box that scrolls.</p><div style="height:600px"></div></div>
+<body><nav><a href="?tab=team" id="t-team">Team</a> <a href="?tab=billing" id="t-billing">Billing</a> <a href="#/a" id="h-a">A</a> <a href="#/b" id="h-b">B</a> <button id="open">Invite member</button> <button id="ind">Indicators</button> <button id="fee">10%</button></nav><main id="view"></main><div id="sb" style="height:120px;overflow:auto;margin-top:220px;width:300px"><p id="sp" style="margin-top:20px">Words in a box that scrolls.</p><div style="height:600px"></div></div>
 <script>
 const views = { team: '<h1>Team</h1><p id="ada">Ada Byron owns this workspace and pays for it.</p>', billing: '<h1>Billing</h1><p id="card">Card ending 4242 is charged on the first of every month.</p>', a: '<h2>Route A</h2><p id="ra">Words that only route A shows on its page.</p>', b: '<h2>Route B</h2><p id="rb">Words that only route B shows on its page.</p>' };
 const draw = () => { const h = location.hash.slice(2), t = new URLSearchParams(location.search).get('tab') || 'team'; document.getElementById('view').innerHTML = views[h] || views[t]; };
@@ -25,6 +25,15 @@ document.addEventListener('click', (e) => { const a = e.target.closest('nav a');
 addEventListener('popstate', draw); addEventListener('hashchange', draw);
 document.getElementById('open').onclick = () => document.body.insertAdjacentHTML('beforeend', '<div data-portal><div role="dialog" aria-modal="true" id="radix-:r' + Math.random().toString(36).slice(2, 5) + ':" class="dlg"><h2>Invite member</h2><p id="dp">They get an email with a link to join this team.</p><button id="close">Cancel</button></div></div>');
 document.addEventListener('click', (e) => e.target.id === 'close' && document.querySelector('[data-portal]').remove());
+// A popover as Floating UI places it: put in at the window's corner, moved to its button a frame later; kept in the page
+// once closed (data-closed, faded out), as Cooking's priority fee one is.
+document.getElementById('fee').onclick = () => {
+  let pos = document.querySelector('[data-pos]');
+  if (pos && !pos.firstChild.hasAttribute('data-closed')) return void (pos.firstChild.setAttribute('data-closed', ''), (pos.firstChild.style.opacity = '0'));
+  pos?.remove();
+  document.body.insertAdjacentHTML('beforeend', '<div data-pos style="position:fixed;left:0;top:0;z-index:50"><div role="dialog" aria-label="Priority fee" style="width:240px;background:#fff;border:1px solid #999;padding:12px"><p id="fee-p">Priority fee goes to the validator.</p><p>Max fee 0.01 SOL.</p></div></div>');
+  requestAnimationFrame(() => requestAnimationFrame(() => Object.assign(document.querySelector('[data-pos]').style, { left: '560px', top: '300px' })));
+};
 // A modal that fades out as Base UI's do: data-closed for 300 ms, then taken out.
 window.fadeShut = () => { const d = document.querySelector('[data-portal] [role=dialog]'); d.setAttribute('data-closed', ''); d.style.transition = 'opacity .3s'; d.style.opacity = '0'; setTimeout(() => document.querySelector('[data-portal]')?.remove(), 300); };
 // A menu as Cooking's computer layout has it: put last in <body>, at the top z-index, with no title (the phone shows it as
@@ -229,6 +238,27 @@ try {
     check(eng, 'its panel row opens the menu and its card beside the pin', near.menu && near.pin.shown && near.pin.inMenu && near.gap >= 0 && near.gap < 40, JSON.stringify(near));
     await p.keyboard.press('Escape');
     await sleep(400);
+    // 14. Leo, 28 Nov ("opening priority fee modal glitching these pins: they show once then they don't disappear"): its pins
+    // never show at the window's corner as it opens, sit on it once placed, and go when it closes though it stays in the page.
+    await p.goto(`${B}${page}-fee`);
+    await ready();
+    await p.evaluate(() => document.getElementById('fee').click());
+    await sleep(900);
+    await pin('#fee-p', `${eng} fee pin`);
+    await p.evaluate(() => document.getElementById('fee').click()); // closed (kept in the page)
+    await sleep(600);
+    const fee = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
+      const shown = () => [...r.querySelectorAll('button.pin')].filter((b) => getComputedStyle(b).visibility !== 'hidden').map((b) => b.getBoundingClientRect()).map((k) => [Math.round(k.left + k.width / 2), Math.round(k.top + k.height / 2)]);
+      const closedShown = shown().length;
+      window.dbg = { card: Boolean(r.querySelector('.card:not(.out), .float:not(.out)')), draft: Boolean(r.querySelector('.float textarea')), open: r.querySelector('.pin.open')?.getAttribute('aria-label') };
+      document.getElementById('fee').click();
+      const frames = [], t0 = performance.now();
+      return new Promise((res) => { const step = () => { const d = document.querySelector('[data-pos] [role=dialog]').getBoundingClientRect(); frames.push({ t: Math.round(performance.now() - t0), d: [Math.round(d.left), Math.round(d.top)], pins: shown() }); performance.now() - t0 < 400 ? requestAnimationFrame(step) : (document.getElementById('fee').click(), setTimeout(() => res({ closedShown, dbg: window.dbg, frames, after: shown().length }), 400)); }; requestAnimationFrame(step); });`));
+    const corner = fee.frames.filter((f) => f.pins.some(([x, y]) => x < 300 && y < 260));
+    const last = fee.frames.at(-1);
+    check(eng, 'a popover opening: its pin never shows at the window\'s corner before it is placed', corner.length === 0, JSON.stringify(corner.slice(0, 3)));
+    check(eng, 'a popover opened: its pin is on it', last.pins.length === 1 && last.pins[0][0] > last.d[0] && last.pins[0][1] > last.d[1] - 30, JSON.stringify(last));
+    check(eng, 'a popover closed but kept in the page: its pin is not shown', fee.closedShown === 0 && fee.after === 0, JSON.stringify({ closedShown: fee.closedShown, after: fee.after, dbg: fee.dbg }));
     await ctx.close();
     await browser.close();
   }

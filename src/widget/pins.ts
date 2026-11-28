@@ -27,9 +27,6 @@ export function drawPins(w: unknown, places: Map<string, any>) {
     W.root.append(W.el('style', {}, CSS), (edge = W.el('button', { type: 'button', class: 'edge' })));
     edge.addEventListener('click', () => W.togglePins());
   }
-  // A popup at the top z-index after the widget (Cooking's menus, 2147483647) would cover its pins: the widget goes last
-  // again, not while typing in it (a move blurs it). Leo, 28 Nov: "opens wrong place" (pin #8 under the Indicators menu).
-  if (W.dlgKit().covering && W.host.nextElementSibling && document.activeElement !== W.host) document.body.append(W.host);
   // A pin just opened ("new", the list, this panel, a tap): its green outline while open, as a computer shows it on hover
   // (no bigger: Leo, 28 Nov), and the sent pin's green ring leaves it
   // once, so it is found among the others on the page (Leo, 28 Nov: "when clicking new, pins on screen").
@@ -204,8 +201,18 @@ export function scrolled(w: unknown, box: Node) {
 // look-alikes (a phone's Buy button is not the computer's Buy in the trades list). Cooking's phone and computer pages are
 // two different trees, so a pin made on one is matched by what it says and what it is on the other (Leo, 28 Nov:
 // "should be cross compatible").
+const DLG = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]';
 export function start(w: unknown) {
   W = w;
+  // A popup put in <body> after the widget: the widget goes last again, at once (before the pins are drawn), not while
+  // typing in it (a move blurs it). After it, a popup at the top z-index covered its pins (Leo, 28 Nov: "opens wrong
+  // place", pin #8 under Cooking's Indicators menu), and its pins were not held by the browser (pinhold.ts fixedAfter):
+  // placed by the script where the popup was before it was positioned, at the window's corner ("opening priority fee
+  // modal glitching these pins").
+  new MutationObserver((l) => {
+    const dlg = l.some((m) => [...m.addedNodes].some((n) => n instanceof Element && (n.matches(DLG) || n.querySelector(DLG))));
+    if (dlg && W.host.nextElementSibling && document.activeElement !== W.host) document.body.append(W.host);
+  }).observe(document.body, { childList: true });
   W.useAcross((a) => {
     const tag = /^<([\w-]+)/.exec(a.element || '')?.[1], t = String(a.fp?.t || a.text || '').slice(0, 80);
     const role = / role="([^"]+)"/.exec(a.element || '')?.[1];

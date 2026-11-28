@@ -2373,13 +2373,15 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       return !at.moved && at.why !== 'hidden' && !at.under;
     });
     if (!back.length && cover === coverWas) return;
-    coverWas = cover;
-    render();
+    // A popup is placed a frame after it is put in (Floating UI): its pins are drawn then, not at the window's corner
+    // before it moved (Leo, 28 Nov: "opening priority fee modal glitching these pins").
+    cover === coverWas ? render() : ((coverWas = cover), requestAnimationFrame(() => requestAnimationFrame(render)));
     if (back.some((c) => c.spotChange || c.anchor?.dialog !== undefined || c.anchor?.view)) relook(); // a dialog opened: its pins say where they are now
   };
   let coverWas = 0;
   const watchLost = (ids) => {
     lostIds = ids;
+    coverWas = dlgKit().covering; // (what these pins were drawn with: a popup opened before the page had pins, then closed, is a change)
     // Watched while one is off its spot, and while the page has pins at all: a modal opening covers them.
     if ((!ids.size && !threads().some((c) => !isPage(c))) || !document.body) {
       clearTimeout(lostTimer);
