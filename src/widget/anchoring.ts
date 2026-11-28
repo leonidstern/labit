@@ -1254,7 +1254,8 @@ function prove(a): Proof {
   // every second), so neither its company nor its neighbours can prove it (Cooking, 28 Nov: "spots gone a lot").
   const skel = (t: string) => t.replace(/[\d.,:]+/g, '#');
   // (Its saved tag is cut at 60 letters: its last class may be a piece of one, so all but one have to be there.)
-  const live = /\d/.test(fp.t) && skel(fp.t).length < 40 && ((n: Element) => n.localName === tag && cls.filter((c) => n.classList.contains(c)).length >= cls.length - 1 && skel(words(n)) === skel(fp.t));
+  // Only what reads as a live value (money, a percent, a decimal, 2.5M): "Row 12" or "Step 3" names one thing, not a value.
+  const live = /[$€£¥%]|\d[.,:]\d|\d[KMB]\b/.test(fp.t) && skel(fp.t).length < 40 && ((n: Element) => n.localName === tag && cls.filter((c) => n.classList.contains(c)).length >= cls.length - 1 && skel(words(n)) === skel(fp.t));
   if (live && at && live(at)) return guess(at);
   // Its path gone too (a portal put elsewhere, rows sorted again): of its kind in its own dialog, the one nearest its place.
   const own = live && dialogOf(a) !== undefined && openDlgs().find((d) => mineDlg(a, d));
