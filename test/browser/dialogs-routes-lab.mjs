@@ -112,18 +112,22 @@ try {
       const wait = (f, i = 60) => new Promise((res) => (function at(k) { const x = f(); x || !k ? res(x) : setTimeout(at, 50, k - 1); })(i));
       if (r.querySelector('.pinswin').hidden) r.querySelector('.edge').click();`;
     const menu = () => p.evaluate(new Function(`${PANEL}
-      return wait(() => r.querySelector('.pinswin:not([hidden]) .spotnote')).then(() => ({ moved: / lost$/.test(r.querySelector('.edge').getAttribute('aria-label')) ? r.querySelector('.edge').getAttribute('aria-label') : '', rows: [...r.querySelectorAll('.pinswin .spotnote')].map((h) => h.textContent) }));`));
+      return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then(() => ({ moved: / lost$/.test(r.querySelector('.edge').getAttribute('aria-label')) ? r.querySelector('.edge').getAttribute('aria-label') : '', rows: [...r.querySelectorAll('.pinswin .choice .at')].map((h) => h.textContent) }));`));
     const m = await menu();
     check(eng, 'on #/a no pin from another place is listed as moved', !m.moved, m.moved);
     // (The dialog was opened on the page with no #route: on #/a that is another view.)
-    check(eng, 'the pins panel has a heading for each place it was made on', [`on ${page} · 1`, 'on ?tab=billing · 1', 'on #/b · 1'].every((t) => m.rows.includes(t)), JSON.stringify(m.rows));
+    check(eng, 'each row of the pins panel says the place its pin was made on', [`on ${page}`, 'on ?tab=billing', 'on #/b'].every((t) => m.rows.includes(t)), JSON.stringify(m.rows));
+    // One list in the order the pins were made, wherever they are now (Leo, 28 Nov: "pins there jumping, show all there
+    // sorted by time"): the rows' numbers only go up.
+    const nums = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot; return [...r.querySelectorAll('.pinswin .choice small > span:first-child')].map((x) => +x.textContent);`));
+    check(eng, 'the pins panel lists its pins in the order they were made', nums.length >= 3 && nums.every((n, i) => !i || n > nums[i - 1]), JSON.stringify(nums));
     const text = await (await fetch(`${B}/_lab/agent${page}`)).text();
     check(eng, 'the agent is told the dialog and the view, not that they are gone', /in dialog: "Invite member", opened by "Invite member"/.test(text) && /view: .*\?tab=billing/.test(text) && !/are gone from the page/.test(text), (text.match(/(in dialog|view|spot changed).*$/gm) || []).join(' | '));
     // 4. Its row opens the dialog, and the pin is on it.
     await p.goto(`${B}${page}?tab=team`);
     await ready();
     await p.evaluate(new Function(`${PANEL}
-      return wait(() => [...r.querySelectorAll('.pinswin:not([hidden]) .spotnote')].find((h) => h.textContent.startsWith('in Invite member'))).then((h) => h.nextElementSibling.querySelector('.choice').click());`));
+      return wait(() => [...r.querySelectorAll('.pinswin:not([hidden]) .choice')].find((b) => b.querySelector('.at')?.textContent.startsWith('in Invite member'))).then((b) => b.click());`));
     await sleep(1200);
     const open = await p.evaluate(() => {
       const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
@@ -252,7 +256,7 @@ try {
     await sleep(1500);
     const near = await p.evaluate(new Function(`${TOP} const pin = r.querySelector('.pin.open')?.getBoundingClientRect(), c = r.querySelector('.card:not(.out), .float:not(.out)')?.getBoundingClientRect();
       const gap = pin && c ? Math.max(c.left - pin.right, pin.left - c.right, c.top - pin.bottom, pin.top - c.bottom, 0) : -1;
-      return { menu: Boolean(m), pin: at('mia'), gap, clicks: window.indN, open: r.querySelector('.pin.open')?.getAttribute('aria-label'), groups: [...r.querySelectorAll('.pinswin .spotnote')].map((h) => h.textContent) };`));
+      return { menu: Boolean(m), pin: at('mia'), gap, clicks: window.indN, open: r.querySelector('.pin.open')?.getAttribute('aria-label'), groups: [...r.querySelectorAll('.pinswin .choice .at')].map((h) => h.textContent) };`));
     check(eng, 'its panel row opens the menu and its card beside the pin', near.menu && near.pin.shown && near.pin.inMenu && near.gap >= 0 && near.gap < 40, JSON.stringify(near));
     await p.keyboard.press('Escape');
     await sleep(400);

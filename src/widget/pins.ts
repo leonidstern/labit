@@ -96,30 +96,21 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   const nw = W.el('button', { type: 'button', class: 'btn new', 'aria-pressed': String(onlyNew) }, onlyNew ? `all · ${all.length}` : `new · ${fresh}`);
   nw.addEventListener('click', () => (W.store.set('lab-pins-new', onlyNew ? '' : '1'), W.render()));
   W.patchKids(W.$('.tabs', box), [W.el('b', {}, onlyNew ? `new · ${fresh}` : `pins · ${all.length}`), ...(fresh ? [nw] : []), sw, ...(gone ? [lw] : []), ...(W.coarse ? [] : [x])]);
-  // Groups in this order: on the page (top to bottom), each closed dialog, each other view, hidden now, lost.
-  const groups = new Map<string, { rank: number; items: [any, any][] }>();
+  // One list in the order they were made, each row saying where its pin is (in a dialog, on another view, hidden now,
+  // lost): grouped by place and sorted by where on the page, rows jumped as the page moved and pins came and went
+  // (Leo, 28 Nov: "panel glitching pins there jumping, show all there sorted by time").
+  const rows: HTMLElement[] = [];
   // (A done one with something new in it is listed, as the page draws it and "new · N" counts it: Leo, 28 Nov.)
-  for (const c of listed.filter((c) => !onlyNew || W.unread(c).length)) {
+  for (const c of listed.filter((c) => !onlyNew || W.unread(c).length).sort((a, b) => W.numberOf(a) - W.numberOf(b))) {
     const at = places.get(c.id) || W.placeOf(c);
     if (at.moved && hideLost) continue;
-    const [rank, name] = at.moved ? [4, 'lost'] : at.wait ? [at.wait.dialog !== undefined ? 1 : 2, at.wait.label] : at.why === 'hidden' ? [3, 'hidden now'] : [0, 'on the page'];
-    (groups.get(name) || groups.set(name, { rank, items: [] }).get(name)!).items.push([c, at]);
-  }
-  const rows: HTMLElement[] = [];
-  for (const [name, g] of [...groups].sort((a, b) => a[1].rank - b[1].rank || a[0].localeCompare(b[0]))) {
-    const fresh = g.items.filter(([c]) => W.unread(c).length).length;
-    // New is a colour, never a word or a mark (Leo, 28 Nov, option 4c): the count goes green when the group has new.
-    const h = W.el('div', { class: 'spotnote', 'data-id': 'h:' + name }, `${name} · `);
-    h.append(W.el('span', { class: fresh ? 'new' : '' }, String(g.items.length)));
-    rows.push(h);
-    if (!g.rank) g.items.sort((a, b) => a[1].top - b[1].top || a[1].left - b[1].left);
-    for (const [c] of g.items) rows.push(row(c, g.rank === 4));
+    rows.push(row(c, at.moved, at.moved ? 'lost' : at.wait ? at.wait.label : at.why === 'hidden' ? 'hidden now' : ''));
   }
   if (!rows.length) rows.push(W.el('div', { class: 'none', 'data-id': 'none' }, 'No open pins on this page.'));
   W.patchKids(W.$('.msgs', box), rows);
 }
 
-function row(c, lost: boolean) {
+function row(c, lost: boolean, where: string) {
   const n = W.unread(c).length;
   const replies = W.repliesOf(c.id).length;
   const state = W.lineUp().get(c.id)?.s;
@@ -129,7 +120,7 @@ function row(c, lost: boolean) {
   // Two lines (4c): the number (green when there is something new) · who · when · replies, then the words, narrower
   // than the row; a done one's words faded, as a done pin on the page.
   const who = W.el('small');
-  who.append(W.el('span', { class: n ? 'new' : '' }, String(W.numberOf(c))), ' · ', W.nameLine(c.name), ` · ${ago(c.createdAt)}${replies ? ` · ${replies} repl${replies > 1 ? 'ies' : 'y'}` : ''}${state === 'now' ? ' · agent on it' : state === 'asks' ? ' · agent asks' : ''}`);
+  who.append(W.el('span', { class: n ? 'new' : '' }, String(W.numberOf(c))), ' · ', W.nameLine(c.name), ` · ${ago(c.createdAt)}${replies ? ` · ${replies} repl${replies > 1 ? 'ies' : 'y'}` : ''}${state === 'now' ? ' · agent on it' : state === 'asks' ? ' · agent asks' : ''}`, ...(where ? [' · ', W.el('span', { class: 'at' }, where)] : []));
   go.append(who, W.el('span', { class: 't' }, String(c.text || '').replace(/\s+/g, ' ').slice(0, 140)));
   r.append(go);
   // Resolve (or open again) when you may, as the card's text button says it; replies are written in the card.

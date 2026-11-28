@@ -92,7 +92,7 @@ try {
       const t0 = performance.now();
       return new Promise((res) => { const step = () => { if (shown().some((k) => on(k, sel))) return res(Math.round(performance.now() - t0)); performance.now() - t0 > ms ? res(-1) : requestAnimationFrame(step); }; step(); });`), { sel, ms });
     const groups = () => p.evaluate(new Function(`${PANEL}
-      return wait(() => r.querySelector('.pinswin:not([hidden]) .spotnote')).then(() => [...r.querySelectorAll('.pinswin .spotnote')].map((h) => h.textContent));`));
+      return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then(() => [...r.querySelectorAll('.pinswin .choice .at')].map((h) => h.textContent));`));
     const shut = async () => (await p.keyboard.press('Escape'), await sleep(300));
     const base = `/rv-${eng}`;
 

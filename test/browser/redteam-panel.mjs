@@ -104,7 +104,7 @@ try {
       await sleep(200);
     };
     const row = (has) => p.evaluate(new Function(`${PANEL}
-      return wait(() => [...r.querySelectorAll('.pinswin:not([hidden]) .choice')].find((b) => b.textContent.includes(${JSON.stringify(has)}))).then((b) => (b ? (b.click(), true) : [...r.querySelectorAll('.pinswin .spotnote, .pinswin .choice')].map((x) => x.textContent).join(' | ')));`));
+      return wait(() => [...r.querySelectorAll('.pinswin:not([hidden]) .choice')].find((b) => b.textContent.includes(${JSON.stringify(has)}))).then((b) => (b ? (b.click(), true) : [...r.querySelectorAll('.pinswin .choice')].map((x) => x.textContent).join(' | ')));`));
     // Polls (2.5 s) until the open pin sits on `sel`, then says where things are.
     const reached = async (sel) => {
       await p.waitForFunction(new Function(`${NEAR} return pinAt(${JSON.stringify(sel)}).on;`), null, { timeout: 2500, polling: 100 }).catch(() => {});
@@ -321,7 +321,7 @@ try {
     await p.goto(`${B}${pp}`);
     await ready();
     const m12 = await p.evaluate(new Function(`${PANEL} return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then(() => ({
-      groups: [...r.querySelectorAll('.pinswin .spotnote')].map((h) => h.textContent),
+      groups: [...r.querySelectorAll('.pinswin .choice .at')].map((h) => h.textContent),
       drawn: [...r.querySelectorAll('button.pin')].filter((b) => getComputedStyle(b).visibility !== 'hidden' && getComputedStyle(b).display !== 'none' && b.getClientRects().length).length }));`));
     check(eng, 'a phone pin on a phone-only element, seen on a computer: listed under "made on a phone", not drawn', m12.groups.some((g) => g.startsWith('made on a phone')) && m12.drawn === 0, JSON.stringify(m12));
     await p.keyboard.press('Escape');
