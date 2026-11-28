@@ -75,10 +75,14 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   const hideLost = W.store.get('lab-hide-lost') === '1';
   const lw = W.el('button', { type: 'button', class: 'btn', 'aria-pressed': String(!hideLost) }, `${hideLost ? 'show' : 'hide'} lost · ${gone}`);
   lw.addEventListener('click', () => (W.store.set('lab-hide-lost', hideLost ? '' : '1'), W.render()));
-  W.patchKids(W.$('.tabs', box), [W.el('b', {}, `pins · ${all.length}`), sw, ...(gone ? [lw] : []), ...(W.coarse ? [] : [x])]);
+  // Only the new ones, to read them through (Leo, 28 Nov); shown while there are some, green as new is everywhere.
+  const onlyNew = fresh > 0 && W.store.get('lab-pins-new') === '1';
+  const nw = W.el('button', { type: 'button', class: 'btn new', 'aria-pressed': String(onlyNew) }, onlyNew ? `all · ${all.length}` : `new · ${fresh}`);
+  nw.addEventListener('click', () => (W.store.set('lab-pins-new', onlyNew ? '' : '1'), W.render()));
+  W.patchKids(W.$('.tabs', box), [W.el('b', {}, onlyNew ? `new · ${fresh}` : `pins · ${all.length}`), ...(fresh ? [nw] : []), sw, ...(gone ? [lw] : []), ...(W.coarse ? [] : [x])]);
   // Groups in this order: on the page (top to bottom), each closed dialog, each other view, hidden now, lost.
   const groups = new Map<string, { rank: number; items: [any, any][] }>();
-  for (const c of all.filter((c) => W.S.showDone || !done(c))) {
+  for (const c of all.filter((c) => (W.S.showDone || !done(c)) && (!onlyNew || W.unread(c).length))) {
     const at = places.get(c.id) || W.placeOf(c);
     if (at.moved && hideLost) continue;
     const [rank, name] = at.moved ? [4, 'lost'] : at.wait ? [at.wait.dialog !== undefined ? 1 : 2, at.wait.label] : at.why === 'hidden' ? [3, 'hidden now'] : [0, 'on the page'];

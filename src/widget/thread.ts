@@ -312,7 +312,7 @@ export function threadCard(c, fresh = new Set(), focus = false) {
   // Why its pin is not plainly on its spot, in one line.
   // Waiting in a dialog that is closed, on another view, or made on the other layout: where it is, not "hidden".
   const at = W.placeOf(c);
-  const why = at.wait ? at.wait.label : { lost: 'its spot is gone', hidden: 'not shown right now', unsure: 'unsure: it may not be the spot it was made on', changed: 'its words changed: check it still fits' }[at.why as string];
+  const why = at.wait ? at.wait.label : { lost: 'its spot is gone', hidden: 'hidden now', unsure: 'unsure: it may not be the spot it was made on', changed: 'its words changed: check it still fits' }[at.why as string];
   if (why && !c.resolved) card.insertBefore(W.el('div', { class: 'spotnote' }, why), body);
   card.addEventListener('click', (e) => e.stopPropagation());
   // Messages as in the chat: bubbles (yours on the right), the time and ✓ ✓✓ in the corner, ✅ on a done answer, and
