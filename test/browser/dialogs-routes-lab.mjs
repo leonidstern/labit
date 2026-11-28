@@ -253,8 +253,8 @@ try {
     const beside = await p.evaluate(new Function(`${PANEL}
       return wait(() => [...r.querySelectorAll('.pinswin:not([hidden]) .choice')].find((b) => b.textContent.includes('phone sheet pin'))).then((b) => { const row = b.closest('.pr').getBoundingClientRect(); b.click();
         return new Promise((res) => setTimeout(() => { const c = r.querySelector('.card:not(.out)')?.getBoundingClientRect(), w = r.querySelector('.pinswin').getBoundingClientRect();
-          res({ card: c && [Math.round(c.left), Math.round(c.top), Math.round(c.right)], panel: Math.round(w.left), row: Math.round(row.top) }); }, 1500)); });`));
-    check(eng, 'a pin that cannot show here opens its card beside its row in the panel', Boolean(beside.card) && beside.card[2] <= beside.panel + 1 && beside.card[0] >= 0 && Math.abs(beside.card[1] - beside.row) < 40, JSON.stringify(beside));
+          res({ card: c && [Math.round(c.left), Math.round(c.top), Math.round(c.right), Math.round(c.bottom)], panel: Math.round(w.left), row: Math.round(row.top) }); }, 1500)); });`));
+    check(eng, 'a pin that cannot show here opens its card beside its row in the panel', Boolean(beside.card) && beside.card[2] <= beside.panel + 1 && beside.card[0] >= 0 && beside.card[1] <= beside.row + 40 && beside.card[3] >= beside.row /* (level with its row, kept inside the window) */, JSON.stringify(beside));
     // 6b. Going through pins from the panel (Leo, 28 Nov: "panel glitching weird when surfing pins"): the row picked is
     // green at once and stays so while its pin opens, and the panel stays there to pick the next.
     const surf = await p.evaluate(new Function(`${PANEL}
