@@ -38,7 +38,9 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   edge.title = says;
   edge.setAttribute('aria-label', says);
   W.movedBtn.hidden = !W.S.on || !all.length || !W.coarse;
-  W.movedBtn.replaceChildren(`${shown ? 'hide pins' : 'pins'} · ${all.length}`, ...(fresh ? [W.el('b', { class: 'new' }, ` · ${fresh} new`)] : []), gone ? ` · ${gone} lost` : '');
+  const label = W.el('span'); // one piece: the menu's rows put a second one at their far end (a key)
+  label.append(`${shown ? 'hide pins' : 'pins'} · ${all.length}`, ...(fresh ? [W.el('b', { class: 'new' }, ` · ${fresh} new`)] : []), gone ? ` · ${gone} lost` : '');
+  W.movedBtn.replaceChildren(label);
   W.pinsEl.classList.toggle('left', Boolean(W.S.pinsLeft));
   if (!shown) return;
   const box: HTMLElement = W.pinsEl;
@@ -134,7 +136,17 @@ export function reach(w: unknown, a, then: () => void): boolean {
       if (u.pathname === location.pathname && u.search === location.search) location.hash = u.hash;
       else (history.pushState(null, '', u), dispatchEvent(new PopStateEvent('popstate')));
     } else if (w?.dialog !== undefined && a.opener) (k.openerNow(a) as HTMLElement | null)?.click();
-    setTimeout(then, 400);
+    // Its pin, once it is drawn: a dialog fills in a moment after it opens (a search's results), so it is looked for a
+    // few times before its thread opens (iPhone: it opened at once, on a dialog not filled yet, and said "spot is gone").
+    // On a phone the dialog's own field lets go of the cursor, so its keyboard does not come up under the thread.
+    let tries = 0;
+    const ready = () => {
+      const at = W.position(a);
+      if ((at.wait || at.moved) && ++tries < 4) return void setTimeout(ready, 100); // (then the thread opens anyway, and its pin joins it once found: comments.js lookAgain)
+      if (W.coarse) (document.activeElement as HTMLElement | null)?.blur?.();
+      then();
+    };
+    setTimeout(ready, 150);
   }, other.length ? 300 : 0);
   return true;
 }

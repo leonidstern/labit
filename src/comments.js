@@ -2359,14 +2359,15 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     const wait = lostAt + 250 - Date.now();
     if (wait > 0) return void (lostTimer = setTimeout(lookAgain, wait));
     lostAt = Date.now();
-    if (!S.on || S.openId || S.draft || S.grabbing || isTrying()) return;
+    if (!S.on || S.draft || S.grabbing || isTrying()) return;
+    // With a thread open, only its own pin is looked for (its dialog filled in after it opened): the card follows it.
     const back = threads().filter((c) => {
-      if (!lostIds.has(c.id)) return false;
+      if (!lostIds.has(c.id) || (S.openId && c.id !== S.openId)) return false;
       const at = placeOf(c);
       return !at.moved && at.why !== 'hidden' && !at.under;
     });
     // A modal opened or closed: the page's pins under it hide, or come back.
-    const cover = dlgKit.covering();
+    const cover = S.openId ? coverWas : dlgKit.covering();
     if (!back.length && cover === coverWas) return;
     coverWas = cover;
     render();

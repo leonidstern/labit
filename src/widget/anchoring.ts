@@ -705,7 +705,12 @@ const openerNow = (a) => {
   const says = (n: Element | null) => n && !host.contains(n) && openerWords(n) === (a.openerText || '');
   // One that is shown first: a phone layout hides the computer's button and has its own (a click on a hidden one opens nothing).
   const all = [at, ...document.querySelectorAll('button, a, summary, [role="button"], [aria-haspopup]')].filter(says) as Element[];
-  return all.find((n) => n.getClientRects().length) || all[0] || null;
+  const shown = (n: Element) => n.getClientRects().length > 0;
+  // None shown with its very words: a popup button shown that starts with its first word (a phone's icon button says
+  // "Search" where the computer's said "Search /").
+  const first = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).find(Boolean);
+  const key = first(a.openerText || '');
+  return all.find(shown) || (key && [...document.querySelectorAll('[aria-haspopup]')].find((n) => !host.contains(n) && shown(n) && first(openerWords(n)) === key)) || all[0] || null;
 };
 /** Where a pin not on the page now waits: its dialog is closed (and the button that opens it is still there), or it was
  *  made on another view. Null: it is not waiting, so it is lost (its dialog is open without it: deleted, Leo's rule). */
