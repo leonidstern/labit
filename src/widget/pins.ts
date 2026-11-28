@@ -14,7 +14,7 @@ const ago = (at: string) => {
 // Its looks come with it, made of the widget's own parts: the question rows (button.choice) for its rows, the card's text
 // buttons (button.btn) for resolve, show done and hide, the spot note's line (.spotnote) for its group names, the chat's
 // list box (.list) for the panel. Only where it sits, the tab on the window's edge and how a row's lines stack are its own.
-const CSS = `.pinswin { top: 16px; max-height: none; animation: lab-fade var(--_fade); } .pinswin.left { right: auto; left: 16px; } @media (pointer: coarse) and (max-width: 560px), (pointer: coarse) and (max-height: 500px) { .pinswin { top: auto; height: var(--_sheet-max); } } .edge { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 2; min-width: 20px; padding: 10px 4px; border: 0; border-radius: var(--_r-s) 0 0 var(--_r-s); background: var(--_bg); color: var(--_muted); box-shadow: var(--_shadow-low); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; cursor: pointer; } :is(.edge, .pinswin small, .more-menu b).new { color: var(--_green-fg); } button.pin.lit { box-shadow: var(--_on); scale: 1.15; } .pinswin .tabs { flex-wrap: nowrap; align-items: baseline; gap: 12px; padding: 10px 14px 2px; } .pinswin .tabs > b { flex: 1; font-weight: 600; } .pinswin .msgs { padding: 0 4px 4px; gap: 0; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .spotnote { padding-left: 10px; } .pinswin .pr { position: relative; } .pinswin .choice { flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; } .pinswin .cur .choice { background: var(--_soft); } .pinswin .lost { opacity: .6; } .pinswin small { font-size: 12px; letter-spacing: 0; color: var(--_muted); } .pinswin .choice small b { font-size: inherit; color: inherit; } .pinswin .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .pr > .btn { position: absolute; top: 7px; right: 10px; opacity: 0; } .pinswin .pr:is(:hover, :focus-within, .cur) > .btn { opacity: 1; } @media (pointer: coarse) { .pinswin .pr > .btn { opacity: 1; } }`;
+const CSS = `.pinswin { top: 16px; max-height: none; animation: lab-fade var(--_fade); } .pinswin.left { right: auto; left: 16px; } @media (pointer: coarse) and (max-width: 560px), (pointer: coarse) and (max-height: 500px) { .pinswin { top: auto; height: var(--_sheet-max); } } .edge { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 2; min-width: 20px; padding: 10px 4px; border: 0; border-radius: var(--_r-s) 0 0 var(--_r-s); background: var(--_bg); color: var(--_muted); box-shadow: var(--_shadow-low); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; cursor: pointer; } :is(.edge, .pinswin .new, .more-menu b.new) { color: var(--_green-fg); } button.pin.lit { box-shadow: var(--_on); scale: 1.15; } .pinswin .tabs { flex-wrap: nowrap; align-items: baseline; gap: 12px; padding: 10px 14px 2px; } .pinswin .tabs > b { flex: 1; font-weight: 600; } .pinswin .msgs { padding: 0 4px 4px; gap: 0; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .spotnote { padding-left: 10px; } .pinswin .pr { position: relative; } .pinswin .choice { flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; } .pinswin .cur .choice { background: var(--_soft); } .pinswin .lost { opacity: .6; } .pinswin small { font-size: 12px; letter-spacing: 0; color: var(--_muted); } .pinswin :is(small, .spotnote) :is(b, span) { font-size: inherit; color: inherit; } .pinswin .done .t { opacity: .5; } .pinswin .t { max-width: 70%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .pr > .btn { position: absolute; top: 7px; right: 10px; opacity: 0; } .pinswin .pr:is(:hover, :focus-within, .cur) > .btn { opacity: 1; } @media (pointer: coarse) { .pinswin .pr > .btn { opacity: 1; } }`;
 
 let edge: HTMLButtonElement;
 /** Draws, on every drawing: the tab on the window's edge (computers) and the ⋯ entry (phones), with the page's pin count,
@@ -66,8 +66,9 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   const rows: HTMLElement[] = [];
   for (const [name, g] of [...groups].sort((a, b) => a[1].rank - b[1].rank || a[0].localeCompare(b[0]))) {
     const fresh = g.items.filter(([c]) => W.unread(c).length).length;
-    const h = W.el('div', { class: 'spotnote', 'data-id': 'h:' + name }, `${name} · ${g.items.length}`);
-    if (fresh) h.append(W.el('small', { class: 'new' }, ` · ${fresh} new`));
+    // New is a colour, never a word or a mark (Leo, 28 Nov, option 4c): the count goes green when the group has new.
+    const h = W.el('div', { class: 'spotnote', 'data-id': 'h:' + name }, `${name} · `);
+    h.append(W.el('span', { class: fresh ? 'new' : '' }, String(g.items.length)));
     rows.push(h);
     if (!g.rank) g.items.sort((a, b) => a[1].top - b[1].top || a[1].left - b[1].left);
     for (const [c] of g.items) rows.push(row(c, g.rank === 4));
@@ -78,15 +79,16 @@ export function drawPins(w: unknown, places: Map<string, any>) {
 
 function row(c, lost: boolean) {
   const n = W.unread(c).length;
-  const r = W.el('div', { class: `pr${lost ? ' lost' : ''}${W.S.openId === c.id ? ' cur' : ''}`, 'data-id': c.id });
-  // A question's row (button.choice): its number, who and when, its words, then its replies and where it stands.
-  const go = W.el('button', { type: 'button', class: 'choice' });
   const replies = W.repliesOf(c.id).length;
   const state = W.lineUp().get(c.id)?.s;
-  const meta = [replies ? `${replies} repl${replies > 1 ? 'ies' : 'y'}` : '', n ? `${n} new` : '', state === 'now' ? 'agent on it' : state === 'asks' ? 'agent asks' : c.resolved ? 'resolved' : state === 'done' ? 'done' : ''].filter(Boolean).join(' · ');
-  const who = W.el('small', { class: n ? 'new' : '' });
-  who.append(`${W.numberOf(c)} · `, W.nameLine(c.name), ` · ${ago(c.createdAt)}`);
-  go.append(who, W.el('span', { class: 't' }, String(c.text || '').replace(/\s+/g, ' ').slice(0, 140)), ...(meta ? [W.el('small', { class: n ? 'new' : '' }, meta)] : []));
+  const r = W.el('div', { class: `pr${lost ? ' lost' : ''}${W.S.openId === c.id ? ' cur' : ''}${c.resolved || state === 'done' ? ' done' : ''}`, 'data-id': c.id });
+  // A question's row (button.choice): its number, who and when, its words, then its replies and where it stands.
+  const go = W.el('button', { type: 'button', class: 'choice' });
+  // Two lines (4c): the number (green when there is something new) · who · when · replies, then the words, narrower
+  // than the row; a done one's words faded, as a done pin on the page.
+  const who = W.el('small');
+  who.append(W.el('span', { class: n ? 'new' : '' }, String(W.numberOf(c))), ' · ', W.nameLine(c.name), ` · ${ago(c.createdAt)}${replies ? ` · ${replies} repl${replies > 1 ? 'ies' : 'y'}` : ''}${state === 'now' ? ' · agent on it' : state === 'asks' ? ' · agent asks' : ''}`);
+  go.append(who, W.el('span', { class: 't' }, String(c.text || '').replace(/\s+/g, ' ').slice(0, 140)));
   r.append(go);
   // Resolve (or open again) when you may, as the card's text button says it; replies are written in the card.
   if (W.mayResolve(c)) {
