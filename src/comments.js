@@ -2451,7 +2451,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     S.page = pageNow();
     // The same page on another view (?tab=, #/route, a path the page pushed itself): its pins are drawn again, so the ones
     // on the view that went wait and the ones on this one come back (pins.wait in anchoring.ts).
-    if (S.page === was) return void (location.href !== hrefWas && ((hrefWas = location.href), requestAnimationFrame(render), setTimeout(render, 400))); // (a framework draws the new view a moment later)
+    if (S.page === was) return void (location.href !== hrefWas && ((hrefWas = location.href), requestAnimationFrame(render), setTimeout(render, 450))); // (after the 400 ms a miss is kept: anchoring.ts misses) // (a framework draws the new view a moment later)
     hrefWas = location.href;
     S.seen = readSeen();
     pass = null;

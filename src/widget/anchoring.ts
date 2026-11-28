@@ -747,7 +747,7 @@ function waitFor(a): Wait | null {
   // (Not found across Tailwind's md breakpoint too: an app's phone tree may go up to 768 px.) A dialog of the other layout
   // whose button this one has not (the phone's More sheet): said so, or the card asks where its pin is (Leo, 28 Nov).
   const lay = otherLayout(a, [PHONE, 768]) ? `made on a ${a.width < innerWidth ? 'phone' : 'computer'}` : '';
-  if (name !== undefined && !open) return { label: `in ${short(name || a.openerText || 'a dialog', 28)}${lay && !openerNow(a) ? ' · ' + lay : ''}`, dialog: name };
+  if (name !== undefined && !open) return { label: `in ${short(name || a.openerText || 'a dialog', 28)}${lay && ' · ' + lay}`, dialog: name };
   return lay ? { label: lay } : null;
 }
 /** What the pins panel (pins.ts, its own file) needs to open a pin's dialog or view, and to close a dialog in the way. */
@@ -1304,8 +1304,8 @@ const proof = (a): Proof => {
     // Not found a moment ago, and no dialog opened or closed since: not searched for again yet (a pin in an open dialog is:
     // the dialog fills in after it opens, and its pins came 400 ms late; Leo, 28 Nov: "could be faster"). A live page changes every
     // moment and each change read the page again, so each lost pin was searched for on every drawing (~1 ms each).
-    const was = misses.get(a), dlgs = openDlgs().length;
-    if (was && performance.now() - was.t < 400 && was.dlgs === dlgs && a.dialog === undefined) return got.set(a, { node: null }).get(a)!;
+    const was = misses.get(a), dlgs = openDlgs().length * 1e6 + document.all.length; // (more or fewer elements: a view or rows drawn, looked for again; a ticking price is not)
+    if (was && performance.now() - was.t < 400 && was.dlgs === dlgs && !a.dialog) return got.set(a, { node: null }).get(a)!;
     let p = prove(a);
     // Not proven while the address has a param its view had not (a tab, its default without one): another view's look-alike
     // (Billing's heading where Team's was; Leo, 28 Nov). It waits for its view.
