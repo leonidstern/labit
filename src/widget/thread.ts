@@ -120,9 +120,13 @@ function lay(node: HTMLElement) {
     node.style.left = px(l + scrollX);
     node.style.top = px(t + scrollY);
   } else {
+    // Its place as the card's own offsets, read by the rules that place it: a card held by the page's rule (pinhold.ts,
+    // ::part) ignored an inline left (the page's styles win over the widget's), so it was laid where it was first asked
+    // for, not where it fits, and hung past the window's edge (Cooking's priority fee popup, 28 Nov).
     node.style.setProperty('position-try-fallbacks', 'none');
-    node.style.left = `calc(anchor(left) + ${px(l - ax)})`;
-    node.style.top = `calc(anchor(top) + ${px(t - ay)})`;
+    node.style.setProperty('--lab-cx', px(l - ax));
+    node.style.setProperty('--lab-cy', px(t - ay)); // (the rules place it: .tied-card in styles.css, the slot's in pinhold.ts)
+    node.style.left = node.style.top = '';
   }
   node.style.transformOrigin = side === 'above' ? '14px 100%' : '';
   return true;
