@@ -114,6 +114,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     get movedBtn() { return movedBtn; },
     get setMenu() { return setMenu; },
     get pinsEl() { return pinsEl; },
+    findTarget,
     get toggleDone() { return toggleDone; },
     get mayResolve() { return mayResolve; },
     toggleResolved,
@@ -2465,26 +2466,12 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   };
   addEventListener('resize', reflow);
   addEventListener('resize', () => requestAnimationFrame(() => requestAnimationFrame(revealOpen))); // a turned phone: the open thread's pin stays in sight, above its sheet
-  // A box of the page that scrolls (a trade page's panels and lists): its pins are placed by the script, a step behind
-  // the box on a phone, so they trailed after the words (Leo, 28 Nov, iPhone: "still lagging and ghosting pins behind").
-  // While it scrolls they fade out, and come back on their spots once it stands still; an open pin keeps following.
-  const scrolling = new Set();
-  let scrollEnd = /** @type {any} */ (0);
+  // A box of the page that scrolls: its pins fade while it scrolls (pins.ts, loaded once the page has pins).
   addEventListener('scroll', (e) => {
     const box = /** @type {Node} */ (e.target);
     if (box === document || host.contains(box)) return; // the page's own scroll moves only what is held to the screen
-    if (S.openId) return reflow(true);
-    // Which pins are in it is read once, as it starts to move: not on each of its scroll steps (the page changes meanwhile).
-    if (!scrollEnd) for (const c of threads()) {
-      const pin = pinsById.get(c.id), at = pin && c.anchor?.kind !== 'board' && findTarget(c.anchor || {});
-      if (at && box.contains(at)) scrolling.add(pin), pin.classList.add('scrolling');
-    }
-    clearTimeout(scrollEnd);
-    scrollEnd = setTimeout(() => {
-      scrollEnd = 0;
-      reflow(true);
-      requestAnimationFrame(() => requestAnimationFrame(() => (scrolling.forEach((p) => p.classList.remove('scrolling')), scrolling.clear())));
-    }, 120);
+    if (S.openId || !pinsPart) return reflow(true);
+    pinsPart.scrolled(W, box);
   }, { capture: true, passive: true });
 
   // Client-side navigation (pushState, back/forward, Astro view transitions): comments follow the new page,

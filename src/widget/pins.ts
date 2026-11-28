@@ -14,9 +14,10 @@ const ago = (at: string) => {
 // Its looks come with it, made of the widget's own parts: the question rows (button.choice) for its rows, the card's text
 // buttons (button.btn) for resolve, show done and hide, the spot note's line (.spotnote) for its group names, the chat's
 // list box (.list) for the panel. Only where it sits, the tab on the window's edge and how a row's lines stack are its own.
-const CSS = `.pinswin { top: 16px; max-height: none; animation: lab-fade var(--_fade); } .pinswin.left { right: auto; left: 16px; } @media (pointer: coarse) and (max-width: 560px), (pointer: coarse) and (max-height: 500px) { .pinswin { top: auto; height: var(--_sheet-max); } } .edge { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 2; min-width: 20px; padding: 10px 4px; border: 0; border-radius: var(--_r-s) 0 0 var(--_r-s); background: var(--_bg); color: var(--_muted); box-shadow: var(--_shadow-low); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; cursor: pointer; } :is(.edge, .pinswin .new, .more-menu b.new) { color: var(--_green-fg); } button.pin.lit { box-shadow: var(--_on); scale: 1.15; } .pinswin .tabs { flex-wrap: nowrap; align-items: baseline; gap: 12px; padding: 10px 14px 2px; } .pinswin .tabs > b { flex: 1; font-weight: 600; } .pinswin .msgs { padding: 0 4px 4px; gap: 0; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .spotnote { padding-left: 10px; } .pinswin .pr { position: relative; } .pinswin .choice { flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; } .pinswin .lost { opacity: .6; } .pinswin small { font-size: 12px; letter-spacing: 0; color: var(--_muted); } .pinswin :is(small, .spotnote) :is(b, span) { font-size: inherit; color: inherit; } .pinswin .done .t { opacity: .5; } .pinswin .t { max-width: 70%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .pr > .btn { position: absolute; top: 7px; right: 10px; opacity: 0; } .pinswin .pr:is(:hover, :focus-within, .cur) > .btn { opacity: 1; } @media (pointer: coarse) { .pinswin .pr > .btn { opacity: 1; } }`;
+const CSS = `.pinswin { top: 16px; max-height: none; animation: lab-fade var(--_fade); } .pinswin.left { right: auto; left: 16px; } @media (pointer: coarse) and (max-width: 560px), (pointer: coarse) and (max-height: 500px) { .pinswin { top: auto; height: var(--_sheet-max); } } .edge { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 2; min-width: 20px; padding: 10px 4px; border: 0; border-radius: var(--_r-s) 0 0 var(--_r-s); background: var(--_bg); color: var(--_muted); box-shadow: var(--_shadow-low); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; cursor: pointer; } :is(.edge, .pinswin .new, .more-menu b.new) { color: var(--_green-fg); } .pin.scrolling { opacity: 0 !important; } button.pin:is(.lit, .open) { box-shadow: var(--_on); scale: 1.15; } button.pin.found::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; --_halo: color-mix(in srgb, var(--_green) 75%, transparent); animation: lab-halo calc(var(--_t-slow) * 2.5) var(--_ease-out) both; } .pinswin .tabs { flex-wrap: nowrap; align-items: baseline; gap: 12px; padding: 10px 14px 2px; } .pinswin .tabs > b { flex: 1; font-weight: 600; } .pinswin .msgs { padding: 0 4px 4px; gap: 0; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .spotnote { padding-left: 10px; } .pinswin .pr { position: relative; } .pinswin .choice { flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; } .pinswin .lost { opacity: .6; } .pinswin small { font-size: 12px; letter-spacing: 0; color: var(--_muted); } .pinswin :is(small, .spotnote) :is(b, span) { font-size: inherit; color: inherit; } .pinswin .done .t { opacity: .5; } .pinswin .t { max-width: 70%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .pr > .btn { position: absolute; top: 7px; right: 10px; opacity: 0; } .pinswin .pr:is(:hover, :focus-within, .cur) > .btn { opacity: 1; } @media (pointer: coarse) { .pinswin .pr > .btn { opacity: 1; } }`;
 
 let edge: HTMLButtonElement;
+let opened = '';
 /** Draws, on every drawing: the tab on the window's edge (computers) and the ⋯ entry (phones), with the page's pin count,
  *  green when some are new, and the panel while it is open (places: where each pin is now, comments.js render's). */
 export function drawPins(w: unknown, places: Map<string, any>) {
@@ -24,6 +25,12 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   if (!edge) {
     W.root.append(W.el('style', {}, CSS), (edge = W.el('button', { type: 'button', class: 'edge' })));
     edge.addEventListener('click', () => W.togglePins());
+  }
+  // A pin just opened ("new", the list, this panel, a tap): bigger while open, and the sent pin's green ring leaves it
+  // once, so it is found among the others on the page (Leo, 28 Nov: "when clicking new, pins on screen").
+  if (W.S.openId !== opened && (opened = W.S.openId || '')) {
+    const pin = W.pinsById.get(opened);
+    if (pin) (pin.classList.remove('found'), void pin.offsetWidth, pin.classList.add('found'), setTimeout(() => pin.classList.remove('found'), 800));
   }
   const all = W.threads().filter((c) => !W.isPage(c));
   const done = (c) => c.resolved || W.workState(c)[0] === 'done';
@@ -149,4 +156,24 @@ export function reach(w: unknown, a, then: () => void): boolean {
     setTimeout(ready, 150);
   }, other.length ? 300 : 0);
   return true;
+}
+
+// A box of the page that scrolls (a trade page's panels and lists): its pins are placed by the script, a step behind the
+// box on a phone, so they trailed after the words (Leo, 28 Nov, iPhone: "still lagging and ghosting pins behind"). While
+// it scrolls they fade out, and come back on their spots once it stands still (comments.js sends each scroll here).
+const scrolling = new Set<HTMLElement>();
+let scrollEnd: ReturnType<typeof setTimeout> | 0 = 0;
+export function scrolled(w: unknown, box: Node) {
+  W = w;
+  // Which pins are in it is read once, as it starts to move: not on each of its scroll steps (the page changes meanwhile).
+  if (!scrollEnd) for (const c of W.threads()) {
+    const pin = W.pinsById.get(c.id), at = pin && c.anchor?.kind !== 'board' && W.findTarget(c.anchor || {});
+    if (at && box.contains(at)) scrolling.add(pin), pin.classList.add('scrolling');
+  }
+  clearTimeout(scrollEnd);
+  scrollEnd = setTimeout(() => {
+    scrollEnd = 0;
+    W.reflow(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => (scrolling.forEach((p) => p.classList.remove('scrolling')), scrolling.clear())));
+  }, 120);
 }
