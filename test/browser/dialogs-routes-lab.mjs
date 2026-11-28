@@ -220,6 +220,22 @@ try {
       const k = [...r.querySelectorAll('button.pin')].map((b) => b.getBoundingClientRect()).find((k) => Math.abs(k.bottom - (e.top + e.height / 2)) < 20 && k.left > e.left - 30 && k.left < e.right);
       return { on: Boolean(k), e: [e.left, e.top] };`));
     check(eng, 'a phone pin on a live number in a dialog\'s list lands on that row\'s number, now another value', num.on, JSON.stringify(num));
+    // A pin that can't show here (made in a phone-only sheet): its row opens its card beside the row, not wherever its
+    // spot was saved (real Safari, Leo, 28 Nov: "pins opened not in their place", cards at the window's corner).
+    await post({ page: mp, name: 'leo', text: `${eng} phone sheet pin`, anchor: { kind: 'element', selector: '#nope4', x: 0.5, y: 0.5, docX: 0.01, docY: 5, width: 393, height: 852, element: '<h2 class="title">', text: 'More', dialog: 'More', dlgText: 'Markers Bubblemaps', opener: '#phone-more', openerText: 'More', state: 'inside open dialog "More"' } });
+    await p.reload();
+    await ready();
+    const beside = await p.evaluate(new Function(`${PANEL}
+      return wait(() => [...r.querySelectorAll('.pinswin:not([hidden]) .choice')].find((b) => b.textContent.includes('phone sheet pin'))).then((b) => { const row = b.closest('.pr').getBoundingClientRect(); b.click();
+        return new Promise((res) => setTimeout(() => { const c = r.querySelector('.card:not(.out)')?.getBoundingClientRect(), w = r.querySelector('.pinswin').getBoundingClientRect();
+          res({ card: c && [Math.round(c.left), Math.round(c.top), Math.round(c.right)], panel: Math.round(w.left), row: Math.round(row.top) }); }, 1500)); });`));
+    check(eng, 'a pin that cannot show here opens its card beside its row in the panel', Boolean(beside.card) && beside.card[2] <= beside.panel + 1 && beside.card[0] >= 0 && Math.abs(beside.card[1] - beside.row) < 40, JSON.stringify(beside));
+    await p.keyboard.press('Escape');
+    await sleep(300);
+    await p.keyboard.press('Escape'); // (the panel)
+    await sleep(300);
+    await p.evaluate(() => document.getElementById('ind').click()); // (the menu again, for the checks below)
+    await sleep(1200);
     const TOP = `const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot, host = r.host;
       const m = document.querySelector('[data-menu] [role=dialog]')?.getBoundingClientRect();
       const at = (who) => { const b = [...r.querySelectorAll('button.pin')].find((x) => x.getAttribute('aria-label')?.includes(who)); if (!b || getComputedStyle(b).visibility === 'hidden') return { shown: false }; const k = b.getBoundingClientRect(), x = k.left + k.width / 2, y = k.top + k.height / 2; return { shown: true, top: document.elementFromPoint(x, y) === host, inMenu: Boolean(m) && x >= m.left - 20 && x <= m.right + 20 && y >= m.top - 20 && y <= m.bottom + 20, x, y }; };`;
