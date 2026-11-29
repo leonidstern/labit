@@ -97,6 +97,8 @@ type Anchor = {
   transform?: string;
   /** An area dragged out, and what was inside it. */
   zoneItems?: string[];
+  /** A drawn mark: the element its box overlaps best (bestFit). */
+  fits?: string;
   zoneText?: string;
   /** A drawing (hold D and drag, draw.ts): what its lines read as, and the lines in 0–1000 of the area. */
   ink?: { mark: string; from?: string; to?: string; pts: number[][]; w?: number[][]; marks?: string[]; cut?: number; head?: number; whole?: boolean };
@@ -1661,7 +1663,32 @@ export const drawZone = (box, cls) => {
 
 // An area comment: facts come from the middle of the zone; the anchor element is the smallest one that
 // contains the whole zone, so the zone is stored as fractions of it and follows it like a pin.
-export function zoneAnchor({ x0, y0, x1, y1 }) {
+// A drawn mark's own box (a circle, a box, a scribble, an X): the element whose box overlaps it best (intersection over
+// union), from the area's element, what it holds and what holds it. The way Wu et al. (CHI '26, "Improving User Interface
+// Generation Models from Designer Feedback") tied a designer's sketched box to the DOM element it meant. Said only from 30%
+// overlap: under that the mark is about a stretch of the page, not one thing. Leo's pick, 29 Nov ("try 4").
+const bestFit = (box: Element, d: { l: number; t: number; r: number; b: number }) => {
+  const da = (d.r - d.l) * (d.b - d.t);
+  let best: Element | null = null;
+  let top = 0.3;
+  const up: Element[] = [];
+  for (let p = box.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) up.push(p);
+  const all = [box, ...Array.from(box.querySelectorAll('*')).slice(0, 3000), ...up];
+  for (const e of all) {
+    if (e === document.body || host.contains(e)) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) continue;
+    const i = Math.max(0, Math.min(r.right, d.r) - Math.max(r.left, d.l)) * Math.max(0, Math.min(r.bottom, d.b) - Math.max(r.top, d.t));
+    const iou = i / (da + r.width * r.height - i);
+    if (iou > top) [best, top] = [e, iou];
+  }
+  if (!best) return;
+  const c = componentAt(best);
+  const t = short(best.textContent, 50);
+  return short([`${Math.round(top * 100)}% overlap`, openingTag(best), t && `"${t}"`, `selector ${selectorFor(best)}`, c.component, c.source && `written at ${c.source}`].filter(Boolean).join(' · '), 500);
+};
+
+export function zoneAnchor({ x0, y0, x1, y1, drawn }: { x0: number; y0: number; x1: number; y1: number; drawn?: { l: number; t: number; r: number; b: number } }) {
   const left = Math.min(x0, x1);
   const top = Math.min(y0, y1);
   const right = Math.max(x0, x1);
@@ -1755,6 +1782,8 @@ export function zoneAnchor({ x0, y0, x1, y1 }) {
     });
     if (inArea.length > 5) anchor.zoneItems.push(`and ${inArea.length - 5} more`);
   }
+  const fits = drawn && bestFit(box, drawn); // on the page itself too: a ring round a heading is wider than it
+  if (fits) anchor.fits = fits;
   // The same area inside the original image or video file, when the zone is on one.
   if (/^(img|video)$/.test(box.localName)) {
     const { nw, nh } = mediaSize(box);

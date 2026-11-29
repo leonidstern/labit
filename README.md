@@ -109,6 +109,7 @@ A lab for the people you work with, on your own Vercel: one address, a path per 
 - Git Bash on Windows turns `--page /spot/trade` into `C:/Program Files/Git/spot/trade`; labit stops and says so. Write the page without its first slash (`--page spot/trade`), or set `MSYS_NO_PATHCONV=1`.
 - A pin on a React, Vue, Next or Astro dev page also names the component that drew it and, where the framework tells, its file and line, never a guess.
 - Comments stay in `.lab/` in your project. Add it to `.gitignore`. `labit gc` lists every lab folder you have used, its `.lab` size and what could go; it only reports.
+- `labit export --out pins.jsonl` writes every thread of this project's lab as JSON lines: the pin, what it was on, each reply, and how it ended (accepted, rejected, redo, asked, open). Use it to study what your agent gets right, or as real cases for a bench. It only reads `.lab/`.
 - A click on the page pins a comment; the page's own links and buttons keep their clicks. Hold ⌥ to pin on anything, controls included.
 - No dependencies, Node 22+. `--help` lists everything else.
 

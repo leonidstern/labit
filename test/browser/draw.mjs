@@ -78,6 +78,7 @@ try {
       const h = await box(p, 'h');
       const circle = await draw(p, 'circle', [ring(h.cx, h.cy, (h.r - h.l) / 2 + 30, 40)].map((s) => s.map(([x, y]) => [Math.max(4, x), y])));
       check(eng, 'D held + a drag draws: sent as it is, no comment box, its lines, no draft pin', !circle.open && circle.lines && !circle.draftPin, JSON.stringify(circle).slice(0, 200));
+      check(eng, 'a loop names the element it fits best (its box overlaps the ring\'s most)', /^drawn around: \d+% overlap · <h1 id="h"> · "Pricing" · selector #h/m.test(circle.text), circle.text.split('\n').filter((l) => /drawn/.test(l)).join(' | '));
       check(eng, 'a loop reads as circled, with the words inside it', /type: drawing/.test(circle.text) && /drawn: circled/.test(circle.text) && /Pricing/.test(circle.text) && /lines \(px from the area's top left\): M\d/.test(circle.text), circle.text.split('\n').filter((l) => /drawn|type|text in|lines/.test(l)).join(' | '));
       check(eng, 'the drawing is the pin: its lines, no marker face', await p.evaluate((r) => { const pin = new Function(`return ${r}`)().querySelector('.pin.ink'); return Boolean(pin?.querySelector('path.hit')) && getComputedStyle(pin).backgroundColor === 'rgba(0, 0, 0, 0)'; }, root));
       // Clicking the line opens it (once the sent pin's undo card has gone: Esc lets it go).

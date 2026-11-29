@@ -55,3 +55,16 @@ test("a wifi guest's drawing with no words is no order: a request to weigh", asy
   assert.doesNotMatch(b, /^action:/m);
   assert.match(b, /^the mark alone would mean: Remove this\. From a wifi guest: a request to weigh/m);
 });
+
+test('one mark round a thing names the element its box fits best; a drawing of several marks does not', async () => {
+  const fits = '72% overlap · <button class="buy"> · "Buy now" · selector .buy';
+  const { comment } = await post({ text: 'circled', anchor: { ...drawn('circled'), fits } });
+  assert.match(await block(comment.id), /^drawn around: 72% overlap · <button class="buy"> · "Buy now" · selector \.buy$/m);
+  const several = { ...drawn('2 strokes, unclear mark'), fits };
+  several.ink.marks = ['circled on <h2> "Alerts"', 'circled on <h2> "Digest"'];
+  const two = await post({ text: '2 strokes, unclear mark', anchor: several });
+  assert.doesNotMatch(await block(two.comment.id), /^drawn around:/m);
+  // Only a drawing carries it: a plain area's fits is dropped.
+  const area = await post({ text: 'this', anchor: { kind: 'element', selector: '.tag', x: 0, y: 0, zw: 0.5, zh: 0.5, docW: 80, docH: 30, fits } });
+  assert.doesNotMatch(await block(area.comment.id), /drawn around/);
+});
