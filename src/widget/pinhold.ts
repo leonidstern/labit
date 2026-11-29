@@ -41,9 +41,11 @@ export const newPass = () => void pass++;
 const cutOff = (node: Element) => {
   let cut = false;
   for (let el: Element | null = node; el && el !== document.body; el = el.parentElement) {
-    const s = getComputedStyle(el), r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
     if (s.position === 'sticky') return false;
-    cut ||= el !== node && s.overflow !== 'visible' && (r.left > 0.5 || r.top > 0.5 || r.right < innerWidth - 0.5 || r.bottom < innerHeight - 0.5);
+    if (cut || el === node || s.overflow === 'visible') continue; // (a box is measured only when it may cut: nativeboard counts them)
+    const r = el.getBoundingClientRect();
+    cut = r.left > 0.5 || r.top > 0.5 || r.right < innerWidth - 0.5 || r.bottom < innerHeight - 0.5;
   }
   return cut;
 };

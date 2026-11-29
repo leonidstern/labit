@@ -1661,7 +1661,9 @@ export function spotChanged(anchor) {
   // A live number that ticked ($850.3K now $897.5K): the same value, nothing for the agent to check (Leo, 29 Nov: each
   // price tick told the agent "your edit changed the spot", and woke it).
   const shape = (t: string) => t.replace(/[+\-−]/g, '').replace(/\d/g, '0');
-  if (!anchor.quote && was && shape(was) === shape(short(node.textContent, 80))) return null;
+  // (Only a number that changed: the same words on a look-alike, a twin, are told as they were: anchoring-proof.)
+  const said = short(node.textContent, 80);
+  if (!anchor.quote && !alike && /\d/.test(was) && said !== was && shape(was) === shape(said)) return null;
   const now = sectionIn(node);
   return { was, now: short(node.textContent, 80), element: openingTag(node), ...(alike ? { alike: true } : {}), ...(anchor.section && !inSection(node, anchor.section) ? { away: true, in: now } : {}) };
 }
