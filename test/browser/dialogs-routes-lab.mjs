@@ -237,6 +237,9 @@ try {
       const k = [...r.querySelectorAll('button.pin')].map((b) => b.getBoundingClientRect()).find((k) => Math.abs(k.bottom - (e.top + e.height / 2)) < 20 && k.left > e.left - 30 && k.left < e.right);
       return { on: Boolean(k), e: [e.left, e.top] };`));
     check(eng, 'a phone pin on a live number in a dialog\'s list lands on that row\'s number, now another value', num.on, JSON.stringify(num));
+    // A computer pin on a dialog's group label whose rows beside it changed (its company gone: Cooking's search "Trending"
+    // after its list moved on): inside its own open dialog, the one element saying its words.
+    await post({ page: mp, name: 'leo', text: `${eng} group label pin`, anchor: { kind: 'element', selector: '#nope7', x: 0.5, y: 0.5, width: 1000, height: 700, element: '<p class="group">', text: 'On chart', fp: { h: 'a7', t: 'On chart', u: 2, k: 1, x: '', l: 1, o: [0, 1], b: '\u0001Rows that are gone now' }, dialog: 'Indicators', dlgText: 'On chart Moving Average EMA Bollinger Bands Volume MACD', opener: '#base-ui-_r_81_', openerText: 'Indicators', state: 'inside open dialog "Indicators"' } });
     // A pin that can't show here (made in a phone-only sheet): its row opens its card beside the row, not wherever its
     // spot was saved (real Safari, Leo, 28 Nov: "pins opened not in their place", cards at the window's corner).
     // Phone pins on a computer (Leo, 28 Nov: "still some points missing"): a live value after its label ("$90.8K" after
@@ -251,6 +254,13 @@ try {
       const near = (sel) => { const e = document.querySelector(sel).getBoundingClientRect(); return [...r.querySelectorAll('button.pin')].some((b) => { const k = b.getBoundingClientRect(); return getComputedStyle(b).visibility !== 'hidden' && Math.abs(k.bottom - (e.top + e.height / 2)) < 24 && k.left > e.left - 30 && k.left < e.right; }); };
       return { vol: near('#vol'), risk: near('#risk'), at: [...r.querySelectorAll('.pinswin .choice')].filter((b) => /phone (vol|risk) pin/.test(b.textContent)).map((b) => b.textContent.slice(0, 90)), pins: [...r.querySelectorAll('button.pin')].map((b) => { const k = b.getBoundingClientRect(); return Math.round(k.left) + ',' + Math.round(k.bottom) + getComputedStyle(b).visibility[0]; }), vr: (() => { const e = document.querySelector('#vol').getBoundingClientRect(); return [e.left, e.top, e.height]; })() };`));
     check(eng, 'a phone pin on a live value shows on the same label\'s value here, and one on a control on the control of that name', onIt.vol && onIt.risk, JSON.stringify(onIt));
+    await p.evaluate(() => { document.querySelector('[data-menu]')?.remove(); document.getElementById('ind').click(); });
+    await sleep(1200);
+    const grp = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
+      const e = [...document.querySelectorAll('[data-menu] p')].find((x) => x.textContent === 'On chart').getBoundingClientRect();
+      return { on: [...r.querySelectorAll('button.pin')].some((b) => { const k = b.getBoundingClientRect(); return getComputedStyle(b).visibility !== 'hidden' && Math.abs(k.bottom - (e.top + e.height / 2)) < 24 && k.left > e.left - 30 && k.left < e.right; }) };`));
+    check(eng, 'a pin on a dialog\'s group label whose rows changed: on the one label saying its words in its open dialog', grp.on, JSON.stringify(grp));
+    await p.evaluate(() => document.querySelector('[data-menu]')?.remove());
     // Kept apart (Leo, 28 Nov: "maybe dont mix with phone maded pins"): "phone · N" off, they are neither drawn nor listed.
     const apart = await p.evaluate(new Function(`${PANEL}
       const sw = () => [...r.querySelectorAll('.pinswin .tabs .btn')].find((b) => /^phone · /.test(b.textContent));

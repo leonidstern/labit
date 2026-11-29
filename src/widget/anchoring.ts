@@ -1315,7 +1315,9 @@ const proof = (a): Proof => {
     if (!p.sure && (a.view || location.search) && viewApart(a.view || route(location.pathname), true)) p = { node: null };
     // On the other layout (a phone's pin on a computer): only what that layout clearly has too (see across).
     // Its element not shown at this width (both layouts in the page, @media hides one): the one that is, on the other.
-    if (otherLayout(a)) p = { node: across?.(a) || (p.sure ? p.node : null), sure: true };
+    // Or not found in its own open dialog: the one element there saying its words (a list's group label whose rows, its
+    // company, changed: Cooking's search "Trending"; Leo, 29 Nov: "test more").
+    if (otherLayout(a) || (!p.node && a.dialog)) p = { node: across?.(a) || (p.sure ? p.node : null), sure: true };
     // In a dialog that is not its own (another one is open: they share Cancel, Save and ×): not it, it waits for its own.
     const d = p.node && dialogOf(a) !== undefined && dlgOf(p.node);
     got.set(a, d && !mineDlg(a, d) ? { node: null } : p);

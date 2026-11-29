@@ -100,5 +100,9 @@
   "boarddraw": 20,
   "anchoring-usecases": 200,
   "anchoring-dialogs": 20,
-  "dialogs-routes-lab": 30
+  "dialogs-routes-lab": 30,
+  "held-pins": 10,
+  "redteam-popups": 60,
+  "redteam-views": 60,
+  "redteam-panel": 90
 }
