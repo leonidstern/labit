@@ -103,7 +103,7 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   const onlyNew = fresh > 0 && W.store.get('lab-pins-new') === '1';
   const nw = W.el('button', { type: 'button', class: 'btn new', 'aria-pressed': String(onlyNew) }, onlyNew ? `all · ${all.length}` : `new · ${fresh}`);
   nw.addEventListener('click', () => (W.store.set('lab-pins-new', onlyNew ? '' : '1'), W.render()));
-  const ow = W.el('button', { type: 'button', class: 'btn', 'aria-pressed': String(showOther) }, `${innerWidth < 640 ? 'computer' : 'phone'} · ${others.length}`);
+  const ow = W.el('button', { type: 'button', class: 'btn', 'aria-pressed': String(showOther) }, `phone · ${others.length}`);
   ow.addEventListener('click', () => (W.store.set('lab-pins-other', showOther ? '' : '1'), W.render()));
   W.patchKids(W.$('.tabs', box), [W.el('b', {}, onlyNew ? `new · ${fresh}` : `pins · ${all.length}`), ...(fresh ? [nw] : []), sw, ...(gone ? [lw] : []), ...(others.length ? [ow] : []), ...(W.coarse ? [] : [x])]);
   // One list in the order they were made, each row saying where its pin is (in a dialog, on another view, hidden now,
@@ -321,7 +321,9 @@ const SHUT = '[data-closed], [data-state="closed"], [hidden]';
 // their view as usual; redteam-views, a router drawing the tab late).
 const shutIn = (node: Element) => Boolean(node.closest(SHUT)?.closest(DLG));
 // Made on the other layout: a phone's pin (narrower than 640 px) on a computer, or the other way round (anchoring.ts PHONE).
-const otherLayout = (c) => { const w = c.anchor?.width || 0; return w > 0 && (w < 640) !== (innerWidth < 640); };
+// Only a phone's on a computer: a computer's pins stay on a window made narrow (its layout's pins are followed there, as
+// a page resized while you look; anchoring-torture width-390/600).
+const otherLayout = (c) => { const w = c.anchor?.width || 0; return w > 0 && w < 640 && innerWidth >= 640; };
 const MODAL = '[aria-modal="true"], [data-modal-popup], dialog:modal';
 const DLG = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]';
 const all = (sel: string) => {
@@ -343,6 +345,20 @@ const tops = () => {
 const topModal = () => tops().filter((d) => d.matches(MODAL)).at(-1) || all(MODAL).filter((d) => !d.matches('[data-closed], [data-state="closed"]') && d.getClientRects().length > 0).at(-1) || null;
 // On a modal (one closing too: hidden with the page's own, CSS below), and on the one on top while several are open.
 const inm = (n: Element | null | undefined, top: Element | null) => Boolean(n?.closest(MODAL) && (!top || top.contains(n)));
+export const placeFor = (kit: () => any) => (n: Element) => {
+    const k = kit(), out: Record<string, string> = {};
+    const backdrop = () => getComputedStyle(n).position === 'fixed' && [...(n.parentElement?.children || [])].map((c) => (c.matches(k.DLG) ? c : c.querySelector(k.DLG))).find((d) => d && k.openDlgs().includes(d));
+    const d = n !== document.body && (k.dlgOf(n) || backdrop());
+    if (d) {
+      out.dialog = k.dlgName(d);
+      out.dlgText = k.short(k.spaced(d, n), 300); // without its own words: it may go
+      const op = k.openerOf(d);
+      if (op) Object.assign(out, { opener: op.opener, openerText: op.openerText, ...(op.via ? { via: op.via, viaText: op.viaText } : {}) });
+    }
+    const view = k.viewNow();
+    if (view !== k.route(location.pathname)) out.view = view;
+    return out;
+};
 export function start(w: unknown) {
   W = w;
   // A modal opening or closing hides the page's pins, or its own, all at once with one attribute on the widget's host,
@@ -433,6 +449,10 @@ export function start(w: unknown) {
     for (const k of changed) e.navigationType === 'replace' ? keys.add(k) : keys.delete(k);
     if (keys.size !== n) keep();
   });
+  // Where a new pin is beyond its page: the dialog it is in (its name, its other words, the button that opened it) and the
+  // view of the address (?tab=, #/route). A modal's backdrop (fixed, beside its dialog in the portal: Base UI, Radix) is
+  // part of it: a click outside the box lands there. (Here, not in the page script: its size.)
+  W.usePlace(placeFor(W.dlgKit));
   W.useAcross((a) => {
     const tag = /^<([\w-]+)/.exec(a.element || '')?.[1], t = String(a.fp?.t || a.text || '').slice(0, 80);
     const role = / role="([^"]+)"/.exec(a.element || '')?.[1];

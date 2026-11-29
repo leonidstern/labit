@@ -15,7 +15,10 @@ const pw = playwright({ ciFails: true });
 const WIDGET = fileURLToPath(new URL('../../src/widget/', import.meta.url));
 const TMP = tmp('labit-dialogs-');
 const OUT = path.join(TMP, 'anchoring.js');
-execFileSync('npx', ['--yes', 'esbuild@0.25.12', path.join(WIDGET, 'anchoring.ts'), '--bundle', '--format=iife', '--global-name=A', `--outfile=${OUT}`, '--log-level=warning']);
+// (with where a pin is beyond its page, which pins.ts gives it: its dialog, its view)
+const ENTRY = path.join(path.dirname(OUT), 'anchoring-entry.ts');
+fs.writeFileSync(ENTRY, `export * from ${JSON.stringify(path.join(WIDGET, 'anchoring.ts'))};\nimport { usePlace, dlgKit } from ${JSON.stringify(path.join(WIDGET, 'anchoring.ts'))};\nimport { placeFor } from ${JSON.stringify(path.join(WIDGET, 'pins.ts'))};\nusePlace(placeFor(dlgKit));\n`);
+execFileSync('npx', ['--yes', 'esbuild@0.25.12', ENTRY, '--bundle', '--format=iife', '--global-name=A', `--outfile=${OUT}`, '--log-level=warning']);
 const BUNDLE = fs.readFileSync(OUT, 'utf8');
 
 const PAGE = `
