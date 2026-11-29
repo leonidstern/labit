@@ -94,24 +94,6 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     process.exit(0);
   }
 
-  // `labit export [--out file] [--stats]`: every thread of this project's lab as JSON lines, with how each ended (lib/export.ts).
-  if (pos[0] === 'export') {
-    const { exportRecords, labOf, OUTCOMES, statsOf } = await import('./export.ts');
-    const lab = labOf(opts.dir || '.') || die(`No .lab here or above: run ${CMD} export in a project that has had a lab.`);
-    const recs = exportRecords(lab);
-    if (opts.stats) {
-      console.log(recs.length ? statsOf(recs) : 'No pins in this lab yet.');
-      process.exit(0);
-    }
-    const text = recs.map((r) => JSON.stringify(r)).join('\n') + (recs.length ? '\n' : '');
-    if (typeof opts.out === 'string' && opts.out) {
-      fs.writeFileSync(opts.out, text);
-      const n = (o: string) => recs.filter((r) => r.outcome === o).length;
-      console.error(`Wrote ${recs.length} thread${recs.length === 1 ? '' : 's'} to ${opts.out}: ${OUTCOMES.map((o) => `${n(o)} ${o}`).join(', ')}.`);
-    } else process.stdout.write(text);
-    process.exit(0);
-  }
-
   // `labit list`: what runs, so an agent reuses a lab instead of starting another.
   if (pos[0] === 'list') {
     const labs = runningLabs();
