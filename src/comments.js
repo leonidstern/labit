@@ -127,7 +127,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     goTo,
     get headers() { return headers; },
     get host() { return host; },
-    get isNew() { return isNew; },
     get keepSpot() { return keepSpot; },
     get isPage() { return isPage; },
     get KEYS() { return KEYS; },

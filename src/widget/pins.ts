@@ -35,6 +35,7 @@ export function drawPins(w: unknown, places: Map<string, any>) {
     const pin = W.pinsById.get(opened);
     if (pin) (pin.classList.remove('found'), void pin.offsetWidth, pin.classList.add('found'), setTimeout(() => pin.classList.remove('found'), 800));
   }
+  if (!W.S.openId && roomStyle) lessRoom();
   const every = W.threads().filter((c) => !W.isPage(c));
   // Pins made on the other layout (a phone's, seen on a computer) are kept apart: not drawn, not counted, not listed,
   // until "phone · N" shows them (Leo, 28 Nov: "maybe dont mix with phone maded pins and it would help a lot?").
@@ -224,22 +225,35 @@ export function reach(w: unknown, a, then: () => void): boolean {
       if (!op?.getClientRects().length && a.via && !did.has('m')) went = (did.add('m'), press(find(a.via, a.viaText)));
       else went = (did.add('o'), press(op));
     }
-    if (went) return void setTimeout(step, 300);
+    // The next step as soon as this one shows (what it waits for changed: its view came, its dialog opened), 300 ms at most
+    // (Leo, 29 Nov: "surfing new lagging super hard while switching", 0.75 s a dialog's pin on a phone, fixed waits).
+    const was = JSON.stringify(w);
+    if (went) return void until(() => JSON.stringify(k.waitFor(a)) !== was, 300, step);
     // Its pin, once it is drawn: a dialog fills in a moment after it opens (a search's results), so it is looked for a
     // few times before its thread opens (iPhone: it opened at once, on a dialog not filled yet, and said "spot is gone").
     // On a phone the dialog's own field lets go of the cursor, so its keyboard does not come up under the thread.
-    let tries = 0;
+    let tries = 0, still = 0, last = '';
     const ready = () => {
       const at = W.position(a);
       if ((at.wait || at.moved) && ++tries < 4) return void setTimeout(ready, 100); // (then the thread opens anyway, and its pin joins it once found: comments.js lookAgain)
+      // And once it stands still: a drawer slides in (0.3 s), and a pin drawn on its way stayed where it was then.
+      const r = k.findTarget(a)?.getBoundingClientRect(), now = r ? `${Math.round(r.left)} ${Math.round(r.top)}` : '';
+      if ((!r || now !== last) && ++still < 30) return void ((last = now), requestAnimationFrame(ready));
       if (W.coarse) (document.activeElement as HTMLElement | null)?.blur?.();
       then();
     };
-    setTimeout(ready, 150);
+    setTimeout(ready, 120); // (a popup is put in, then moved or slid in a frame or two later: Floating UI, a drawer)
   };
-  setTimeout(step, other.length ? 300 : 0);
+  // Once the dialog in the way is gone, or going (its closing fade runs on: Base UI's data-ending-style).
+  until(() => other.every((d: Element) => !d.isConnected || d.matches('[data-ending-style], [data-closed], [data-state="closed"]') || !d.checkVisibility()), 300, step);
   return true;
 }
+// fn once ok() says so (looked at each frame), or after ms.
+const until = (ok: () => boolean, ms: number, fn: () => void) => {
+  const end = performance.now() + ms;
+  const look = () => (ok() || performance.now() > end ? fn() : requestAnimationFrame(look));
+  look();
+};
 
 // A pin whose spot isn't on the page when the pins are drawn (its element not built yet, words being written again, a
 // closed tab) is left off, and only a scroll, a resize or new comments drew the pins again: a page that rewrites its
@@ -415,6 +429,45 @@ function link(pins: HTMLElement[]) {
     }
     linked.set(pin, anims);
   });
+}
+
+// "new ›" and the panel on a pin in a box that scrolls: the box scrolls to bring it up, the page stays (Leo, 29 Nov,
+// Cooking on a phone: "surfing new lagging super hard"; its page scrolls in its <main>, so the page itself was glided
+// into room added below its end, up to 0.9 s a step, and the pin was not brought up at all).
+let roomStyle: HTMLStyleElement | null = null;
+// No thread open: a box keeps only the room it is scrolled into, none once it is back above its own end.
+const lessRoom = () => {
+  for (const box of document.querySelectorAll<HTMLElement>('[data-lab-room]')) {
+    const had = parseFloat(box.style.getPropertyValue('--lab-box-room')) || 0;
+    const room = Math.max(0, Math.ceil(box.scrollTop - (box.scrollHeight - had - box.clientHeight)));
+    if (room) box.style.setProperty('--lab-box-room', `${room}px`);
+    else box.style.removeProperty('--lab-box-room'), box.removeAttribute('data-lab-room'), box.getAttribute('style') || box.removeAttribute('style');
+  }
+};
+export function boxTo(w: unknown, c, to: number) {
+  const by = to - scrollY; // (where the page would have gone: the box goes that far instead)
+  W = w;
+  const a = c.anchor || {}, done = () => W.S.openId === c.id && W.followOpen?.();
+  // Not under a modal (a phone's drawer, a dialog): it stays where it is, and the page under it would only carry the pins
+  // on it away from their spots (Leo, 29 Nov, a pin in Cooking's More drawer: "its moving pins like this").
+  if (W.host.hasAttribute('data-modal')) return done(), true;
+  const node = a.kind !== 'board' && W.dlgKit().findTarget(a), box = node && scroller(node);
+  if (!box) return false;
+  // A pin near the box's end can't come up above the sheet: the box gets room below its end, as the page does (sheets.ts
+  // roomFor), and gives it back once no thread is open (drawPins, lessRoom). (Its own property: --lab-room is registered as
+// not inherited, comments.js, so the box's ::after would not see it.)
+  const had = parseFloat((box as HTMLElement).style.getPropertyValue('--lab-box-room')) || 0;
+  const need = Math.ceil(box.scrollTop + by - (box.scrollHeight - had - box.clientHeight));
+  if (need > had) {
+    if (!roomStyle) document.head.append((roomStyle = W.el('style', {}, '[data-lab-room]::after { content: ""; display: block; height: var(--lab-box-room); }')));
+    (box as HTMLElement).style.setProperty('--lab-box-room', `${need}px`);
+    box.setAttribute('data-lab-room', '');
+  }
+  const top = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, box.scrollTop + by));
+  if (Math.abs(top - box.scrollTop) < 2) return void done(), true;
+  box.addEventListener('scrollend', done, { once: true });
+  box.scrollTo({ top, behavior: W.still.matches ? 'auto' : 'smooth' });
+  return true;
 }
 
 export function start(w: unknown) {
