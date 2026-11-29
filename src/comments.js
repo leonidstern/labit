@@ -20,6 +20,7 @@ import {
   markQuote,
   ms,
   nameLine,
+  pageBottom,
   pageEnd,
   position,
   dlgKit,
@@ -32,7 +33,7 @@ import { numberOf as pinNumber } from '../lib/schema.mjs';
 import { flushPins, heldPin, holdPin, letPin, newPass, readPins } from './widget/pinhold.ts';
 import { bindMessages, foldRow, foldStatus, isStatus, stamped, stampOf } from './widget/messages.ts';
 import { afterLeave, backCloses, backFromReveal, bindSheets, fromTap, holdKeyboard, leave, letGo, liftedDraft, revealDraft, roomFor, scrollPageTo, slideAway, startSheets, swipeDown } from './widget/sheets.ts';
-import { bindList, drawList, goTo, lineOf, lineUp, noteOpened, ord, stepBack, stepNew, workState } from './widget/list.ts';
+import { bindList, drawList, lineOf, lineUp, noteOpened, ord, stepBack, stepNew, workState } from './widget/list.ts';
 import { bindThread, choicesEl, grab, openAsk, moveTicked, pickByKey, pickTicked, placeBeside, placeCard, threadCard } from './widget/thread.ts';
 import { isTrying, pauseTry, relight } from './widget/trial.ts';
 import { bindLive, startLive, MARK_PATHS } from './widget/live.ts';
@@ -124,7 +125,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     get boardsBtn() { return boardsBtn; },
     drawList,
     get el() { return el; },
-    goTo,
+    goTo: (c, keys) => goTo(c, keys),
+    pageBottom,
     scrollPageTo,
     get headers() { return headers; },
     get host() { return host; },
@@ -1189,6 +1191,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   }
   // The pins panel (pins.ts, its own file): loaded the first time it opens.
   let pinsPart = null;
+  // Going to a pin is pins.js's (goTo there); until it has loaded, the thread just opens.
+  const goTo = (c, keys = false) => (pinsPart ? pinsPart.goTo(W, c, keys) : ((S.openId = c.id), (S.draft = null), render()));
   let pinsAsked = null;
   // The pins panel, the tab on the window's edge and the ⋯ entry are drawn by its own file (pins.ts), loaded as soon as
   // comments show, with no pins yet too.

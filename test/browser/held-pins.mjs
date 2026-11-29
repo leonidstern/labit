@@ -119,6 +119,25 @@ try {
       await run('one of a kind, then the same words added elsewhere: stays on its own element, kept and afresh', `document.getElementById('lone')`,
         () => { document.getElementById('feed').insertAdjacentHTML('beforeend', '<p>A paragraph nobody else repeats.</p>'); },
         (r) => r.kept?.startsWith('lone'));
+      // A live number that ticks: no "spot changed" for the agent; words that are not that number any more: told.
+      {
+        const p = await open(ctx);
+        const r = await p.evaluate(async () => {
+          document.getElementById('feed').innerHTML = '<span class="lbl">Liq</span> <span id="liq" class="v">$850.3K</span>';
+          const a = window.pinOn(document.getElementById('liq'));
+          A.findTarget(a);
+          document.getElementById('liq').textContent = '$897.5K';
+          await new Promise((res) => setTimeout(res, 30));
+          A.forgetLetters();
+          const tick = A.spotChanged(a);
+          document.getElementById('liq').textContent = 'Paused';
+          await new Promise((res) => setTimeout(res, 30));
+          A.forgetLetters();
+          return { tick, other: A.spotChanged(a) };
+        });
+        await p.close();
+        check(eng, 'a live number that ticked ($850.3K to $897.5K) is no spot change; words that are not a number now are', r.tick === null && Boolean(r.other), JSON.stringify(r));
+      }
       // In a shadow root: a change inside it is not in the page's change records.
       {
         const p = await open(ctx);

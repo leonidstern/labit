@@ -1,52 +1,11 @@
 // Part of the comment widget (src/comments.js bundles it). Uses the widget's own parts through W, set once at startup.
 import { PROGRESS_MS } from '../../lib/schema.mjs';
-import { scrollPageTo } from './sheets.ts';
-import { pageBottom } from './anchoring.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let W: any;
 export function bindList(w: unknown) {
   W = w;
 }
-
-let going = 0; // the latest goTo: a board that opens late opens its pin only if nothing else was picked meanwhile
-export const goTo = (c, keys = false, step = 0) => {
-  const mine = ++going;
-  // A pin on a board this page links (overlay.ts): the board opens over the page and the pin opens on it; the page stays.
-  const a = c.anchor || {};
-  // A dialog in the way closes, and its own dialog or view opens first (pins.ts reach), then the pin, once it is drawn.
-  // On a phone its thread shows at once, in the sheet, and its dialog opens after: the app's own work opening it (~0.2 s on
-  // Cooking) comes after the new thread is drawn, not before (Leo, 29 Nov: "can be better?"; web.dev, optimize INP).
-  if (!step && a.kind !== 'board' && W.pinsPart?.reach(W, a, () => mine === going && goTo(c, keys, 1))) return void (W.coarse && ((W.S.openId = c.id), (W.S.draft = null), W.render()));
-  const view = (window as unknown as { __labBoard?: { name?: string; look?: (a: unknown) => void }; __labBoardView?: { show: (n: string) => Promise<unknown> } });
-  // On its board, open: the camera goes to it (a frame is drawn whole: the board moves, no frame scrolls).
-  const open = () => (view.__labBoard?.look?.(a), (W.S.openId = c.id), (W.S.draft = null), W.render());
-  if (a.kind === 'board' && view.__labBoard && (W.S.board || view.__labBoard.name === a.board)) return void open();
-  if (a.kind === 'board' && !W.S.board) {
-    const was = W.S.openId;
-    return void view.__labBoardView?.show(a.board).then(() => setTimeout(() => mine === going && W.S.openId === was && open(), 300));
-  }
-  W.S.stepping = Boolean(W.S.openId);
-  W.S.keepKeys = W.S.stepping && (keys || W.root.activeElement?.localName === 'textarea');
-  W.S.openId = c.id;
-  W.S.draft = null;
-  W.render();
-  // The pin comes into view: on phones in the middle of what the sheet leaves free above it; on a computer the pin
-  // and its open card together, in the middle of the window when they fit, else from the pin down.
-  const pinTop = W.position(c.anchor || {}).top;
-  const room = pageBottom(); // what a half board view leaves of the window
-  let top = pinTop - Math.max(40, W.coarse && W.S.openCard?.isConnected ? (innerHeight - W.S.openCard.offsetHeight) / 2 : room / 3);
-  if (!W.coarse && W.S.openCard?.isConnected) {
-    const bottom = W.S.openCard.getBoundingClientRect().bottom + scrollY;
-    const tall = bottom - pinTop + 28;
-    top = tall <= room - 80 ? pinTop - 28 - (room - tall) / 2 : pinTop - 40;
-  }
-  // The card was placed before the page moved: with its pin off screen it was kept on screen where the page then was, and
-  // the glide left it there, far from its pin (Leo, 23 Nov: "new" from the page's end opened a card down there). Once
-  // the page is where it goes, the card goes back by its pin.
-  // A pin in a box that scrolls (Cooking's phone page scrolls in its <main>): that box scrolls, not the page (pins.ts).
-  if (!W.pinsPart?.boxTo(W, c, top)) scrollPageTo(top, () => W.S.openId === c.id && W.followOpen?.()); // with room below the page's end on phones, for a pin near it
-};
 
 export function drawList(places?: Map<string, { moved?: boolean; wait?: { label: string } }>) {
   const all = W.threads();
@@ -162,7 +121,7 @@ export const stepNew = (dir) => {
     : dir > 0 ? (after < 0 ? 0 : after)
     : ((after < 0 ? fresh.length : after) - 1 + fresh.length) % fresh.length;
   W.S.chatOpen = false; // N new from the chat: the chat closes and the new comment opens
-  goTo(fresh[next], !W.coarse); // the reply box takes the cursor (not on phones: no keyboard popping up)
+  W.goTo(fresh[next], !W.coarse); // the reply box takes the cursor (not on phones: no keyboard popping up)
 };
 
 // ⌥⇧W goes back to the thread read before the open one, read or not, in the order they were first read; with none open,
@@ -174,6 +133,6 @@ export const stepBack = () => {
   const c = W.threads().find((t) => t.id === (W.S.openId ? opened[opened.indexOf(W.S.openId) - 1] : last));
   if (!c) return;
   W.S.chatOpen = false;
-  goTo(c, !W.coarse);
+  W.goTo(c, !W.coarse);
 };
 

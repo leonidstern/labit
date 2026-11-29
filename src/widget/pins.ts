@@ -1,7 +1,7 @@
 // The pins panel, its own file (public/_lab/pins.js), loaded the first time it opens (Leo, 28 Nov: "side panel … rows
 // don't look good with tons of pages or comments", "instead of moved"): every pin of the page in one list, by where it
 // is: on the page, in a dialog that is closed now, on another view of the address (?tab=, #/route), hidden, or lost. A
-// row goes to its pin (list.ts goTo opens its dialog or view first); hovering one lights its pin. The ⋯ menu's
+// row goes to its pin (goTo opens its dialog or view first); hovering one lights its pin. The ⋯ menu's
 // "pins · N" opens it; on a phone it is a sheet, as the chat is.
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -176,7 +176,50 @@ function row(c, lost: boolean, where: string) {
   return r;
 }
 
-// Going to a pin (list.ts goTo): a dialog open over the page that it is not in closes first (Escape, as a person would, then
+// Going to a pin: its thread opens and its pin comes into view (here since 29 Nov, out of the page script: list.ts had it).
+// Before this part has loaded, comments.js opens the thread as it is.
+let stepAt = 0; // the latest goTo: a board that opens late opens its pin only if nothing else was picked meanwhile
+export const goTo = (w: unknown, c, keys = false, step = 0) => {
+  W = w;
+  const mine = ++stepAt;
+  // A pin on a board this page links (overlay.ts): the board opens over the page and the pin opens on it; the page stays.
+  const a = c.anchor || {};
+  // A dialog in the way closes, and its own dialog or view opens first (pins.ts reach), then the pin, once it is drawn.
+  // On a phone its thread shows at once, in the sheet, and its dialog opens after: the app's own work opening it (~0.2 s on
+  // Cooking) comes after the new thread is drawn, not before (Leo, 29 Nov: "can be better?"; web.dev, optimize INP).
+  if (!step && a.kind !== 'board' && reach(W, a, () => mine === stepAt && goTo(W, c, keys, 1))) return void (W.coarse && ((W.S.openId = c.id), (W.S.draft = null), W.render()));
+  const view = (window as unknown as { __labBoard?: { name?: string; look?: (a: unknown) => void }; __labBoardView?: { show: (n: string) => Promise<unknown> } });
+  // On its board, open: the camera goes to it (a frame is drawn whole: the board moves, no frame scrolls).
+  const open = () => (view.__labBoard?.look?.(a), (W.S.openId = c.id), (W.S.draft = null), W.render());
+  if (a.kind === 'board' && view.__labBoard && (W.S.board || view.__labBoard.name === a.board)) return void open();
+  if (a.kind === 'board' && !W.S.board) {
+    const was = W.S.openId;
+    return void view.__labBoardView?.show(a.board).then(() => setTimeout(() => mine === stepAt && W.S.openId === was && open(), 300));
+  }
+  W.S.stepping = Boolean(W.S.openId);
+  W.S.keepKeys = W.S.stepping && (keys || W.root.activeElement?.localName === 'textarea');
+  W.S.openId = c.id;
+  W.S.draft = null;
+  W.render();
+  // The pin comes into view: on phones in the middle of what the sheet leaves free above it; on a computer the pin
+  // and its open card together, in the middle of the window when they fit, else from the pin down.
+  const pinTop = W.position(c.anchor || {}).top;
+  const room = W.pageBottom(); // what a half board view leaves of the window
+  let top = pinTop - Math.max(40, W.coarse && W.S.openCard?.isConnected ? (innerHeight - W.S.openCard.offsetHeight) / 2 : room / 3);
+  if (!W.coarse && W.S.openCard?.isConnected) {
+    const bottom = W.S.openCard.getBoundingClientRect().bottom + scrollY;
+    const tall = bottom - pinTop + 28;
+    top = tall <= room - 80 ? pinTop - 28 - (room - tall) / 2 : pinTop - 40;
+  }
+  // The card was placed before the page moved: with its pin off screen it was kept on screen where the page then was, and
+  // the glide left it there, far from its pin (Leo, 23 Nov: "new" from the page's end opened a card down there). Once
+  // the page is where it goes, the card goes back by its pin.
+  // A pin in a box that scrolls (Cooking's phone page scrolls in its <main>): that box scrolls, not the page (boxTo).
+  if (!boxTo(W, c, top)) W.scrollPageTo(top, () => W.S.openId === c.id && W.followOpen?.()); // with room below the page's end on phones, for a pin near it
+};
+
+
+// Going to a pin (goTo): a dialog open over the page that it is not in closes first (Escape, as a person would, then
 // its close button if it is still there), then its own dialog or view opens, then the pin. True when it started that.
 export function reach(w: unknown, a, then: () => void): boolean {
   W = w;
@@ -189,7 +232,7 @@ export function reach(w: unknown, a, then: () => void): boolean {
   const other = k.openDlgs().filter((d: Element) => d.matches('dialog, [role="dialog"], [role="alertdialog"]') && !(on && d.contains(on)) && !(name !== undefined && (!name || k.alike(k.dlgName(d), name) >= 0.8) && k.mineDlg(a, d)));
   // (Shown already, though it is said to wait: a pin made on the other layout, found here by what it says.)
   if (!other.length && (!W.position(a).wait || on?.getClientRects().length)) return false;
-  // On a phone the thread is drawn first (list.ts goTo) and painted; the page's own work closing and opening its dialogs
+  // On a phone the thread is drawn first (goTo) and painted; the page's own work closing and opening its dialogs
   // comes after that frame, not inside it (web.dev, optimize INP: a frame, then a task; Leo, 29 Nov: "can be better?").
   const go = () => {
     if (other.length) {

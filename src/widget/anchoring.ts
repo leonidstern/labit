@@ -1658,6 +1658,10 @@ export function spotChanged(anchor) {
     if (!node) return null;
   }
   if (sure && (!anchor.quote?.exact || quoteRange(anchor, node, true))) return null; // its quoted words are still there too
+  // A live number that ticked ($850.3K now $897.5K): the same value, nothing for the agent to check (Leo, 29 Nov: each
+  // price tick told the agent "your edit changed the spot", and woke it).
+  const shape = (t: string) => t.replace(/[+\-−]/g, '').replace(/\d/g, '0');
+  if (!anchor.quote && was && shape(was) === shape(short(node.textContent, 80))) return null;
   const now = sectionIn(node);
   return { was, now: short(node.textContent, 80), element: openingTag(node), ...(alike ? { alike: true } : {}), ...(anchor.section && !inSection(node, anchor.section) ? { away: true, in: now } : {}) };
 }
