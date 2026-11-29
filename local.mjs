@@ -74,7 +74,7 @@ const HELP = `labit ${VERSION}: comment on local pages; your agent answers on th
   labit list | pages [--all] | settings | skill | update
   labit use   this lab moves onto the build you run this from (a branch)
   labit gc   what every lab on this computer keeps in its .lab, and what could go (only reports)
-  labit export [--out pins.jsonl]   every thread here as JSON lines, with how it ended (accepted, rejected, redo…)
+  labit export [--out pins.jsonl] [--stats]   every thread here as JSON lines, with how it ended; --stats: which kinds of pin the agent misses
 
 For the agent:
   labit wait [--bg] [--timeout 1500] [--pages /a,/b] [--name project] [--model model]
