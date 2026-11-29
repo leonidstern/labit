@@ -544,7 +544,8 @@ export function threadCard(c, fresh = new Set(), focus = false) {
     // One row on phones: new on the left, reopen / delete on the right, at the top under the handle like a header, so
     // the reply box below stands alone as the chat's does (and the messages fade under it the same way).
     if (actions) nav.append(actions);
-    if (nav.firstChild) card.insertBefore(nav, body);
+    // Why its pin is not on its spot goes under that row (Leo, 29 Nov: "maybe text below new/resolve not up").
+    if (nav.firstChild) card.insertBefore(nav, card.querySelector('.spotnote') || body);
   }
   foot.append(
     W.composer({

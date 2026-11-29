@@ -116,6 +116,25 @@ try {
       await shadow(() => { r.querySelector('.more').click(); r.querySelector('.done-btn').click(); return new Promise((res) => setTimeout(res, 400)); });
       await p.goto('about:blank');
       await ctx.close();
+      // On a phone, the sheet's row (new · N, resolve, delete) is at the top under its handle, and why the pin is not on its
+      // spot goes under that row, not above it (Leo, 29 Nov: "maybe text below new/resolve not up").
+      {
+        const pc = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
+        await pc.addInitScript(() => { localStorage.setItem('lab-name', 'leo'); localStorage.setItem('lab-on', '1'); });
+        const m = await pc.newPage();
+        await m.goto(B + '/');
+        await sleep(1800);
+        const order = await m.evaluate(() => {
+          const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot).shadowRoot;
+          r.querySelector('button.pin.unsure')?.click();
+          return new Promise((res) => setTimeout(() => {
+            const card = r.querySelector('.card:not(.out)');
+            res(card ? [...card.children].map((n) => n.classList[0]).filter((k) => k !== 'handle') : null);
+          }, 600));
+        });
+        check(eng, 'on a phone, why the pin is off its spot is under the new / resolve row', order?.indexOf('row') === 0 && order.indexOf('spotnote') === 1, JSON.stringify(order));
+        await pc.close();
+      }
       // Back as it was for the next engine (moving another's pin takes the lab's admin key).
       const admin = JSON.parse(fs.readFileSync(path.join(DIR, '.lab/server.json'), 'utf8')).agent;
       await fetch(B + '/_lab/api/comments', { method: 'POST', headers: { 'content-type': 'application/json', origin: B, 'x-lab-admin': admin, 'x-lab-agent': '1' }, body: JSON.stringify({ page: '/index', action: 'move', id: lost.id, anchor: { selector: '#nope', x: 0.5, y: 0.5, docX: 0.6, docY: 300, width: 1000, element: '<p id="nope">' } }) });
