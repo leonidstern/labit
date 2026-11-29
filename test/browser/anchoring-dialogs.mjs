@@ -17,7 +17,7 @@ const TMP = tmp('labit-dialogs-');
 const OUT = path.join(TMP, 'anchoring.js');
 // (with where a pin is beyond its page, which pins.ts gives it: its dialog, its view)
 const ENTRY = path.join(path.dirname(OUT), 'anchoring-entry.ts');
-fs.writeFileSync(ENTRY, `export * from ${JSON.stringify(path.join(WIDGET, 'anchoring.ts'))};\nimport { usePlace, dlgKit } from ${JSON.stringify(path.join(WIDGET, 'anchoring.ts'))};\nimport { placeFor } from ${JSON.stringify(path.join(WIDGET, 'pins.ts'))};\nusePlace(placeFor(dlgKit));\n`);
+fs.writeFileSync(ENTRY, `export * from ${JSON.stringify(path.join(WIDGET, 'anchoring.ts'))};\nimport { dlgKit } from ${JSON.stringify(path.join(WIDGET, 'anchoring.ts'))};\nimport { placeFor } from ${JSON.stringify(path.join(WIDGET, 'pins.ts'))};\ndlgKit().usePlace(placeFor(dlgKit));\n`);
 execFileSync('npx', ['--yes', 'esbuild@0.25.12', ENTRY, '--bundle', '--format=iife', '--global-name=A', `--outfile=${OUT}`, '--log-level=warning']);
 const BUNDLE = fs.readFileSync(OUT, 'utf8');
 

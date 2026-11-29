@@ -688,7 +688,7 @@ const spaced = (d: Element, but?: Element) => {
 /** Where an element is beyond its page: the dialog it is in and the view of the address: pins.ts (its own file, loaded as
  *  soon as comments are on), through usePlace. (Moved there, 28 Nov: the page script's size.) */
 let placer: ((n: Element) => Partial<Anchor>) | null = null;
-export const usePlace = (f: (n: Element) => Partial<Anchor>) => void (placer = f);
+const usePlace = (f: (n: Element) => Partial<Anchor>) => void (placer = f);
 const placeIn = (n: Element): Partial<Anchor> => placer?.(n) || {};
 // The address as a pin keeps it: the path, ?query and a #route (not a #heading the page has, which only scrolls).
 const viewNow = () => {
@@ -727,7 +727,7 @@ const PHONE = 640;
 const otherLayout = (a, at = [PHONE]) => a.width > 0 && at.some((w) => (a.width < w) !== (innerWidth < w));
 // The same thing on the page's other layout (a phone's pin on a computer): pins.ts finds it (useAcross), once loaded.
 let across: ((a) => Element | null) | null = null;
-export const useAcross = (f: (a) => Element | null) => void ((across = f), (misses = new WeakMap()), (seen = null)); // (a miss before it came is looked again, on a page that does not change too)
+const useAcross = (f: (a) => Element | null) => void ((across = f), (misses = new WeakMap()), (seen = null)); // (a miss before it came is looked again, on a page that does not change too)
 function waitFor(a): Wait | null {
   const name = dialogOf(a);
   const view = a.view || route(location.pathname), away = (a.view || location.search) && viewApart(view, true);
