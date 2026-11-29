@@ -15,7 +15,9 @@ export const goTo = (c, keys = false, step = 0) => {
   // A pin on a board this page links (overlay.ts): the board opens over the page and the pin opens on it; the page stays.
   const a = c.anchor || {};
   // A dialog in the way closes, and its own dialog or view opens first (pins.ts reach), then the pin, once it is drawn.
-  if (!step && a.kind !== 'board' && W.pinsPart?.reach(W, a, () => mine === going && goTo(c, keys, 1))) return;
+  // On a phone its thread shows at once, in the sheet, and its dialog opens after: the app's own work opening it (~0.2 s on
+  // Cooking) comes after the new thread is drawn, not before (Leo, 29 Nov: "can be better?"; web.dev, optimize INP).
+  if (!step && a.kind !== 'board' && W.pinsPart?.reach(W, a, () => mine === going && goTo(c, keys, 1))) return void (W.coarse && ((W.S.openId = c.id), (W.S.draft = null), W.render()));
   const view = (window as unknown as { __labBoard?: { name?: string; look?: (a: unknown) => void }; __labBoardView?: { show: (n: string) => Promise<unknown> } });
   // On its board, open: the camera goes to it (a frame is drawn whole: the board moves, no frame scrolls).
   const open = () => (view.__labBoard?.look?.(a), (W.S.openId = c.id), (W.S.draft = null), W.render());
@@ -45,20 +47,6 @@ export const goTo = (c, keys = false, step = 0) => {
   // A pin in a box that scrolls (Cooking's phone page scrolls in its <main>): that box scrolls, not the page (pins.ts).
   if (!W.pinsPart?.boxTo(W, c, top)) scrollPageTo(top, () => W.S.openId === c.id && W.followOpen?.()); // with room below the page's end on phones, for a pin near it
 };
-
-// Turning the phone (or resizing the window) with a thread's sheet open: the page has reflowed under it, and the pin may
-// now be off screen or under the sheet. If so it is brought into the middle of what the sheet leaves free, as goTo does;
-// the page only scrolls, so the words in the reply box and the caret stay.
-export function revealOpen() {
-  const card: HTMLElement | null = W.S.openCard;
-  const c = W.S.openId && !W.S.draft && W.threads().find((t) => t.id === W.S.openId);
-  if (!W.coarse || !c || !card?.isConnected || (c.anchor || {}).kind === 'board') return;
-  const pinTop = W.position(c.anchor || {}).top;
-  const at = pinTop - scrollY;
-  const sheetTop = innerHeight - card.offsetHeight - 8;
-  if (at >= 56 && at + 28 <= sheetTop - 16) return;
-  scrollPageTo(pinTop - Math.max(40, (innerHeight - card.offsetHeight) / 2));
-}
 
 export function drawList(places?: Map<string, { moved?: boolean; wait?: { label: string } }>) {
   const all = W.threads();

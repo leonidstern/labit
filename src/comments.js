@@ -31,8 +31,8 @@ import { anyWriting, bindComposer, composer } from './widget/composer.ts';
 import { numberOf as pinNumber } from '../lib/schema.mjs';
 import { flushPins, heldPin, holdPin, letPin, newPass, readPins } from './widget/pinhold.ts';
 import { bindMessages, foldRow, foldStatus, isStatus, stamped, stampOf } from './widget/messages.ts';
-import { afterLeave, backFromReveal, bindSheets, backCloses, fromTap, holdKeyboard, leave, letGo, liftedDraft, revealDraft, roomFor, slideAway, startSheets, swipeDown } from './widget/sheets.ts';
-import { bindList, drawList, goTo, lineOf, lineUp, noteOpened, ord, revealOpen, stepBack, stepNew, workState } from './widget/list.ts';
+import { afterLeave, backCloses, backFromReveal, bindSheets, fromTap, holdKeyboard, leave, letGo, liftedDraft, revealDraft, roomFor, scrollPageTo, slideAway, startSheets, swipeDown } from './widget/sheets.ts';
+import { bindList, drawList, goTo, lineOf, lineUp, noteOpened, ord, stepBack, stepNew, workState } from './widget/list.ts';
 import { bindThread, choicesEl, grab, openAsk, moveTicked, pickByKey, pickTicked, placeBeside, placeCard, threadCard } from './widget/thread.ts';
 import { isTrying, pauseTry, relight } from './widget/trial.ts';
 import { bindLive, startLive, MARK_PATHS } from './widget/live.ts';
@@ -125,6 +125,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     drawList,
     get el() { return el; },
     goTo,
+    scrollPageTo,
     get headers() { return headers; },
     get host() { return host; },
     get keepSpot() { return keepSpot; },
@@ -2270,7 +2271,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     if (S.letUndoGo(e)) S.undoLetGo = Date.now() + 2000;
   }, true);
   function onPageClick(e, taken = false) {
-    if (e.composedPath().includes(host)) return;
+    if (e.labOwn || e.composedPath().includes(host)) return; // (the press goTo sends a dialog's button: pins.ts reach)
     if (Date.now() < S.outsideTapAt) return void (S.outsideTapAt = 0); // this tap's lift closed the card already (above)
     if (Date.now() < S.undoLetGo) return void (S.undoLetGo = 0); // this click let a sent pin's undo card go (above)
     if (Date.now() < S.menuShut) return void (S.menuShut = 0); // this click closed the ⋯ menu (above)
@@ -2421,7 +2422,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     });
   };
   addEventListener('resize', reflow);
-  addEventListener('resize', () => requestAnimationFrame(() => requestAnimationFrame(revealOpen))); // a turned phone: the open thread's pin stays in sight, above its sheet
+  addEventListener('resize', () => requestAnimationFrame(() => requestAnimationFrame(() => pinsPart?.revealOpen(W)))); // a turned phone: the open thread's pin stays in sight, above its sheet (pins.ts)
   // A box of the page that scrolls: its pins fade while it scrolls (pins.ts, loaded once the page has pins).
   addEventListener('scroll', (e) => {
     const box = /** @type {Node} */ (e.target);

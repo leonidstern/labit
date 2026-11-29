@@ -197,7 +197,8 @@ export function reach(w: unknown, a, then: () => void): boolean {
     if (!n) return false;
     const was = k.dlgsIn().length;
     for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) n.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, composed: true, button: 0, isPrimary: true, pointerType: 'mouse' }));
-    setTimeout(() => k.dlgsIn().length === was && (n as HTMLElement).click(), 50);
+    // (its click marked as the widget's own: a phone's thread, shown already, stays open; comments.js onPageClick)
+    setTimeout(() => k.dlgsIn().length === was && n.dispatchEvent(Object.assign(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }), { labOwn: 1 })), 50);
     return true;
   };
   // Its button, shown. None shown with its very words: a popup button shown that starts with its first word (a phone's
@@ -444,6 +445,24 @@ const lessRoom = () => {
     else box.style.removeProperty('--lab-box-room'), box.removeAttribute('data-lab-room'), box.getAttribute('style') || box.removeAttribute('style');
   }
 };
+// On a phone, the pin is in what its sheet leaves free above it: below the status bar, above the sheet.
+const inSight = (c) => {
+  const card: HTMLElement | null = W.S.openCard;
+  if (!W.coarse || !card?.isConnected) return false;
+  const at = W.position(c.anchor || {}).top - scrollY;
+  return at >= 56 && at + 28 <= innerHeight - card.offsetHeight - 24;
+};
+// Turning the phone (or resizing the window) with a thread's sheet open: the page has reflowed under it, and the pin may
+// now be off screen or under the sheet. If so it is brought into the middle of what the sheet leaves free, as goTo does;
+// the page (or its box) only scrolls, so the words in the reply box and the caret stay.
+export function revealOpen(w: unknown) {
+  W = w;
+  const card: HTMLElement | null = W.S.openCard;
+  const c = W.S.openId && !W.S.draft && W.threads().find((t) => t.id === W.S.openId);
+  if (!W.coarse || !c || !card?.isConnected || c.anchor?.kind === 'board' || inSight(c)) return;
+  const top = W.position(c.anchor || {}).top - Math.max(40, (innerHeight - card.offsetHeight) / 2);
+  if (!boxTo(W, c, top)) W.scrollPageTo(top);
+}
 export function boxTo(w: unknown, c, to: number) {
   const by = to - scrollY; // (where the page would have gone: the box goes that far instead)
   W = w;
@@ -451,6 +470,8 @@ export function boxTo(w: unknown, c, to: number) {
   // Not under a modal (a phone's drawer, a dialog): it stays where it is, and the page under it would only carry the pins
   // on it away from their spots (Leo, 29 Nov, a pin in Cooking's More drawer: "its moving pins like this").
   if (W.host.hasAttribute('data-modal')) return done(), true;
+  // Already in sight above the sheet: nothing moves (each step that scrolls only to center it again costs a glide).
+  if (inSight(c)) return done(), true;
   const node = a.kind !== 'board' && W.dlgKit().findTarget(a), box = node && scroller(node);
   if (!box) return false;
   // A pin near the box's end can't come up above the sheet: the box gets room below its end, as the page does (sheets.ts

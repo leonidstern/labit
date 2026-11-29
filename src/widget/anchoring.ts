@@ -649,7 +649,8 @@ const openDlgs = () => (read().dlgs ||= dlgsIn());
 type Op = { n: Element; opener: string; openerText: string; via?: string; viaText?: string };
 const openers = new WeakMap<Element, Op>();
 let last: Op | undefined;
-const dlgName = (d: Element) => short(d.getAttribute('aria-label') || (d.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || '').join(' ') || d.querySelector('h1, h2, h3, h4, [class*="title" i]')?.textContent || firstWords(d), 60);
+const dlgName = (d: Element) => (read().names ||= new Map()).get(d) ?? read().names!.set(d, nameOfDlg(d)).get(d)!;
+const nameOfDlg = (d: Element) => short(d.getAttribute('aria-label') || (d.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || '').join(' ') || d.querySelector('h1, h2, h3, h4, [class*="title" i]')?.textContent || firstWords(d), 60);
 const firstWords = (d: Element) => {
   const w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
   for (let t = w.nextNode(); t; t = w.nextNode()) if (/\p{L}{2}/u.test((t as Text).data)) return (t as Text).data;
@@ -712,7 +713,7 @@ const openerNow = (a) => {
   const at = query(a.opener);
   const says = (n: Element | null) => n && !host.contains(n) && openerWords(n) === (a.openerText || '');
   // One that is shown first: a phone layout hides the computer's button and has its own (a click on a hidden one opens nothing).
-  const all = [at, ...document.querySelectorAll('button, a, summary, [role="button"], [aria-haspopup]')].filter(says) as Element[];
+  const all = [at, ...(read().btns ||= [...document.querySelectorAll('button, a, summary, [role="button"], [aria-haspopup]')])].filter(says) as Element[]; // (the page's buttons once a read)
   return all.find((n) => n.getClientRects().length) || all[0] || null; // (one not shown: pins.ts reach looks wider)
 };
 /** Where a pin not on the page now waits: its dialog is closed (and the button that opens it is still there), or it was
@@ -1004,7 +1005,7 @@ type Fp = { h: string; t: string; u: number; k: number; x: string; l: number; o:
 type Proof = { node: Element | null; sure?: boolean; alike?: boolean };
 // One read of the page, shared by every pin until the page changes (a MutationObserver says so; takeRecords makes it
 // true at once too, in the same task): each element's words, the elements by tag and by words, and each pin's proof.
-type Read = { words: Map<Element, string>; tags: Map<string, Element[]>; said: Map<string, Map<string, Element[]>>; got: WeakMap<object, Proof>; lead: Map<Element, string>; heads?: Element[]; roots?: ShadowRoot[]; dlgs?: Element[] };
+type Read = { words: Map<Element, string>; tags: Map<string, Element[]>; said: Map<string, Map<string, Element[]>>; got: WeakMap<object, Proof>; lead: Map<Element, string>; heads?: Element[]; roots?: ShadowRoot[]; dlgs?: Element[]; names?: Map<Element, string>; btns?: Element[] };
 let seen: Read | null = null;
 let watch: MutationObserver | null = null;
 // What names an element that has no words (a field, an icon button, a picture: with its file's name).

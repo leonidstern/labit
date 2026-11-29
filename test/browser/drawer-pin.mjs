@@ -32,6 +32,7 @@ const inMore = { dialog: 'More', dlgText: 'More Top 10 KOL Show holders', opener
 try {
   await post({ text: 'on the title', anchor: { kind: 'element', selector: '#title', x: 0.05, y: 0.5, element: '<h2 id="title">', text: 'More', ...inMore } });
   await post({ text: 'on the low row', anchor: { kind: 'element', selector: '#low', x: 0.05, y: 0.5, element: '<p id="low">', text: 'Show holders', ...inMore } });
+  await post({ text: 'on the More button', anchor: { kind: 'element', selector: '#more', x: 0.2, y: 0.5, element: '<button id="more">', text: 'More', width: 393, height: 852 } });
   const onBox = { width: 393, height: 852 };
   await post({ page: '/box', text: 'top row', anchor: { kind: 'element', selector: '#top', x: 0.05, y: 0.5, element: '<p id="top">', text: 'The first row up here.', ...onBox } });
   await post({ page: '/box', text: 'far row', anchor: { kind: 'element', selector: '#far', x: 0.05, y: 0.5, element: '<p id="far">', text: 'A row far down the list.', ...onBox } });
@@ -44,7 +45,7 @@ try {
       const p = await ctx.newPage();
       await p.goto(B + '/');
       await sleep(1500);
-      await p.tap('#more');
+      await p.evaluate(() => document.getElementById('more').click()); // (its own pin sits on it)
       await sleep(800);
       const pins = () => p.evaluate(() => {
         const r = document.querySelector('[data-lab-comments]').shadowRoot;
@@ -61,7 +62,29 @@ try {
       await sleep(1400);
       const after = await pins();
       const open = await p.evaluate(() => Boolean(document.querySelector('[data-lab-comments]').shadowRoot.querySelector('.card:not(.out)')));
-      check(eng, 'a pin in a phone\'s drawer opened: the page under it is not scrolled, and the drawer\'s pins stay on their spots', open && before.at.length === 2 && after.sy === before.sy && after.at.every((y, i) => Math.abs(y - before.at[i]) <= 2), JSON.stringify({ open, before, after }));
+      check(eng, 'a pin in a phone\'s drawer opened: the page under it is not scrolled, and the drawer\'s pins stay on their spots', open && before.at.length === 3 && after.sy === before.sy && after.at.every((y, i) => Math.abs(y - before.at[i]) <= 2), JSON.stringify({ open, before, after }));
+      // "new ›" from a pin on the page to one in the closed drawer: the drawer's thread shows in the sheet at once, before
+      // the drawer is open (the app's work opening it comes after), and stays as the drawer comes (Leo, 29 Nov: "can be
+      // better?"; the thread used to wait for the dialog: 0.4-1.1 s on a slow phone).
+      await p.evaluate((n) => localStorage.setItem('lab-name', n), `step-${eng}`);
+      await p.goto(B + '/');
+      await sleep(1500);
+      const onBtn = await p.evaluate(() => { const r = document.querySelector('[data-lab-comments]').shadowRoot; const b = [...r.querySelectorAll('button.pin')].find((x) => /^comment 3 /.test(x.getAttribute('aria-label') || '')); const q = b?.getBoundingClientRect(); return q && [q.left + q.width / 2, q.top + q.height / 2]; });
+      if (onBtn) {
+        await p.touchscreen.tap(onBtn[0], onBtn[1]);
+        await sleep(700);
+        const flow = await p.evaluate(async () => {
+          const r = document.querySelector('[data-lab-comments]').shadowRoot;
+          const say = () => ({ thread: r.querySelector('.card:not(.out) .msg')?.textContent.match(/on the (title|low row|More button)/)?.[0] || null, drawer: Boolean(document.querySelector('[data-swipe-direction]')) });
+          const was = say();
+          [...r.querySelectorAll('.card .row.nav .btn')].find((x) => /new ·/.test(x.textContent))?.click();
+          await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+          const soon = say();
+          await new Promise((res) => setTimeout(res, 900));
+          return { was, soon, later: say() };
+        });
+        check(eng, 'on a phone, "new" to a pin in a closed drawer shows its thread at once, then the drawer opens under it', flow.was.thread === 'on the More button' && /title|low row/.test(flow.soon.thread || '') && flow.later.thread === flow.soon.thread && flow.later.drawer, JSON.stringify(flow));
+      } else check(eng, 'the button\'s pin is drawn', false);
       // "new ›" from the top row's pin to the far one: <main> scrolls to it, the page does not (Leo, 29 Nov: "surfing new
       // lagging super hard while switching": the page was glided into room added below its end, and the pin stayed down).
       await p.evaluate((n) => localStorage.setItem('lab-name', n), `leo-${eng}`); // (what one engine read is not new to the next)
