@@ -120,9 +120,13 @@ function lay(node: HTMLElement) {
     node.style.left = px(l + scrollX);
     node.style.top = px(t + scrollY);
   } else {
+    // Its place as the card's own offsets, read by the rules that place it: a card held by the page's rule (pinhold.ts,
+    // ::part) ignored an inline left (the page's styles win over the widget's), so it was laid where it was first asked
+    // for, not where it fits, and hung past the window's edge (Cooking's priority fee popup, 28 Nov).
     node.style.setProperty('position-try-fallbacks', 'none');
-    node.style.left = `calc(anchor(left) + ${px(l - ax)})`;
-    node.style.top = `calc(anchor(top) + ${px(t - ay)})`;
+    node.style.setProperty('--lab-cx', px(l - ax));
+    node.style.setProperty('--lab-cy', px(t - ay)); // (the rules place it: .tied-card in styles.css, the slot's in pinhold.ts)
+    node.style.left = node.style.top = '';
   }
   node.style.transformOrigin = side === 'above' ? '14px 100%' : '';
   return true;
@@ -310,8 +314,10 @@ export function threadCard(c, fresh = new Set(), focus = false) {
   const foot = W.el('div', { class: 'foot' });
   card.append(W.el('div', { class: 'handle' }), body, foot);
   // Why its pin is not plainly on its spot, in one line.
-  const why = { lost: 'its spot is gone', hidden: 'hidden right now: its spot is not shown', unsure: 'unsure: it may not be the spot it was made on', changed: 'its words changed: check it still fits' }[W.placeOf(c).why as string];
-  if (why && !c.resolved) card.insertBefore(W.el('div', { class: 'spotnote' }, why), body);
+  // Waiting in a dialog that is closed, on another view, or made on the other layout: where it is, not "hidden".
+  const at = W.placeOf(c);
+  const why = at.wait ? at.wait.label : { lost: 'its spot is gone', hidden: 'hidden now', unsure: 'unsure: it may not be the spot it was made on', changed: 'its words changed: check it still fits' }[at.why as string];
+  const note = why && !c.resolved && card.insertBefore(W.el('div', { class: 'spotnote' }, why), body);
   card.addEventListener('click', (e) => e.stopPropagation());
   // Messages as in the chat: bubbles (yours on the right), the time and ✓ ✓✓ in the corner, ✅ on a done answer, and
   // a "new" line above the first one you haven't read. The thread's number (as in the agent text) leads its time.
@@ -538,7 +544,8 @@ export function threadCard(c, fresh = new Set(), focus = false) {
     // One row on phones: new on the left, reopen / delete on the right, at the top under the handle like a header, so
     // the reply box below stands alone as the chat's does (and the messages fade under it the same way).
     if (actions) nav.append(actions);
-    if (nav.firstChild) card.insertBefore(nav, body);
+    // Why its pin is not on its spot goes under that row (Leo, 29 Nov: "maybe text below new/resolve not up").
+    if (nav.firstChild) card.insertBefore(nav, note || body);
   }
   foot.append(
     W.composer({

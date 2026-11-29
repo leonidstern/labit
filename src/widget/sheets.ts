@@ -223,7 +223,9 @@ export const liftedDraft = () => letGoShift && setTimeout(letGoShift, 450);
 export function revealDraft(glide = false) {
   const float: HTMLElement | null = W.root.querySelector('.float:not(.out)');
   const pin: HTMLElement | null = W.root.querySelector('.pin.draft');
-  if (!W.coarse || !float || !pin || !W.vv || W.S.revealed) return;
+  // (Not under a modal, a phone's drawer: it stays put while the page under it moved, and its pins with the page; Leo,
+  // 29 Nov, a new comment in Cooking's More drawer, iOS simulator.)
+  if (!W.coarse || !float || !pin || !W.vv || W.S.revealed || W.host.hasAttribute('data-modal')) return;
   if (pin.style.position === 'fixed') return; // a board's pin is held to the screen: scrolling the page under the board moves nothing but the page (the board's camera brings the pin up, overlay.ts)
   landing?.();
   const up = innerHeight - W.vv.height;

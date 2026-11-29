@@ -90,7 +90,7 @@ try {
       check(eng, 'only the first sheet after the page loads waits a frame to slide in', w1.openings === 1, JSON.stringify(w1));
       check(eng, 'a resolved thread that isn\'t shown has no spot looked for', w1.p8 === 0, JSON.stringify(w1));
 
-      // The page's words: one drawing after the held pins' sheet is written, one after the page itself changed.
+      // The page's words: one drawing after the held pins' sheet is written, one after a pin's own element changed.
       const wordsAfter = async (change) => {
         await p.evaluate(change);
         await reset();
@@ -98,7 +98,9 @@ try {
         return p.evaluate(() => window.__w.words);
       };
       const own = await wordsAfter(() => { const s = document.getElementById('lab-pinhold'); s.append(document.createTextNode('/* */')); });
-      const page = await wordsAfter(() => document.getElementById('p20').append(' and more words'));
+      // (A change on a pin's own element: one elsewhere on the page leaves the pins as they were proven, without reading
+      // their words again: anchoring.ts proof, marks; Leo, 29 Nov.)
+      const page = await wordsAfter(() => document.getElementById('p3').append(' and more words'));
       check(eng, 'the held pins\' sheet written keeps what was read of the page; the page changed reads it again', page > 0 && own * 4 < page, `own ${own}, page ${page}`);
 
       // The room below the end: a thread at the end opened and closed, then the page scrolled up a step at a time.

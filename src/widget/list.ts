@@ -1,7 +1,5 @@
 // Part of the comment widget (src/comments.js bundles it). Uses the widget's own parts through W, set once at startup.
 import { PROGRESS_MS } from '../../lib/schema.mjs';
-import { scrollPageTo } from './sheets.ts';
-import { pageBottom } from './anchoring.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let W: any;
@@ -9,55 +7,7 @@ export function bindList(w: unknown) {
   W = w;
 }
 
-let going = 0; // the latest goTo: a board that opens late opens its pin only if nothing else was picked meanwhile
-export const goTo = (c, keys = false) => {
-  const mine = ++going;
-  // A pin on a board this page links (overlay.ts): the board opens over the page and the pin opens on it; the page stays.
-  const a = c.anchor || {};
-  const view = (window as unknown as { __labBoard?: { name?: string; look?: (a: unknown) => void }; __labBoardView?: { show: (n: string) => Promise<unknown> } });
-  // On its board, open: the camera goes to it (a frame is drawn whole: the board moves, no frame scrolls).
-  const open = () => (view.__labBoard?.look?.(a), (W.S.openId = c.id), (W.S.draft = null), W.render());
-  if (a.kind === 'board' && view.__labBoard && (W.S.board || view.__labBoard.name === a.board)) return void open();
-  if (a.kind === 'board' && !W.S.board) {
-    const was = W.S.openId;
-    return void view.__labBoardView?.show(a.board).then(() => setTimeout(() => mine === going && W.S.openId === was && open(), 300));
-  }
-  W.S.stepping = Boolean(W.S.openId);
-  W.S.keepKeys = W.S.stepping && (keys || W.root.activeElement?.localName === 'textarea');
-  W.S.openId = c.id;
-  W.S.draft = null;
-  W.render();
-  // The pin comes into view: on phones in the middle of what the sheet leaves free above it; on a computer the pin
-  // and its open card together, in the middle of the window when they fit, else from the pin down.
-  const pinTop = W.position(c.anchor || {}).top;
-  const room = pageBottom(); // what a half board view leaves of the window
-  let top = pinTop - Math.max(40, W.coarse && W.S.openCard?.isConnected ? (innerHeight - W.S.openCard.offsetHeight) / 2 : room / 3);
-  if (!W.coarse && W.S.openCard?.isConnected) {
-    const bottom = W.S.openCard.getBoundingClientRect().bottom + scrollY;
-    const tall = bottom - pinTop + 28;
-    top = tall <= room - 80 ? pinTop - 28 - (room - tall) / 2 : pinTop - 40;
-  }
-  // The card was placed before the page moved: with its pin off screen it was kept on screen where the page then was, and
-  // the glide left it there, far from its pin (Leo, 23 Nov: "new" from the page's end opened a card down there). Once
-  // the page is where it goes, the card goes back by its pin.
-  scrollPageTo(top, () => W.S.openId === c.id && W.followOpen?.()); // with room below the page's end on phones, for a pin near it
-};
-
-// Turning the phone (or resizing the window) with a thread's sheet open: the page has reflowed under it, and the pin may
-// now be off screen or under the sheet. If so it is brought into the middle of what the sheet leaves free, as goTo does;
-// the page only scrolls, so the words in the reply box and the caret stay.
-export function revealOpen() {
-  const card: HTMLElement | null = W.S.openCard;
-  const c = W.S.openId && !W.S.draft && W.threads().find((t) => t.id === W.S.openId);
-  if (!W.coarse || !c || !card?.isConnected || (c.anchor || {}).kind === 'board') return;
-  const pinTop = W.position(c.anchor || {}).top;
-  const at = pinTop - scrollY;
-  const sheetTop = innerHeight - card.offsetHeight - 8;
-  if (at >= 56 && at + 28 <= sheetTop - 16) return;
-  scrollPageTo(pinTop - Math.max(40, (innerHeight - card.offsetHeight) / 2));
-}
-
-export function drawList(places?: Map<string, { moved?: boolean }>) {
+export function drawList() {
   const all = W.threads();
   W.paintWho?.(); // the pill's words and a phone sheet's line follow the agent's work
   const freshAll = all.filter((c) => !W.isPage(c)).reduce((n, c) => n + W.unread(c).length, 0); // a new message in a done thread counts too
@@ -72,9 +22,6 @@ export function drawList(places?: Map<string, { moved?: boolean }>) {
   W.listBtn.disabled = !freshAll;
   W.listBtn.classList.toggle('quiet', !freshAll);
   const doneCount = all.filter((c) => !W.isPage(c) && (c.resolved || workState(c)[0] === 'done') && !W.unread(c).length).length;
-  const gone = movedPins(places);
-  W.movedBtn.hidden = !W.S.on || !gone.length;
-  W.movedBtn.textContent = `moved · ${gone.length}`;
   const boards = W.S.pageBoards?.length || 0; // this page's boards (boardcam.ts): the bar's part while there are any
   W.boardsBtn.hidden = !W.S.on || !boards;
   W.boardsBtn.textContent = `boards · ${boards}`;
@@ -174,7 +121,7 @@ export const stepNew = (dir) => {
     : dir > 0 ? (after < 0 ? 0 : after)
     : ((after < 0 ? fresh.length : after) - 1 + fresh.length) % fresh.length;
   W.S.chatOpen = false; // N new from the chat: the chat closes and the new comment opens
-  goTo(fresh[next], !W.coarse); // the reply box takes the cursor (not on phones: no keyboard popping up)
+  W.goTo(fresh[next], !W.coarse); // the reply box takes the cursor (not on phones: no keyboard popping up)
 };
 
 // ⌥⇧W goes back to the thread read before the open one, read or not, in the order they were first read; with none open,
@@ -186,15 +133,6 @@ export const stepBack = () => {
   const c = W.threads().find((t) => t.id === (W.S.openId ? opened[opened.indexOf(W.S.openId) - 1] : last));
   if (!c) return;
   W.S.chatOpen = false;
-  goTo(c, !W.coarse);
+  W.goTo(c, !W.coarse);
 };
 
-// Pins whose spot is gone from the page: off the page, listed in the ⋯ menu as "moved · N". A done one is listed as a done
-// pin on the page is shown: while show done is on or it has something unread (#569: the agent's edit took its spot, its
-// answer came, and the pin was nowhere to read it or open it again).
-const movedPins = (places?: Map<string, { moved?: boolean }>) =>
-  W.threads().filter((c) => !W.isPage(c) && (!c.resolved || W.S.showDone || W.unread(c).length) && (places?.get(c.id) || W.placeOf(c)).moved);
-export const stepMoved = () => {
-  const all = movedPins();
-  if (all.length) goTo(all[(all.findIndex((c) => c.id === W.S.openId) + 1) % all.length]);
-};

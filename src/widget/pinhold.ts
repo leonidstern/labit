@@ -34,20 +34,27 @@ let pass = 0;
 const seen = new WeakMap<Element, { pass: number; no: boolean; moves: boolean }>();
 /** A new placing of the pins: what was read about their elements is read again. */
 export const newPass = () => void pass++;
+// (Not a sticky row in a box, or something on one: it stays in its box while stuck, and the browser carries its pin as it
+// sticks and lets go; placed by the script it faded out and back on each scroll. Leo, 29 Nov, Cooking's position tabs:
+// "pin on sticky row can be not blinked on scrolling somehow?")
+// (A sticky row's own boxes count neither: Cooking's tabs scroll sideways in a box inside the row.)
 const cutOff = (node: Element) => {
-  for (let el = node.parentElement; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
-    if (getComputedStyle(el).overflow === 'visible') continue;
+  let cut = false;
+  for (let el: Element | null = node; el && el !== document.body; el = el.parentElement) {
+    const s = getComputedStyle(el);
+    if (s.position === 'sticky') return false;
+    if (cut || el === node || s.overflow === 'visible') continue; // (a box is measured only when it may cut: nativeboard counts them)
     const r = el.getBoundingClientRect();
-    if (r.left > 0.5 || r.top > 0.5 || r.right < innerWidth - 0.5 || r.bottom < innerHeight - 0.5) return true;
+    cut = r.left > 0.5 || r.top > 0.5 || r.right < innerWidth - 0.5 || r.bottom < innerHeight - 0.5;
   }
-  return false;
+  return cut;
 };
 // The element moves on its own while the page scrolls or stands still: it, or a box around it, is sticky or fixed, or
 // transformed or animated (a board's frames under its camera, a carousel, a header that slides). Only such a pin is
 // held: a pin on still content is placed in the page by the script and scrolls with it for free, where a held one is
 // laid out again at every scroll step (Leo, 20 Nov, measured: 0 vs 320 ms of layout for 40 pins over one scroll).
 const moves = (node: Element) => {
-  for (let el: Element | null = node; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+  for (let el: Element | null = node; el && el !== document.body; el = el.parentElement) {
     const s = getComputedStyle(el);
     if (s.position === 'sticky' || s.position === 'fixed') return true;
     if (s.transform !== 'none' || s.translate !== 'none' || s.scale !== 'none' || s.rotate !== 'none') return true;

@@ -42,6 +42,10 @@ for (let i = 1; i <= 80; i++)
 
 try {
   for (const eng of engines()) {
+    // Each engine starts from the chat alone: one lab serves them all, and the pins the engine before made sat where this
+    // one taps (its tap opened that pin, not a new comment; its card was that pin's).
+    for (const c of (await (await fetch(`${B}/_lab/api/comments?page=${page}`)).json()).comments.filter((c) => !c.parent && c.anchor?.kind !== 'page'))
+      await fetch(`${B}/_lab/api/comments`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B, 'x-lab-admin': admin, 'x-lab-agent': '1' }, body: JSON.stringify({ page, action: 'delete', id: c.id }) });
     const browser = await pw[eng].launch();
     try {
       for (const phone of [null, eng === 'webkit' ? 'iPhone 13' : 'Pixel 7']) {

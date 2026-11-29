@@ -22,7 +22,7 @@
 // 6. ROOTS: twelve very small pages, one cause of failure each, run on anchoring.ts alone.
 //
 // Outcomes: R right (drawn on its element or word), W wrong (drawn, not flagged, on something else: the worst), L lost
-// (flagged: off the page, counted as "moved · N"). A deleted element must give L; anything else must give R. Either is
+// (flagged: off the page, counted as lost in the ⋯ menu's "pins · N · M lost"). A deleted element must give L; anything else must give R. Either is
 // fair where the page cannot say: the pinned words deleted from a paragraph that stays, or every word of the element
 // rewritten (which reads exactly like a new element in its place).
 //
@@ -804,9 +804,9 @@ const inPage = () => {
     const r = root();
     if (!r) return null;
     const pins = [...r.querySelectorAll('button.pin')];
-    const movedBtn = r.querySelector('.moved-btn');
-    const flagged = Boolean(movedBtn) && !movedBtn.hidden;
-    const out = { pins: pins.length, flagged, movedText: flagged ? movedBtn.textContent : '', ...asked(anchor) };
+    const movedBtn = r.querySelector('.edge'); // its label: "pins · 3 · 1 lost"
+    const flagged = Boolean(movedBtn) && / lost$/.test(movedBtn.getAttribute('aria-label') || ''); // "pins · 3 · 1 lost"
+    const out = { pins: pins.length, flagged, movedText: flagged ? movedBtn.getAttribute('aria-label') : '', ...asked(anchor) };
     const el = truth ? elAt(truth.ord) : null;
     if (truth) {
       out.truthOk = Boolean(el) && el.localName === truth.tag;
@@ -839,9 +839,10 @@ const inPage = () => {
     const r = root();
     if (!r || document.readyState !== 'complete') return '';
     const pins = [...r.querySelectorAll('button.pin')];
-    const movedBtn = r.querySelector('.moved-btn');
-    if (!pins.length && !(movedBtn && !movedBtn.hidden)) return '';
-    return pins.map((p) => { const b = p.getBoundingClientRect(); return `${p.className} ${Math.round(b.left + scrollX)} ${Math.round(b.top + scrollY)}`; }).join(';') + (movedBtn && !movedBtn.hidden ? movedBtn.textContent : '');
+    const movedBtn = r.querySelector('.edge'); // its label: "pins · 3 · 1 lost"
+    const lost = movedBtn && / lost$/.test(movedBtn.getAttribute('aria-label') || '') ? movedBtn.getAttribute('aria-label') : '';
+    if (!pins.length && !lost) return '';
+    return pins.map((p) => { const b = p.getBoundingClientRect(); return `${p.className} ${Math.round(b.left + scrollX)} ${Math.round(b.top + scrollY)}`; }).join(';') + lost;
   };
   let last = '';
   let same = 0;
@@ -1077,7 +1078,7 @@ const report = () => {
   const out = [];
   out.push('# Anchoring torture: how often a pin finds its spot again after one change to the page', '');
   out.push(`Run ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC · labit ${commit()} · engines ${ENG.join(', ')} · seeds ${SEEDS.join(', ')} · ${results.length} cases (${cases.length} per engine) in ${took()}.`, '');
-  out.push('Each cell is right·WRONG·lost. Right: the pin is drawn on its element (or word). WRONG: drawn on something else, with nothing to say so. Lost: flagged (off the page, counted as "moved · N").', '');
+  out.push('Each cell is right·WRONG·lost. Right: the pin is drawn on its element (or word). WRONG: drawn on something else, with nothing to say so. Lost: flagged (off the page, counted as lost in the ⋯ menu).', '');
   out.push('## Overall', '');
   out.push(table(RATES, [
     rate('element still on the page (should be right)', kept),
