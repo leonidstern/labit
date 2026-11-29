@@ -360,40 +360,7 @@ export const placeFor = (kit: () => any) => (n: Element) => {
     }
     const view = k.viewNow();
     if (view !== k.route(location.pathname)) out.view = view;
-    const st = sturdy(n, k);
-    if (st) out.selector = st;
     return out;
-};
-// A sturdy path to the element, after Robula+ (Leotta et al., 2016: robust XPath locators, 63–90% fewer broken ones): the
-// shortest that picks it alone, from what changes least: a written id, then a test id, a name, a label, a role, then its
-// classes, then from the nearest box around it that has one of those. Its tag path ("3rd div in the 2nd div") broke at
-// every row a live list put above it, and each break was a search of the page (Leo, 29 Nov: research, idea 2). Empty
-// when nothing sturdier picks it alone: the tag path stays.
-// (Only what names a thing and not what it says or how it looks: a label, a title, an alt or its classes change with
-// its words and style, and a path on them broke where the tag path held: the page-edit test lost 18 more images.)
-const ATTRS = ['data-testid', 'data-test', 'data-cy', 'name', 'role', 'type'];
-const sturdy = (n: Element, k: any): string => {
-  if (n.getRootNode() !== document || /^(html|body)$/.test(n.localName)) return '';
-  const esc = globalThis.CSS.escape;
-  const alone = (s: string) => { try { const l = document.querySelectorAll(s); return l.length === 1 && l[0] === n; } catch { return false; } };
-  const own = (e: Element) => {
-    const t = e.localName, out: string[] = [];
-    if (e.id && !k.generated(e.id)) out.push('#' + esc(e.id));
-    for (const at of ATTRS) { const v = e.getAttribute(at); if (v && v.length < 80 && !k.generated(v)) out.push(`${t}[${at}="${esc(v)}"]`); }
-    return out;
-  };
-  const mine = own(n);
-  for (const s of mine) if (alone(s)) return s;
-  for (let p = n.parentElement, d = 0; p && p !== document.body && d < 6; p = p.parentElement, d++) {
-    const ps = own(p).find((s) => { try { return document.querySelectorAll(s).length === 1; } catch { return false; } });
-    if (!ps) continue;
-    for (const s of mine) if (alone(`${ps} ${s}`)) return `${ps} ${s}`;
-    const path: string[] = [];
-    for (let e: Element = n; e !== p; e = e.parentElement!) path.unshift(`${e.localName}:nth-of-type(${[...e.parentElement!.children].filter((x) => x.localName === e.localName).indexOf(e) + 1})`);
-    const s = `${ps} > ${path.join(' > ')}`;
-    return alone(s) ? s : '';
-  }
-  return '';
 };
 export function start(w: unknown) {
   W = w;
