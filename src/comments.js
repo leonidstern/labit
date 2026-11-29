@@ -508,7 +508,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       const changed = !c.resolved && spotChanged(c.anchor);
       // Told gone before and on the page again (its dialog open): no longer gone.
       const back = !changed && c.spotChange?.gone && findTarget(c.anchor);
-      if (anchor || changed || back) send({ action: 'move', id: c.id, found: true, anchor, changed, back: !!back, edit }).then(({ comment }) => Object.assign(c, comment, back ? { spotChange: comment.spotChange } : {}), () => {});
+      if (anchor || changed || back) send({ action: 'move', id: c.id, found: true, anchor, changed, back, edit }).then(({ comment }) => Object.assign(c, comment, back ? { spotChange: comment.spotChange } : {}), () => {});
       // A bare pin learns what a person's pin carries, once, so it survives edits (done ones too: a placed pin went to
       // the next card when one before it was deleted, Leo 27 Nov); an agent's open one whose selector finds nothing says
       // so (the agent is told), and fills in when it is found later.
@@ -2453,7 +2453,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     S.page = pageNow();
     // The same page on another view (?tab=, #/route, a path the page pushed itself): its pins are drawn again, so the ones
     // on the view that went wait and the ones on this one come back (pins.wait in anchoring.ts).
-    if (S.page === was) return void (location.href !== hrefWas && ((hrefWas = location.href), requestAnimationFrame(render), setTimeout(render, 450))); // (after the 400 ms a miss is kept: anchoring.ts misses) // (a framework draws the new view a moment later)
+    if (S.page === was) return void (location.href !== hrefWas && ((hrefWas = location.href), requestAnimationFrame(render))); // (a framework draws the new view a moment later)
     hrefWas = location.href;
     S.seen = readSeen();
     pass = null;

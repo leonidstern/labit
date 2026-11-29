@@ -1384,7 +1384,7 @@ export function position(anchor) {
   const x = at.left - scrollX, y = at.top - scrollY;
   // Only one after its own popup in the page covers it (a confirm over a modal, a sub-menu), never the modal under its confirm.
   const o = openDlgs(), i = o.indexOf(node && dlgOf(node));
-  const under = Boolean(node) && o.some((d, j) => j > i && !d.contains(node) && (d.matches('[aria-modal="true"], [data-modal-popup]') || ((r) => x > r.left && x < r.right && y > r.top && y < r.bottom)(d.getBoundingClientRect())));
+  const under = Boolean(node) && o.some((d, j) => j > i && !d.contains(node) && (((r) => x > r.left && x < r.right && y > r.top && y < r.bottom)(d.getBoundingClientRect())));
   return { ...at, under, why: at.hidden ? 'hidden' : at.guess ? 'changed' : doubt(), clipped: at.hidden || under || clippedAt(node, at.left - scrollX - (anchor.sx || 0), at.top - scrollY) }; // a pin beside its line: its line's spot is what a scroll box hides
 }
 // A pin is never left where the page can't be scrolled to (Leo, 23 Nov: "be sure board pin wont became stray out of
