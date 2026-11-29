@@ -598,7 +598,8 @@ export function start(w: unknown) {
   // The window crossing the phone's width (made wide, a tablet turned): which pins are the other layout's is read again,
   // as the page is laid out the other way (layouts.mjs: a phone's pin on its nav stayed drawn on the computer's twin).
   let wide = innerWidth >= 640;
-  addEventListener('resize', () => wide !== innerWidth >= 640 && ((wide = !wide), W.render()));
+  // (These pins only, not a whole drawing: a card being written in keeps its words as typed; cardfollows.)
+  addEventListener('resize', () => wide !== innerWidth >= 640 && ((wide = !wide), drawPins(W, new Map())));
   // Each pin the script places (its left and top written): its scroll link is set again (link, above).
   if ('ScrollTimeline' in window) new MutationObserver((ms) => link([...new Set(ms.map((m) => m.target as HTMLElement))].filter((p) => p.matches('button.pin')))).observe(W.root, { subtree: true, attributes: true, attributeFilter: ['style'] });
   // A modal opening or closing hides the page's pins, or its own, all at once with one attribute on the widget's host,

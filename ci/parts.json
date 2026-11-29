@@ -41,6 +41,7 @@
     "walkie.css": "the styles of walkie.ts, which brings them with it"
   },
   "classes": {
+    "at": "where a pins-panel row's pin is (in a dialog, on another view, lost): a span in the row's grey line, styled as its other spans; tests read it",
     "copy-all": "the copy-link button: a row of the ⋯ menu (its rules), or hidden in the corner when comments are off; comments.js looks it up",
     "walkie-btn": "the bar's walkie-talkie part (comments.js looks it up, walkie.ts takes over); a bar segment like the others, no rule of its own",
     "boards-btn": "the page's \"boards · N\" part of the bar (comments.js looks it up, list.ts fills it); a bar segment like the others, no rule of its own",
@@ -50,7 +51,6 @@
     "ini": "the pointer's inner mark; comments.js sets its text and the tests read it",
     "item": "a message in a thread card; thread.ts looks the messages up",
     "under": "a card set under its words (trial.ts); comments.js asks whether a card is one when it ties it to its pin",
-    "cur": "the labs & pages row you are on (switcher.ts): arrow keys start from it",
     "bv-close": "the board view's close button; the board browser tests click it",
     "saved": "a stored area's outline (anchoring.ts drawZone 'saved', as against a new one's 'draft'): boardcam.ts finds it to move it with the board's camera; no rule of its own"
   },
