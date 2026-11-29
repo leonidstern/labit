@@ -45,8 +45,11 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   // Pins made on the other layout (a phone's, seen on a computer) are kept apart: not drawn, not counted, not listed,
   // until "phone · N" shows them (Leo, 28 Nov: "maybe dont mix with phone maded pins and it would help a lot?").
   const showOther = W.store.get('lab-pins-other') === '1';
-  const others = every.filter(otherLayout);
-  const all = showOther ? every : every.filter((c) => !otherLayout(c));
+  // (Not one that is on its own element here: a page whose phone and computer are one tree, laid out by its CSS alone, a
+  // breakpoint, a flex order, a grid; Leo, 29 Nov: "phone computer can be also different breakpoints/flexboxes etc?")
+  const apart = new Set(every.filter((c) => otherLayout(c) && !ownHere(c)));
+  const others = [...apart];
+  const all = showOther ? every : every.filter((c) => !apart.has(c));
   // Which pins are on the modal on top: they show only while it is open, the page's only while none is (CSS on the host's
   // data-modal, below), and a modal's own not while a confirm is open over it (Leo, 28 Nov: drawn on the confirm).
   // (once this drawing is over: the pins are made after this part is drawn)
@@ -56,7 +59,7 @@ export function drawPins(w: unknown, places: Map<string, any>) {
     for (const c of every) {
       const pin = W.pinsById.get(c.id), node = pin && W.dlgKit().findTarget(c.anchor || {});
       if (!pin) continue;
-      pin.classList.toggle('apart', !showOther && otherLayout(c));
+      pin.classList.toggle('apart', !showOther && apart.has(c));
       pin.classList.toggle('inm', inm(node, top));
       if (node) { // (one waiting keeps it: not drawn anyway)
         pin.classList.toggle('shut', shutIn(node));
@@ -417,6 +420,17 @@ const shutIn = (node: Element) => Boolean(node.closest(SHUT)?.closest(DLG));
 // (Its window's height kept too, and taller than wide: an upright phone. A spot saved with a width alone, as an agent or an
 // old pin gives it, is no phone's.)
 // (A board's pin is on a frame of its width, not made on a phone: boardclose, frame a is 390 × 600.)
+// Its own element is here and shown: the one its saved path names, and the one it is found on.
+const ownHere = (c) => {
+  const a = c.anchor || {};
+  let n: Element | null = null;
+  try {
+    n = a.selector ? document.querySelector(a.selector) : null;
+  } catch {
+    /* a path this page can't read */
+  }
+  return Boolean(n && n.getClientRects().length && W.dlgKit().findTarget(a) === n);
+};
 const otherLayout = (c) => { const w = c.anchor?.width || 0; return w > 0 && c.anchor.kind !== 'board' && w < 500 && w < (c.anchor?.height || 0) && innerWidth >= 640; };
 // (A drawer, Base UI's swipe sheet a phone opens instead of a menu, dims the page as a modal does: its pins go with it; Leo,
 // 29 Nov: "dialog moves pins on page when closed opened", page pins showed over the sliding sheet for 0.4 s.)
@@ -581,6 +595,10 @@ export function boxTo(w: unknown, c, to: number) {
 
 export function start(w: unknown) {
   W = w;
+  // The window crossing the phone's width (made wide, a tablet turned): which pins are the other layout's is read again,
+  // as the page is laid out the other way (layouts.mjs: a phone's pin on its nav stayed drawn on the computer's twin).
+  let wide = innerWidth >= 640;
+  addEventListener('resize', () => wide !== innerWidth >= 640 && ((wide = !wide), W.render()));
   // Each pin the script places (its left and top written): its scroll link is set again (link, above).
   if ('ScrollTimeline' in window) new MutationObserver((ms) => link([...new Set(ms.map((m) => m.target as HTMLElement))].filter((p) => p.matches('button.pin')))).observe(W.root, { subtree: true, attributes: true, attributeFilter: ['style'] });
   // A modal opening or closing hides the page's pins, or its own, all at once with one attribute on the widget's host,

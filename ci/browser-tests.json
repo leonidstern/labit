@@ -103,6 +103,7 @@
   "dialogs-routes-lab": 30,
   "held-pins": 10,
   "drawer-pin": 10,
+  "layouts": 15,
   "redteam-popups": 60,
   "redteam-views": 60,
   "redteam-panel": 90
