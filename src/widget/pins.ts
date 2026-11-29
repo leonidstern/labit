@@ -183,70 +183,76 @@ export function reach(w: unknown, a, then: () => void): boolean {
   const k = W.dlgKit();
   const name = k.dialogOf(a);
   const other = k.openDlgs().filter((d: Element) => d.matches('dialog, [role="dialog"], [role="alertdialog"]') && !(name !== undefined && (!name || k.alike(k.dlgName(d), name) >= 0.8) && k.mineDlg(a, d)));
-  if (other.length) {
-    const esc = Object.assign(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true, composed: true }), { labOwn: 1 }); // (the widget's own keys leave it)
-    (document.activeElement || document.body).dispatchEvent(esc);
-    // A native <dialog> or a popover takes no Escape sent by a script, and its buttons may say nothing of closing ("Keep
-    // editing"): it is closed by its own call (Leo, 28 Nov: a showModal confirm stayed open over the pin's dialog).
-    setTimeout(() => other.forEach((d: Element) => d.isConnected && d.checkVisibility() && (d instanceof HTMLDialogElement ? d.close() : d.matches(':popover-open') ? (d as HTMLElement).hidePopover() : (d.querySelector('[aria-label*="close" i], button[class*="close" i]') as HTMLElement | null)?.click())), 150);
-  }
   if (!other.length && !W.position(a).wait) return false;
-  // A press as a person's: the pointer goes down and up, then a click, unless the pointer going down opened it (Radix's
-  // menus open then, and a click alone opens nothing; Leo, 28 Nov).
-  const press = (n: Element | null) => {
-    if (!n) return false;
-    const was = k.dlgsIn().length;
-    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) n.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, composed: true, button: 0, isPrimary: true, pointerType: 'mouse' }));
-    // (its click marked as the widget's own: a phone's thread, shown already, stays open; comments.js onPageClick)
-    setTimeout(() => k.dlgsIn().length === was && n.dispatchEvent(Object.assign(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }), { labOwn: 1 })), 50);
-    return true;
-  };
-  // Its button, shown. None shown with its very words: a popup button shown that starts with its first word (a phone's
-  // icon button says "Search" where the computer's said "Search /"); else the one not shown.
-  const first = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).find(Boolean);
-  const find = (opener: string, openerText = ''): Element | null => {
-    const op: Element | null = k.openerNow({ opener, openerText });
-    return op?.getClientRects().length ? op : [...document.querySelectorAll('[aria-haspopup]')].find((n) => n.getClientRects().length > 0 && !W.host.contains(n) && first(k.words(n)) === first(openerText)) || op;
-  };
-  // Step by step, each once, as what it waits for says: its view (?tab=, #/route), then the menu its button is in (More,
-  // then Rename), then its dialog's button (Leo, 28 Nov: a dialog on another tab, or opened from a menu's item, never
-  // opened: one step was taken, then the pin's thread opened beside nothing).
-  const did = new Set<string>();
-  const step = () => {
-    const w = k.waitFor(a);
-    let went = false;
-    if (w?.view && !did.has('v')) {
-      did.add('v');
-      const u = new URL(w.view, location.href);
-      if (u.pathname === location.pathname && u.search === location.search) location.hash = u.hash;
-      else (history.pushState(null, '', u), dispatchEvent(new PopStateEvent('popstate')));
-      went = true;
-    } else if (w?.dialog !== undefined && a.opener && !did.has('o')) {
-      const op = find(a.opener, a.openerText);
-      if (!op?.getClientRects().length && a.via && !did.has('m')) went = (did.add('m'), press(find(a.via, a.viaText)));
-      else went = (did.add('o'), press(op));
+  // On a phone the thread is drawn first (list.ts goTo) and painted; the page's own work closing and opening its dialogs
+  // comes after that frame, not inside it (web.dev, optimize INP: a frame, then a task; Leo, 29 Nov: "can be better?").
+  const go = () => {
+    if (other.length) {
+      const esc = Object.assign(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true, composed: true }), { labOwn: 1 }); // (the widget's own keys leave it)
+      (document.activeElement || document.body).dispatchEvent(esc);
+      // A native <dialog> or a popover takes no Escape sent by a script, and its buttons may say nothing of closing ("Keep
+      // editing"): it is closed by its own call (Leo, 28 Nov: a showModal confirm stayed open over the pin's dialog).
+      setTimeout(() => other.forEach((d: Element) => d.isConnected && d.checkVisibility() && (d instanceof HTMLDialogElement ? d.close() : d.matches(':popover-open') ? (d as HTMLElement).hidePopover() : (d.querySelector('[aria-label*="close" i], button[class*="close" i]') as HTMLElement | null)?.click())), 150);
     }
-    // The next step as soon as this one shows (what it waits for changed: its view came, its dialog opened), 300 ms at most
-    // (Leo, 29 Nov: "surfing new lagging super hard while switching", 0.75 s a dialog's pin on a phone, fixed waits).
-    const was = JSON.stringify(w);
-    if (went) return void until(() => JSON.stringify(k.waitFor(a)) !== was, 300, step);
-    // Its pin, once it is drawn: a dialog fills in a moment after it opens (a search's results), so it is looked for a
-    // few times before its thread opens (iPhone: it opened at once, on a dialog not filled yet, and said "spot is gone").
-    // On a phone the dialog's own field lets go of the cursor, so its keyboard does not come up under the thread.
-    let tries = 0, still = 0, last = '';
-    const ready = () => {
-      const at = W.position(a);
-      if ((at.wait || at.moved) && ++tries < 4) return void setTimeout(ready, 100); // (then the thread opens anyway, and its pin joins it once found: comments.js lookAgain)
-      // And once it stands still: a drawer slides in (0.3 s), and a pin drawn on its way stayed where it was then.
-      const r = k.findTarget(a)?.getBoundingClientRect(), now = r ? `${Math.round(r.left)} ${Math.round(r.top)}` : '';
-      if ((!r || now !== last) && ++still < 30) return void ((last = now), requestAnimationFrame(ready));
-      if (W.coarse) (document.activeElement as HTMLElement | null)?.blur?.();
-      then();
+    // A press as a person's: the pointer goes down and up, then a click, unless the pointer going down opened it (Radix's
+    // menus open then, and a click alone opens nothing; Leo, 28 Nov).
+    const press = (n: Element | null) => {
+      if (!n) return false;
+      const was = k.dlgsIn().length;
+      for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) n.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, composed: true, button: 0, isPrimary: true, pointerType: 'mouse' }));
+      // (its click marked as the widget's own: a phone's thread, shown already, stays open; comments.js onPageClick)
+      setTimeout(() => k.dlgsIn().length === was && n.dispatchEvent(Object.assign(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }), { labOwn: 1 })), 50);
+      return true;
     };
-    setTimeout(ready, 120); // (a popup is put in, then moved or slid in a frame or two later: Floating UI, a drawer)
+    // Its button, shown. None shown with its very words: a popup button shown that starts with its first word (a phone's
+    // icon button says "Search" where the computer's said "Search /"); else the one not shown.
+    const first = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).find(Boolean);
+    const find = (opener: string, openerText = ''): Element | null => {
+      const op: Element | null = k.openerNow({ opener, openerText });
+      return op?.getClientRects().length ? op : [...document.querySelectorAll('[aria-haspopup]')].find((n) => n.getClientRects().length > 0 && !W.host.contains(n) && first(k.words(n)) === first(openerText)) || op;
+    };
+    // Step by step, each once, as what it waits for says: its view (?tab=, #/route), then the menu its button is in (More,
+    // then Rename), then its dialog's button (Leo, 28 Nov: a dialog on another tab, or opened from a menu's item, never
+    // opened: one step was taken, then the pin's thread opened beside nothing).
+    const did = new Set<string>();
+    const step = () => {
+      const w = k.waitFor(a);
+      let went = false;
+      if (w?.view && !did.has('v')) {
+        did.add('v');
+        const u = new URL(w.view, location.href);
+        if (u.pathname === location.pathname && u.search === location.search) location.hash = u.hash;
+        else (history.pushState(null, '', u), dispatchEvent(new PopStateEvent('popstate')));
+        went = true;
+      } else if (w?.dialog !== undefined && a.opener && !did.has('o')) {
+        const op = find(a.opener, a.openerText);
+        if (!op?.getClientRects().length && a.via && !did.has('m')) went = (did.add('m'), press(find(a.via, a.viaText)));
+        else went = (did.add('o'), press(op));
+      }
+      // The next step as soon as this one shows (what it waits for changed: its view came, its dialog opened), 300 ms at most
+      // (Leo, 29 Nov: "surfing new lagging super hard while switching", 0.75 s a dialog's pin on a phone, fixed waits).
+      const was = JSON.stringify(w);
+      if (went) return void until(() => JSON.stringify(k.waitFor(a)) !== was, 300, step);
+      // Its pin, once it is drawn: a dialog fills in a moment after it opens (a search's results), so it is looked for a
+      // few times before its thread opens (iPhone: it opened at once, on a dialog not filled yet, and said "spot is gone").
+      // On a phone the dialog's own field lets go of the cursor, so its keyboard does not come up under the thread.
+      let tries = 0, still = 0, last = '';
+      const ready = () => {
+        const at = W.position(a);
+        if ((at.wait || at.moved) && ++tries < 4) return void setTimeout(ready, 100); // (then the thread opens anyway, and its pin joins it once found: comments.js lookAgain)
+        // And once it stands still: a drawer slides in (0.3 s), and a pin drawn on its way stayed where it was then.
+        const r = k.findTarget(a)?.getBoundingClientRect(), now = r ? `${Math.round(r.left)} ${Math.round(r.top)}` : '';
+        if ((!r || now !== last) && ++still < 30) return void ((last = now), requestAnimationFrame(ready));
+        if (W.coarse) (document.activeElement as HTMLElement | null)?.blur?.();
+        then();
+      };
+      setTimeout(ready, 120); // (a popup is put in, then moved or slid in a frame or two later: Floating UI, a drawer)
+    };
+    // Once the dialog in the way is gone, or going (its closing fade runs on: Base UI's data-ending-style).
+    until(() => other.every((d: Element) => !d.isConnected || d.matches('[data-ending-style], [data-closed], [data-state="closed"]') || !d.checkVisibility()), 300, step);
   };
-  // Once the dialog in the way is gone, or going (its closing fade runs on: Base UI's data-ending-style).
-  until(() => other.every((d: Element) => !d.isConnected || d.matches('[data-ending-style], [data-closed], [data-state="closed"]') || !d.checkVisibility()), 300, step);
+  if (W.coarse) requestAnimationFrame(() => setTimeout(go));
+  else go();
   return true;
 }
 // fn once ok() says so (looked at each frame), or after ms.
@@ -486,8 +492,14 @@ export function boxTo(w: unknown, c, to: number) {
   }
   const top = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, box.scrollTop + by));
   if (Math.abs(top - box.scrollTop) < 2) return void done(), true;
-  box.addEventListener('scrollend', done, { once: true });
-  box.scrollTo({ top, behavior: W.still.matches ? 'auto' : 'smooth' });
+  // Its card follows once the box stands still: the scroll's own promise where it has one (Chrome 150), else scrollend,
+  // else (Safari before 26.2: no scrollend) once no scroll has come for 100 ms (modern-web-guidance, scroll-completion-effects).
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const end = () => (clearTimeout(idle), box.removeEventListener('scroll', step), box.removeEventListener('scrollend', end), done());
+  const step = () => (clearTimeout(idle), (idle = setTimeout(end, 100)));
+  const p = box.scrollTo({ top, behavior: W.still.matches ? 'auto' : 'smooth' }) as unknown;
+  if (p instanceof Promise) void p.then(done);
+  else box.addEventListener('scrollend', end, { once: true }), box.addEventListener('scroll', step, { passive: true }), step();
   return true;
 }
 
