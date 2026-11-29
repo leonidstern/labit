@@ -182,8 +182,13 @@ export function reach(w: unknown, a, then: () => void): boolean {
   W = w;
   const k = W.dlgKit();
   const name = k.dialogOf(a);
-  const other = k.openDlgs().filter((d: Element) => d.matches('dialog, [role="dialog"], [role="alertdialog"]') && !(name !== undefined && (!name || k.alike(k.dlgName(d), name) >= 0.8) && k.mineDlg(a, d)));
-  if (!other.length && !W.position(a).wait) return false;
+  // Not the one its pin is on now, whatever it is called: a pin made on a computer in the "Priority fee" popover is on the
+  // phone's "Fee settings" drawer, which was closed and opened again around it, its page's pins showing in between (Leo,
+  // 29 Nov: "blinking pins on opening one").
+  const on = k.findTarget(a);
+  const other = k.openDlgs().filter((d: Element) => d.matches('dialog, [role="dialog"], [role="alertdialog"]') && !(on && d.contains(on)) && !(name !== undefined && (!name || k.alike(k.dlgName(d), name) >= 0.8) && k.mineDlg(a, d)));
+  // (Shown already, though it is said to wait: a pin made on the other layout, found here by what it says.)
+  if (!other.length && (!W.position(a).wait || on?.getClientRects().length)) return false;
   // On a phone the thread is drawn first (list.ts goTo) and painted; the page's own work closing and opening its dialogs
   // comes after that frame, not inside it (web.dev, optimize INP: a frame, then a task; Leo, 29 Nov: "can be better?").
   const go = () => {

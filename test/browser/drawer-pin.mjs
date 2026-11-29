@@ -17,6 +17,11 @@ const B = `http://localhost:${PORT}`;
 fs.writeFileSync(path.join(DIR, 'index.html'), `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>d</title>
 <body style="margin:0;font:16px sans-serif"><button id="more" style="margin:20px">More</button><div style="height:2400px"></div>
 <script>document.getElementById('more').onclick = () => document.body.insertAdjacentHTML('beforeend', '<div role="dialog" data-swipe-direction="down" style="position:fixed;left:0;right:0;bottom:0;height:520px;background:#222;color:#fff"><h2 id="title" style="margin:16px">More</h2><p id="row" style="margin:16px">Top 10 KOL</p><div style="height:300px"></div><p id="low" style="margin:16px">Show holders</p></div>');</script>`);
+// A fee drawer as the phone has it ("Fee settings"), where the computer has a "Priority fee" popover; Escape closes it.
+fs.writeFileSync(path.join(DIR, 'fee.html'), `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>f</title>
+<body style="margin:0;font:16px sans-serif"><p id="price" style="margin:20px">Price 0.0025578</p><button id="fees" style="margin:20px">Fees</button><div style="height:1400px"></div>
+<script>document.getElementById('fees').onclick = () => { window.opens = (window.opens || 0) + 1; document.body.insertAdjacentHTML('beforeend', '<div role="dialog" data-swipe-direction="down" aria-label="Fee settings" style="position:fixed;left:0;right:0;bottom:0;height:420px;background:#222;color:#fff"><h2 style="margin:16px">Fee settings</h2><p style="margin:16px">Priority fee</p><p style="margin:16px">Slippage</p><button id="reset" style="margin:16px">Reset to defaults</button></div>'); };
+addEventListener('keydown', (e) => e.key === 'Escape' && document.querySelector('[role=dialog]')?.remove());</script>`);
 // A phone page that scrolls in its <main> (Cooking's): "new ›" brings a pin far down into view by scrolling <main>.
 fs.writeFileSync(path.join(DIR, 'box.html'), `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>b</title>
 <body style="margin:0;font:16px sans-serif;height:100vh;display:flex;flex-direction:column"><header style="height:60px">Header</header><main id="m" style="flex:1;overflow:auto"><p id="top" style="margin:16px">The first row up here.</p><div style="height:1400px"></div><p id="far" style="margin:16px">A row far down the list.</p><div style="height:200px"></div></main></body>`);
@@ -37,6 +42,9 @@ try {
   await post({ page: '/box', text: 'top row', anchor: { kind: 'element', selector: '#top', x: 0.05, y: 0.5, element: '<p id="top">', text: 'The first row up here.', ...onBox } });
   await post({ page: '/box', text: 'far row', anchor: { kind: 'element', selector: '#far', x: 0.05, y: 0.5, element: '<p id="far">', text: 'A row far down the list.', ...onBox } });
   await post({ page: '/sticky', text: 'tab pin', anchor: { kind: 'element', selector: '#tab', x: 0.2, y: 0.5, element: '<button id="tab">', text: 'My Positions', width: 393, height: 852 } });
+  // Made on a computer, in its "Priority fee" popover (its button "10%"); a pin on the page too.
+  await post({ page: '/fee', text: 'reset pin', anchor: { kind: 'element', selector: '#nope-reset', x: 0.3, y: 0.5, width: 1440, height: 900, element: '<button class="reset">', text: 'Reset to defaults', dialog: 'Priority fee', dlgText: 'Priority fee Auto-adjusted Slippage Reset to defaults', opener: '#fee10', openerText: '10%', state: 'inside open dialog "Priority fee"' } });
+  await post({ page: '/fee', text: 'price pin', anchor: { kind: 'element', selector: '#price', x: 0.2, y: 0.5, element: '<p id="price">', text: 'Price 0.0025578', width: 393, height: 852 } });
   for (const eng of engines()) {
     const browser = await pw[eng].launch();
     try {
@@ -63,6 +71,34 @@ try {
       const after = await pins();
       const open = await p.evaluate(() => Boolean(document.querySelector('[data-lab-comments]').shadowRoot.querySelector('.card:not(.out)')));
       check(eng, 'a pin in a phone\'s drawer opened: the page under it is not scrolled, and the drawer\'s pins stay on their spots', open && before.at.length === 3 && after.sy === before.sy && after.at.every((y, i) => Math.abs(y - before.at[i]) <= 2), JSON.stringify({ open, before, after }));
+      // A computer's pin in a phone's drawer of another name ("Priority fee" there, "Fee settings" here), opened with a tap:
+      // the drawer stays open, and the page's pins don't show while it is (Leo, 29 Nov: "blinking pins on opening one": the
+      // drawer was closed as the wrong one and opened again, the page's pins showing in between).
+      await p.evaluate((n) => localStorage.setItem('lab-name', n), `fee-${eng}`);
+      await p.goto(B + '/fee');
+      await sleep(1500);
+      await p.evaluate(() => document.getElementById('fees').click());
+      await sleep(900);
+      const fee = await p.evaluate(async () => {
+        const r = document.querySelector('[data-lab-comments]').shadowRoot;
+        const shown = () => [...r.querySelectorAll('button.pin')].filter((b) => getComputedStyle(b).visibility !== 'hidden' && b.getClientRects().length).map((b) => b.getAttribute('aria-label').slice(0, 9));
+        const pin = [...r.querySelectorAll('button.pin')].find((b) => /^comment 1 /.test(b.getAttribute('aria-label') || ''));
+        const before = { shown: shown(), opens: window.opens };
+        const seen = new Set();
+        let alive = true;
+        const look = () => { shown().forEach((x) => seen.add(x)); if (alive) requestAnimationFrame(look); };
+        look();
+        pin?.click();
+        await new Promise((res) => setTimeout(res, 1200));
+        alive = false;
+        return { before, seenDuring: [...seen], opens: window.opens, drawer: Boolean(document.querySelector('[role=dialog]')), card: r.querySelector('.card:not(.out) .msg')?.textContent.includes('reset pin') };
+      });
+      check(eng, 'a computer\'s pin in a phone drawer of another name, opened: the drawer stays, the page\'s pins never show', fee.card && fee.drawer && fee.opens === 1 && !fee.seenDuring.some((x) => /^comment 2/.test(x)), JSON.stringify(fee));
+      await p.evaluate(() => localStorage.setItem('lab-name', 'leo'));
+      await p.goto(B + '/');
+      await sleep(1500);
+      await p.evaluate(() => document.getElementById('more').click());
+      await sleep(800);
       // A new comment held on a row low in the open drawer: the page under the drawer is not scrolled or shifted to bring the
       // new pin up (it would move the page and leave the drawer where it is; Leo, 29 Nov: "its closing on my side from
       // mobile", the iOS simulator showed the page moving under Cooking's More drawer as the keyboard came).
