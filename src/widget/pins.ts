@@ -33,7 +33,12 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   // once, so it is found among the others on the page (Leo, 28 Nov: "when clicking new, pins on screen").
   if (W.S.openId !== opened && (opened = W.S.openId || '')) {
     const pin = W.pinsById.get(opened);
-    if (pin) (pin.classList.remove('found'), void pin.offsetWidth, pin.classList.add('found'), setTimeout(() => pin.classList.remove('found'), 800));
+    if (pin) {
+      pin.classList.remove('found');
+      void pin.offsetWidth;
+      pin.classList.add('found');
+      setTimeout(() => pin.classList.remove('found'), 800);
+    }
   }
   if (!W.S.openId && roomStyle) lessRoom();
   const every = W.threads().filter((c) => !W.isPage(c));
@@ -53,7 +58,10 @@ export function drawPins(w: unknown, places: Map<string, any>) {
       if (!pin) continue;
       pin.classList.toggle('apart', !showOther && otherLayout(c));
       pin.classList.toggle('inm', inm(node, top));
-      if (node) pin.classList.toggle('shut', shutIn(node)), nodes.set(pin, node); // (one waiting keeps it: not drawn anyway)
+      if (node) { // (one waiting keeps it: not drawn anyway)
+        pin.classList.toggle('shut', shutIn(node));
+        nodes.set(pin, node);
+      }
     }
     link([...nodes.keys()].filter((p) => !linked.has(p))); // a new pin: placed before its element was known here
   });
@@ -167,9 +175,11 @@ function row(c, lost: boolean, where: string) {
   // unless the pin is under it (a popup at the window's right edge, as Cooking's fee settings).
   go.addEventListener('click', () => {
     pin()?.classList.remove('lit');
-    (going = c.id), (goingUntil = performance.now() + 3000);
+    going = c.id;
+    goingUntil = performance.now() + 3000;
     for (const x of W.pinsEl.querySelectorAll('.pr.cur, .choice.on')) x.classList.remove('cur', 'on');
-    r.classList.add('cur'), go.classList.add('on'); // (at once, not on the next drawing)
+    r.classList.add('cur'); // (at once, not on the next drawing)
+    go.classList.add('on');
     if (W.coarse) W.S.pinsOpen = false;
     W.goTo(c);
   });
@@ -270,7 +280,10 @@ export function reach(w: unknown, a, then: () => void): boolean {
         did.add('v');
         const u = new URL(w.view, location.href);
         if (u.pathname === location.pathname && u.search === location.search) location.hash = u.hash;
-        else (history.pushState(null, '', u), dispatchEvent(new PopStateEvent('popstate')));
+        else {
+          history.pushState(null, '', u);
+          dispatchEvent(new PopStateEvent('popstate'));
+        }
         went = true;
       } else if (w?.dialog !== undefined && a.opener && !did.has('o')) {
         const op = find(a.opener, a.openerText);
@@ -341,7 +354,11 @@ const lookAgain = () => {
   if (!back.length && cover === coverWas) return;
   // A popup is placed a frame after it is put in (Floating UI): its pins are drawn then, not at the window's corner
   // before it moved (Leo, 28 Nov: "opening priority fee modal glitching these pins").
-  cover === coverWas ? W.render() : ((coverWas = cover), requestAnimationFrame(() => requestAnimationFrame(W.render)));
+  if (cover === coverWas) W.render();
+  else {
+    coverWas = cover;
+    requestAnimationFrame(() => requestAnimationFrame(W.render));
+  }
   if (back.some((c) => c.spotChange || c.anchor?.dialog !== undefined || c.anchor?.view)) W.relook(); // a dialog opened: its pins say where they are now
 };
 export function watchLost(w: unknown, ids: Set<string>) {
@@ -370,7 +387,10 @@ export function scrolled(w: unknown, box: Node) {
   // Which pins are in it is read once, as it starts to move: not on each of its scroll steps (the page changes meanwhile).
   if (!scrollEnd) for (const c of W.threads()) {
     const pin = W.pinsById.get(c.id), at = pin && c.anchor?.kind !== 'board' && W.dlgKit().findTarget(c.anchor || {});
-    if (at && at !== box && box.contains(at) && !linked.get(pin)?.length && !pin.hasAttribute('part')) scrolling.add(pin), pin.classList.add('scrolling');
+    if (at && at !== box && box.contains(at) && !linked.get(pin)?.length && !pin.hasAttribute('part')) {
+      scrolling.add(pin);
+      pin.classList.add('scrolling');
+    }
   }
   clearTimeout(scrollEnd);
   scrollEnd = setTimeout(() => {
@@ -496,7 +516,11 @@ const lessRoom = () => {
     const had = parseFloat(box.style.getPropertyValue('--lab-box-room')) || 0;
     const room = Math.max(0, Math.ceil(box.scrollTop - (box.scrollHeight - had - box.clientHeight)));
     if (room) box.style.setProperty('--lab-box-room', `${room}px`);
-    else box.style.removeProperty('--lab-box-room'), box.removeAttribute('data-lab-room'), box.getAttribute('style') || box.removeAttribute('style');
+    else {
+      box.style.removeProperty('--lab-box-room');
+      box.removeAttribute('data-lab-room');
+      if (!box.getAttribute('style')) box.removeAttribute('style');
+    }
   }
 };
 // On a phone, the pin is in what its sheet leaves free above it: below the status bar, above the sheet.
@@ -547,7 +571,11 @@ export function boxTo(w: unknown, c, to: number) {
   const step = () => (clearTimeout(idle), (idle = setTimeout(end, 100)));
   const p = box.scrollTo({ top, behavior: W.still.matches ? 'auto' : 'smooth' }) as unknown;
   if (p instanceof Promise) void p.then(done);
-  else box.addEventListener('scrollend', end, { once: true }), box.addEventListener('scroll', step, { passive: true }), step();
+  else {
+    box.addEventListener('scrollend', end, { once: true });
+    box.addEventListener('scroll', step, { passive: true });
+    step();
+  }
   return true;
 }
 
@@ -580,7 +608,10 @@ export function start(w: unknown) {
     const shifted = l.some((m) => m.type === 'attributes' && /^(style|class)$/.test(m.attributeName || '') && dlg(m.target) && [...nodes.values()].some((n) => (m.target as Element).contains(n)));
     const k = W.dlgKit(), now: Element[] = k.dlgsIn();
     const moved = now.length !== was.length || now.some((d, i) => d !== was[i]);
-    if (moved) (was = now), k.reread();
+    if (moved) {
+      was = now;
+      k.reread();
+    }
     const added = l.some((m) => [...m.addedNodes].some(dlg));
     lift(added);
     const top = topModal();
@@ -588,7 +619,11 @@ export function start(w: unknown) {
     if (top !== topWas) for (const [pin, n] of nodes) pin.classList.toggle('inm', inm(n, top));
     topWas = top;
     let out = false;
-    for (const [pin, n] of nodes) if (!n.isConnected) (out = true), nodes.delete(pin);
+    for (const [pin, n] of nodes)
+      if (!n.isConnected) {
+        out = true;
+        nodes.delete(pin);
+      }
     // A popup just put in is placed a frame or two later (Floating UI puts it at the window's corner, then moves it by its
     // transform): its pins are drawn after that, never at the corner first (Leo, 28 Nov: "opening priority fee modal
     // glitching these pins"; seen in Safari, where such a pin is placed by the script).
@@ -613,7 +648,13 @@ export function start(w: unknown) {
     (top || document.body).append(host); // (a popover put elsewhere closes)
     liftedTo = top;
     // (Shown while another popover closes, it throws: "during another show operation". It is shown just after, by look.)
-    if (top) try { (host.popover = 'manual'), host.showPopover(); } catch { /* look shows it */ }
+    if (top)
+      try {
+        host.popover = 'manual';
+        host.showPopover();
+      } catch {
+        /* look shows it */
+      }
     f?.focus({ preventScroll: true });
   };
   new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-closed', 'data-state', 'open', 'aria-modal', 'hidden', 'style', 'class'] });
@@ -640,7 +681,10 @@ export function start(w: unknown) {
     const from = new URL(location.href), to = new URL(e.destination.url), n = keys.size;
     if (from.pathname !== to.pathname) return; // (another page: what changed is no sign)
     const changed = [...new Set([...from.searchParams.keys(), ...to.searchParams.keys()])].filter((k) => from.searchParams.get(k) !== to.searchParams.get(k));
-    for (const k of changed) e.navigationType === 'replace' ? keys.add(k) : keys.delete(k);
+    for (const k of changed) {
+      if (e.navigationType === 'replace') keys.add(k);
+      else keys.delete(k);
+    }
     if (keys.size !== n) keep();
   });
   // Where a new pin is beyond its page: the dialog it is in (its name, its other words, the button that opened it) and the

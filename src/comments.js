@@ -1320,7 +1320,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     S.refit();
     setPinning();
     copyBtn.hidden = globalThis.__LAB_CO__ || !S.on || !S.isAdmin || list.every((c) => c.resolved);
-    drawList(places);
+    drawList();
     drawChat();
     drawPins(places);
     if (!S.on) return done();
@@ -1841,7 +1841,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   });
   chatBtn.addEventListener('click', () => {
     S.chatOpen = !S.chatOpen;
-    if (S.chatOpen) closeOthers(true), (S.pinsOpen = false);
+    if (S.chatOpen) {
+      closeOthers(true);
+      S.pinsOpen = false;
+    }
     goOut(hint, () => (hint.hidden = true));
     render();
     // Computers: the cursor goes in the message box (phones wait for a tap, so the keyboard doesn't cover the chat), once

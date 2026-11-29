@@ -7,7 +7,7 @@ export function bindList(w: unknown) {
   W = w;
 }
 
-export function drawList(places?: Map<string, { moved?: boolean; wait?: { label: string } }>) {
+export function drawList() {
   const all = W.threads();
   W.paintWho?.(); // the pill's words and a phone sheet's line follow the agent's work
   const freshAll = all.filter((c) => !W.isPage(c)).reduce((n, c) => n + W.unread(c).length, 0); // a new message in a done thread counts too

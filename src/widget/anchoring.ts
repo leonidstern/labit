@@ -704,7 +704,10 @@ const openerWords = (n: Element) => short(words(n), 60); // (anchorAt's own `wor
 const keys = new Set<string>();
 const viewApart = (view: string, any?: boolean) => {
   const was = new URL(view, location.href), now = new URL(viewNow(), location.href);
-  for (const k of keys) was.searchParams.delete(k), now.searchParams.delete(k);
+  for (const k of keys) {
+    was.searchParams.delete(k);
+    now.searchParams.delete(k);
+  }
   if (was.pathname !== now.pathname) return was.pathname + was.search;
   const q = [...was.searchParams].filter(([k, v]) => (any || now.searchParams.has(k)) && now.searchParams.get(k) !== v).map(([k, v]) => `${k}=${short(v, 14)}`);
   return (q.length ? '?' + q.join('&') : '') + (was.hash !== now.hash ? was.hash || (q.length ? '' : was.pathname) : '') || (any && [...now.searchParams.keys()].some((k) => !was.searchParams.has(k)) ? was.pathname + was.search : ''); // (a #route: viewNow keeps no #heading)
@@ -1021,8 +1024,16 @@ const ownNode = (n: Node | null) => (n instanceof Element ? n : n?.parentElement
 let marks: Node[] = [];
 const pageChanged = (l: MutationRecord[]) => {
   let changed = false;
-  for (const m of l) if (!ownNode(m.target)) (changed = true), marks.push(m.target);
-  if (marks.length > 500) (marks = []), (held = new WeakMap()); // (too many to look through: all proven again)
+  for (const m of l)
+    if (!ownNode(m.target)) {
+      changed = true;
+      marks.push(m.target);
+    }
+  if (marks.length > 500) {
+    // (too many to look through: all proven again)
+    marks = [];
+    held = new WeakMap();
+  }
   return changed;
 };
 const read = (): Read => {
@@ -1323,7 +1334,10 @@ const proof = (a): Proof => {
     const d = p.node && dialogOf(a) !== undefined && dlgOf(p.node);
     got.set(a, d && !mineDlg(a, d) ? { node: null } : p);
     const q = got.get(a)!;
-    if (!q.node) misses.set(a, { t: performance.now(), dlgs }), held.delete(a);
+    if (!q.node) {
+      misses.set(a, { t: performance.now(), dlgs });
+      held.delete(a);
+    }
     // (Where a change matters: its element, and for twins (its words on several elements) each one's card, two boxes up:
     // a change in the other's card can make it the one.)
     else if (q.sure) held.set(a, { p: q, i: marks.length, z: a.fp?.u > 1 ? [...document.getElementsByTagName(q.node.localName)].filter((x) => words(x) === words(q.node!)).map((x) => x.parentElement?.parentElement || x) : [q.node] });
