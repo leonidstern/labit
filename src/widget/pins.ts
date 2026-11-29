@@ -315,7 +315,7 @@ export function scrolled(w: unknown, box: Node) {
   // Which pins are in it is read once, as it starts to move: not on each of its scroll steps (the page changes meanwhile).
   if (!scrollEnd) for (const c of W.threads()) {
     const pin = W.pinsById.get(c.id), at = pin && c.anchor?.kind !== 'board' && W.dlgKit().findTarget(c.anchor || {});
-    if (at && at !== box && box.contains(at) && !linked.get(pin)?.length) scrolling.add(pin), pin.classList.add('scrolling');
+    if (at && at !== box && box.contains(at) && !linked.get(pin)?.length && !pin.hasAttribute('part')) scrolling.add(pin), pin.classList.add('scrolling');
   }
   clearTimeout(scrollEnd);
   scrollEnd = setTimeout(() => {

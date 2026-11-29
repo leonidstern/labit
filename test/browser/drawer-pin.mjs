@@ -20,6 +20,9 @@ fs.writeFileSync(path.join(DIR, 'index.html'), `<!doctype html><meta charset="ut
 // A phone page that scrolls in its <main> (Cooking's): "new ›" brings a pin far down into view by scrolling <main>.
 fs.writeFileSync(path.join(DIR, 'box.html'), `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>b</title>
 <body style="margin:0;font:16px sans-serif;height:100vh;display:flex;flex-direction:column"><header style="height:60px">Header</header><main id="m" style="flex:1;overflow:auto"><p id="top" style="margin:16px">The first row up here.</p><div style="height:1400px"></div><p id="far" style="margin:16px">A row far down the list.</p><div style="height:200px"></div></main></body>`);
+// A sticky row in that <main>, its tabs in a box that scrolls sideways (Cooking's position tabs).
+fs.writeFileSync(path.join(DIR, 'sticky.html'), `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>s</title>
+<body style="margin:0;font:16px sans-serif;height:100vh;display:flex;flex-direction:column"><header style="height:60px">Header</header><main id="m" style="flex:1;overflow:auto"><div style="height:300px">Chart</div><div id="row" style="position:sticky;top:0;background:#eee"><div style="overflow:auto;white-space:nowrap;padding:6px"><button id="tab">My Positions</button> <button>Trade History</button></div></div><div style="height:2000px"></div></main></body>`);
 fs.writeFileSync(path.join(DIR, 'labit.json'), JSON.stringify({ port: PORT }));
 const server = startLab(DIR, labEnv());
 await labUp(B);
@@ -32,6 +35,7 @@ try {
   const onBox = { width: 393, height: 852 };
   await post({ page: '/box', text: 'top row', anchor: { kind: 'element', selector: '#top', x: 0.05, y: 0.5, element: '<p id="top">', text: 'The first row up here.', ...onBox } });
   await post({ page: '/box', text: 'far row', anchor: { kind: 'element', selector: '#far', x: 0.05, y: 0.5, element: '<p id="far">', text: 'A row far down the list.', ...onBox } });
+  await post({ page: '/sticky', text: 'tab pin', anchor: { kind: 'element', selector: '#tab', x: 0.2, y: 0.5, element: '<button id="tab">', text: 'My Positions', width: 393, height: 852 } });
   for (const eng of engines()) {
     const browser = await pw[eng].launch();
     try {
@@ -77,6 +81,23 @@ try {
         });
         check(eng, 'on a phone page that scrolls in its <main>, "new" scrolls <main> to the next pin; the page stays', s.open && s.sy === 0 && s.main > 600 && s.pin > 0 && s.pin < s.card, JSON.stringify({ ...s, ms: Date.now() - t0 }));
       } else check(eng, 'the box page\'s pins are drawn', false);
+      // A pin on a sticky row in <main>: as <main> scrolls the row moves up, then sticks; the pin is on it in every frame,
+      // held by the browser, not faded out and back (Leo, 29 Nov: "pin on sticky row can be not blinked on scrolling").
+      await p.goto(B + '/sticky');
+      await sleep(1500);
+      const steps = await p.evaluate(async () => {
+        const r = document.querySelector('[data-lab-comments]').shadowRoot, pin = r.querySelector('button.pin'), tab = document.getElementById('tab');
+        const gap = () => { const a = pin.getBoundingClientRect(), b = tab.getBoundingClientRect(); return [Math.round(a.left - b.left), Math.round(a.top - b.top), getComputedStyle(pin).visibility[0], Number(getComputedStyle(pin).opacity) > 0.5 ? 1 : 0]; };
+        const out = [gap().join()];
+        for (const y of [100, 250, 400, 700]) {
+          document.getElementById('m').scrollTop = y;
+          // (Chrome draws an anchored pin a frame after the scroll that starts to move its anchor; Safari in the same one)
+          await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+          out.push(gap().join());
+        }
+        return { out, held: getComputedStyle(pin).position };
+      });
+      check(eng, 'a pin on a sticky row in a box that scrolls stays on it in every frame of the scroll, shown', steps.held === 'fixed' && steps.out.every((g) => g === steps.out[0]) && steps.out[0].endsWith(',v,1'), JSON.stringify(steps));
       await ctx.close();
     } finally {
       await browser.close();
