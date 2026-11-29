@@ -63,6 +63,25 @@ try {
       const after = await pins();
       const open = await p.evaluate(() => Boolean(document.querySelector('[data-lab-comments]').shadowRoot.querySelector('.card:not(.out)')));
       check(eng, 'a pin in a phone\'s drawer opened: the page under it is not scrolled, and the drawer\'s pins stay on their spots', open && before.at.length === 3 && after.sy === before.sy && after.at.every((y, i) => Math.abs(y - before.at[i]) <= 2), JSON.stringify({ open, before, after }));
+      // A new comment held on a row low in the open drawer: the page under the drawer is not scrolled or shifted to bring the
+      // new pin up (it would move the page and leave the drawer where it is; Leo, 29 Nov: "its closing on my side from
+      // mobile", the iOS simulator showed the page moving under Cooking's More drawer as the keyboard came).
+      await p.keyboard.press('Escape');
+      await sleep(400);
+      const held = await p.evaluate(async () => {
+        const r = document.querySelector('[data-lab-comments]').shadowRoot;
+        if (r.querySelector('.card:not(.out)')) document.body.click();
+        const t = document.getElementById('low').parentElement.querySelector('div') || document.getElementById('low');
+        const q = document.getElementById('low').getBoundingClientRect();
+        const at = { pointerType: 'touch', isPrimary: true, pointerId: 9, clientX: q.left + 120, clientY: q.top + q.height + 30, bubbles: true, composed: true, cancelable: true };
+        const el = document.elementFromPoint(at.clientX, at.clientY);
+        el.dispatchEvent(new PointerEvent('pointerdown', at));
+        await new Promise((ok) => setTimeout(ok, 560));
+        el.dispatchEvent(new PointerEvent('pointerup', at));
+        await new Promise((ok) => setTimeout(ok, 900));
+        return { draft: Boolean(r.querySelector('.float:not(.out)')), sy: scrollY, shifted: document.documentElement.classList.contains('lab-moved') || Boolean(document.querySelector('[style*="translate"]:not([role=dialog])')), drawer: Boolean(document.querySelector('[data-swipe-direction]')), on: el.closest('[role=dialog]') ? 'drawer' : el.localName };
+      });
+      check(eng, 'a new comment held low in a phone\'s drawer: the page under it is not scrolled or shifted, the drawer stays', held.draft && held.on === 'drawer' && held.sy === 0 && !held.shifted && held.drawer, JSON.stringify(held));
       // "new ›" from a pin on the page to one in the closed drawer: the drawer's thread shows in the sheet at once, before
       // the drawer is open (the app's work opening it comes after), and stays as the drawer comes (Leo, 29 Nov: "can be
       // better?"; the thread used to wait for the dialog: 0.4-1.1 s on a slow phone).
