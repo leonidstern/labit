@@ -17,7 +17,7 @@ fs.writeFileSync(`${DIR}/labit.json`, JSON.stringify({ port: PORT }));
 // An app with a client-side router: tabs by ?tab=, routes by #/, and a dialog that is put in <body> when opened and taken
 // out when closed (as Radix and Headless UI do).
 const APP = `<!doctype html><meta charset="utf-8"><title>app</title><style>body{margin:20px;font:16px/1.4 sans-serif}.dlg{position:fixed;top:100px;left:200px;width:380px;background:#fff;border:1px solid #999;padding:16px}</style>
-<body><nav><a href="?tab=team" id="t-team">Team</a> <a href="?tab=billing" id="t-billing">Billing</a> <a href="#/a" id="h-a">A</a> <a href="#/b" id="h-b">B</a> <button id="open">Invite member</button> <button id="ind">Indicators</button> <span id="volw">Vol <span id="vol">$90.4K</span></span> <button id="risk" aria-label="High risk, show the checks">Risk High</button> <button id="fee">10%</button></nav><main id="view"></main><div id="sb" style="height:120px;overflow:auto;margin-top:220px;width:300px"><p id="sp" style="margin-top:20px">Words in a box that scrolls.</p><div style="height:600px"></div></div>
+<body><nav><a href="?tab=team" id="t-team">Team</a> <a href="?tab=billing" id="t-billing">Billing</a> <a href="#/a" id="h-a">A</a> <a href="#/b" id="h-b">B</a> <button id="open">Invite member</button> <button id="ind">Indicators</button> <span id="volw">Vol <span id="vol">$90.4K</span></span> <button id="risk" aria-label="High risk, show the checks">Risk High</button> <button id="fee">10%</button> <span class="wrap"><button data-testid="save-draft">Save draft</button></span></nav><main id="view"></main><div id="sb" style="height:120px;overflow:auto;margin-top:220px;width:300px"><p id="sp" style="margin-top:20px">Words in a box that scrolls.</p><div style="height:600px"></div></div>
 <script>
 const views = { team: '<h1>Team</h1><p id="ada">Ada Byron owns this workspace and pays for it.</p>', billing: '<h1>Billing</h1><p id="card">Card ending 4242 is charged on the first of every month.</p>', a: '<h2>Route A</h2><p id="ra">Words that only route A shows on its page.</p>', b: '<h2>Route B</h2><p id="rb">Words that only route B shows on its page.</p>' };
 const draw = () => { const h = location.hash.slice(2), t = new URLSearchParams(location.search).get('tab') || 'team'; document.getElementById('view').innerHTML = views[h] || views[t]; };
@@ -339,6 +339,12 @@ try {
     check(eng, 'its panel row opens the menu and its card beside the pin', near.menu && near.pin.shown && near.pin.inMenu && near.gap >= 0 && near.gap < 40, JSON.stringify(near));
     await p.keyboard.press('Escape');
     await sleep(400);
+    // 16. A sturdy path (after Robula+; Leo, 29 Nov: idea 2): a pin on an element with a test id saves that, not its tag path.
+    await p.goto(`${B}${page}-sturdy`);
+    await ready();
+    await pin('[data-testid="save-draft"]', `${eng} sturdy pin`);
+    const sp = (await list(`${page}-sturdy`)).find((c) => c.text === `${eng} sturdy pin`);
+    check(eng, 'a pin on an element with a test id saves it as its path', sp?.anchor.selector === 'button[data-testid="save-draft"]', String(sp?.anchor.selector));
     // 15. Leo, 28 Nov ("text select on pin is back?"): a click, a double-click, a triple-click or a hold on a placed pin
     // selects none of the page's words (text is selected only with Shift).
     await p.goto(`${B}${page}-sel?tab=team`);

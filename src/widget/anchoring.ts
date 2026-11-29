@@ -739,7 +739,7 @@ function waitFor(a): Wait | null {
   return lay ? { label: lay } : null;
 }
 /** What the pins panel (pins.ts, its own file) needs to open a pin's dialog or view, and to close a dialog in the way. */
-export const dlgKit = () => ({ useAcross, usePlace, findTarget, keys, covering: openDlgs().length, openDlgs, dlgsIn, dlgOf, openerOf, spaced, viewNow, route, DLG, short, reread: () => void (seen = null), dialogOf, dlgName, mineDlg, openerNow, waitFor, words, inSection, alike });
+export const dlgKit = () => ({ generated, useAcross, usePlace, findTarget, keys, covering: openDlgs().length, openDlgs, dlgsIn, dlgOf, openerOf, spaced, viewNow, route, DLG, short, reread: () => void (seen = null), dialogOf, dlgName, mineDlg, openerNow, waitFor, words, inSection, alike });
 
 export function openingTag(node) {
   const attrs = [...node.attributes]
