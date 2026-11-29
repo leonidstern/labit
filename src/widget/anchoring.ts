@@ -739,7 +739,7 @@ function waitFor(a): Wait | null {
   return lay ? { label: lay } : null;
 }
 /** What the pins panel (pins.ts, its own file) needs to open a pin's dialog or view, and to close a dialog in the way. */
-export const dlgKit = () => ({ keys, covering: openDlgs().length, openDlgs, dlgsIn, dlgOf, openerOf, spaced, viewNow, route, DLG, short, reread: () => void (seen = null), dialogOf, dlgName, mineDlg, openerNow, waitFor, words, inSection, alike });
+export const dlgKit = () => ({ useAcross, usePlace, findTarget, keys, covering: openDlgs().length, openDlgs, dlgsIn, dlgOf, openerOf, spaced, viewNow, route, DLG, short, reread: () => void (seen = null), dialogOf, dlgName, mineDlg, openerNow, waitFor, words, inSection, alike });
 
 export function openingTag(node) {
   const attrs = [...node.attributes]
@@ -1014,7 +1014,16 @@ const WATCH: MutationObserverInit = { subtree: true, childList: true, characterD
 // nothing about the page's words: their changes keep what was read. The held pins' sheet is written as pins are drawn, and
 // each write threw the whole read away (every pin's words and proof read again: ~20 ms a drawing on a phone, 27 Nov).
 const ownNode = (n: Node | null) => (n instanceof Element ? n : n?.parentElement)?.hasAttribute('data-lab-own') === true;
-const pageChanged = (l: MutationRecord[]) => l.some((m) => !ownNode(m.target));
+// Where it changed is kept too (marks): a pin whose element is outside every part changed since it was proven keeps it
+// (proof). Only re-checking the pins in the part that changed, as annotation anchoring tracks each anchor through edits
+// (Hypothesis, W3C robust anchoring), not every pin at every change (Leo, 29 Nov: "research ... to find smart solution").
+let marks: Node[] = [];
+const pageChanged = (l: MutationRecord[]) => {
+  let changed = false;
+  for (const m of l) if (!ownNode(m.target)) (changed = true), marks.push(m.target);
+  if (marks.length > 500) (marks = []), (held = new WeakMap()); // (too many to look through: all proven again)
+  return changed;
+};
 const read = (): Read => {
   watch ||= new MutationObserver((l) => {
     if (pageChanged(l)) seen = null;
@@ -1282,7 +1291,7 @@ function prove(a): Proof {
   return guess(near(set.length ? set : ex), true);
 }
 let misses = new WeakMap<object, { t: number; dlgs: number }>();
-let held = new WeakMap<object, { p: Proof; w: string }>(); // each pin's proven element and its words then (proof)
+let held = new WeakMap<object, { p: Proof; i: number; z: Element[] }>(); // each pin's proven element, and the marks there were then (proof)
 const proof = (a): Proof => {
   const got = read().got;
   if (!got.has(a)) {
@@ -1299,7 +1308,7 @@ const proof = (a): Proof => {
     // (a live page reads again at every change: the searches were a third of the widget's time scrolling Cooking's trade
     // page; Leo, 28 Nov: "optimize speed").
     const h = held.get(a), n = h?.p.node;
-    if (n?.isConnected && a.fp?.u === 1 && words(n) === h!.w && n.checkVisibility?.() !== false) return got.set(a, h!.p).get(a)!; // (one of a kind: among twins the order tells them apart, searched again)
+    if (n?.isConnected && !marks.slice(h!.i).some((t) => h!.z.some((z) => t.contains(z) || z.contains(t))) && n.checkVisibility?.() !== false) return got.set(a, h!.p).get(a)!;
     let p = prove(a);
     // Not proven while the address has a param its view had not (a tab, its default without one): another view's look-alike
     // (Billing's heading where Team's was; Leo, 28 Nov). It waits for its view.
@@ -1312,7 +1321,9 @@ const proof = (a): Proof => {
     got.set(a, d && !mineDlg(a, d) ? { node: null } : p);
     const q = got.get(a)!;
     if (!q.node) misses.set(a, { t: performance.now(), dlgs }), held.delete(a);
-    else if (q.sure) held.set(a, { p: q, w: words(q.node) });
+    // (Where a change matters: its element, and for twins (its words on several elements) each one's card, two boxes up:
+    // a change in the other's card can make it the one.)
+    else if (q.sure) held.set(a, { p: q, i: marks.length, z: a.fp?.u > 1 ? [...document.getElementsByTagName(q.node.localName)].filter((x) => words(x) === words(q.node!)).map((x) => x.parentElement?.parentElement || x) : [q.node] });
   }
   return got.get(a)!;
 };

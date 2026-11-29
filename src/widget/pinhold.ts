@@ -65,15 +65,6 @@ const inTopLayer = (node: Element) => {
   }
 };
 
-// In a fixed box put in the page after the widget (a portal dialog, a toast: Radix, Base UI, Headless UI put them at the end
-// of <body> when they open): the browser takes a fixed box later in the page than the pin as no anchor, and the pin was
-// parked off screen, so a pin made on an open modal vanished at once (Leo, 28 Nov: "pins on modals get lost").
-const fixedAfter = (node: Element) => {
-  const host = document.querySelector('[data-lab-comments]');
-  let box: Element | null = null;
-  for (let el: Element | null = node; el && el !== document.body; el = el.parentElement) if (getComputedStyle(el).position === 'fixed') box = el;
-  return Boolean(box && host && host.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING);
-};
 const nameOf = (node: Element) => {
   let name = names.get(node);
   if (!name) names.set(node, (name = `l${(++count).toString(36)}`));
@@ -91,7 +82,7 @@ const readNode = (node: Element) => {
     // window's top), so each drawing after a scroll wrote the sheet again and the whole page was restyled: ~30 ms per
     // thread opened or closed on a phone (iOS 27 simulator, 27 Nov: a pin on a sidebar nav hidden at phone width).
     const hidden = node.checkVisibility?.() === false;
-    seen.set(node, (read = { pass, no: hidden || Boolean(own && own !== 'none' && own !== `--${name}`) || inTopLayer(node) || cutOff(node) || fixedAfter(node), moves: !hidden && moves(node) }));
+    seen.set(node, (read = { pass, no: hidden || Boolean(own && own !== 'none' && own !== `--${name}`) || inTopLayer(node) || cutOff(node), moves: !hidden && moves(node) }));
   }
   return read;
 };

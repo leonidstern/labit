@@ -48,7 +48,7 @@ export function drawPins(w: unknown, places: Map<string, any>) {
     nodes.clear();
     const top = topModal();
     for (const c of every) {
-      const pin = W.pinsById.get(c.id), node = pin && W.findTarget(c.anchor || {});
+      const pin = W.pinsById.get(c.id), node = pin && W.dlgKit().findTarget(c.anchor || {});
       if (!pin) continue;
       pin.classList.toggle('apart', !showOther && otherLayout(c));
       pin.classList.toggle('inm', inm(node, top));
@@ -299,7 +299,7 @@ export function scrolled(w: unknown, box: Node) {
   W = w;
   // Which pins are in it is read once, as it starts to move: not on each of its scroll steps (the page changes meanwhile).
   if (!scrollEnd) for (const c of W.threads()) {
-    const pin = W.pinsById.get(c.id), at = pin && c.anchor?.kind !== 'board' && W.findTarget(c.anchor || {});
+    const pin = W.pinsById.get(c.id), at = pin && c.anchor?.kind !== 'board' && W.dlgKit().findTarget(c.anchor || {});
     if (at && box.contains(at)) scrolling.add(pin), pin.classList.add('scrolling');
   }
   clearTimeout(scrollEnd);
@@ -323,7 +323,8 @@ const shutIn = (node: Element) => Boolean(node.closest(SHUT)?.closest(DLG));
 // Made on the other layout: a phone's pin (narrower than 640 px) on a computer, or the other way round (anchoring.ts PHONE).
 // Only a phone's on a computer: a computer's pins stay on a window made narrow (its layout's pins are followed there, as
 // a page resized while you look; anchoring-torture width-390/600).
-const otherLayout = (c) => { const w = c.anchor?.width || 0; return w > 0 && w < 640 && innerWidth >= 640; };
+// (Under 500 px: a phone held upright, 360-430 px. A computer window made narrow, 600 px, is not one: its pins stay.)
+const otherLayout = (c) => { const w = c.anchor?.width || 0; return w > 0 && w < 500 && innerWidth >= 640; };
 const MODAL = '[aria-modal="true"], [data-modal-popup], dialog:modal';
 const DLG = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]';
 const all = (sel: string) => {
@@ -452,8 +453,8 @@ export function start(w: unknown) {
   // Where a new pin is beyond its page: the dialog it is in (its name, its other words, the button that opened it) and the
   // view of the address (?tab=, #/route). A modal's backdrop (fixed, beside its dialog in the portal: Base UI, Radix) is
   // part of it: a click outside the box lands there. (Here, not in the page script: its size.)
-  W.usePlace(placeFor(W.dlgKit));
-  W.useAcross((a) => {
+  W.dlgKit().usePlace(placeFor(W.dlgKit));
+  W.dlgKit().useAcross((a) => {
     const tag = /^<([\w-]+)/.exec(a.element || '')?.[1], t = String(a.fp?.t || a.text || '').slice(0, 80);
     const role = / role="([^"]+)"/.exec(a.element || '')?.[1];
     if (!tag || !t.trim()) return null;
