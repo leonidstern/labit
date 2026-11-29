@@ -295,6 +295,9 @@ export function backFromReveal() {
 // Scrolls the page to top (smoothly, unless motion is reduced). A spot near the page's end can't scroll up into the
 // part a phone's sheet leaves free above it: the page gets room below its end while the sheet is open (--lab-room).
 export function scrollPageTo(top: number, done?: () => void) {
+  // Not under a modal (a phone's drawer, a dialog): it stays where it is, and the page under it would only carry the pins
+  // on it away from their spots (Leo, 29 Nov, a pin in Cooking's More drawer: "its moving pins like this").
+  if (W.host.hasAttribute('data-modal')) return done?.();
   if (W.coarse) roomFor(top);
   const to = Math.max(0, top);
   cancelAnimationFrame(glideId);

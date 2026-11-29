@@ -102,6 +102,7 @@
   "anchoring-dialogs": 20,
   "dialogs-routes-lab": 30,
   "held-pins": 10,
+  "drawer-pin": 10,
   "redteam-popups": 60,
   "redteam-views": 60,
   "redteam-panel": 90

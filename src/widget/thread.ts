@@ -317,7 +317,7 @@ export function threadCard(c, fresh = new Set(), focus = false) {
   // Waiting in a dialog that is closed, on another view, or made on the other layout: where it is, not "hidden".
   const at = W.placeOf(c);
   const why = at.wait ? at.wait.label : { lost: 'its spot is gone', hidden: 'hidden now', unsure: 'unsure: it may not be the spot it was made on', changed: 'its words changed: check it still fits' }[at.why as string];
-  if (why && !c.resolved) card.insertBefore(W.el('div', { class: 'spotnote' }, why), body);
+  const note = why && !c.resolved && card.insertBefore(W.el('div', { class: 'spotnote' }, why), body);
   card.addEventListener('click', (e) => e.stopPropagation());
   // Messages as in the chat: bubbles (yours on the right), the time and ✓ ✓✓ in the corner, ✅ on a done answer, and
   // a "new" line above the first one you haven't read. The thread's number (as in the agent text) leads its time.
@@ -545,7 +545,7 @@ export function threadCard(c, fresh = new Set(), focus = false) {
     // the reply box below stands alone as the chat's does (and the messages fade under it the same way).
     if (actions) nav.append(actions);
     // Why its pin is not on its spot goes under that row (Leo, 29 Nov: "maybe text below new/resolve not up").
-    if (nav.firstChild) card.insertBefore(nav, card.querySelector('.spotnote') || body);
+    if (nav.firstChild) card.insertBefore(nav, note || body);
   }
   foot.append(
     W.composer({
