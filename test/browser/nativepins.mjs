@@ -62,7 +62,9 @@ const where = (p) =>
     return out;
   }, PINS);
 const same = (a, b, names) => names.filter((n) => !a[n] || !b[n] || Math.abs(a[n].dx - b[n].dx) > 1 || Math.abs(a[n].dy - b[n].dy) > 1);
-const settle = (p) => p.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(res, 60)))));
+// (A box that scrolls: its pins fade while it moves and are drawn on their spots once it has stood still 120 ms, pins.ts
+// scrolled; Leo, 28 Nov, iPhone: they trailed behind. So a look waits past that.)
+const settle = (p) => p.evaluate(() => new Promise((res) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(res, 60))), 160)));
 
 try {
   for (const eng of engines()) {
@@ -135,7 +137,11 @@ try {
       // Only a pin on something that moves on its own is held: the sticky header, the transformed parent. Pins on still
       // content are the script's, placed in the page (they scroll with it, no layout per scroll step).
       check(eng, 'the pins on the sticky header and the transformed parent held by the browser; the rest placed by the script', names.every((k) => rest[k]?.shown && rest[k]?.held === MOVING.has(k)), JSON.stringify(rest));
-      await p.evaluate(() => (document.getElementById('box').scrollTop = 60));
+      const fading = await p.evaluate(() => {
+        document.getElementById('box').scrollTop = 60;
+        return new Promise((res) => requestAnimationFrame(() => res([...document.querySelector('[data-lab-comments]').shadowRoot.querySelectorAll('button.pin.scrolling')].length)));
+      });
+      check(eng, 'while the box scrolls, its pins fade (the rest stay)', fading >= 1 && fading < names.length, String(fading));
       await settle(p);
       const boxed = await where(p);
       check(eng, 'the box scrolls: every pin stays on its spot', same(rest, boxed, names).length === 0, JSON.stringify({ rest: rest.inbox, now: boxed.inbox }));

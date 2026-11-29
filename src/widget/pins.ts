@@ -326,7 +326,8 @@ const shutIn = (node: Element) => Boolean(node.closest(SHUT)?.closest(DLG));
 // (Under 500 px: a phone held upright, 360-430 px. A computer window made narrow, 600 px, is not one: its pins stay.)
 // (Its window's height kept too, and taller than wide: an upright phone. A spot saved with a width alone, as an agent or an
 // old pin gives it, is no phone's.)
-const otherLayout = (c) => { const w = c.anchor?.width || 0; return w > 0 && w < 500 && w < (c.anchor?.height || 0) && innerWidth >= 640; };
+// (A board's pin is on a frame of its width, not made on a phone: boardclose, frame a is 390 × 600.)
+const otherLayout = (c) => { const w = c.anchor?.width || 0; return w > 0 && c.anchor.kind !== 'board' && w < 500 && w < (c.anchor?.height || 0) && innerWidth >= 640; };
 // (A drawer, Base UI's swipe sheet a phone opens instead of a menu, dims the page as a modal does: its pins go with it; Leo,
 // 29 Nov: "dialog moves pins on page when closed opened", page pins showed over the sliding sheet for 0.4 s.)
 const MODAL = '[aria-modal="true"], [data-modal-popup], dialog:modal, [role="dialog"][data-swipe-direction]';
