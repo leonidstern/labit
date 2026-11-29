@@ -324,7 +324,9 @@ const shutIn = (node: Element) => Boolean(node.closest(SHUT)?.closest(DLG));
 // Only a phone's on a computer: a computer's pins stay on a window made narrow (its layout's pins are followed there, as
 // a page resized while you look; anchoring-torture width-390/600).
 // (Under 500 px: a phone held upright, 360-430 px. A computer window made narrow, 600 px, is not one: its pins stay.)
-const otherLayout = (c) => { const w = c.anchor?.width || 0; return w > 0 && w < 500 && innerWidth >= 640; };
+// (Its window's height kept too, and taller than wide: an upright phone. A spot saved with a width alone, as an agent or an
+// old pin gives it, is no phone's.)
+const otherLayout = (c) => { const w = c.anchor?.width || 0; return w > 0 && w < 500 && w < (c.anchor?.height || 0) && innerWidth >= 640; };
 const MODAL = '[aria-modal="true"], [data-modal-popup], dialog:modal';
 const DLG = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]';
 const all = (sel: string) => {
