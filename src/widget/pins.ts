@@ -327,7 +327,9 @@ const shutIn = (node: Element) => Boolean(node.closest(SHUT)?.closest(DLG));
 // (Its window's height kept too, and taller than wide: an upright phone. A spot saved with a width alone, as an agent or an
 // old pin gives it, is no phone's.)
 const otherLayout = (c) => { const w = c.anchor?.width || 0; return w > 0 && w < 500 && w < (c.anchor?.height || 0) && innerWidth >= 640; };
-const MODAL = '[aria-modal="true"], [data-modal-popup], dialog:modal';
+// (A drawer, Base UI's swipe sheet a phone opens instead of a menu, dims the page as a modal does: its pins go with it; Leo,
+// 29 Nov: "dialog moves pins on page when closed opened", page pins showed over the sliding sheet for 0.4 s.)
+const MODAL = '[aria-modal="true"], [data-modal-popup], dialog:modal, [role="dialog"][data-swipe-direction]';
 const DLG = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]';
 const all = (sel: string) => {
   try {

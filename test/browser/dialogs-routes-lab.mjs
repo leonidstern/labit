@@ -17,7 +17,7 @@ fs.writeFileSync(`${DIR}/labit.json`, JSON.stringify({ port: PORT }));
 // An app with a client-side router: tabs by ?tab=, routes by #/, and a dialog that is put in <body> when opened and taken
 // out when closed (as Radix and Headless UI do).
 const APP = `<!doctype html><meta charset="utf-8"><title>app</title><style>body{margin:20px;font:16px/1.4 sans-serif}.dlg{position:fixed;top:100px;left:200px;width:380px;background:#fff;border:1px solid #999;padding:16px}</style>
-<body><nav><a href="?tab=team" id="t-team">Team</a> <a href="?tab=billing" id="t-billing">Billing</a> <a href="#/a" id="h-a">A</a> <a href="#/b" id="h-b">B</a> <button id="open">Invite member</button> <button id="ind">Indicators</button> <span id="volw">Vol <span id="vol">$90.4K</span></span> <button id="risk" aria-label="High risk, show the checks">Risk High</button> <button id="fee">10%</button></nav><main id="view"></main><div id="sb" style="height:120px;overflow:auto;margin-top:220px;width:300px"><p id="sp" style="margin-top:20px">Words in a box that scrolls.</p><div style="height:600px"></div></div>
+<body><nav><a href="?tab=team" id="t-team">Team</a> <a href="?tab=billing" id="t-billing">Billing</a> <a href="#/a" id="h-a">A</a> <a href="#/b" id="h-b">B</a> <button id="open">Invite member</button> <button id="ind">Indicators</button> <span id="volw">Vol <span id="vol">$90.4K</span></span> <button id="risk" aria-label="High risk, show the checks">Risk High</button> <button id="fee">10%</button> <button id="drawer">Sheet</button></nav><main id="view"></main><div id="sb" style="height:120px;overflow:auto;margin-top:220px;width:300px"><p id="sp" style="margin-top:20px">Words in a box that scrolls.</p><div style="height:600px"></div></div>
 <script>
 const views = { team: '<h1>Team</h1><p id="ada">Ada Byron owns this workspace and pays for it.</p>', billing: '<h1>Billing</h1><p id="card">Card ending 4242 is charged on the first of every month.</p>', a: '<h2>Route A</h2><p id="ra">Words that only route A shows on its page.</p>', b: '<h2>Route B</h2><p id="rb">Words that only route B shows on its page.</p>' };
 const draw = () => { const h = location.hash.slice(2), t = new URLSearchParams(location.search).get('tab') || 'team'; document.getElementById('view').innerHTML = views[h] || views[t]; };
@@ -34,6 +34,8 @@ document.getElementById('fee').onclick = () => {
   document.body.insertAdjacentHTML('beforeend', '<div data-pos style="position:fixed;left:0;top:0;z-index:50"><div role="dialog" aria-label="Priority fee" style="width:240px;background:#fff;border:1px solid #999;padding:12px"><p id="fee-p">Priority fee goes to the validator.</p><p>Max fee 0.01 SOL.</p></div></div>');
   requestAnimationFrame(() => requestAnimationFrame(() => Object.assign(document.querySelector('[data-pos]').style, { left: '560px', top: '300px' })));
 };
+// A phone's sheet as Base UI's Drawer draws it: a dialog with a swipe direction, no aria-modal, the page dimmed behind.
+document.getElementById('drawer').onclick = () => document.body.insertAdjacentHTML('beforeend', '<div data-sheet-portal><div role="dialog" data-swipe-direction="down" style="position:fixed;left:0;right:0;bottom:0;height:200px;background:#fff;border-top:1px solid #999"><p>Sheet words</p></div></div>');
 // A modal that fades out as Base UI's do: data-closed for 300 ms, then taken out.
 window.fadeShut = () => { const d = document.querySelector('[data-portal] [role=dialog]'); d.setAttribute('data-closed', ''); d.style.transition = 'opacity .3s'; d.style.opacity = '0'; setTimeout(() => document.querySelector('[data-portal]')?.remove(), 300); };
 // A menu as Cooking's computer layout has it: put last in <body>, at the top z-index, with no title (the phone shows it as
@@ -339,6 +341,15 @@ try {
     check(eng, 'its panel row opens the menu and its card beside the pin', near.menu && near.pin.shown && near.pin.inMenu && near.gap >= 0 && near.gap < 40, JSON.stringify(near));
     await p.keyboard.press('Escape');
     await sleep(400);
+    // 17. A phone's sheet (a drawer) over the page: the page's pins go in the same moment it is put in, not once the pins
+    // are drawn again (Leo, 29 Nov: "dialog moves pins on page when closed opened ... on mobile").
+    await p.goto(`${B}${page}?tab=team`);
+    await ready();
+    const sheet = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
+      const shown = () => [...r.querySelectorAll('button.pin')].filter((b) => getComputedStyle(b).visibility !== 'hidden').length;
+      const before = shown(); document.getElementById('drawer').click();
+      return new Promise((res) => requestAnimationFrame(() => { const during = shown(), modal = r.host.hasAttribute('data-modal'); document.querySelector('[data-sheet-portal]').remove(); requestAnimationFrame(() => requestAnimationFrame(() => res({ before, during, modal, after: shown() }))); }));`));
+    check(eng, 'a phone sheet (drawer) over the page hides the page\'s pins in its first frame, and they are back when it goes', sheet.before >= 1 && sheet.modal && sheet.during === 0 && sheet.after === sheet.before, JSON.stringify(sheet));
     // 15. Leo, 28 Nov ("text select on pin is back?"): a click, a double-click, a triple-click or a hold on a placed pin
     // selects none of the page's words (text is selected only with Shift).
     await p.goto(`${B}${page}-sel?tab=team`);
