@@ -175,12 +175,19 @@ try {
     await sleep(600);
     const after = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot; return { closed: r.querySelector('.pinswin').hidden, draft: Boolean(r.querySelector('.float textarea')) };`));
     check(eng, 'a press on the page closes the panel and starts no pin', after.closed && !after.draft, JSON.stringify(after));
-    // 7. A box that scrolls: its pins fade while it moves and come back on their spot once it stops (iPhone: they trailed).
+    // 7. A box that scrolls: its pin moves with it as it scrolls, shown, in the same frame (a scroll-linked animation):
+    // not a step behind (iPhone: they trailed), and not faded out and back (Leo, 29 Nov, Cooking on a phone).
+    await p.goto(`${B}${page}?tab=team`); // (nothing open over it: Chrome still had the invite dialog from 1)
+    await ready();
     await pin('#sp', `${eng} box pin`);
     const sc = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
+      const sp = document.getElementById('sp').getBoundingClientRect(), d = (b) => { const q = b.getBoundingClientRect(); return Math.hypot(q.left - sp.left, q.top - sp.top); };
+      const pinEl = [...r.querySelectorAll('button.pin')].filter((b) => getComputedStyle(b).visibility !== 'hidden').sort((a, b) => d(a) - d(b))[0];
+      const gap = () => Math.round(pinEl.getBoundingClientRect().top - document.getElementById('sp').getBoundingClientRect().top);
+      const before = gap();
       document.getElementById('sb').scrollTop = 10;
-      return new Promise((res) => setTimeout(() => { const during = r.querySelectorAll('.pin.scrolling').length; setTimeout(() => res({ during, after: r.querySelectorAll('.pin.scrolling').length }), 500); }, 50));`));
-    check(eng, 'a pin in a box that scrolls fades while it scrolls and comes back after', sc.during === 1 && sc.after === 0, JSON.stringify(sc));
+      return new Promise((res) => requestAnimationFrame(() => { const during = { faded: r.querySelectorAll('.pin.scrolling').length, gap: gap() }; setTimeout(() => res({ before, during, after: gap()}), 500); }));`));
+    check(eng, 'a pin in a box that scrolls moves with it as it scrolls, shown, and is on its spot after', sc.during.faded === 0 && Math.abs(sc.during.gap - sc.before) <= 1 && Math.abs(sc.after - sc.before) <= 1, JSON.stringify(sc));
     // 8. A modal open covers the page: the page's pins hide, its own show; closed, they come back.
     const vis = () => p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
       return [...r.querySelectorAll('button.pin')].filter((b) => b.style.visibility !== 'hidden' && getComputedStyle(b).visibility !== 'hidden').length;`));

@@ -137,11 +137,14 @@ try {
       // Only a pin on something that moves on its own is held: the sticky header, the transformed parent. Pins on still
       // content are the script's, placed in the page (they scroll with it, no layout per scroll step).
       check(eng, 'the pins on the sticky header and the transformed parent held by the browser; the rest placed by the script', names.every((k) => rest[k]?.shown && rest[k]?.held === MOVING.has(k)), JSON.stringify(rest));
-      const fading = await p.evaluate(() => {
+      // While it scrolls, the box's pin moves with it in the same frame, shown (a scroll-linked animation, pins.ts link):
+      // it does not fade out and back (Leo, 29 Nov, Cooking on a phone, whose whole page scrolls in its <main>).
+      const faded = await p.evaluate(() => {
         document.getElementById('box').scrollTop = 60;
         return new Promise((res) => requestAnimationFrame(() => res([...document.querySelector('[data-lab-comments]').shadowRoot.querySelectorAll('button.pin.scrolling')].length)));
       });
-      check(eng, 'while the box scrolls, its pins fade (the rest stay)', fading >= 1 && fading < names.length, String(fading));
+      const moving = await where(p);
+      check(eng, 'while the box scrolls, its pin moves with it at once and stays shown', faded === 0 && same(rest, moving, ['inbox']).length === 0 && moving.inbox.shown, JSON.stringify({ faded, rest: rest.inbox, now: moving.inbox }));
       await settle(p);
       const boxed = await where(p);
       check(eng, 'the box scrolls: every pin stays on its spot', same(rest, boxed, names).length === 0, JSON.stringify({ rest: rest.inbox, now: boxed.inbox }));

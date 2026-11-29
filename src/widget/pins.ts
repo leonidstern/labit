@@ -54,6 +54,7 @@ export function drawPins(w: unknown, places: Map<string, any>) {
       pin.classList.toggle('inm', inm(node, top));
       if (node) pin.classList.toggle('shut', shutIn(node)), nodes.set(pin, node); // (one waiting keeps it: not drawn anyway)
     }
+    link([...nodes.keys()].filter((p) => !linked.has(p))); // a new pin: placed before its element was known here
   });
   const done = (c) => c.resolved || W.workState(c)[0] === 'done';
   // What the panel lists: done ones only while they are shown (or have something new). The tab's number is that, so it
@@ -300,7 +301,7 @@ export function scrolled(w: unknown, box: Node) {
   // Which pins are in it is read once, as it starts to move: not on each of its scroll steps (the page changes meanwhile).
   if (!scrollEnd) for (const c of W.threads()) {
     const pin = W.pinsById.get(c.id), at = pin && c.anchor?.kind !== 'board' && W.dlgKit().findTarget(c.anchor || {});
-    if (at && box.contains(at)) scrolling.add(pin), pin.classList.add('scrolling');
+    if (at && at !== box && box.contains(at) && !linked.get(pin)?.length) scrolling.add(pin), pin.classList.add('scrolling');
   }
   clearTimeout(scrollEnd);
   scrollEnd = setTimeout(() => {
@@ -365,8 +366,61 @@ export const placeFor = (kit: () => any) => (n: Element) => {
     if (view !== k.route(location.pathname)) out.view = view;
     return out;
 };
+// A pin in a box that scrolls moves with the box in the browser's own scrolling, not a step behind it: a scroll-linked
+// animation carries it by what the box has scrolled since the pin was placed, and hides it once its middle leaves the
+// box (Leo, 29 Nov, Cooking on a phone, where the whole trade page scrolls in its <main>: the pins faded out and back on
+// every scroll). Set again each time the script places the pin (its left and top written); the pins it hides stay hidden
+// until the box stands still and they are placed again. Without scroll-linked animations: the fade above.
+const linked = new WeakMap<HTMLElement, Animation[]>();
+const FAR = 100000;
+const timelines = new WeakMap<Element, unknown>();
+// (Not one that sticks in it, Cooking's tabs at the top of its <main>: the box does not carry that one.)
+const scroller = (node: Element) => {
+  for (let el: Element | null = node; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+    const s = getComputedStyle(el);
+    if (s.position === 'sticky' || s.position === 'fixed') return null;
+    if (el !== node && el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(s.overflowY)) return el;
+  }
+  return null;
+};
+function link(pins: HTMLElement[]) {
+  const ST = (window as unknown as { ScrollTimeline?: new (o: object) => unknown }).ScrollTimeline;
+  if (!ST) return;
+  const todo: [HTMLElement, Element, number][] = [];
+  for (const pin of pins) {
+    linked.get(pin)?.forEach((a) => a.cancel());
+    linked.delete(pin);
+    const node = nodes.get(pin), box = node?.isConnected && scroller(node);
+    const max = box ? box.scrollHeight - box.clientHeight : 0;
+    if (node) linked.set(pin, []); // (looked at: in no box that scrolls)
+    if (box && max > 0) todo.push([pin, box, box.scrollTop]);
+  }
+  // All read, then all written: one layout for the lot.
+  const read = todo.map(([pin, box]) => [pin.getBoundingClientRect(), box.getBoundingClientRect(), pin.style.visibility !== 'hidden'] as const);
+  todo.forEach(([pin, box, s0], i) => {
+    const [r, b, shown] = read[i];
+    let timeline = timelines.get(box);
+    if (!timeline) timelines.set(box, (timeline = new ST({ source: box, axis: 'y' })));
+    // Over a range longer than any scroll (not the box's scroll range now: a box whose content grows after the pin was
+    // placed, Cooking's chart coming in, moved it 25 px for 40), so each pixel the box scrolls moves it one.
+    const go = { timeline, fill: 'both', rangeStart: '0px', rangeEnd: `${FAR}px` } as KeyframeAnimationOptions;
+    const anims = [pin.animate([{ translate: `0 ${s0}px` }, { translate: `0 ${s0 - FAR}px` }], go)];
+    if (shown) {
+      // Shown while its middle is in the box: the box scrolled by s, the middle is at r.top + h/2 + s0 - s.
+      const mid = r.top + r.height / 2 + s0;
+      const a = Math.min(1, Math.max(0, (mid - b.bottom) / FAR)), z = Math.min(1, Math.max(0, (mid - b.top) / FAR));
+      // (No hidden stretch of no length at either end: Chrome showed a pin by the wrong one of three keyframes at 0.)
+      const k = [...(a > 0 ? [[0, 'hidden'], [a, 'hidden']] : []), [a, 'visible'], [z, 'visible'], ...(z < 1 ? [[z, 'hidden'], [1, 'hidden']] : [])];
+      anims.push(pin.animate(k.map(([offset, visibility]) => ({ offset, visibility }) as Keyframe), go));
+    }
+    linked.set(pin, anims);
+  });
+}
+
 export function start(w: unknown) {
   W = w;
+  // Each pin the script places (its left and top written): its scroll link is set again (link, above).
+  if ('ScrollTimeline' in window) new MutationObserver((ms) => link([...new Set(ms.map((m) => m.target as HTMLElement))].filter((p) => p.matches('button.pin')))).observe(W.root, { subtree: true, attributes: true, attributeFilter: ['style'] });
   // A modal opening or closing hides the page's pins, or its own, all at once with one attribute on the widget's host,
   // set in the same frame as the page's change, as a board over the page does (#582): each pin found under the modal by
   // its own check flickered as the modal faded and scaled in and out (Leo, 28 Nov: "glitching appearing/disappearing on
