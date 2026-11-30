@@ -2561,6 +2561,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     ptr.classList.remove('still');
     document.documentElement.classList.add('lab-drawn');
     S.mouse = { x: e.clientX, y: e.clientY };
+    // The pin follows the mouse at once (a write, no read): only what is under it waits for the frame.
+    ptr.style.transform = `translate(${e.clientX - 1}px, ${e.clientY - 27}px)`;
     if (!moved) requestAnimationFrame(onMove);
     moved = { clientX: e.clientX, clientY: e.clientY, t: e.composedPath()[0] }; // (a path is empty once the event is over)
   }, { capture: true, passive: true });
