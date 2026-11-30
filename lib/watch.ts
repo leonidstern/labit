@@ -10,58 +10,29 @@ import path from 'node:path';
 
 type Handler = (event: string, file: string) => void;
 
-/** A file under root (in a skipped folder) the watcher writes now and then to know it still hears; healed() is told when it
- *  had stopped and was started again. */
-type Probe = { file: string; healed: () => void; every?: number; wait?: number };
-
 /** onEvent(event, file): file is relative to root, as fs.watch's recursive watcher reports it. */
-export function watchTree(root: string, onEvent: Handler, skip: (rel: string) => boolean = () => false, lost: (n: number) => void = () => {}, probe?: Probe): { close: () => void } {
+export function watchTree(root: string, onEvent: Handler, skip: (rel: string) => boolean = () => false, lost: (n: number) => void = () => {}, healed?: () => void, every = 1e4): { close: () => void } {
   const skipped = (rel: string) => rel.split(path.sep).some((_, i, parts) => skip(parts.slice(0, i + 1).join(path.sep)));
   if (process.platform !== 'linux') {
-    // The native watcher sees everything under root: what skip() names is dropped here, as on Linux it is never watched.
-    // On macOS it can stop hearing anything, with no error, while the lab runs on (Leo, 30 Nov: the pages lab, up for half
-    // an hour, reloaded no page on a save; a lab started on a copy of the folder did). So it writes its probe file every
-    // 15 s, and one it doesn't hear within 5 s means it has stopped: it is made again, and healed() said.
-    let w: fs.FSWatcher;
-    let heard = 0;
-    let closed = false;
-    const start = () => {
-      w = fs.watch(root, { recursive: true }, (event, file) => {
-        if (!file) return;
-        const rel = String(file);
-        if (probe && path.resolve(root, rel) === probe.file) return void (heard = Date.now());
-        if (!skipped(rel)) onEvent(event, rel);
-      });
-      w.on('error', () => !closed && heal()); // (unheard, an error closed it for good)
-    };
-    const heal = () => {
-      try {
-        w.close();
-      } catch {}
-      start();
-      probe?.healed();
-    };
+    // Sees all under root; skip() is dropped here. It can go deaf (macOS): a probe unheard remakes it.
+    const probe = path.join(root, '.lab', 'watching');
+    let w: fs.FSWatcher, heard = 1;
+    const start = () => (w = fs.watch(root, { recursive: true }, (event, file) => {
+      const rel = String(file || '');
+      if (path.resolve(root, rel) === probe) heard = 1;
+      else if (rel && !skipped(rel)) onEvent(event, rel);
+    }));
     start();
-    let timer: NodeJS.Timeout | undefined;
-    if (probe) {
-      timer = setInterval(() => {
-        const at = Date.now();
-        try {
-          fs.writeFileSync(probe.file, String(at));
-        } catch {
-          return; // its folder is gone: nothing to tell by
-        }
-        setTimeout(() => !closed && heard < at && heal(), probe.wait ?? 5000).unref();
-      }, probe.every ?? 15_000);
-      timer.unref();
-    }
-    return {
-      close: () => {
-        closed = true;
-        clearInterval(timer);
-        w.close();
-      },
-    };
+    // Each tick: the last probe write unheard means it went deaf, so it is made again; then it writes the next.
+    const timer = healed && setInterval(() => {
+      if (!heard) w.close(), start(), healed();
+      try {
+        fs.writeFileSync(probe, '');
+        heard = 0;
+      } catch {}
+    }, every);
+    timer?.unref();
+    return { close: () => (clearInterval(timer), w.close()) };
   }
   const watchers = new Map<string, fs.FSWatcher>();
   let refused = 0;

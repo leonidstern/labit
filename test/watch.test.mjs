@@ -158,7 +158,7 @@ test('a watcher that stopped hearing is made again (its probe goes unheard)', { 
   t.mock.method(fs, 'watch', (...a) => (++made === 1 ? Object.assign(real(...a.slice(0, 2), () => {}), {}) : real(...a)));
   const heard = [];
   let healed = 0;
-  const w = watchTree(root, (e, f) => heard.push(f), (rel) => rel.startsWith('.'), () => {}, { file: path.join(root, '.lab', 'watching'), healed: () => healed++, every: 300, wait: 600 });
+  const w = watchTree(root, (e, f) => heard.push(f), (rel) => rel.startsWith('.'), () => {}, () => healed++, 900);
   watchers.push(w);
   for (let i = 0; i < 100 && !healed; i++) await sleep(50);
   assert.equal(healed, 1, 'told it was made again');
