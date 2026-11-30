@@ -50,6 +50,18 @@ test('a lab tab wears labit\'s icon unless the page or the folder has its own', 
   }
 });
 
+test('a page with no viewport tag gets one as it is served, a page with its own keeps it (#609)', async () => {
+  await up();
+  assert.match(await (await fetch(B + '/')).text(), /<meta name="viewport" content="width=device-width, initial-scale=1">/);
+  fs.writeFileSync(path.join(DIR, 'own-vp.html'), '<!doctype html><head><meta name=viewport content="width=500"><title>v</title></head><p>x');
+  try {
+    const html = await (await fetch(B + '/own-vp')).text();
+    assert.equal(html.match(/name=["']?viewport/g)?.length, 1);
+  } finally {
+    fs.rmSync(path.join(DIR, 'own-vp.html'));
+  }
+});
+
 test('wait hears a new comment, reply answers it, the text file has both', async () => {
   await up();
   const waiting = run(['wait', '--timeout', '10']);

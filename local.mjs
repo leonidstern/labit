@@ -2175,6 +2175,24 @@ const withIcon = (html) => {
   if (/<link\b[^>]*\brel=["']?(?:[^"'>]*\s)?icon[\s"'>/]/i.test(html) || fs.existsSync(path.join(ROOT, 'favicon.ico'))) return html;
   return act.atTop(html, LAB_ICON);
 };
+// A page with no viewport tag opens on a phone 980 px wide and zoomed out, so a pin made there lands on that layout and
+// moves once the page gets the tag (#609). The tag goes in, as the page meant; a missing doctype is only said, once a
+// page: adding one would switch the page out of quirks mode and could change its layout.
+const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">';
+const hasViewport = (html) => /<meta\b[^>]*\bname\s*=\s*["']?viewport\b/i.test(html);
+const toldBare = new Set();
+const withViewport = (html, file) => {
+  const doctype = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype\b/i.test(html);
+  const viewport = hasViewport(html);
+  if (file && (!doctype || !viewport) && !toldBare.has(file)) {
+    toldBare.add(file);
+    const missing = [!doctype && '<!doctype html>', !viewport && '<meta name="viewport">'].filter(Boolean).join(' and ');
+    console.log(`[lab] ${path.relative(ROOT, file) || file} has no ${missing}${viewport ? '' : ' (the lab adds the viewport tag as it serves it)'}${doctype ? '' : '; without a doctype it renders in quirks mode'}. Put ${doctype ? 'it' : 'them'} in the file, so phones lay it out as it is meant.`);
+  }
+  return viewport ? html : act.atTop(html, VIEWPORT);
+};
+// What every lab page gets put in as it is served: labit's icon and a viewport tag.
+const dressed = (html, file) => withViewport(withIcon(html), file);
 // A dev server reloads the page as soon as a file changes — under you, mid-sentence. The widget cannot stop it from
 // where it sits: Chrome's location.reload is its own, and cannot be replaced, and by the time the widget loads the
 // dev server's client already holds its socket. So this goes in first, before anything else on the page: it wraps
@@ -2977,7 +2995,7 @@ const handler = async (req, res) => {
         if (!fs.existsSync(file)) return notFound(req, res, pathname);
         if (pic) return sendFile(req, res, file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': 'inline' });
         return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
-          inject(withIcon(fs.readFileSync(file, 'utf8')), widget(`/_board/${m[1]}/${m[2]}`, isLoopback(req), nameFor(req), inFrame(req), req)));
+          inject(dressed(fs.readFileSync(file, 'utf8')), widget(`/_board/${m[1]}/${m[2]}`, isLoopback(req), nameFor(req), inFrame(req), req)));
       }
       // Awaited: what it throws (a body that is not JSON, or too long) is answered below. Not awaited, it ended the lab.
       if (pathname === '/_lab/api/board') return await boardApi(req, res, url);
@@ -3211,7 +3229,7 @@ const handler = async (req, res) => {
     if (!lab && path.relative(base, file).split(path.sep).some((s) => s.startsWith('.'))) return plain(res, 404, 'not found');
     if (!lab && /\.html?$/i.test(file)) {
       return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
-        inject(withIcon(htmlOf(file)), widget(keyFor(path.relative(ROOT, file)), isLoopback(req), nameFor(req), inFrame(req), req)));
+        inject(dressed(htmlOf(file), file), widget(keyFor(path.relative(ROOT, file)), isLoopback(req), nameFor(req), inFrame(req), req)));
     }
     sendFile(req, res, file);
   } catch (e) {
