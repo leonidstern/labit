@@ -146,3 +146,29 @@ test('nothing is told when every folder could be watched', () => {
   watchTree(root, () => {}, () => false, (n) => told.push(n)).close();
   assert.deepEqual(told, []);
 });
+
+// macOS: the native watcher can stop hearing anything, with no error (Leo, 30 Nov: the pages lab reloaded no page on a save).
+// Its probe file goes unheard, so it is made again and healed() is told; saves are heard after that.
+test('a watcher that stopped hearing is made again (its probe goes unheard)', { skip: process.platform === 'linux' }, async (t) => {
+  const root = mk();
+  fs.mkdirSync(path.join(root, '.lab'));
+  const real = fs.watch;
+  let made = 0;
+  // The first watcher is deaf: it hears nothing, as the stopped one did.
+  t.mock.method(fs, 'watch', (...a) => (++made === 1 ? Object.assign(real(...a.slice(0, 2), () => {}), {}) : real(...a)));
+  const heard = [];
+  let healed = 0;
+  const w = watchTree(root, (e, f) => heard.push(f), (rel) => rel.startsWith('.'), () => {}, { file: path.join(root, '.lab', 'watching'), healed: () => healed++, every: 300, wait: 600 });
+  watchers.push(w);
+  for (let i = 0; i < 100 && !healed; i++) await sleep(50);
+  assert.equal(healed, 1, 'told it was made again');
+  assert.equal(made, 2);
+  for (let i = 0; i < 100 && !heard.includes('page.html'); i++) {
+    fs.writeFileSync(path.join(root, 'page.html'), `<p>${i}`);
+    await sleep(100);
+  }
+  assert.ok(heard.includes('page.html'), 'a save is heard after');
+  await sleep(1500);
+  assert.equal(healed, 1, 'a watcher that hears its probe is left alone');
+  assert.ok(!heard.some((f) => f.startsWith('.lab')), 'the probe is never told as a save');
+});
