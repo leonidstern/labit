@@ -455,7 +455,9 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       const s = c.s;
       const h = Math.max(s.h, tall[s.id + ':' + s.w] || 0);
       let y = s.y;
-      for (const g of by.slice(0, i)) if (g.s.y < s.y && g.s.x < s.x + s.w && s.x < g.s.x + g.s.w) y = Math.max(y, g.f.y + g.f.h + Math.min(s.y - g.s.y - g.s.h, 160));
+      // A frame put by hand stays where it was dropped: only a frame grown into it moves it down (Leo, 30 Nov: the board
+      // "auto-snapping" a dropped frame to 160 px under the one above was weird). The lab's own rows keep their gap.
+      for (const g of by.slice(0, i)) if (g.s.y < s.y && g.s.x < s.x + s.w && s.x < g.s.x + g.s.w && (s.auto || s.y < g.f.y + g.f.h)) y = Math.max(y, g.f.y + g.f.h + Math.min(s.y - g.s.y - g.s.h, 160));
       c.f = { ...s, y, h, ...(s.oh && { oh: Math.round((s.oh * h) / s.h) }) }; // (a phone's frame keeps its scale of the stored one)
       Object.assign(c.box.style, { left: `${c.f.x}px`, top: `${y}px`, width: `${c.f.w}px`, height: `${h}px` });
     }
@@ -994,10 +996,11 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     saving = run.catch(() => {});
     return run;
   };
-  // Every frame as drawn, but the ones in at (their new places).
+  // Every frame where it is drawn now, but the ones in at (their new places): what the person sees is what is kept.
   const placed = (at: { id: string; x?: number; y?: number }[]) => (f: Frame): Partial<Frame> | undefined => {
     const to = at.find((p) => p.id === f.id);
-    return f.state === 'archived' ? undefined : { x: f.x, y: f.y, ...to, auto: false };
+    const now = (!coarse && find(f.id)?.f) || f; // (a phone draws its own row: not a place to keep)
+    return f.state === 'archived' ? undefined : { x: now.x, y: now.y, ...to, auto: false };
   };
   // Backspace or Delete with frames picked takes them all off, one ⌘Z puts them all back where they were; ⌘Z after a move puts those back.
   if (!coarse) {
