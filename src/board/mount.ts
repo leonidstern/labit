@@ -996,13 +996,11 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     saving = run.catch(() => {});
     return run;
   };
-  // Every frame where it is drawn now, but the ones in at (their new places): what the person sees is what is kept.
+  // Every frame as drawn, but the ones in at (their new places).
   const placed = (at: { id: string; x?: number; y?: number }[]) => (f: Frame): Partial<Frame> | undefined => {
     const to = at.find((p) => p.id === f.id);
-    const now = (!coarse && find(f.id)?.f) || f; // (a phone draws its own row: not a place to keep)
-    return f.state === 'archived' ? undefined : { x: now.x, y: now.y, ...to, auto: false };
-  };
-  // Backspace or Delete with frames picked takes them all off, one ⌘Z puts them all back where they were; ⌘Z after a move puts those back.
+    return f.state === 'archived' ? undefined : { x: f.x, y: f.y, ...to, auto: false };
+  };  // Backspace or Delete with frames picked takes them all off, one ⌘Z puts them all back where they were; ⌘Z after a move puts those back.
   if (!coarse) {
     on('keydown', (e: KeyboardEvent) => {
       if (typing(e) || entered) return;
