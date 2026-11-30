@@ -4,7 +4,12 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
-- **A new pin on an open modal (a search, a dialog) can be written in.** Its box was hidden with the page's pins while the modal was open, so a click in it went to the modal under it and the words typed were lost.
+## 0.8.8 · 2026-11-30
+
+- **Saves reload pages again when the lab's file watcher stops.** On macOS the watcher could go silent with no error, and then no save reloaded a page. The lab now checks it every 10 s, starts it again if it has gone silent, and reloads open pages once (#681).
+- **A new pin on an open modal (a search, a dialog) can be written in.** Its box was hidden along with the page's pins while the modal was open, so a click in it went to the modal under it (#679).
+- **The pin pointer no longer slows busy pages down.** On a page that changes all the time, every time the pointer crossed a button or a row the whole page was restyled. Now only the element under the pointer is (#680).
+- **A page with no viewport tag no longer opens zoomed out on a phone.** The lab adds `width=device-width, initial-scale=1` to such a page, and warns about a missing doctype or viewport tag in its log and in `labit publish` (#609, #678).
 
 ## 0.8.7 · 2026-11-30
 
