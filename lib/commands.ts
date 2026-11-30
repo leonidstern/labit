@@ -44,6 +44,9 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
       const hasLab = !!classes && (classes[1] ?? classes[2] ?? classes[3] ?? '').split(/\s+/).includes('lab');
       if (/\/_lab\/lab\.css/.test(html) && !hasLab)
         console.warn(`${path.basename(page)} links /_lab/lab.css but its <body> has no class="lab": lab.css styles only inside body.lab, so the page shows browser defaults. Use <body class="lab"><main>… (the skill's "How a page you write looks").`);
+      // A page with no viewport tag opens zoomed out on a phone (980 px wide), and with no doctype in quirks mode (#609).
+      const missing = [!/^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype\b/i.test(html) && '<!doctype html>', !/<meta\b[^>]*\bname\s*=\s*["']?viewport\b/i.test(html) && '<meta name="viewport" content="width=device-width, initial-scale=1">'].filter(Boolean);
+      if (missing.length) console.warn(`${path.basename(page)} has no ${missing.join(' and ')}: on a phone it opens zoomed out${missing.length > 1 || missing[0].startsWith('<!') ? ' or in quirks mode' : ''}, and pins made there move once it is fixed. Add ${missing.length > 1 ? 'them' : 'it'} at the top of the file.`);
     } catch { /* no index.html: nothing to check */ }
     // The page's old copy is removed first, so the source must not be that copy, in it or around it: a folder
     // published under the name of the folder it sits in (or through a link to the pages folder) used to delete itself.
