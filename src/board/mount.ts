@@ -27,6 +27,10 @@ const CAP = coarse ? 3 : 8; // frames alive at once (a phone draws them at 390 w
 const AT_ONCE = coarse ? 1 : 2; // frames loading at once
 const WAKE = coarse ? 56 : 120; // a frame is woken when it is in view and at least this many screen px wide (a phone: every frame fitted, live)
 
+// The frame outlines (kept out of the CSS: words in it ship to every browser):
+// - hover: what a click picks (Leo, 21 Nov: "cursor should have selection")
+// - .sel, .pick: picked or open, the same line as hover (Leo, 23 Nov: "just same as hover")
+// - .pick .b: a selected frame is dragged, with the others selected
 const css = `
 #lab-board{position:fixed;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;cursor:default;background:#f7f7f7;color:#1d1d1b;font:13px/1.35 system-ui,-apple-system,sans-serif;overscroll-behavior:none}
 @media (prefers-color-scheme:dark){#lab-board{background:#1b1b1a;color:#e9e8e4}}
@@ -39,9 +43,9 @@ const css = `
 #lab-board .f{position:absolute;outline:calc(1px*var(--iz,1)) solid rgba(0,0,0,.08)}
 #lab-board .b{position:absolute;inset:0;background:#fff;contain:layout paint}
 #lab-board .f.off{content-visibility:hidden}
-@media (hover:hover){#lab-board:not(.alt,.grab) .f:hover{outline:calc(1px*var(--iz)) solid #1f7a4d}} /* what a click picks (Leo, 21 Nov: "cursor should have selection") */
-#lab-board .f.sel,#lab-board .f.pick{outline:calc(1px*var(--iz)) solid #1f7a4d} /* picked or open: the same line as hover (Leo, 23 Nov: "just same as hover") */
-#lab-board:not(.alt,.grab) .f.pick .b{cursor:move} /* a selected frame is dragged, with the others selected */
+@media (hover:hover){#lab-board:not(.alt,.grab) .f:hover{outline:calc(1px*var(--iz)) solid #1f7a4d}}
+#lab-board .f.sel,#lab-board .f.pick{outline:calc(1px*var(--iz)) solid #1f7a4d}
+#lab-board:not(.alt,.grab) .f.pick .b{cursor:move}
 #lab-board .marq{position:absolute;z-index:4;box-sizing:border-box;border:1px solid #1f7a4d;background:color-mix(in srgb,#1f7a4d 8%,transparent);pointer-events:none}
 #lab-board iframe,#lab-board img{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;pointer-events:none}
 #lab-board .f.in iframe{pointer-events:auto}
@@ -457,7 +461,10 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       let y = s.y;
       // A frame put by hand stays where it was dropped: only a frame grown into it moves it down (Leo, 30 Nov: the board
       // "auto-snapping" a dropped frame to 160 px under the one above was weird). The lab's own rows keep their gap.
-      for (const g of by.slice(0, i)) if (g.s.y < s.y && g.s.x < s.x + s.w && s.x < g.s.x + g.s.w && (s.auto || s.y < g.f.y + g.f.h)) y = Math.max(y, g.f.y + g.f.h + Math.min(s.y - g.s.y - g.s.h, 160));
+      for (const g of by.slice(0, i)) {
+        const end = g.f.y + g.f.h;
+        if (g.s.y < s.y && g.s.x < s.x + s.w && s.x < g.s.x + g.s.w && (s.auto || s.y < end)) y = Math.max(y, end + Math.min(s.y - g.s.y - g.s.h, 160));
+      }
       c.f = { ...s, y, h, ...(s.oh && { oh: Math.round((s.oh * h) / s.h) }) }; // (a phone's frame keeps its scale of the stored one)
       Object.assign(c.box.style, { left: `${c.f.x}px`, top: `${y}px`, width: `${c.f.w}px`, height: `${h}px` });
     }
