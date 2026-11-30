@@ -158,7 +158,7 @@ test('a watcher that stopped hearing is made again (its probe goes unheard)', { 
   t.mock.method(fs, 'watch', (...a) => (++made === 1 ? Object.assign(real(...a.slice(0, 2), () => {}), {}) : real(...a)));
   const heard = [];
   let healed = 0;
-  const w = watchTree(root, (e, f) => heard.push(f), (rel) => rel.startsWith('.'), () => {}, () => healed++, 900);
+  const w = watchTree(root, (e, f) => heard.push(f), (rel) => rel.startsWith('.'), () => {}, () => healed++, () => true, 900);
   watchers.push(w);
   for (let i = 0; i < 100 && !healed; i++) await sleep(50);
   assert.equal(healed, 1, 'told it was made again');
@@ -171,4 +171,13 @@ test('a watcher that stopped hearing is made again (its probe goes unheard)', { 
   await sleep(1500);
   assert.equal(healed, 1, 'a watcher that hears its probe is left alone');
   assert.ok(!heard.some((f) => f.startsWith('.lab')), 'the probe is never told as a save');
+});
+
+test('with no page open it writes no probe (Leo, 30 Nov: "looks wasteful")', { skip: process.platform === 'linux' }, async () => {
+  const root = mk();
+  fs.mkdirSync(path.join(root, '.lab'));
+  const w = watchTree(root, () => {}, (rel) => rel.startsWith('.'), () => {}, () => {}, () => false, 200);
+  watchers.push(w);
+  await sleep(700);
+  assert.ok(!fs.existsSync(path.join(root, '.lab', 'watching')));
 });

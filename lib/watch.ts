@@ -11,7 +11,7 @@ import path from 'node:path';
 type Handler = (event: string, file: string) => void;
 
 /** onEvent(event, file): file is relative to root, as fs.watch's recursive watcher reports it. */
-export function watchTree(root: string, onEvent: Handler, skip: (rel: string) => boolean = () => false, lost: (n: number) => void = () => {}, healed?: () => void, every = 1e4): { close: () => void } {
+export function watchTree(root: string, onEvent: Handler, skip: (rel: string) => boolean = () => false, lost: (n: number) => void = () => {}, healed?: () => void, watched?: () => boolean, every = 1e4): { close: () => void } {
   const skipped = (rel: string) => rel.split(path.sep).some((_, i, parts) => skip(parts.slice(0, i + 1).join(path.sep)));
   if (process.platform !== 'linux') {
     // Sees all under root; skip() is dropped here. It can go deaf (macOS): a probe unheard remakes it.
@@ -23,7 +23,8 @@ export function watchTree(root: string, onEvent: Handler, skip: (rel: string) =>
       else if (rel && !skipped(rel)) onEvent(event, rel);
     }));
     start();
-    // Each tick: the last probe write unheard means it went deaf, so it is made again; then it writes the next.
+    // Each tick: the last probe write unheard means it went deaf, so it is made again; then it writes the next, only
+    // while watched() (a page is open: with none, a late reload is nobody's loss).
     const timer = healed && setInterval(() => {
       if (!heard) {
         w.close();
@@ -31,8 +32,10 @@ export function watchTree(root: string, onEvent: Handler, skip: (rel: string) =>
         healed();
       }
       try {
-        fs.writeFileSync(probe, '');
-        heard = 0;
+        if (watched?.()) {
+          fs.writeFileSync(probe, '');
+          heard = 0;
+        }
       } catch {}
     }, every);
     timer?.unref();

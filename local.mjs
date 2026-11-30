@@ -1512,7 +1512,7 @@ if (!PROXY) watchTree(ROOT, (event, file) => {
     if (fs.lstatSync(path.join(ROOT, file)).isSymbolicLink()) links = null; // a new link: found again at the next look
   } catch {}
   for (const f of [file, ...linked(path.join(ROOT, file))]) fileSaved(f);
-}, hidden, (n) => console.log(`[lab] ${n} folder(s) not watched (out of file watchers): saves there won't reload. On Linux, raise fs.inotify.max_user_watches.`), () => ((version = { ...version, files: version.files + 1, changed: null }), broadcast()));
+}, hidden, (n) => console.log(`[lab] ${n} folder(s) not watched (out of file watchers): saves there won't reload. On Linux, raise fs.inotify.max_user_watches.`), () => ((version = { ...version, files: version.files + 1, changed: null }), broadcast()), () => clients.size > 0);
 
 // The widget's own files: a changed script reloads open pages (they need the new one); lab.css is swapped in place.
 let widgetTimer;
@@ -2187,7 +2187,7 @@ const withViewport = (html, file) => {
   if (file && (!doctype || !viewport) && !toldBare.has(file)) {
     toldBare.add(file);
     const missing = [!doctype && '<!doctype html>', !viewport && '<meta name="viewport">'].filter(Boolean).join(' and ');
-    console.log(`[lab] ${path.relative(ROOT, file) || file} has no ${missing}${viewport ? '' : ' (the lab adds the viewport tag as it serves it)'}${doctype ? '' : '; without a doctype it renders in quirks mode'}. Put ${doctype ? 'it' : 'them'} in the file, so phones lay it out as it is meant.`);
+    console.log(`[lab] ${path.relative(ROOT, file)} has no ${missing}: add it to the file (phones, quirks mode).`);
   }
   return viewport ? html : act.atTop(html, VIEWPORT);
 };
