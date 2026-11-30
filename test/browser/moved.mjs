@@ -13,7 +13,9 @@ const pw = playwright({ ciFails: true });
 const DIR = tmp('labit-moved-');
 const PORT = claimPort(7940, 30);
 const B = `http://localhost:${PORT}`;
-fs.writeFileSync(path.join(DIR, 'index.html'), '<!doctype html><meta charset="utf-8"><title>m</title><h1 id="t">Moved</h1><p id="a" style="margin:40px 0">A paragraph to drop a pin on.</p><p id="b">Another one.</p><details id="dd"><summary>More</summary><p id="h">Words in a closed details.</p></details>');
+// (Its own viewport tag at 980 px: the pins below were made 1000 px wide, and the phone case checks the sheet's rows, not
+// how a pin made on a computer is shown on a phone's own layout. With no tag the lab gives the page the phone's width, #609.)
+fs.writeFileSync(path.join(DIR, 'index.html'), '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=980"><title>m</title><h1 id="t">Moved</h1><p id="a" style="margin:40px 0">A paragraph to drop a pin on.</p><p id="b">Another one.</p><details id="dd"><summary>More</summary><p id="h">Words in a closed details.</p></details>');
 fs.writeFileSync(path.join(DIR, 'labit.json'), JSON.stringify({ port: PORT }));
 const env = labEnv({ LABIT_EXIT_WITH_PARENT: undefined });
 const server = startLab(DIR, env);
