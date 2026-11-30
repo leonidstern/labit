@@ -75,6 +75,7 @@
   "tipedge": 6,
   "boardsbar": 40,
   "boardselect": 25,
+  "boardnosnap": 8,
   "boxfits": 36,
   "cardplace": 54,
   "edge-draw1": 16,
