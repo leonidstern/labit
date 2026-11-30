@@ -11,7 +11,9 @@ const pw = playwright();
 const DIR = tmp('labit-boardarr-');
 const PORT = claimPort(8200, 30);
 const B = `http://localhost:${PORT}`;
-fs.writeFileSync(path.join(DIR, 'pricing.html'), '<!doctype html><meta charset="utf-8"><title>Pricing</title><h1>Pricing one</h1><div style="height:3000px"></div>');
+// (Pricing keeps a 980 px viewport tag: the board over it opens there on the phone, and the phone swipe below needs a board
+// bigger than the screen to pan. With no tag the lab gives the page the phone's width, #609, and every frame fits.)
+fs.writeFileSync(path.join(DIR, 'pricing.html'), '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=980"><title>Pricing</title><h1>Pricing one</h1><div style="height:3000px"></div>');
 fs.writeFileSync(path.join(DIR, 'checkout.html'), '<!doctype html><meta charset="utf-8"><title>Checkout</title><h1>Checkout</h1>');
 fs.writeFileSync(path.join(DIR, 'index.html'), '<!doctype html><meta charset="utf-8"><title>k</title><h1>Keys</h1><p>text</p>');
 fs.writeFileSync(path.join(DIR, 'labit.json'), JSON.stringify({ port: PORT }));
