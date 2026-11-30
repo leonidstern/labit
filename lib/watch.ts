@@ -25,7 +25,11 @@ export function watchTree(root: string, onEvent: Handler, skip: (rel: string) =>
     start();
     // Each tick: the last probe write unheard means it went deaf, so it is made again; then it writes the next.
     const timer = healed && setInterval(() => {
-      if (!heard) w.close(), start(), healed();
+      if (!heard) {
+        w.close();
+        start();
+        healed();
+      }
       try {
         fs.writeFileSync(probe, '');
         heard = 0;
