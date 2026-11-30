@@ -1512,7 +1512,7 @@ if (!PROXY) watchTree(ROOT, (event, file) => {
     if (fs.lstatSync(path.join(ROOT, file)).isSymbolicLink()) links = null; // a new link: found again at the next look
   } catch {}
   for (const f of [file, ...linked(path.join(ROOT, file))]) fileSaved(f);
-}, hidden, (n) => console.log(`[lab] ${n} folder${n === 1 ? '' : 's'} could not be watched (the computer is out of file watchers), so saves there will not reload pages. On Linux, raise fs.inotify.max_user_watches.`));
+}, hidden, (n) => console.log(`[lab] ${n} folder(s) not watched (out of file watchers): saves there won't reload. On Linux, raise fs.inotify.max_user_watches.`), () => ((version = { ...version, files: version.files + 1, changed: null }), broadcast()));
 
 // The widget's own files: a changed script reloads open pages (they need the new one); lab.css is swapped in place.
 let widgetTimer;
