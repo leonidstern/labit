@@ -5,7 +5,6 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 ## Unreleased
 
 - **A new pin on an open modal (a search, a dialog) can be written in.** Its box was hidden with the page's pins while the modal was open, so a click in it went to the modal under it and the words typed were lost.
-- **A page with no viewport tag no longer opens zoomed out on a phone.** The lab adds `<meta name="viewport" content="width=device-width, initial-scale=1">` as it serves a page without one, so pins on a phone land on the phone's layout (#609). A page with no doctype or no viewport tag is named once in the lab log, and by `labit publish`, so the file gets fixed; no doctype is added, as that would change how the page lays out.
 
 ## 0.8.7 · 2026-11-30
 
