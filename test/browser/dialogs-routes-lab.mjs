@@ -75,6 +75,24 @@ try {
     await ready();
     await p.evaluate(() => document.getElementById('open').click());
     await sleep(800); // (the button that opened it is known 600 ms after the click)
+    // The new pin's box on an open modal shows and takes the click into it: its pin was hidden with the page's pins, and the
+    // box tied to it went with it, so a click in it went to the dialog under it (Leo, 30 Nov, pin 37: "i cant put pin on
+    // opened search").
+    {
+      const d = await p.locator('#dp').boundingBox();
+      await p.mouse.click(d.x + 20, d.y + d.height / 2);
+      await p.waitForFunction(() => [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot.querySelector('.float textarea'), null, { timeout: 5000 }).catch(() => {});
+      const at = await p.evaluate(() => { const t = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot.querySelector('.float textarea'); const r = t?.getBoundingClientRect(); return r ? [r.x + 20, r.y + r.height / 2] : null; });
+      const hit = at && (await p.evaluate(([x, y]) => { const h = document.elementFromPoint(x, y); return h?.shadowRoot ? h.shadowRoot.elementFromPoint(x, y)?.localName : h?.localName; }, at));
+      check(eng, 'the new pin\'s box on an open modal is on top: a click in it lands in its box', hit === 'textarea', String(hit));
+      if (at) await p.mouse.click(at[0], at[1]);
+      await p.keyboard.type('typed', { delay: 20 });
+      const typed = await p.evaluate(() => [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot.querySelector('.float textarea')?.value);
+      check(eng, 'words typed after clicking the box go in it, the dialog stays open', typed === 'typed' && (await p.evaluate(() => !!document.querySelector('[data-portal] [role=dialog]'))), String(typed));
+      await p.keyboard.press('Escape');
+      await sleep(300);
+      if (!(await p.evaluate(() => !!document.querySelector('[data-portal] [role=dialog]')))) await p.evaluate(() => document.getElementById('open').click()), await sleep(800);
+    }
     await pin('#dp', `${eng} dialog pin`);
     const dc = (await list(page)).find((c) => c.text === `${eng} dialog pin`);
     const onDlg = await p.evaluate(() => {

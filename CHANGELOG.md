@@ -4,6 +4,8 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **A new pin on an open modal (a search, a dialog) can be written in.** Its box was hidden with the page's pins while the modal was open, so a click in it went to the modal under it and the words typed were lost.
+
 ## 0.8.7 · 2026-11-30
 
 - **Pins on a dialog or another view wait for it, instead of getting lost.** A pin made in a dialog, sheet, popover or menu remembers it (its name, its words, the button that opened it), and a pin made on `?tab=`, `#/route` or a path the page pushed remembers that view. While the dialog is closed (Radix, Base UI, Headless UI take it off the page) or you are on another view, the pin waits: it is not listed as moved, the agent is not told its spot is gone, and a done pin is not closed by itself. The pins panel lists them under where they are ("in Invite member · 2", "on ?tab=billing · 1"); a click opens it and its pin, and so do "new" and the list. It counts as lost only when its dialog is open without it, or the button that opens it is gone. A pin in another open dialog is no longer put on its look-alike (Cancel, Save, ×). A pin found again after it was told gone is no longer told so. The agent's text names the dialog and the view.
