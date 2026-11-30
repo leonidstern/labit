@@ -2518,14 +2518,13 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // none. That's checked on every move, and again when the page scrolls under a still mouse, Shift or Option is pressed,
   // or comments are switched.
   S.mouse = null; // the last mouse position
-  const place = (x, y, target) => {
+  const place = (target) => {
     // D held (draw.ts): the pointer is the pen's tip, a dot of the ink's colour where the line goes.
     const pen = Boolean(S.on && S.dKey);
     document.documentElement.classList.toggle('lab-pen', pen);
     ptr.classList.toggle('draw', pen);
     const show = Boolean(target) && target !== host && !host.contains(target) && (getComputedStyle(target).cursor === 'none' || (S.ptrHold && ptr.classList.contains('show')));
     ptr.classList.toggle('show', show);
-    ptr.style.transform = `translate(${x - 1}px, ${y - 27}px)`;
   };
   // The element under a still mouse, into open shadow roots (a board's view): its host alone inherits the page's hidden
   // pointer, and the drawn pin showed over a board for a moment after a picture was deleted (Leo, 21 Nov).
@@ -2534,7 +2533,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     for (let n; t?.shadowRoot && t !== host && (n = t.shadowRoot.elementFromPoint(x, y)) && n !== t;) t = n;
     return t;
   };
-  const recheck = () => S.mouse && requestAnimationFrame(() => S.mouse && place(S.mouse.x, S.mouse.y, under(S.mouse.x, S.mouse.y)));
+  const recheck = () => S.mouse && requestAnimationFrame(() => S.mouse && place(under(S.mouse.x, S.mouse.y)));
   // Safari draws the system pointer again only once the mouse moves: a switch with a still mouse (the pin to the arrow,
   // ⌥) left no pointer at all (Leo, 26 Nov). There the drawn one stays until the first move.
   S.stickyCursor = /AppleWebKit/.test(navigator.userAgent) && !/Chrom|Edg/.test(navigator.userAgent);
@@ -2553,7 +2552,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       S.ctlTarget = t;
       sayCtl(t);
     }
-    place(e.clientX, e.clientY, t instanceof Element ? t : null);
+    place(t instanceof Element ? t : null);
   };
   addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse') return;
