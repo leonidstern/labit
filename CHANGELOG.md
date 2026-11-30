@@ -5,6 +5,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 ## Unreleased
 
 - **A new pin on an open modal (a search, a dialog) can be written in.** Its box was hidden with the page's pins while the modal was open, so a click in it went to the modal under it and the words typed were lost.
+- **The pin pointer no longer slows busy pages down.** Moving the mouse over a page that changes all the time (a trade page's live prices) with comments on restyled the whole page each time the pointer crossed a button or a row. Now only the element under the pointer is restyled, and the pointer is read once a frame. On Cooking's trade page in WebKit, slow frames during a sweep went from 1 to 13 down to none (frame p95 25 to 33 ms → 18 ms, the same as with comments off).
 
 ## 0.8.7 · 2026-11-30
 
