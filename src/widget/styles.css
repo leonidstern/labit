@@ -484,7 +484,9 @@ kbd, .onb { transition: opacity var(--_t-quick) var(--_ease-out); } /* .onb: wha
 .bar > .fold svg { width: 10px; height: 10px; display: block; } /* turned at once: a flip that animated went through nothing (Leo, 26 Nov: "flickering") */
 .bar > .fold path { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 :host([data-folded]) .bar > .fold svg { transform: scaleX(-1); }
-:host([data-folded]) .bar > :not(.fold, .listener) { display: none !important; }
+:host(:is([data-folded], [data-tucked])) .bar > :not(.fold, .listener) { display: none !important; }
+:host([data-tucked]) .left { display: none !important; } /* phones scrolling down (comments.js): the copy-link pill goes with the bar */
+:host([data-tucked]) .bar > .listener { box-shadow: none; } /* the rabbit alone: no segment line before it */
 /* Comment or use (comments.js sayMode): two pointers, each its own segment of the bar with its hairline (Leo, 26 Nov:
    "smaller and with separator"), light: the one in effect a filled icon in the text colour, the other a grey outline. */
 .bar > .mode { display: contents; }
