@@ -457,7 +457,8 @@ button.btn.undo { color: var(--_fg); }
 /* Phones: the same words head a sheet (the open thread's, the list's). */
 .mark { width: 16px; height: 16px; flex: none; overflow: visible; fill: var(--_accent); }
 .mark .eye, .agentmark .eye { fill: var(--_bg); }
-.listener .mark { fill: var(--_green-fg); filter: drop-shadow(0 0 .5px color-mix(in srgb, var(--_bg) 80%, transparent)) drop-shadow(0 1px 3px rgba(0,0,0,.28)); }
+.listener .mark { fill: var(--_green-fg); }
+.listener .mark, :host([data-tucked]) .bar > .listener .mark { filter: drop-shadow(0 0 .5px color-mix(in srgb, var(--_bg) 80%, transparent)) drop-shadow(0 1px 3px rgba(0,0,0,.28)); }
 .listener .mark > g { fill: inherit; } /* the mark's own paths said currentColor, so its state colours never showed */
 .listener.idle .mark { fill: var(--_muted); } /* away: grey, not black (Leo, 18 Nov) */
 .listener.stale .mark { fill: var(--_amber); } /* reconnecting: amber */
@@ -644,11 +645,19 @@ kbd::before { content: '('; } kbd::after { content: ')'; } /* read as a hint: ch
   /* The bar steps down under the screen's edge while a sheet is open and comes back as the sheet goes: --lab-p is
      how far the sheet is on its way out (0 open, 1 gone), set while a finger drags it and while it slides away,
      so the bar rises with it, in step, instead of after it (Leo, 15 Nov). */
-  .bar { transition: transform var(--_t-slow) var(--_ease-settle), opacity var(--_t-base) var(--_ease-out); }
+  .bar { transition: transform var(--_t-slow) var(--_ease-settle), opacity var(--_t-base) var(--_ease-out), background-color var(--_t-slow), box-shadow var(--_t-slow); }
   :host([data-sheet]) .bar { transform: translateY(calc((100% + 16px + env(safe-area-inset-bottom, 0px)) * (1 - var(--lab-p, 0))));
                              opacity: var(--lab-p, 0); pointer-events: none;
                              transition: transform var(--_t-base) var(--_ease-in), opacity calc(var(--_t-quick) / 2) var(--_ease-out); /* gone within a few frames of the sheet rising: it showed under the sheet's edge while it slid down (Leo, 21 Nov) */ }
   :host([data-sheet]) .bar button { pointer-events: none; }
+  /* Scrolling the page down (comments.js) tucks the bar into the rabbit: the other segments close up towards it and the
+     bar's own tile and shadow fade, leaving the mark alone with its shadow, as the lone rabbit was (Leo, 1 Dec: "without
+     placeholder… with seamless return to panel"); scrolling up runs the same back. The copy-link pill goes with it. */
+  .bar > :not(.listener) { max-width: 160px; white-space: nowrap; transition: max-width var(--_t-slow), padding var(--_t-slow), opacity var(--_t-base); }
+  .bar > .listener .mark { transition: filter var(--_t-slow); }
+  :host([data-tucked]) .bar { background: none; box-shadow: none; }
+  :host([data-tucked]) :is(.bar > :not(.listener), .left) { max-width: 0; padding-inline: 0; opacity: 0; pointer-events: none; }
+  :host([data-tucked]) .bar > * { box-shadow: none; }
   /* A board open over the page keeps the bar and the pill (Leo, 27 Nov: "pill menu in board is not visible"): chat, new
      and ⋯ stay in reach. They stepped down under it from 21 Nov, when the pill covered the board's corner; the board's
      own controls are in its top bar now, and what is on the board pans out from under the pill. */
