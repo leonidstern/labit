@@ -4,6 +4,13 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+## 0.8.9 · 2026-12-01
+
+- **On phones the bar tucks away while you scroll down.** It closes up into the rabbit as you scroll down and grows back when you scroll up, reach the top or tap the rabbit, so it no longer covers the bottom of your page. Computers, open sheets and the ⋯ menu are left alone (#687).
+- **A drawn pin follows the mouse in the move, not a frame later.** 31 ms to 14 ms from pointer move to the pin on screen (#685).
+- **A frame dragged on a board stays where it is dropped.** Frames no longer jump down under a taller page when you let go (#686).
+- **npm's homepage link goes to [vc.cv/labit](https://vc.cv/labit)** (#688).
+
 ## 0.8.8 · 2026-11-30
 
 - **Saves reload pages again when the lab's file watcher stops.** On macOS the watcher could go silent with no error, and then no save reloaded a page. The lab now checks it every 10 s, starts it again if it has gone silent, and reloads open pages once (#681).
