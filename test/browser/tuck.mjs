@@ -1,5 +1,6 @@
 // Phones: scrolling the page down tucks the bar away, leaving only the rabbit; scrolling up, or a tap on the rabbit,
-// brings it back. A scroll with no finger on the screen (a jump to a pin) leaves the bar alone, and so does a computer.
+// brings it back. The page moving just after a press on labit's own parts (a jump to a pin) leaves the bar alone, and so
+// does a computer. No touch events are sent: iOS Safari often sends none for a swipe that scrolls.
 // Not part of `npm test`; CI runs it in the `browser` job. Run: node test/browser/tuck.mjs (needs playwright; NODE_PATH
 // can point at a node_modules that has it). One line per check; exits 1 if any fails.
 import fs from 'node:fs';
@@ -68,9 +69,9 @@ for (const [n, eng] of (process.env.ENGINES || 'webkit,chromium').split(',').ent
       const rabbit = () => shadow(() => { const l = r.querySelector('.bar > .listener'); return Boolean(l && !l.hidden); });
       check(eng, `${phone ? 'phone' : 'computer'}: the rabbit shows while an agent listens`, await until(rabbit, 8000));
       const before = (await shown()).length;
-      // A finger's scroll: a touchmove, then the page moves (in steps, as a swipe does).
+      // A swipe: the page moves in steps.
       const swipe = async (dy) => {
-        for (let i = 0; i < 6; i++) await p.evaluate((d) => (document.dispatchEvent(new Event('touchmove')), scrollBy(0, d)), dy / 6), await sleep(30);
+        for (let i = 0; i < 6; i++) await p.evaluate((d) => scrollBy(0, d), dy / 6), await sleep(30);
         await sleep(450); // the bar's tuck runs 300 ms
       };
       await swipe(400);
@@ -90,11 +91,11 @@ for (const [n, eng] of (process.env.ENGINES || 'webkit,chromium').split(',').ent
       await sleep(450);
       check(eng, 'phone: a tap on the rabbit brings the bar back', (await shown()).length === before, JSON.stringify(await shown()));
       check(eng, 'phone: and the tap opened nothing else', (await p.context().pages()).length === 1 && !(await shadow(() => { return r.host.hasAttribute('data-sheet'); })));
-      // No finger (over a second since it last moved): a scroll the page or labit makes on its own.
-      await sleep(1100);
-      await p.evaluate(() => scrollBy(0, 600));
-      await sleep(200);
-      check(eng, 'phone: a scroll with no finger leaves the bar alone', (await shown()).length === before, JSON.stringify(await shown()));
+      // A press on the bar, then the page moves (a jump to a pin): the bar stays.
+      await shadow(() => { r.querySelector('.bar > .listener').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true })); });
+      for (let i = 0; i < 6; i++) await p.evaluate(() => scrollBy(0, 100)), await sleep(30);
+      await sleep(450);
+      check(eng, 'phone: the page moving just after a press on the bar leaves it alone', (await shown()).length === before, JSON.stringify(await shown()));
       await ctx.close();
     }
   } finally {

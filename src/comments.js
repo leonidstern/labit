@@ -1677,18 +1677,20 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   foldBtn.addEventListener('click', (e) => (e.stopPropagation(), setFolded(!host.hasAttribute('data-folded'))));
   // Phones: the bar steps out of the way while you scroll your page down and comes back when you scroll up, as a phone
   // browser's own bars do; the rabbit stays, and a tap on it brings the bar back. The same fold as above (only the
-  // rabbit shows), nothing kept. Only a finger's scroll counts (a jump to a pin scrolls too), any scroller of the page's
-  // (an app that scrolls a box of its own, not the body), never one of ours (a sheet's scroll stays in its shadow root).
+  // rabbit shows), nothing kept. Any scroller of the page's counts (an app that scrolls a box of its own, not the body),
+  // never one of ours (a sheet's scroll stays in its shadow root), nor the page moving just after a tap on ours (a jump to
+  // a pin). Not told by touch events: iOS Safari often sends none for a swipe that scrolls (Leo, 1 Dec: "sometimes not
+  // disappearing"; the iOS 27 simulator: no touchstart for the first swipe after a load).
   if (coarse) {
     const at = new WeakMap(), o = { capture: true, passive: true }; // each scroller's last top
-    let run = 0, fingerAt = 0; // how far this way so far (+ down, - up); the last finger move
+    let run = 0, oursAt = 0; // how far this way so far (+ down, - up); the last press on ours
     const tuck = (on) => host.toggleAttribute('data-tucked', on);
-    addEventListener('touchmove', () => (fingerAt = Date.now()), o);
+    root.addEventListener('pointerdown', () => (oursAt = Date.now()), o);
     addEventListener('scroll', (e) => {
       const el = /** @type {Element} */ (e.target === document ? document.scrollingElement : e.target);
       const y = Math.max(0, el.scrollTop), d = y - (at.get(el) ?? y); // not the rubber band above the top
       at.set(el, y);
-      if (!sheetMode.matches || host.hasAttribute('data-sheet') || !moreMenu.hidden || Date.now() - fingerAt > 1e3) return (run = 0);
+      if (!sheetMode.matches || host.hasAttribute('data-sheet') || !moreMenu.hidden || Date.now() - oursAt < 1500) return (run = 0);
       run = d * run > 0 ? run + d : d;
       // No rabbit (nobody listens): nothing to bring the bar back with.
       if (y < 8 || run < -8 || !root.querySelector('.listener:not([hidden])')) tuck(false);
