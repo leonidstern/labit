@@ -361,6 +361,74 @@ const alreadyHere = async (running) => {
   const running = await runningServer();
   if (running) await alreadyHere(running);
 }
+// .lab/lab.log, opened to add to: past 1 MB it starts over, so years of labs and hand-overs stay small.
+function openLabLog() {
+  const log = path.join(LAB, 'lab.log');
+  return fs.openSync(log, (fs.statSync(log, { throwIfNoEntry: false })?.size ?? 0) > 1e6 ? 'w' : 'a');
+}
+// No terminal: started by an agent's shell, whose process group goes when the agent's command ends or the agent
+// stops. A lab in that group went with it (1 Dec: a lab stopped mid-session and nothing said when or why). Started
+// like that, the lab runs on in its own session, as a hand-over does, its output in .lab/lab.log; this process
+// passes on what it says until it answers, then exits. Kept in front: under --dev, a test run (node --test,
+// LABIT_EXIT_WITH_PARENT=1), the preview pane (PORT: it watches the process it started), on Windows, or with
+// LABIT_FOREGROUND=1.
+const NO_TTY = !process.stdin.isTTY && !process.stdout.isTTY;
+const DETACHED = process.env.LABIT_DETACHED === '1';
+delete process.env.LABIT_DETACHED; // not passed on to what the lab starts
+if (
+  NO_TTY &&
+  !DETACHED &&
+  !process.env.LAB_DEV &&
+  !process.env.LABIT_FOREGROUND &&
+  !process.env.NODE_TEST_CONTEXT &&
+  process.env.LABIT_EXIT_WITH_PARENT !== '1' &&
+  !process.env.PORT &&
+  process.platform !== 'win32'
+) {
+  const logFile = path.join(LAB, 'lab.log');
+  /** @type {number | 'ignore'} */
+  let out = 'ignore';
+  try {
+    out = openLabLog();
+  } catch {}
+  const from = typeof out === 'number' ? fs.fstatSync(out).size : 0;
+  const child = spawn(process.execPath, [...process.execArgv, ME, ...process.argv.slice(2)], {
+    cwd: process.cwd(),
+    env: { ...process.env, LABIT_DETACHED: '1', LABIT_LOG_TIMES: '1' },
+    detached: true,
+    stdio: ['ignore', out, out],
+  });
+  child.unref();
+  let exited = /** @type {number | null} */ (null);
+  child.on('exit', (code) => (exited = code ?? 1));
+  child.on('error', (e) => die(`[lab] could not start: ${e.message}`));
+  // What the lab writes, passed on without the time each line carries in the log.
+  let shown = from;
+  const pass = () => {
+    try {
+      const fd = fs.openSync(logFile, 'r');
+      const size = fs.fstatSync(fd).size;
+      if (size > shown) {
+        const buf = Buffer.alloc(size - shown);
+        fs.readSync(fd, buf, 0, buf.length, shown);
+        shown = size;
+        process.stdout.write(buf.toString().replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z /gm, ''));
+      }
+      fs.closeSync(fd);
+    } catch {}
+  };
+  let answers = false;
+  for (let i = 0; i < 600 && !answers; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    pass();
+    if (exited !== null) process.exit(exited);
+    answers = (await runningServer())?.pid === child.pid;
+  }
+  await new Promise((r) => setTimeout(r, 300)); // the lines it writes right after it listens
+  pass();
+  console.log(`[lab] ${answers ? 'runs' : "hasn't answered yet; it goes on starting"} in the background (pid ${child.pid}), on after this command and this agent end. Its output: ${tilde(logFile)}`);
+  process.exit(0);
+}
 // .lab/lock is taken before the store is read and held until this lab exits, so two started at once can't both load
 // the comments and then overwrite each other's (server.json comes only once the lab listens). A lock whose holder
 // is gone, or is running but stopped answering long after it started, is taken over.
@@ -2974,7 +3042,7 @@ const handler = async (req, res) => {
       park();
       console.log('[lab] parked from the page: start it again from the switcher (⌘K) in another lab, or run labit here');
       answer(res, { ok: true });
-      setTimeout(bye, 200); // after the answer is out
+      setTimeout(() => bye('parked from the page'), 200); // after the answer is out
       return;
     }
     // What the Lab panel lists: this lab's pages with their open comments. This computer only.
@@ -3369,10 +3437,29 @@ if (IDLE_MS > 0)
     else if (Date.now() - usedAt >= IDLE_MS) {
       park('idle');
       console.log(`[lab] nobody used this lab for ${Math.round(IDLE_MS / 60000)} min: parked. Start it again from the switcher (⌘K) in another lab, or run labit here`);
-      bye();
+      bye(`idle ${Math.round(IDLE_MS / 60000)} min, parked`);
     }
   }, Math.min(60000, Math.max(1000, IDLE_MS / 4))).unref();
-const bye = () => {
+// Every stop says when and why, in what the lab writes (.lab/lab.log for a lab in the background). A lab that went
+// without a word could not be told from one that crashed or was killed (1 Dec). One that ends some other way (a crash,
+// a port it could not get) says its exit code.
+let stopSaid = false;
+const sayStop = (why) => {
+  if (stopSaid) return;
+  stopSaid = true;
+  const line = `[lab] stopped ${new Date().toISOString()}: ${why} (pid ${process.pid}, :${PORT})\n`;
+  // In the background its output is the log already; otherwise the line goes there too, the agent may be gone.
+  if (!DETACHED)
+    try {
+      fs.appendFileSync(path.join(LAB, 'lab.log'), line);
+    } catch {}
+  try {
+    process.stdout.write(line);
+  } catch {}
+};
+process.on('exit', (code) => sayStop(`exit code ${code}`));
+const bye = (why = 'asked to stop') => {
+  sayStop(why);
   if (stateTimer) writeState(); // what the 300 ms timer still holds
   try {
     if (JSON.parse(fs.readFileSync(SERVER, 'utf8')).pid === process.pid) fs.rmSync(SERVER);
@@ -3386,7 +3473,7 @@ const bye = () => {
 // a run that failed or was cancelled before its own cleanup left its lab running for days (18 Nov: dozens of them).
 if (process.env.LABIT_EXIT_WITH_PARENT === '1') {
   const parent = process.ppid;
-  setInterval(() => process.ppid !== parent && bye(), 1000).unref();
+  setInterval(() => process.ppid !== parent && bye('the run that started it ended (LABIT_EXIT_WITH_PARENT)'), 1000).unref();
 }
 // ---------- following the install ----------
 // Started through a link to a build (the edge script's .labit-current) that now points at a newer one: the lab starts
@@ -3417,10 +3504,9 @@ let switchedAt = 0;
 const handOver = (command, first, more = []) => {
   /** @type {number | 'ignore'} */
   let out = 'ignore';
-  // The newer build's output goes on at the end; past 1 MB the file starts over, so years of hand-overs stay small.
+  // The newer build's output goes on at the end of .lab/lab.log.
   try {
-    const log = path.join(LAB, 'lab.log');
-    out = fs.openSync(log, (fs.statSync(log, { throwIfNoEntry: false })?.size ?? 0) > 1e6 ? 'w' : 'a');
+    out = openLabLog();
   } catch {}
   // --port and --no-open are put back once below: kept from the last hand-over, each one added another copy (a lab that updated itself
   // three times ran with "--port 4620" four times).
@@ -3428,7 +3514,7 @@ const handOver = (command, first, more = []) => {
   followed = false;
   spawn(command, [...first, ...args, ...more, '--no-open', '--port', String(PORT)], {
     cwd: process.cwd(),
-    env: { ...process.env, LABIT_TAKEOVER: String(process.pid), LABIT_EXIT_WITH_PARENT: '', LABIT_EDGE: '', LABIT_LOG_TIMES: '1' },
+    env: { ...process.env, LABIT_TAKEOVER: String(process.pid), LABIT_EXIT_WITH_PARENT: '', LABIT_EDGE: '', LABIT_LOG_TIMES: '1', LABIT_DETACHED: '1' },
     detached: true,
     stdio: ['ignore', out, out],
   })
@@ -3436,7 +3522,7 @@ const handOver = (command, first, more = []) => {
     .unref();
   const since = Date.now();
   const check = setInterval(() => {
-    if (followed) bye();
+    if (followed) bye('a newer build took over');
     else if (Date.now() - since > Number(process.env.LABIT_FOLLOW_WAIT_MS || 20000)) {
       clearInterval(check);
       console.log(`[lab] the newer labit didn't start (see ${path.join(LAB, 'lab.log')}): this lab keeps running`);
@@ -3452,9 +3538,13 @@ if (!process.env.LAB_DEV && !process.env.LABIT_NO_FOLLOW && process.platform !==
     console.log(`[lab] a newer labit is installed (${next}): starting it in this lab's place`);
     handOver(process.execPath, [...process.execArgv, ENTRY]);
   }, Number(process.env.LABIT_FOLLOW_MS || 30000)).unref();
-process.on('SIGINT', bye);
-process.on('SIGTERM', bye);
-process.on('SIGHUP', bye); // the terminal it ran in closed
+process.on('SIGINT', () => bye('SIGINT'));
+process.on('SIGTERM', () => bye('SIGTERM'));
+// SIGHUP is the terminal it ran in closing. With no terminal it is the agent's shell or session going, which the lab
+// outlives: it says so and stays.
+process.on('SIGHUP', () => (NO_TTY ? console.log(`[lab] SIGHUP at ${new Date().toISOString()} with no terminal: this lab keeps running`) : bye('SIGHUP, its terminal closed')));
+// An agent that stopped reading (its shell gone) makes writes to the lab's output fail: that is no reason to crash.
+if (NO_TTY) for (const s of [process.stdout, process.stderr]) s.on('error', () => {});
 // A checkout: the page script is built from src/, not kept in git (lib/build.ts). Its path is built at run time so the
 // npm bundle, which has no src/, doesn't carry it.
 if (fs.existsSync(path.join(REPO, 'src'))) (await import(pathToFileURL(path.join(REPO, 'lib/build.ts')).href)).ensureBuilt(REPO);

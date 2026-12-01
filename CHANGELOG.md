@@ -4,6 +4,8 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **A lab an agent starts outlives the agent.** Started with no terminal, the lab runs on in the background, says where its output goes (`.lab/lab.log`) and keeps running when the agent's command or session ends. It no longer stops on SIGHUP when it has no terminal, and every stop now leaves a line with the time and the reason.
+
 ## 0.8.9 · 2026-12-01
 
 - **On phones the bar tucks away while you scroll down.** It closes up into the rabbit as you scroll down and grows back when you scroll up, reach the top or tap the rabbit, so it no longer covers the bottom of your page. Computers, open sheets and the ⋯ menu are left alone (#687).
