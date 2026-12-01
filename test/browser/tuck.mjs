@@ -64,14 +64,14 @@ for (const [n, eng] of (process.env.ENGINES || 'webkit,chromium').split(',').ent
       await p.goto(L.B + '/');
       await until(() => p.evaluate(() => [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.scrim'))), 3000);
       const shadow = (fn) => p.evaluate((f) => new Function('r', f)([...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot), fn.toString().replace(/^[^{]*{|}$/g, ''));
-      const shown = () => shadow(() => { return [...r.querySelector('.bar').children].filter((b) => getComputedStyle(b).display !== 'none').map((b) => b.className.split(' ')[0] || b.tagName); });
+      const shown = () => shadow(() => { return [...r.querySelector('.bar').children].filter((b) => getComputedStyle(b).display !== 'none' && b.getBoundingClientRect().width > 1 && getComputedStyle(b).opacity !== '0').map((b) => b.className.split(' ')[0] || b.tagName); });
       const rabbit = () => shadow(() => { const l = r.querySelector('.bar > .listener'); return Boolean(l && !l.hidden); });
       check(eng, `${phone ? 'phone' : 'computer'}: the rabbit shows while an agent listens`, await until(rabbit, 8000));
       const before = (await shown()).length;
       // A finger's scroll: a touchmove, then the page moves (in steps, as a swipe does).
       const swipe = async (dy) => {
         for (let i = 0; i < 6; i++) await p.evaluate((d) => (document.dispatchEvent(new Event('touchmove')), scrollBy(0, d)), dy / 6), await sleep(30);
-        await sleep(120);
+        await sleep(450); // the bar's tuck runs 300 ms
       };
       await swipe(400);
       const down = await shown();
@@ -81,11 +81,13 @@ for (const [n, eng] of (process.env.ENGINES || 'webkit,chromium').split(',').ent
         continue;
       }
       check(eng, 'phone: scrolling down leaves only the rabbit', down.length === 1 && down[0] === 'listener', JSON.stringify(down));
+      const look = await shadow(() => { const b = getComputedStyle(r.querySelector('.bar')); return { bg: b.backgroundColor, shadow: b.boxShadow, mark: getComputedStyle(r.querySelector('.bar > .listener .mark')).filter }; });
+      check(eng, 'phone: tucked, no tile behind the rabbit, its own shadow instead', /rgba\(0, 0, 0, 0\)|transparent/.test(look.bg) && look.shadow === 'none' && /drop-shadow/.test(look.mark), JSON.stringify(look));
       await swipe(-200);
       check(eng, 'phone: scrolling up brings the bar back', (await shown()).length === before, JSON.stringify(await shown()));
       await swipe(400);
       await shadow(() => { r.querySelector('.bar > .listener').click(); });
-      await sleep(100);
+      await sleep(450);
       check(eng, 'phone: a tap on the rabbit brings the bar back', (await shown()).length === before, JSON.stringify(await shown()));
       check(eng, 'phone: and the tap opened nothing else', (await p.context().pages()).length === 1 && !(await shadow(() => { return r.host.hasAttribute('data-sheet'); })));
       // No finger (over a second since it last moved): a scroll the page or labit makes on its own.
