@@ -1680,32 +1680,22 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // rabbit shows), nothing kept. Only a finger's scroll counts (a jump to a pin scrolls too), any scroller of the page's
   // (an app that scrolls a box of its own, not the body), never one of ours (a sheet's scroll stays in its shadow root).
   if (coarse) {
-    const at = new WeakMap(); // each scroller's last top
+    const at = new WeakMap(), o = { capture: true, passive: true }; // each scroller's last top
     let run = 0, fingerAt = 0; // how far this way so far (+ down, - up); the last finger move
     const tuck = (on) => host.toggleAttribute('data-tucked', on);
-    addEventListener('touchmove', () => (fingerAt = Date.now()), { capture: true, passive: true });
+    addEventListener('touchmove', () => (fingerAt = Date.now()), o);
     addEventListener('scroll', (e) => {
-      const el = e.target === document ? document.scrollingElement : /** @type {Element} */ (e.target);
-      if (!el) return;
-      const y = Math.max(0, Math.min(el.scrollTop, el.scrollHeight - el.clientHeight)); // not the rubber band past either end
-      const was = at.get(el);
+      const el = /** @type {Element} */ (e.target === document ? document.scrollingElement : e.target);
+      const y = Math.max(0, el.scrollTop), d = y - (at.get(el) ?? y); // not the rubber band above the top
       at.set(el, y);
-      if (was === undefined || !sheetMode.matches || host.hasAttribute('data-sheet') || !moreMenu.hidden || Date.now() - fingerAt > 1000) return (run = 0);
-      const d = y - was;
-      if (!d) return;
-      run = Math.sign(d) === Math.sign(run) ? run + d : d;
-      const who = /** @type {HTMLElement | null} */ (root.querySelector('.bar > .listener'));
-      const listening = Boolean(who && !who.hidden); // no rabbit: nothing to bring it back with
-      if (y < 8 || run < -8 || !listening) tuck(false);
+      if (!sheetMode.matches || host.hasAttribute('data-sheet') || !moreMenu.hidden || Date.now() - fingerAt > 1e3) return (run = 0);
+      run = d * run > 0 ? run + d : d;
+      // No rabbit (nobody listens): nothing to bring the bar back with.
+      if (y < 8 || run < -8 || !root.querySelector('.listener:not([hidden])')) tuck(false);
       else if (run > 24) tuck(true);
-    }, { capture: true, passive: true });
+    }, o);
     // While tucked, a tap on the rabbit only brings the bar back (not its link, an update or closing what's open).
-    root.addEventListener('click', (e) => {
-      if (!host.hasAttribute('data-tucked') || !e.composedPath().some((n) => n instanceof Element && n.classList.contains('listener'))) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      tuck(false);
-    }, true);
+    root.addEventListener('click', (e) => host.hasAttribute('data-tucked') && /** @type {Element} */ (e.target).closest('.listener') && (e.preventDefault(), e.stopImmediatePropagation(), tuck(false)), true);
   }
   modeBox.addEventListener('click', (e) => {
     const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('button[data-m]'));

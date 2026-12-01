@@ -645,7 +645,7 @@ kbd::before { content: '('; } kbd::after { content: ')'; } /* read as a hint: ch
   /* The bar steps down under the screen's edge while a sheet is open and comes back as the sheet goes: --lab-p is
      how far the sheet is on its way out (0 open, 1 gone), set while a finger drags it and while it slides away,
      so the bar rises with it, in step, instead of after it (Leo, 15 Nov). */
-  .bar { transition: transform var(--_t-slow) var(--_ease-settle), opacity var(--_t-base) var(--_ease-out); }
+  .bar { transition: transform var(--_t-slow) var(--_ease-settle), opacity var(--_t-base) var(--_ease-out), background-color var(--_t-slow), box-shadow var(--_t-slow); }
   :host([data-sheet]) .bar { transform: translateY(calc((100% + 16px + env(safe-area-inset-bottom, 0px)) * (1 - var(--lab-p, 0))));
                              opacity: var(--lab-p, 0); pointer-events: none;
                              transition: transform var(--_t-base) var(--_ease-in), opacity calc(var(--_t-quick) / 2) var(--_ease-out); /* gone within a few frames of the sheet rising: it showed under the sheet's edge while it slid down (Leo, 21 Nov) */ }
@@ -653,13 +653,11 @@ kbd::before { content: '('; } kbd::after { content: ')'; } /* read as a hint: ch
   /* Scrolling the page down (comments.js) tucks the bar into the rabbit: the other segments close up towards it and the
      bar's own tile and shadow fade, leaving the mark alone with its shadow, as the lone rabbit was (Leo, 1 Dec: "without
      placeholder… with seamless return to panel"); scrolling up runs the same back. The copy-link pill goes with it. */
-  .bar { transition: transform var(--_t-slow) var(--_ease-settle), opacity var(--_t-base) var(--_ease-out), background-color var(--_t-slow) var(--_ease-settle), box-shadow var(--_t-slow) var(--_ease-settle); }
-  .bar > :not(.listener) { max-width: 160px; white-space: nowrap; overflow: hidden; transition: max-width var(--_t-slow) var(--_ease-settle), padding var(--_t-slow) var(--_ease-settle), opacity var(--_t-base) var(--_ease-out), box-shadow var(--_t-base) var(--_ease-out); }
-  .bar > .listener, .bar > .listener .mark { transition: box-shadow var(--_t-base) var(--_ease-out), filter var(--_t-slow) var(--_ease-settle); }
-  :host([data-tucked]) .bar { background-color: transparent; box-shadow: none; }
-  :host([data-tucked]) .bar > :not(.listener) { max-width: 0; padding-left: 0; padding-right: 0; opacity: 0; box-shadow: none; pointer-events: none; }
-  :host([data-tucked]) .bar > .listener { box-shadow: none; }
-  :host([data-tucked]) .left { opacity: 0; transform: translateY(24px); pointer-events: none; }
+  .bar > :not(.listener) { max-width: 160px; white-space: nowrap; transition: max-width var(--_t-slow), padding var(--_t-slow), opacity var(--_t-base); }
+  .bar > .listener .mark { transition: filter var(--_t-slow); }
+  :host([data-tucked]) .bar { background: none; box-shadow: none; }
+  :host([data-tucked]) :is(.bar > :not(.listener), .left) { max-width: 0; padding-inline: 0; opacity: 0; pointer-events: none; }
+  :host([data-tucked]) .bar > * { box-shadow: none; }
   /* A board open over the page keeps the bar and the pill (Leo, 27 Nov: "pill menu in board is not visible"): chat, new
      and ⋯ stay in reach. They stepped down under it from 21 Nov, when the pill covered the board's corner; the board's
      own controls are in its top bar now, and what is on the board pans out from under the pill. */
