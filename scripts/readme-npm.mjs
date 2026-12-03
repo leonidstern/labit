@@ -1,4 +1,4 @@
-// npm shows the README that is in the package. GitHub's README has a picture per section; the one on npm is
+// npm shows the README that is in the package. GitHub's README has one GIF at the top; the one on npm is
 // text only. `strip` (prepack) keeps the full README aside and drops every line that is only a picture;
 // `restore` (postpack) puts the full one back.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
