@@ -111,6 +111,21 @@ try {
       const off = pans.map((r) => [r[0] - r[6], r[1] - r[7]]);
       check(eng, 'a pan takes the pin along with its frame, never a frame behind', spread(pans, 6) > 20 && Math.max(...off.map((o) => Math.abs(o[0] - off[0][0]))) < 0.6 && Math.max(...off.map((o) => Math.abs(o[1] - off[0][1]))) < 0.6, JSON.stringify([spread(pans, 6), off[0], off[off.length - 1]]));
 
+      // ----- mid-zoom the labels go with the layer; once the camera rests they are sized for its zoom again
+      const iz = () => p.evaluate(() => ({ iz: Number(document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('#lab-board .world').style.getPropertyValue('--iz')), z: window.__labBoard.camera().z }));
+      const z0 = await iz();
+      await p.keyboard.down('Control');
+      for (let i = 0; i < 5; i++) {
+        await p.mouse.wheel(0, 8);
+        await sleep(30);
+      }
+      const z1 = await iz();
+      await p.keyboard.up('Control');
+      await sleep(500);
+      const z2 = await iz();
+      const sized = (r) => Math.abs(r.iz * r.z - 1) < 0.001;
+      check(eng, 'the labels are not sized again mid-zoom, and are at rest', sized(z0) && z1.z < z0.z - 0.01 && z1.iz === z0.iz && sized(z2), JSON.stringify([z0, z1, z2]));
+
       // ----- past the board's edge a pan just stops
       await p.keyboard.press('Shift+Digit2');
       await sleep(300);

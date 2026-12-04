@@ -247,6 +247,10 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     const at = (c: number) => ((((c * cam.z) % step) + step) % step) - step;
     dots.style.transform = `translate(${at(cam.x)}px,${at(cam.y)}px) scale(${k})`;
   };
+  // The labels, title cards and outlines keep their size on the screen by --iz, 1 / zoom. Written mid-zoom it restyled
+  // every one of them on every frame, so it waits for the camera to rest and they grow and shrink with the layer till
+  // then (a board not yet shown is sized at once, so it never shows them at another zoom's size).
+  const sizeLabels = () => world.style.setProperty('--iz', String(1 / cam.z));
   const paintCam = () => {
     drawFrame = 0;
     if (signal.aborted) return;
@@ -255,7 +259,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     if (cam.z !== paintedZ) {
       paintedZ = cam.z;
       dots.style.opacity = String(Math.max(0, Math.min(1, (cam.z - 0.2) / 0.15))); // all there from 35 %, gone at 20 %
-      world.style.setProperty('--iz', String(1 / cam.z));
+      if (!layered || !shown) sizeLabels();
       for (const c of cards) previewOf(c, false);
       const pc = `${Math.round(cam.z * 100)}%`;
       if (zoomBtn.textContent !== pc) zoomBtn.textContent = pc;
@@ -285,6 +289,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     }
     layered = false;
     placeDots(); // painted at the zoom it rests at
+    sizeLabels();
     for (const c of cards) previewOf(c, true);
     world.style.willChange = dots.style.willChange = '';
     wake();
