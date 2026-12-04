@@ -11,7 +11,7 @@ import type { Cam, Box } from './camera.ts';
 
 type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; iw?: number; ih?: number; pv?: number[]; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string };
 type Board = { rev: number; frames: Frame[]; of?: string } & Record<string, unknown>;
-type Card = { s: Frame; f: Frame; box: HTMLElement; inner: HTMLElement; frame?: HTMLIFrameElement; pending?: HTMLIFrameElement; seen: number; pv?: HTMLImageElement; at?: number };
+type Card = { s: Frame; f: Frame; box: HTMLElement; inner: HTMLElement; frame?: HTMLIFrameElement; pending?: HTMLIFrameElement; seen: number; pv?: HTMLImageElement; full?: HTMLImageElement; at?: number; near?: boolean };
 type Spot = { left: number; top: number; zone: { left: number; top: number; width: number; height: number } | null; clipped?: boolean };
 
 type MountOpts = {
@@ -171,20 +171,46 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   };
 
   // A picture drawn small shows its preview instead (Leo, 23 Nov: fine lines sparkled far out; as open whiteboards do it):
-  // previews of 1024, 512, 256 and 128 px, made once by the board's page and kept by the lab beside the picture. The one
-  // shown is the smallest that is drawn at most 1.4× its size. A smaller one comes at once (zooming out); a bigger one
-  // only once the camera rests, so nothing changes mid-zoom. The preview lies over the picture, which stays under it.
+  // previews of 2048, 1024, 512, 256 and 128 px, made once (by the lab, or by the board's page) and kept beside the picture.
+  // The one shown is the smallest that is drawn at most 1.4× its size. A smaller one comes at once (zooming out); a bigger
+  // one only once the camera rests, so nothing changes mid-zoom (till then a picture just come into view shows its biggest).
+  // The picture itself is fetched only when no preview is big enough, and the preview lies over it till it has loaded.
+  // Only a picture near the view holds either: one far off lets both go once the camera rests (near, from wake()). Safari
+  // fetched and decoded every picture of a board, lazy or not, and kept them all: 32 screenshots at 2880 px were 150
+  // megapixels held, and the board lagged (Leo, 4 Dec).
   const previewOf = (c: Card, settled: boolean) => {
-    const sizes = c.f.pv;
-    if (!sizes?.length || !c.pv) return;
+    const { pv, full } = c;
+    if (!pv || !full) return;
+    if (!c.near) {
+      if (settled && c.at !== undefined) {
+        full.removeAttribute('src');
+        pv.removeAttribute('src');
+        pv.style.visibility = 'hidden';
+        c.at = undefined;
+      }
+      return;
+    }
+    const sizes = c.f.pv || [];
     const need = Math.max(c.f.w, c.f.h) * cam.z * devicePixelRatio;
     let at = 0; // the picture itself
     for (const s of sizes) if (s * 1.4 >= need && (!at || s < at)) at = s;
-    const was = c.at || 0;
-    if (at === was || (!settled && (at === 0 || (was && at > was)))) return;
+    const was = c.at;
+    if (!settled && was !== undefined && (at === 0 || (was && at > was))) at = was;
+    else if (!settled && was === undefined && at === 0 && sizes.length) at = Math.max(...sizes);
+    if (at) {
+      if (pv.getAttribute('src') !== `${c.f.src}-p${at}`) pv.src = `${c.f.src}-p${at}`;
+      pv.style.visibility = '';
+      if (settled && full.getAttribute('src')) {
+        // the picture itself goes once the preview over it has loaded (a blank frame between the two, else)
+        const drop = () => c.at && full.removeAttribute('src');
+        if (pv.complete && pv.naturalWidth) drop();
+        else pv.addEventListener('load', drop, { once: true, signal });
+      }
+    } else {
+      if (!full.getAttribute('src')) full.src = c.f.src;
+      if (full.complete && full.naturalWidth) pv.style.visibility = 'hidden'; // else when it loads (its listener in show())
+    }
     c.at = at;
-    if (at) c.pv.src = `${c.f.src}-p${at}`;
-    c.pv.style.visibility = at ? '' : 'hidden';
   };
   // Pictures with no previews yet get them, one at a time once the board rests, from this page (one that may add to the
   // board: the lab refuses the rest, and then none is tried again).
@@ -193,8 +219,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   let mayMake = true;
   const makePreviews = async (c: Card, img: HTMLImageElement) => {
     const long = Math.max(img.naturalWidth, img.naturalHeight);
-    const want = [1024, 512, 256, 128].filter((s) => s < long && !c.f.pv?.includes(s));
-    if (!mayMake || !want.length || makingFor.has(c.f.id) || c.f.src.indexOf('/_lab/board/') !== 0) return;
+    const want = [2048, 1024, 512, 256, 128].filter((s) => s < long && !c.f.pv?.includes(s));
+    if (!mayMake || latest?.previews === 'lab' || !want.length || makingFor.has(c.f.id) || c.f.src.indexOf('/_lab/board/') !== 0) return;
     makingFor.add(c.f.id);
     let from: CanvasImageSource = img;
     let [w, h] = [img.naturalWidth, img.naturalHeight];
@@ -290,7 +316,6 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     layered = false;
     placeDots(); // painted at the zoom it rests at
     sizeLabels();
-    for (const c of cards) previewOf(c, true);
     world.style.willChange = dots.style.willChange = '';
     wake();
     keepCam();
@@ -343,10 +368,17 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       const f = c.f;
       return { l: (f.x + cam.x) * cam.z, t: (f.y + cam.y) * cam.z, r: (f.x + f.w + cam.x) * cam.z, b: (f.y + f.h + cam.y) * cam.z };
     };
+    // A picture is near within half a view of it, so a pan finds the next ones loaded.
+    const [mx, my] = [Math.max(200, view.w / 2), Math.max(200, view.h / 2)];
     const seen = cards.filter((c) => {
       const r = near(c);
       const inView = r.r > -200 && r.l < view.w + 200 && r.b > -200 && r.t < view.h + 200;
       if (inView || load) c.box.classList.toggle('off', !inView); // mid-move a frame is only ever shown, never hidden
+      if (c.full) {
+        const close = r.r > -mx && r.l < view.w + mx && r.b > -my && r.t < view.h + my;
+        if (close || load) c.near = close; // (the same: mid-move a picture only ever comes, never goes)
+        previewOf(c, load);
+      }
       return r.r > 0 && r.l < view.w && r.b > 0 && r.t < view.h;
     });
     for (const c of seen) if (c.frame) c.seen = now;
@@ -522,11 +554,16 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       const c: Card = { s: f, f, box, inner, seen: 0 };
       box.dataset.id = f.id;
       if (f.kind === 'image') {
-        const img = Object.assign(document.createElement('img'), { src: f.src, alt: f.label || '', draggable: false, loading: 'lazy' });
-        c.pv = Object.assign(document.createElement('img'), { alt: '', draggable: false, className: 'pv' });
-        c.pv.style.visibility = 'hidden';
-        img.addEventListener('load', () => (previews = previews.then(() => (signal.aborted ? undefined : makePreviews(c, img))).catch((e) => console.warn('[lab] preview', e))), { once: true, signal });
-        inner.append(img, c.pv);
+        // No src yet: previewOf gives each its picture once it is near the view.
+        const img = Object.assign(document.createElement('img'), { alt: f.label || '', draggable: false, decoding: 'async' });
+        const pv = Object.assign(document.createElement('img'), { alt: '', draggable: false, className: 'pv', decoding: 'async' });
+        Object.assign(c, { full: img, pv });
+        pv.style.visibility = 'hidden';
+        img.addEventListener('load', () => {
+          if (c.at === 0) pv.style.visibility = 'hidden';
+          previews = previews.then(() => (signal.aborted ? undefined : makePreviews(c, img))).catch((e) => console.warn('[lab] preview', e));
+        }, { signal });
+        inner.append(img, pv);
       } else inner.appendChild(card(c));
       box.append(inner);
       const tag = text('div', '', box);
@@ -537,10 +574,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     });
     for (const c of old.values()) c.box.remove();
     lay();
-    for (const c of cards) {
-      paint(c);
-      previewOf(c, true);
-    }
+    for (const c of cards) paint(c); // (their pictures: wake(), below)
     if (selected && !cards.some((c) => c.f.id === selected)) selected = entered = '';
     pickFrames(picks);
     world.querySelector('.none')?.remove();

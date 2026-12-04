@@ -1,0 +1,15 @@
+board pictures, 2026-12-04
+code: 4ec9ad7e Boards: dots as a moved layer, labels sized at rest, frame-time bench (#695) + uncommitted changes
+machine: Apple M5 Max, 18 cores, load 11.3 17.1 22.4; window 1440×900 at 2x, headless; 2 cold loads per view, 1.5 s per move
+32 pictures of 2880 px, 9.5 MB in all. shown: until every picture in view is drawn; full: pictures fetched at full size by then; MB: all fetched by then; the same 2.5 s after the page started, the camera still.
+mean … max: ms of main-thread work per frame in which the camera moved. gap: ms between animation frames while moving (a late frame is a dropped one; 16.7 at 60 Hz). decoded MP: megapixels of the pictures the page holds loaded at rest (×4 bytes each when decoded).
+
+engine    view      move  shown ms  full  MB     full 2.5s  MB 2.5s  frames  mean   p95    max    >8.3ms  gap p95  gap max  >25ms   decoded MP
+webkit    fitted    pan   137.0     0.0   0.8    0.0        0.8      181     0.7    1.0    6.0    0.0%    17.0     28.0     1.0%    1.2
+webkit    fitted    zoom  137.0     0.0   0.8    0.0        0.8      180     1.0    2.0    4.0    0.0%    17.0     20.0     0.0%    1.2
+webkit    zoom 0.6  pan   77.5      0.0   5.8    0.0        5.8      177     0.5    1.0    1.0    0.0%    17.0     18.0     0.0%    20.4
+webkit    zoom 0.6  zoom  77.5      0.0   5.8    0.0        5.8      180     0.9    1.0    2.0    0.0%    17.0     18.0     0.0%    20.4
+chromium  fitted    pan   55.2      0.0   0.8    0.0        0.8      180     0.6    0.7    0.8    0.0%    16.7     16.8     0.0%    1.2
+chromium  fitted    zoom  55.2      0.0   0.8    0.0        0.8      181     0.6    0.8    0.8    0.0%    16.8     16.8     0.0%    1.2
+chromium  zoom 0.6  pan   44.0      0.0   5.0    0.0        5.0      180     0.4    0.5    0.6    0.0%    16.8     16.8     0.0%    20.4
+chromium  zoom 0.6  zoom  44.0      0.0   5.0    0.0        5.0      182     0.6    0.7    0.8    0.0%    16.8     16.8     0.0%    20.4

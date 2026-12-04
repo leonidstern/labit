@@ -231,3 +231,16 @@ test('board names: /a/b and /a--b never share one; frames placed by the lab neve
   const b = B.place(board).frames[1];
   assert.ok(b.y + b.h <= 999000 - 80, `above it: ${b.y}`);
 });
+
+test('on a Mac the lab makes a picture\'s previews itself (sips), in the background, and serves them', { skip: process.platform !== 'darwin' && 'sips is macOS only' }, async () => {
+  const res = await post('board=previews&page=/pricing&x=0&y=0', png(2400, 1200));
+  assert.equal(res.status, 200);
+  const { frame } = await res.json();
+  let pv;
+  for (let i = 0; i < 100 && !(pv = (await board('previews')).frames.find((f) => f.id === frame.id)?.pv); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(pv, [2048, 1024, 512, 256, 128], 'every size under the picture\'s own, with no page open');
+  assert.equal((await board('previews')).previews, 'lab', 'the page is told not to make them');
+  const shot = await fetch(`${B}/_lab/board/previews/${frame.id}-p512`);
+  assert.equal(shot.status, 200);
+  assert.deepEqual(imageInfo(Buffer.from(await shot.arrayBuffer())), { ext: 'jpg', type: 'image/jpeg', w: 512, h: 256 }, 'a JPEG (no see-through parts) of 512 on its long side');
+});

@@ -2540,7 +2540,8 @@ const boardApi = async (req, res, url) => {
   if (other && boardPage(other.split(/[?#]/)[0]) !== boardPage(page.split(/[?#]/)[0])) return json(409, { error: `board ${name} is about ${other}` });
   if (req.method === 'GET') {
     const was = boardGet(name);
-    if (was) return json(200, { ...B.place(was), exists: true, home: boardHome(was), status: boardStatus(was) });
+    wantPreviews(was);
+    if (was) return json(200, { ...B.place(was), exists: true, home: boardHome(was), status: boardStatus(was), ...(LAB_PREVIEWS && { previews: 'lab' }) });
     if (!page) return json(404, { error: `no board ${name}` });
     return json(200, { ...B.place(boardFor(name, page)), exists: false });
   }
@@ -2579,6 +2580,74 @@ const sweepStaged = () => {
 };
 sweepStaged();
 setInterval(sweepStaged, 86400e3).unref();
+// A board's pictures get their previews here on a Mac, with sips (in macOS, nothing to download), as soon as a board is
+// read or a picture is put on it: the page that showed the board made them only after it had fetched and decoded the whole
+// picture, and on a board of 32 screenshots at 2880 px Safari then held them all (Leo, 4 Dec: the board lagged). One
+// picture at a time, in a process of its own, so the lab answers meanwhile; JPEG, or PNG for a picture with see-through
+// parts (sips writes no WebP). Elsewhere the page still makes them (makePreviews in src/board/mount.ts). LABIT_PAGE_PREVIEWS=1
+// leaves them to the page here too (a test of that path).
+const LAB_PREVIEWS = process.platform === 'darwin' && process.env.LABIT_PAGE_PREVIEWS !== '1';
+const previewQueue = []; // [board, frame] waiting
+const previewFailed = new Set(); // board/frame sips could not read: not tried again in this run
+let previewBusy = false;
+const previewsMissing = (f) => (f.kind === 'image' && f.file && !f.file.endsWith('.gif') ? B.PREVIEWS.filter((s) => s < Math.max(f.iw || 0, f.ih || 0) && !f.pv?.includes(s)) : []);
+const sips = (args) => new Promise((ok) => execFile('sips', args, { timeout: 60e3 }, (err, out) => ok(err ? null : String(out))));
+const wantPreviews = (b) => {
+  if (!LAB_PREVIEWS || !b) return;
+  for (const f of b.frames) {
+    const key = `${b.name}/${f.id}`;
+    if (previewsMissing(f).length && !previewFailed.has(key) && !previewQueue.some(([n, id]) => `${n}/${id}` === key)) previewQueue.push([b.name, f.id]);
+  }
+  void runPreviews();
+};
+const runPreviews = async () => {
+  if (previewBusy) return;
+  previewBusy = true;
+  try {
+    for (let next; (next = previewQueue.shift()); ) {
+      const [name, id] = next;
+      const f = boardGet(name)?.frames.find((x) => x.id === id && x.kind === 'image');
+      const sizes = f ? previewsMissing(f) : [];
+      if (!sizes.length) continue;
+      const file = B.imageFile(ROOT, name, f.file);
+      const alpha = await sips(['-g', 'hasAlpha', file]);
+      if (alpha === null) {
+        previewFailed.add(`${name}/${id}`);
+        continue;
+      }
+      const ext = /hasAlpha: yes/.test(alpha) ? 'png' : 'jpg';
+      const made = [];
+      for (const s of sizes) {
+        const out = B.imageFile(ROOT, name, B.previewFile(id, s, ext));
+        const tmpOut = `${out}.tmp.${ext}`; // sips names the type by the extension
+        if ((await sips(['-Z', String(s), '-s', 'format', ext === 'png' ? 'png' : 'jpeg', ...(ext === 'jpg' ? ['-s', 'formatOptions', '85'] : []), file, '--out', tmpOut])) === null) {
+          fs.rmSync(tmpOut, { force: true });
+          break;
+        }
+        for (const n of fs.readdirSync(path.dirname(out))) if (n.startsWith(`${id}-p${s}.`) && IMAGE_FILE.test(n)) fs.rmSync(path.join(path.dirname(out), n), { force: true });
+        fs.renameSync(tmpOut, out);
+        made.push(s);
+      }
+      if (!made.length) {
+        previewFailed.add(`${name}/${id}`);
+        continue;
+      }
+      // The board as it is now (it may have changed while sips ran), with these sizes added to the picture's.
+      const b = boardGet(name);
+      if (!b?.frames.some((x) => x.id === id)) continue;
+      const board = { ...b, frames: b.frames.map((x) => (x.id === id ? { ...x, pv: [...new Set([...(x.pv || []), ...made])].sort((p, q) => q - p) } : x)) };
+      board.rev++;
+      B.save(ROOT, board);
+      boardCache.delete(name);
+      boardList = null;
+      watchBoards();
+    }
+  } catch (e) {
+    console.warn('[lab] previews:', /** @type {Error} */ (e).message);
+  } finally {
+    previewBusy = false;
+  }
+};
 // POST /_lab/api/image: the body is a picture's bytes (pasted, dropped or picked), type = its content-type. With
 // ?board=<board>[&page=/x][&x=<wx>&y=<wy>][&label=…] it is put on that board as a frame of its own; without, it is kept
 // for the comment about to be sent (ATTACH below) and answered with a token. The owner (this computer's browser with its
@@ -2635,6 +2704,7 @@ const imageApi = async (req, res, url) => {
   boardCache.delete(name);
   boardList = null;
   watchBoards();
+  wantPreviews(boardGet(name));
   return json(200, { board: B.place(boardGet(name)), frame: out.frame, text: `Added ${out.frame.id} (${act.shown(board, out.frame)})` });
 };
 // A pick reaches the agent as a pin from the person on the board, once (a pick that changes nothing posts nothing).

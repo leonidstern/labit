@@ -117,9 +117,10 @@ const safeName = (name: string) => {
 const fileOf = (root: string, name: string) => path.join(dirOf(root), `${safeName(name)}.json`);
 export const frameFile = (root: string, name: string, id: string) => path.join(dirOf(root), safeName(name), `${id}.html`);
 /** An image frame's file, in its board's folder: a plain <id>.<ext> and nothing else. */
-/** A picture's previews, by long side: made once (by the board's page) and kept beside it, shown when it is drawn small
- * (Leo, 23 Nov: fine lines sparkled far out). Only the sizes under the picture's own long side. */
-export const PREVIEWS = [1024, 512, 256, 128];
+/** A picture's previews, by long side: made once (by the lab on a Mac, else by the board's page) and kept beside it, shown
+ * when it is drawn small (Leo, 23 Nov: fine lines sparkled far out). Only the sizes under the picture's own long side. 2048:
+ * a 2880 px screenshot drawn half size on a 2x screen (Leo, 4 Dec: a board of them lagged in Safari). */
+export const PREVIEWS = [2048, 1024, 512, 256, 128];
 export const previewFile = (id: string, size: number, ext: string) => `${id}-p${size}.${ext}`;
 export const imageFile = (root: string, name: string, file: string) => {
   if (!IMAGE_FILE.test(file)) throw new Error(`not an image file name: ${String(file).slice(0, 40)}`);
