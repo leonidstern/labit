@@ -9,9 +9,9 @@
 import { clamp, fitAll, fitFrame, panBy, zoomAt } from './camera.ts';
 import type { Cam, Box } from './camera.ts';
 
-type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; iw?: number; ih?: number; pv?: number[]; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string };
+type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string };
 type Board = { rev: number; frames: Frame[]; of?: string } & Record<string, unknown>;
-type Card = { s: Frame; f: Frame; box: HTMLElement; inner: HTMLElement; frame?: HTMLIFrameElement; pending?: HTMLIFrameElement; seen: number; pv?: HTMLImageElement; full?: HTMLImageElement; at?: number; near?: boolean };
+type Card = { s: Frame; f: Frame; box: HTMLElement; inner: HTMLElement; frame?: HTMLIFrameElement; pending?: HTMLIFrameElement; seen: number; pic?: HTMLCanvasElement; at?: number; job?: number; want?: number; near?: boolean };
 type Spot = { left: number; top: number; zone: { left: number; top: number; width: number; height: number } | null; clipped?: boolean };
 
 type MountOpts = {
@@ -47,7 +47,7 @@ const css = `
 #lab-board .f.sel,#lab-board .f.pick{outline:calc(1px*var(--iz)) solid #1f7a4d}
 #lab-board:not(.alt,.grab) .f.pick .b{cursor:move}
 #lab-board .marq{position:absolute;z-index:4;box-sizing:border-box;border:1px solid #1f7a4d;background:color-mix(in srgb,#1f7a4d 8%,transparent);pointer-events:none}
-#lab-board iframe,#lab-board img{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;pointer-events:none}
+#lab-board iframe,#lab-board img,#lab-board canvas.pic{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;pointer-events:none}
 #lab-board .f.in iframe{pointer-events:auto}
 @media (prefers-reduced-motion:no-preference){#lab-board.ease .f{transition:top var(--lab-t-slow,.3s) var(--lab-ease,ease),height var(--lab-t-slow,.3s) var(--lab-ease,ease)}}
 #lab-board .t{position:absolute;left:0;bottom:100%;white-space:nowrap;max-width:calc(100% / var(--iz));overflow:hidden;text-overflow:ellipsis;transform-origin:0 100%;transform:scale(var(--iz));padding-bottom:4px;opacity:.75}
@@ -65,7 +65,7 @@ const css = `
 #lab-board .zm:not(.open) .zc{display:none}
 @media (prefers-color-scheme:dark){#lab-board .zm button:hover,#lab-board .zm.open button{background:rgba(255,255,255,.08)}}
 #lab-board img{object-fit:contain}
-#lab-board .b:has(> img){background:none}#lab-board .b img{background:none;will-change:transform} /* each picture its own layer, the picture itself its texture (Safari does that only for a bare one, no background): a zoom scales it, never paints it again (Leo, 23 Nov: fine lines sparkled while zooming). No white card under it: at a half pixel its edge showed through as a light line while moving (Leo, 23 Nov: "some artifacts appears sometimes when moving images") */
+#lab-board .f.i .b{background:none}#lab-board .b canvas.pic{background:none;will-change:transform} /* each picture its own layer, the picture itself its texture (Safari does that only for a bare one, no background): a zoom scales it, never paints it again (Leo, 23 Nov: fine lines sparkled while zooming). No white card under it: at a half pixel its edge showed through as a light line while moving (Leo, 23 Nov: "some artifacts appears sometimes when moving images") */
 #lab-board.drop{outline:2px solid #1f7a4d;outline-offset:-2px}
 #lab-board .ghost{position:absolute;width:200px;height:120px;margin:-60px 0 0 -100px;display:grid;place-items:center;border:calc(1px*var(--iz,1)) dashed currentColor;background:rgba(127,127,127,.12);font-size:calc(14px*var(--iz,1));opacity:.8;pointer-events:none}
 #lab-board .note{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:6;max-width:calc(100% - 32px);padding:8px 12px;border-radius:var(--_r-s,6px);background:#1d1d1b;color:#fff;pointer-events:none}
@@ -170,84 +170,79 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     return el;
   };
 
-  // A picture drawn small shows its preview instead (Leo, 23 Nov: fine lines sparkled far out; as open whiteboards do it):
-  // previews of 2048, 1024, 512, 256 and 128 px, made once (by the lab, or by the board's page) and kept beside the picture.
-  // The one shown is the smallest that is drawn at most 1.4× its size. A smaller one comes at once (zooming out); a bigger
-  // one only once the camera rests, so nothing changes mid-zoom (till then a picture just come into view shows its biggest).
-  // The picture itself is fetched only when no preview is big enough, and the preview lies over it till it has loaded.
-  // Only a picture near the view holds either: one far off lets both go once the camera rests (near, from wake()). Safari
-  // fetched and decoded every picture of a board, lazy or not, and kept them all: 32 screenshots at 2880 px were 150
-  // megapixels held, and the board lagged (Leo, 4 Dec).
-  const previewOf = (c: Card, settled: boolean) => {
-    const { pv, full } = c;
-    if (!pv || !full) return;
-    if (!c.near) {
-      if (settled && c.at !== undefined) {
-        full.removeAttribute('src');
-        pv.removeAttribute('src');
-        pv.style.visibility = 'hidden';
-        c.at = undefined;
-      }
-      return;
-    }
-    const sizes = c.f.pv || [];
-    const need = Math.max(c.f.w, c.f.h) * cam.z * devicePixelRatio;
-    let at = 0; // the picture itself
-    for (const s of sizes) if (s * 1.4 >= need && (!at || s < at)) at = s;
-    const was = c.at;
-    if (!settled && was !== undefined && (at === 0 || (was && at > was))) at = was;
-    else if (!settled && was === undefined && at === 0 && sizes.length) at = Math.max(...sizes);
-    if (at) {
-      const url = `${c.f.src}-p${at}${c.f.v ? `?v=${c.f.v}` : ''}`; // (v: when the picture was written, so a new one is fetched anew)
-      if (pv.getAttribute('src') !== url) pv.src = url;
-      pv.style.visibility = '';
-      if (settled && full.getAttribute('src')) {
-        // the picture itself goes once the preview over it has loaded (a blank frame between the two, else)
-        const drop = () => c.at && full.removeAttribute('src');
-        if (pv.complete && pv.naturalWidth) drop();
-        else pv.addEventListener('load', drop, { once: true, signal });
-      }
-    } else {
-      const url = `${c.f.src}${c.f.v ? `?v=${c.f.v}` : ''}`;
-      if (full.getAttribute('src') !== url) full.src = url;
-      if (full.complete && full.naturalWidth) pv.style.visibility = 'hidden'; // else when it loads (its listener in show())
-    }
-    c.at = at;
+  // A picture is drawn at the size it is shown (Leo, 4 Dec: "Resize in the browser", no preview files): a canvas of the
+  // frame's width on the screen × devicePixelRatio, from the picture fetched and decoded off the main thread at that size
+  // (createImageBitmap's resize), the full-size decode never kept. Safari fetched and decoded every picture of a board, lazy
+  // or not, and kept them all: 32 screenshots at 2880 px were 150 megapixels held, and the board lagged (Leo, 4 Dec).
+  // Only a picture near the view has one (near, from wake()); one far off lets it go once the camera rests. Sizes go in steps,
+  // so a zoom draws a picture again only now and then: a bigger one once the camera rests (mid-zoom the one there is scaled),
+  // a smaller one once it is under half the one drawn. Under the picture's own width, never over it.
+  const STEPS = [256, 512, 1024, 1536, 2048, 3072, 4096];
+  const widthFor = (c: Card) => {
+    const need = c.f.w * cam.z * devicePixelRatio;
+    const s = STEPS.find((n) => n >= need) ?? STEPS[STEPS.length - 1];
+    return Math.min(c.f.iw || s, s);
   };
-  // Pictures with no previews yet get them, one at a time once the board rests, from this page (one that may add to the
-  // board: the lab refuses the rest, and then none is tried again).
-  const makingFor = new Set<string>();
-  let previews: Promise<void> = Promise.resolve(); // one picture at a time
-  let mayMake = true;
-  const makePreviews = async (c: Card, img: HTMLImageElement) => {
-    const long = Math.max(img.naturalWidth, img.naturalHeight);
-    const want = [2048, 1024, 512, 256, 128].filter((s) => s < long && !c.f.pv?.includes(s));
-    if (!mayMake || latest?.previews === 'lab' || !want.length || makingFor.has(c.f.id) || c.f.src.indexOf('/_lab/board/') !== 0) return;
-    makingFor.add(c.f.id);
-    let from: CanvasImageSource = img;
-    let [w, h] = [img.naturalWidth, img.naturalHeight];
-    for (const s of want) {
-      while (Math.max(w, h) / 2 >= s) {
-        // halved step by step, each from the last: one big step skips most of the picture and comes out jagged
-        const cv = Object.assign(document.createElement('canvas'), { width: Math.round(w / 2), height: Math.round(h / 2) });
+  let decoding = 0; // pictures being fetched and decoded (three at a time)
+  const queued: (() => void)[] = [];
+  let jobs = 0;
+  const release = (c: Card) => {
+    if (c.pic) Object.assign(c.pic, { width: 0, height: 0 }); // its pixels go now, not when the canvas is collected
+    c.at = c.job = 0;
+  };
+  const paintPicture = (c: Card, w: number) => {
+    const job = (c.job = ++jobs);
+    c.want = w;
+    const run = async () => {
+      try {
+        if (c.job !== job || signal.aborted) return;
+        const res = await fetch(`${c.f.src}${c.f.v ? `?v=${c.f.v}` : ''}`, { signal }); // (v: when the picture was written: a new one is fetched anew)
+        const blob = res.ok ? await res.blob() : null;
+        if (!blob || c.job !== job) return;
+        const h = Math.max(1, Math.round((w * (c.f.ih || c.f.h)) / (c.f.iw || c.f.w)));
+        let bmp: ImageBitmap;
+        try {
+          bmp = await createImageBitmap(blob, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' });
+        } catch {
+          bmp = await createImageBitmap(blob); // (no resize here: drawn smaller below)
+        }
+        if (c.job !== job || !c.near) return void bmp.close();
+        // A new canvas, swapped in once drawn: the one there stays on the screen till then (a canvas given a new size is blank).
+        const cv = Object.assign(document.createElement('canvas'), { width: w, height: h, className: 'pic' });
         const x = cv.getContext('2d');
-        if (!x) return;
-        x.imageSmoothingQuality = 'high';
-        x.drawImage(from, 0, 0, cv.width, cv.height);
-        [from, w, h] = [cv, cv.width, cv.height];
+        if (x) {
+          x.imageSmoothingQuality = 'high';
+          x.drawImage(bmp, 0, 0, w, h);
+        }
+        bmp.close();
+        cv.setAttribute('role', 'img');
+        cv.setAttribute('aria-label', c.f.label || '');
+        if (c.pic) {
+          c.pic.replaceWith(cv);
+          Object.assign(c.pic, { width: 0, height: 0 });
+        } else c.inner.append(cv);
+        c.pic = cv;
+        c.at = w;
+        c.job = 0;
+      } catch (e) {
+        if (c.job === job) c.job = 0;
+        if (!signal.aborted) console.warn('[lab] picture', e);
+      } finally {
+        decoding--;
+        queued.shift()?.();
       }
-      const k = s / Math.max(w, h);
-      const cv = Object.assign(document.createElement('canvas'), { width: Math.round(w * k), height: Math.round(h * k) });
-      const x = cv.getContext('2d');
-      if (!x) return;
-      x.imageSmoothingQuality = 'high';
-      x.drawImage(from, 0, 0, cv.width, cv.height);
-      const blob = await new Promise<Blob | null>((ok) => cv.toBlob(ok, 'image/webp', 0.9));
-      if (!blob || signal.aborted) return;
-      const admin = document.querySelector<HTMLScriptElement>('script[data-admin]')?.dataset.admin;
-      const res = await fetch(`/_lab/api/image?board=${encodeURIComponent(name)}&preview=${c.f.id}`, { method: 'POST', headers: { 'content-type': blob.type, ...(admin && { 'x-lab-admin': admin }) }, body: blob, signal }).catch(() => null);
-      if (!res?.ok) return void (mayMake = res?.status !== 403 && res?.status !== 401);
-    }
+    };
+    const go = () => (decoding++, void run());
+    if (decoding < 3) go();
+    else queued.push(go);
+  };
+  const pictureOf = (c: Card, settled: boolean) => {
+    if (c.f.kind !== 'image') return;
+    if (!c.near) return void (settled && (c.at || c.job) && release(c));
+    const want = widthFor(c);
+    const have = c.job ? c.want || 0 : c.at || 0;
+    if (!have) return paintPicture(c, want); // nothing there yet: at once, moving or not
+    if (settled && (want > have || want * 2 <= have)) paintPicture(c, want);
   };
 
   // One camera write per frame: a trackpad sends two or three wheel events a frame, each was a transform, a --iz restyle
@@ -288,7 +283,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       paintedZ = cam.z;
       dots.style.opacity = String(Math.max(0, Math.min(1, (cam.z - 0.2) / 0.15))); // all there from 35 %, gone at 20 %
       if (!layered || !shown) sizeLabels();
-      for (const c of cards) previewOf(c, false);
+      for (const c of cards) pictureOf(c, false);
       const pc = `${Math.round(cam.z * 100)}%`;
       if (zoomBtn.textContent !== pc) zoomBtn.textContent = pc;
     }
@@ -376,10 +371,10 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       const r = near(c);
       const inView = r.r > -200 && r.l < view.w + 200 && r.b > -200 && r.t < view.h + 200;
       if (inView || load) c.box.classList.toggle('off', !inView); // mid-move a frame is only ever shown, never hidden
-      if (c.full) {
+      if (c.f.kind === 'image') {
         const close = r.r > -mx && r.l < view.w + mx && r.b > -my && r.t < view.h + my;
         if (close || load) c.near = close; // (the same: mid-move a picture only ever comes, never goes)
-        previewOf(c, load);
+        pictureOf(c, load);
       }
       return r.r > 0 && r.l < view.w && r.b > 0 && r.t < view.h;
     });
@@ -556,16 +551,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       const c: Card = { s: f, f, box, inner, seen: 0 };
       box.dataset.id = f.id;
       if (f.kind === 'image') {
-        // No src yet: previewOf gives each its picture once it is near the view.
-        const img = Object.assign(document.createElement('img'), { alt: f.label || '', draggable: false, decoding: 'async' });
-        const pv = Object.assign(document.createElement('img'), { alt: '', draggable: false, className: 'pv', decoding: 'async' });
-        Object.assign(c, { full: img, pv });
-        pv.style.visibility = 'hidden';
-        img.addEventListener('load', () => {
-          if (c.at === 0) pv.style.visibility = 'hidden';
-          previews = previews.then(() => (signal.aborted ? undefined : makePreviews(c, img))).catch((e) => console.warn('[lab] preview', e));
-        }, { signal });
-        inner.append(img, pv);
+        // (its canvas: pictureOf, once it is near the view)
       } else inner.appendChild(card(c));
       box.append(inner);
       const tag = text('div', '', box);

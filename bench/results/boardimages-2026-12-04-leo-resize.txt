@@ -1,0 +1,15 @@
+board pictures, 2026-12-04
+code: e115b2cd Boards: a preview counts only while it is as new as its picture; picture URLs carry when it was written + uncommitted changes
+machine: Apple M5 Max, 18 cores, load 7.1 12.7 20.8; window 1440×900 at 2x, headless; 3 cold loads per view, 1.5 s per move
+32 pictures of 2880 px, 5.9 MB in all. shown: until every picture in view is drawn; full: pictures fetched at full size by then; MB: all fetched by then; the same 2.5 s after the page started, the camera still.
+mean … max: ms of main-thread work per frame in which the camera moved. gap: ms between animation frames while moving (a late frame is a dropped one; 16.7 at 60 Hz). decoded MP: megapixels of the pictures the page holds loaded at rest (×4 bytes each when decoded).
+
+engine    view      move  shown ms  full  MB     full 2.5s  MB 2.5s  frames  mean   p95    max    >8.3ms  gap p95  gap max  >25ms   decoded MP
+webkit    fitted    pan   590.0     32.0  5.9    32.0       5.9      271     0.7    1.0    3.0    0.0%    17.0     20.0     0.0%    4.7
+webkit    fitted    zoom  590.0     32.0  5.9    32.0       5.9      270     0.8    2.0    3.0    0.0%    17.0     19.0     0.0%    4.7
+webkit    zoom 0.6  pan   124.7     11.0  1.8    12.0       2.0      268     0.7    1.0    2.0    0.0%    18.0     18.0     0.0%    20.4
+webkit    zoom 0.6  zoom  124.7     11.0  1.8    12.0       2.0      271     1.0    2.0    5.0    0.0%    17.0     18.0     0.0%    20.4
+chromium  fitted    pan   268.5     32.0  5.9    32.0       5.9      267     0.8    1.0    1.1    0.0%    16.7     16.8     0.0%    4.7
+chromium  fitted    zoom  268.5     32.0  5.9    32.0       5.9      273     0.9    1.0    1.2    0.0%    16.7     16.8     0.0%    4.7
+chromium  zoom 0.6  pan   132.2     9.3   1.5    12.0       2.0      272     0.9    1.0    1.4    0.0%    16.7     16.8     0.0%    20.4
+chromium  zoom 0.6  zoom  132.2     9.3   1.5    12.0       2.0      275     1.0    1.1    1.3    0.0%    16.7     16.8     0.0%    20.4

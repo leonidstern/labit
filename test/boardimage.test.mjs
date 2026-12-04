@@ -232,38 +232,15 @@ test('board names: /a/b and /a--b never share one; frames placed by the lab neve
   assert.ok(b.y + b.h <= 999000 - 80, `above it: ${b.y}`);
 });
 
-test('on a Mac the lab makes a picture\'s previews itself (sips), in the background, and serves them', { skip: process.platform !== 'darwin' && 'sips is macOS only' }, async () => {
-  const res = await post('board=previews&page=/pricing&x=0&y=0', png(2400, 1200));
-  assert.equal(res.status, 200);
-  const { frame } = await res.json();
-  let pv;
-  for (let i = 0; i < 100 && !(pv = (await board('previews')).frames.find((f) => f.id === frame.id)?.pv)?.length; i++) await new Promise((r) => setTimeout(r, 100));
-  assert.deepEqual(pv, [2048, 1024, 512, 256, 128], 'every size under the picture\'s own, with no page open');
-  assert.equal((await board('previews')).previews, 'lab', 'the page is told not to make them');
-  const shot = await fetch(`${B}/_lab/board/previews/${frame.id}-p512`);
-  assert.equal(shot.status, 200);
-  assert.deepEqual(imageInfo(Buffer.from(await shot.arrayBuffer())), { ext: 'jpg', type: 'image/jpeg', w: 512, h: 256 }, 'a JPEG (no see-through parts) of 512 on its long side');
-});
-
-test('a picture written again in place gets every preview made again: no zoom shows the old one', { skip: process.platform !== 'darwin' && 'sips is macOS only' }, async () => {
+test('a picture written again in place gets a new address: no page shows the old one from its cache', async () => {
   const res = await post('board=redone&page=/pricing&x=0&y=0', png(2400, 1200));
   const { frame } = await res.json();
-  const sizes = async () => (await board('redone')).frames.find((f) => f.id === frame.id)?.pv?.length || 0;
-  for (let i = 0; i < 100 && (await sizes()) < 5; i++) await new Promise((r) => setTimeout(r, 100));
-  assert.equal(await sizes(), 5);
-  const v0 = (await board('redone')).frames.find((f) => f.id === frame.id).v;
-  // A script puts a new picture in its place (another shape, to tell them apart), and only the 512 preview with it.
+  const v = async () => (await board('redone')).frames.find((f) => f.id === frame.id).v;
+  const v0 = await v();
+  assert.ok(v0 > 0, 'a picture says when it was written');
   await new Promise((r) => setTimeout(r, 20));
-  const dir = path.join(DIR, '.lab/boards/redone');
-  fs.writeFileSync(path.join(dir, frame.file), png(2400, 600));
-  for (const n of fs.readdirSync(dir)) if (n.startsWith(`${frame.id}-p512.`)) fs.rmSync(path.join(dir, n));
-  fs.writeFileSync(path.join(dir, `${frame.id}-p512.png`), png(512, 128));
-  const now = (await board('redone')).frames.find((f) => f.id === frame.id);
-  assert.deepEqual(now.pv, [512], 'only the preview as new as the picture counts');
-  assert.ok(now.v > v0, 'and its address says it is a new picture');
-  for (let i = 0; i < 100 && (await sizes()) < 5; i++) await new Promise((r) => setTimeout(r, 100));
-  for (const s of [2048, 1024, 256, 128]) {
-    const info = imageInfo(Buffer.from(await (await fetch(`${B}/_lab/board/redone/${frame.id}-p${s}`)).arrayBuffer()));
-    assert.equal(info.w / info.h, 4, `${s}: made from the new picture (4:1), not the old one (2:1)`);
-  }
+  fs.writeFileSync(path.join(DIR, '.lab/boards/redone', frame.file), png(2400, 600));
+  assert.ok((await v()) > v0, 'and says so again once it is written again');
+  assert.equal((await fetch(`${B}/_lab/board/redone/${frame.id}?v=${await v()}`)).status, 200, 'its address with v is the picture');
+  assert.equal((await fetch(`${B}/_lab/board/redone/${frame.id}-p512`)).status, 404, 'no preview files');
 });

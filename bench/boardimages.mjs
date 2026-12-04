@@ -82,13 +82,13 @@ async function seed(browser) {
     const res = await fetch(`${B}/_lab/api/image?board=imgs&page=/x&x=${(i % 4) * 1520}&y=${Math.floor(i / 4) * 1060}&corner=1`, { method: 'POST', headers: { 'content-type': 'image/webp', origin: B, 'x-lab-admin': token }, body: bytes });
     if (!res.ok) throw new Error(`picture ${i}: ${res.status} ${await res.text()}`);
   }
-  // Their previews, made by the lab or (as before) by the page that shows the board: waited for, as a board that has had them a while.
+  // Their previews, where the build makes them (by the lab or the page that shows the board): waited for, as a board that has had them a while.
   const p = await browser.newPage({ viewport: SIZE });
   await p.addInitScript(() => localStorage.setItem('lab-on', '0'));
   await p.goto(`${B}/_lab/board/imgs`);
   for (let i = 0; i < 600; i++) {
     const b = await (await fetch(`${B}/_lab/api/board?name=imgs`)).json();
-    if (b.frames.every((f) => f.pv?.length)) break;
+    if (b.frames.every((f) => f.pv?.length) || (i > 10 && !('pv' in b.frames[0]) && !b.previews)) break; // (none, with no preview files)
     if (i === 599) throw new Error('previews never came');
     await sleep(200);
   }
@@ -102,14 +102,14 @@ const SHOWN = `(() => new Promise((done) => {
     const root = document.querySelector('[data-lab-board-view]')?.shadowRoot;
     const fs = root ? [...root.querySelectorAll('#lab-board .f.i')] : [];
     const inView = fs.filter((f) => { const r = f.getBoundingClientRect(); return r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; });
-    const ok = inView.length && inView.every((f) => [...f.querySelectorAll('img')].some((im) => im.getAttribute('src') && im.complete && im.naturalWidth > 0 && im.style.visibility !== 'hidden'));
+    const ok = inView.length && inView.every((f) => [...f.querySelectorAll('img')].some((im) => im.getAttribute('src') && im.complete && im.naturalWidth > 0 && im.style.visibility !== 'hidden') || [...f.querySelectorAll('canvas')].some((cv) => cv.width > 0));
     if (ok) return done({ at: performance.now(), inView: inView.length });
     if (performance.now() - t0 > 30000) return done({ at: NaN, inView: inView.length });
     requestAnimationFrame(tick);
   };
   tick();
 }))()`;
-const FETCHED = String.raw`(() => { const root = document.querySelector('[data-lab-board-view]')?.shadowRoot; const held = root ? [...root.querySelectorAll('#lab-board .f.i img')].filter((im) => im.getAttribute('src') && im.complete).reduce((n, im) => n + im.naturalWidth * im.naturalHeight, 0) / 1e6 : 0; const r = performance.getEntriesByType('resource').filter((e) => e.name.includes('/_lab/board/${NAME}/')); return { full: r.filter((e) => !/-p\d+$/.test(e.name)).length, previews: r.filter((e) => /-p\d+$/.test(e.name)).length, mb: r.reduce((n, e) => n + (e.encodedBodySize || e.transferSize || 0), 0) / 1048576, held }; })()`;
+const FETCHED = String.raw`(() => { const root = document.querySelector('[data-lab-board-view]')?.shadowRoot; const held = root ? ([...root.querySelectorAll('#lab-board .f.i img')].filter((im) => im.getAttribute('src') && im.complete).reduce((n, im) => n + im.naturalWidth * im.naturalHeight, 0) + [...root.querySelectorAll('#lab-board .f.i canvas')].reduce((n, cv) => n + cv.width * cv.height, 0)) / 1e6 : 0; const r = performance.getEntriesByType('resource').filter((e) => e.name.includes('/_lab/board/${NAME}/')); return { full: r.filter((e) => !/-p\d+$/.test(e.name)).length, previews: r.filter((e) => /-p\d+$/.test(e.name)).length, mb: r.reduce((n, e) => n + (e.encodedBodySize || e.transferSize || 0), 0) / 1048576, held }; })()`;
 
 const PROBE = `(() => {
   const ch = new MessageChannel();
