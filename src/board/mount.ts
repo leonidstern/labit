@@ -11,7 +11,7 @@ import type { Cam, Box } from './camera.ts';
 
 type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string };
 type Board = { rev: number; frames: Frame[]; of?: string } & Record<string, unknown>;
-type Card = { s: Frame; f: Frame; box: HTMLElement; inner: HTMLElement; frame?: HTMLIFrameElement; pending?: HTMLIFrameElement; seen: number; pic?: HTMLCanvasElement; at?: number; job?: number; want?: number; near?: boolean };
+type Card = { s: Frame; f: Frame; box: HTMLElement; inner: HTMLElement; frame?: HTMLIFrameElement; pending?: HTMLIFrameElement; seen: number; pic?: HTMLCanvasElement; at?: number; job?: number; want?: number; near?: boolean; v?: number; wantV?: number }; // (v, wantV: when the picture drawn, or being drawn, was written)
 type Spot = { left: number; top: number; zone: { left: number; top: number; width: number; height: number } | null; clipped?: boolean };
 
 type MountOpts = {
@@ -64,7 +64,7 @@ const css = `
 #lab-board .zm .zo{min-width:3.2em;text-align:right}
 #lab-board .zm:not(.open) .zc{display:none}
 @media (prefers-color-scheme:dark){#lab-board .zm button:hover,#lab-board .zm.open button{background:rgba(255,255,255,.08)}}
-#lab-board img{object-fit:contain}
+#lab-board img,#lab-board canvas.pic{object-fit:contain}
 #lab-board .f.i .b{background:none}#lab-board .b canvas.pic{background:none;will-change:transform} /* each picture its own layer, the picture itself its texture (Safari does that only for a bare one, no background): a zoom scales it, never paints it again (Leo, 23 Nov: fine lines sparkled while zooming). No white card under it: at a half pixel its edge showed through as a light line while moving (Leo, 23 Nov: "some artifacts appears sometimes when moving images") */
 #lab-board.drop{outline:2px solid #1f7a4d;outline-offset:-2px}
 #lab-board .ghost{position:absolute;width:200px;height:120px;margin:-60px 0 0 -100px;display:grid;place-items:center;border:calc(1px*var(--iz,1)) dashed currentColor;background:rgba(127,127,127,.12);font-size:calc(14px*var(--iz,1));opacity:.8;pointer-events:none}
@@ -193,20 +193,21 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   const paintPicture = (c: Card, w: number) => {
     const job = (c.job = ++jobs);
     c.want = w;
+    const v = (c.wantV = c.f.v);
     const run = async () => {
       try {
         if (c.job !== job || signal.aborted) return;
-        const res = await fetch(`${c.f.src}${c.f.v ? `?v=${c.f.v}` : ''}`, { signal }); // (v: when the picture was written: a new one is fetched anew)
+        const res = await fetch(`${c.f.src}${v ? `?v=${v}` : ''}`, { signal }); // (v: when the picture was written: a new one is fetched anew)
         const blob = res.ok ? await res.blob() : null;
         if (!blob || c.job !== job) return;
-        const h = Math.max(1, Math.round((w * (c.f.ih || c.f.h)) / (c.f.iw || c.f.w)));
         let bmp: ImageBitmap;
         try {
-          bmp = await createImageBitmap(blob, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' });
+          bmp = await createImageBitmap(blob, { resizeWidth: w, resizeQuality: 'high' }); // (its own shape, kept)
         } catch {
           bmp = await createImageBitmap(blob); // (no resize here: drawn smaller below)
         }
         if (c.job !== job || !c.near) return void bmp.close();
+        const h = Math.max(1, Math.round((w * bmp.height) / bmp.width));
         // A new canvas, swapped in once drawn: the one there stays on the screen till then (a canvas given a new size is blank).
         const cv = Object.assign(document.createElement('canvas'), { width: w, height: h, className: 'pic' });
         const x = cv.getContext('2d');
@@ -223,6 +224,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
         } else c.inner.append(cv);
         c.pic = cv;
         c.at = w;
+        c.v = v;
         c.job = 0;
       } catch (e) {
         if (c.job === job) c.job = 0;
@@ -242,7 +244,9 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     const want = widthFor(c);
     const have = c.job ? c.want || 0 : c.at || 0;
     if (!have) return paintPicture(c, want); // nothing there yet: at once, moving or not
-    if (settled && (want > have || want * 2 <= have)) paintPicture(c, want);
+    // Written again since (a screenshot taken anew): drawn again at any size, the old one on the screen till then.
+    const old = (c.job ? c.wantV : c.v) !== c.f.v;
+    if (settled && (old || want > have || want * 2 <= have)) paintPicture(c, want);
   };
 
   // One camera write per frame: a trackpad sends two or three wheel events a frame, each was a transform, a --iz restyle

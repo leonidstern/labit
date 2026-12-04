@@ -1629,8 +1629,8 @@ try {
 
 // ---------- boards ----------
 // .lab/boards is watched by the lab itself: the project watcher skips dot folders and is off behind a dev server. A saved
-// variant is a hot update of that frame's own page alone; a changed board file is a new `boards` count (with which),
-// and neither touches `files`, so no page reloads for them.
+// variant is a hot update of that frame's own page alone; a changed board file, or a picture written again in place, is a
+// new `boards` count (with which), and neither touches `files`, so no page reloads for them.
 let boardList = null; // every stored board, kept like the cache below
 const boardCache = new Map(); // name -> the stored board and when it was written (cleared when its file changes)
 const boardGet = (name) => {
@@ -1678,7 +1678,7 @@ const watchBoards = () => {
   let timer;
   try {
     watchTree(B.dirOf(ROOT), (event, file) => {
-      const m = /^([a-z0-9][a-z0-9_-]*)(?:\.json|[\\/]([a-z][a-z0-9]*)\.html)$/.exec(file || '');
+      const m = /^([a-z0-9][a-z0-9_-]*)(?:\.json|[\\/](?:([a-z][a-z0-9]*)\.html|[a-z0-9-]+\.(?:png|jpg|webp|gif)))$/.exec(file || '');
       if (!m) return; // a half-written .tmp, a file that is not a board's
       names.add(m[1]);
       boardCache.delete(m[1]);
