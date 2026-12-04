@@ -34,7 +34,7 @@ const WAKE = coarse ? 56 : 120; // a frame is woken when it is in view and at le
 const css = `
 #lab-board{position:fixed;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;cursor:default;background:#f7f7f7;color:#1d1d1b;font:13px/1.35 system-ui,-apple-system,sans-serif;overscroll-behavior:none}
 @media (prefers-color-scheme:dark){#lab-board{background:#1b1b1a;color:#e9e8e4}}
-#lab-board .dots{position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(circle,var(--lab-black-2,rgba(0,0,0,.1)) .5px,transparent 1px)}
+#lab-board .dots{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;background-image:radial-gradient(circle,var(--lab-black-2,rgba(0,0,0,.1)) .5px,transparent 1px)}
 @media (prefers-color-scheme:dark){#lab-board .dots{background-image:radial-gradient(circle,var(--lab-white-2,rgba(255,255,255,.1)) .5px,transparent 1px)}}
 #lab-board .world{position:absolute;left:0;top:0;transform-origin:0 0}
 #lab-board.alt{cursor:inherit}
@@ -99,7 +99,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   };
   // The canvas: a grid of dots, one background on one element (Leo, 19 Nov: "more fancy, maybe dotted, more our
   // style"; then "more whiter pls and smaller dots less visible": near white, 1 px dots at a tenth of black, and a
-  // hairline round each frame so a white page still has an edge on it). It goes with the camera (paintCam) and fades
+  // hairline round each frame so a white page still has an edge on it). It goes with the camera (placeDots) and fades
   // out below a quarter zoom, where the dots would run together.
   const dots = document.createElement('div');
   dots.className = 'dots';
@@ -150,6 +150,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   };
   let layered = false; // the world is its own layer (the camera is moving)
   let paintedZ = 0; // the zoom the labels were last sized for
+  let tile = 0; // the size the dots' tile is painted at, screen px
 
   const boxes = (): Box[] => cards.map((c) => c.f);
   const ago = (iso?: string) => {
@@ -230,16 +231,29 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   const draw = () => {
     drawFrame ||= requestAnimationFrame(paintCam);
   };
+  // The dots: one every GRID px of the board, a dot on the board's own 0,0. A move only moves and scales their layer
+  // (a background written anew on every frame painted the whole screen again each time): the tile keeps the size it was
+  // painted at, so mid-zoom the dots grow and shrink with it, and it is painted at its own size again once the camera
+  // rests, or on the way when it is out by half or double. The layer starts up to one tile left of and above the box,
+  // and is twice the box and some, so at half its painted size it still covers it.
+  const placeDots = () => {
+    const step = GRID * cam.z;
+    let k = step / (tile || step);
+    if (!tile || k < 0.5 || k > 2 || (!layered && k !== 1)) {
+      k = 1;
+      tile = step;
+      Object.assign(dots.style, { backgroundSize: `${step}px ${step}px`, backgroundPosition: `${-step / 2}px ${-step / 2}px`, width: `calc(200% + ${step * 2}px)`, height: `calc(200% + ${step * 2}px)` });
+    }
+    const at = (c: number) => ((((c * cam.z) % step) + step) % step) - step;
+    dots.style.transform = `translate(${at(cam.x)}px,${at(cam.y)}px) scale(${k})`;
+  };
   const paintCam = () => {
     drawFrame = 0;
     if (signal.aborted) return;
     world.style.transform = `scale(${cam.z}) translate(${cam.x}px,${cam.y}px)`;
-    // The dots: one every GRID px of the board, a dot on the board's own 0,0.
-    const step = GRID * cam.z;
-    dots.style.backgroundPosition = `${((cam.x * cam.z) % step) - step / 2}px ${((cam.y * cam.z) % step) - step / 2}px`;
+    placeDots();
     if (cam.z !== paintedZ) {
       paintedZ = cam.z;
-      dots.style.backgroundSize = `${step}px ${step}px`;
       dots.style.opacity = String(Math.max(0, Math.min(1, (cam.z - 0.2) / 0.15))); // all there from 35 %, gone at 20 %
       world.style.setProperty('--iz', String(1 / cam.z));
       for (const c of cards) previewOf(c, false);
@@ -270,8 +284,9 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       return go(moved || kept ? cam : fitAll(boxes(), view), false); // (which rests again, and lets the layer go then)
     }
     layered = false;
+    placeDots(); // painted at the zoom it rests at
     for (const c of cards) previewOf(c, true);
-    world.style.willChange = '';
+    world.style.willChange = dots.style.willChange = '';
     wake();
     keepCam();
     if (!opts.hash) return;
@@ -289,7 +304,9 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     movedAt = performance.now();
     if (!layered) {
       layered = true;
-      world.style.willChange = 'transform';
+      // The dots' layer goes with the world's, and with it: kept at rest, WebKit would make the world over it a layer
+      // too, a blurry bitmap of its frames at any zoom but 100 %.
+      world.style.willChange = dots.style.willChange = 'transform';
     }
     still ||= setTimeout(rest, REST);
   };
