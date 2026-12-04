@@ -3,6 +3,7 @@
 // Not part of `npm test` or CI: numbers are only comparable on one quiet machine.
 // Run: node bench/boardimages.mjs (needs playwright; NODE_PATH can point at a node_modules that has it).
 //   ENGINES=webkit,chromium   REPS=3   LABEL=after (the results file's suffix)
+//   FROM=<project>/.lab/boards/<name>.json: a real board instead (copied, with its pictures and previews, into the bench's lab)
 //
 // "shown" is from the board page's start to the first frame in which every picture in view has a decoded picture on it.
 // "full" is how many of the pictures themselves (not their previews) the page fetched by then, and "MB" all it fetched.
@@ -26,6 +27,14 @@ const DIR = tmp('labit-boardimages-');
 const PORT = claimPort(12440, 30);
 const B = `http://localhost:${PORT}`;
 fs.writeFileSync(path.join(DIR, 'labit.json'), JSON.stringify({ port: PORT }));
+const FROM = process.env.FROM;
+const NAME = FROM ? path.basename(FROM, '.json') : 'imgs';
+if (FROM) {
+  const to = path.join(DIR, '.lab', 'boards');
+  fs.mkdirSync(to, { recursive: true });
+  fs.cpSync(FROM, path.join(to, `${NAME}.json`));
+  fs.cpSync(FROM.replace(/\.json$/, ''), path.join(to, NAME), { recursive: true });
+}
 
 // 32 pictures drawn in Chromium (it writes WebP): bands, boxes and fine text, so they weigh what a screenshot does.
 async function pictures(browser) {
@@ -55,6 +64,18 @@ async function pictures(browser) {
 }
 
 async function seed(browser) {
+  if (FROM) {
+    const b = JSON.parse(fs.readFileSync(FROM, 'utf8'));
+    const p = await browser.newPage({ viewport: SIZE }); // previews still to make (a new size): made as on any open, waited for
+    await p.goto(`${B}/_lab/board/${NAME}`);
+    for (let i = 0; i < 300; i++) {
+      const now = await (await fetch(`${B}/_lab/api/board?name=${NAME}`)).json();
+      if (now.frames.every((f) => f.kind !== 'image' || (f.pv?.length || 0) >= [2048, 1024, 512, 256, 128].filter((s) => s < Math.max(f.iw, f.ih)).length - (now.previews === 'lab' ? 0 : 1))) break;
+      await sleep(200);
+    }
+    await p.close();
+    return b.frames.filter((f) => f.kind === 'image').reduce((n, f) => n + fs.statSync(path.join(FROM.replace(/\.json$/, ''), f.file)).size, 0);
+  }
   const token = JSON.parse(fs.readFileSync(path.join(DIR, '.lab/server.json'), 'utf8')).token;
   const pics = await pictures(browser);
   for (const [i, bytes] of pics.entries()) {
@@ -88,7 +109,7 @@ const SHOWN = `(() => new Promise((done) => {
   };
   tick();
 }))()`;
-const FETCHED = `(() => { const root = document.querySelector('[data-lab-board-view]')?.shadowRoot; const held = root ? [...root.querySelectorAll('#lab-board .f.i img')].filter((im) => im.getAttribute('src') && im.complete).reduce((n, im) => n + im.naturalWidth * im.naturalHeight, 0) / 1e6 : 0; const r = performance.getEntriesByType('resource').filter((e) => e.name.includes('/_lab/board/imgs/')); return { full: r.filter((e) => !/-p\\d+$/.test(e.name)).length, previews: r.filter((e) => /-p\\d+$/.test(e.name)).length, mb: r.reduce((n, e) => n + (e.encodedBodySize || e.transferSize || 0), 0) / 1048576, held }; })()`;
+const FETCHED = String.raw`(() => { const root = document.querySelector('[data-lab-board-view]')?.shadowRoot; const held = root ? [...root.querySelectorAll('#lab-board .f.i img')].filter((im) => im.getAttribute('src') && im.complete).reduce((n, im) => n + im.naturalWidth * im.naturalHeight, 0) / 1e6 : 0; const r = performance.getEntriesByType('resource').filter((e) => e.name.includes('/_lab/board/${NAME}/')); return { full: r.filter((e) => !/-p\d+$/.test(e.name)).length, previews: r.filter((e) => /-p\d+$/.test(e.name)).length, mb: r.reduce((n, e) => n + (e.encodedBodySize || e.transferSize || 0), 0) / 1048576, held }; })()`;
 
 const PROBE = `(() => {
   const ch = new MessageChannel();
@@ -141,7 +162,7 @@ async function runEngine(eng) {
         await ctx.addInitScript(() => { try { localStorage.setItem('lab-on', '0'); } catch {} });
         const p = await ctx.newPage();
         p.on('pageerror', (e) => console.log('pageerror', e.message));
-        await p.goto(`${B}/_lab/board/imgs${hash}`, { waitUntil: 'commit' });
+        await p.goto(`${B}/_lab/board/${NAME}${hash}`, { waitUntil: 'commit' });
         const s = await p.evaluate(SHOWN);
         shown.push(s.at);
         fetched.push(await p.evaluate(FETCHED));

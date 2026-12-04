@@ -764,7 +764,9 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     if (zoomBox.classList.contains('open')) zoomBox.classList.remove('open');
     measure();
     theirs = false;
-    if (e.pointerType !== 'touch' && !space && !pts.size && boardWidget() && (pins(e.altKey) || boardWidget()!.drawing?.())) {
+    // Only the primary button: the middle and side buttons pan with the pin or draw tool picked too (Leo, 4 Dec: "side mouse
+    // buttons and wheel doesnt grab board anymore": with the pin tool on they went to the widget and nothing moved).
+    if (e.pointerType !== 'touch' && e.button === 0 && !space && !pts.size && boardWidget() && (pins(e.altKey) || boardWidget()!.drawing?.())) {
       lastDown = performance.now();
       theirs = true; // a pin (pins(), above, or D, drawing), no Space: the widget's own click (a pin) and drag (an area, or ink)
       return;
@@ -781,7 +783,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       if (down) down.far = true; // a second finger: this was no tap
     } else {
       // A mouse or pen's primary button picks and moves (Space or another button: the hand); a finger pans.
-      const plain = !coarse && e.pointerType !== 'touch' && e.button === 0 && !space;
+      const plain = !coarse && e.pointerType !== 'touch' && !space;
       down = { x: e.clientX, y: e.clientY, id: at(e), far: false, at: performance.now(), t: e.timeStamp, hand: !plain, mid: e.pointerType !== 'touch' && [1, 3, 4].includes(e.button), shift: e.shiftKey };
       hand();
       clearTimeout(holdTimer);
@@ -929,6 +931,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   // A side button's lift is no browser back or forward while the board is open, over any of it: it pans (Leo, 26 Nov:
   // "mouse side buttons to pan board"). The lift's default is the browser's step, so the lift's is taken (Chrome, Firefox).
   for (const t of ['pointerup', 'mouseup']) on(t, (e: MouseEvent) => e.button > 2 && e.preventDefault(), true);
+  // The middle button's press over the board starts no autoscroll (Windows and Linux browsers): it is the hand.
+  on('mousedown', (e: MouseEvent) => e.button === 1 && mine(e) && e.preventDefault(), true);
   // A mouse or trackpad. Pinch on a trackpad arrives as a wheel with ctrlKey (Chrome, Firefox); ⌘ or Ctrl and a wheel zoom.
   // A wheel over a pin on the board is the board's too: it went to the page behind (Leo, 19 Nov: "scroll inside board
   // working weird"). An entered frame's page has nothing to scroll (it is drawn whole): its wheel comes here too (frame.ts).
