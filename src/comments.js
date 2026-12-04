@@ -1340,7 +1340,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         if (S.openId !== c.id) return;
       }
       const ink = zone && c.anchor.ink; // a drawing is its own pin: its lines, no marker (draw.ts)
-      if (S.openId === c.id && !ink) add(drawZone(zone, `saved${anim}`)); // a drawn area shows its outline while open
+      const outline = S.openId === c.id && !ink ? add(drawZone(zone, `saved${anim}`)) : null; // a drawn area shows its outline while open
       const news = unread(c);
       const movable = !zone && (S.isAdmin || store.get(`lab-edit:${c.id}`));
       const sg = lineUp().get(c.id) || { s: null, n: 0, at: '', line: '' }; // where it stands with the agent: sent, got (picked up), now (working), wait, stale, asks or done
@@ -1433,14 +1433,19 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
           const d = pinData.get(pin);
           d.hot = true;
           if (coarse || S.openId === d.c.id) return;
-          if (d.zone && !d.c.anchor.ink) d.shown = drawZone(d.zone, 'saved');
+          // Where it is now, not where it was at the last whole drawing: a board panned or zoomed moves its pins with no
+          // redraw, and the outline came out at the old place till something redrew (Leo, 4 Dec: "selection pin on board
+          // sometimes don't show zone for a second").
+          if (d.zone && !d.c.anchor.ink) d.shown = drawZone(placeOf(d.c).zone, 'saved');
           else if (d.c.anchor?.quote) markQuote(d.c.anchor);
         });
         pin.addEventListener('pointerleave', () => {
           const d = pinData.get(pin);
           d.hot = false;
-          d.shown?.remove();
-          d.shown = null;
+          if (S.openId !== d.c.id) {
+            d.shown?.remove();
+            d.shown = null;
+          }
           if (d.zone || !d.c.anchor?.quote) return;
           if (isTrying()) relight(); // a tried choice: its green back
           else markQuote(S.quoted);
@@ -1478,8 +1483,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
           render();
         });
       }
-      // Pointing at it while the page is redrawn: what it shows for being pointed at is drawn again with it.
-      info.shown = null;
+      // Its own outline, kept for the board's camera to move (boardcam.ts). Pointing at it while the page is redrawn: what it
+      // shows for being pointed at is drawn again with it.
+      info.shown = outline;
       if (info.hot && !coarse && S.openId !== c.id) {
         if (zone && !ink) info.shown = add(drawZone(zone, 'saved'));
         else if (c.anchor?.quote && !quoted) quoted = c.anchor;
