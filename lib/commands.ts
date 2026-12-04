@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { choiceSpills, FOREGROUND_CAP, letter, listenPages, replyChoices, replyIntent, waitSeconds, type Opts } from './args.ts';
 import { mySession } from './agents.ts';
-import { askPages, keyFor, runningLabs, type Lab } from './labs.ts';
+import { askPages, keyFor, knownRoots, runningLabs, type Lab } from './labs.ts';
 import { findLab, labAck, labCall, setWifi, WAIT_SAID } from './labcall.ts';
 import { read as readBoard } from './board.ts';
 import { dashed } from './boardact.ts';
@@ -204,6 +204,18 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
   }
 
   // ---------- Claude's side: wait, reply, resolve, pin ----------
+  // `invite` is how a person gets a link again, maybe hours later: a lab that stopped since (a reboot, a crash, parked)
+  // is started again here in the background, the same way it ran (same folder, its port and comments), before the link.
+  if (pos[0] === 'invite' && !findLab(opts.dir || '.')) {
+    // The nearest folder, this one or above it, that a lab has served (~/.labit/roots); none: says how to start one.
+    const from = fs.realpathSync(path.resolve(opts.dir || '.'));
+    const dir = knownRoots().filter((r) => from === r || from.startsWith(r + path.sep)).sort((a, b) => b.length - a.length)[0];
+    if (!dir) myLab();
+    console.log(`The lab for ${dir} had stopped: starting it again in the background…`);
+    spawn(process.execPath, [ME, dir, '--no-open', '--wifi'], { cwd: dir, env: { ...process.env, LABIT_EXIT_WITH_PARENT: '' }, detached: true, stdio: 'ignore' }).unref();
+    for (let i = 0; i < 150 && !findLab(dir); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!findLab(dir)) die(`The lab didn't start again (see ${path.join(dir, '.lab/lab.log')}). Start it yourself: ${CMD} ${dir}`);
+  }
   if (['wait', 'reply', 'resolve', 'thread', 'pin', 'invite'].includes(pos[0])) {
     // `pin move <id> <selector>` and `pin gone <id>` settle a pin that is already there; any other `pin` makes one.
     const settle = pos[0] === 'pin' && (pos[1] === 'move' || pos[1] === 'gone') ? pos[1] : '';
@@ -292,9 +304,13 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
         out = await ask();
       }
       if (out.status >= 300) die(`Could not make a link: ${out.text}`);
-      const { links, name } = JSON.parse(out.text);
+      const { links, name, listening } = JSON.parse(out.text);
       console.log(links.join('\n'));
       if (name) console.log(`\nThe device that opens it is ${name} in this lab.`);
+      // An older lab doesn't say (undefined): nothing is claimed either way.
+      if (listening === false)
+        console.log(`\nNo agent is listening for pins ${opts.page ? `on ${opts.page}` : 'in this lab'}: pins made from this link would go unanswered. Listen first (\`${CMD} wait --bg\`, in the background), then hand the link over.`);
+      else if (listening) console.log('\nAn agent is listening: pins made from this link reach it.');
       console.log('\nOne use, ten minutes. Over wifi this is plain http: it keeps strangers out, it does not hide the page from someone listening to the network.');
       process.exit(0);
     }

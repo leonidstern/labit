@@ -221,6 +221,29 @@ test('a burst of more than 50 hot files and a new folder reloads every page', as
   assert.equal(said.changed, null, 'no list: the page reloads');
 });
 
+// `labit publish` (and many build tools) build a folder beside it in a dot folder and rename it over the old one: the
+// watcher reports the folder alone, so its files must count as saved, or no open page in it ever updates.
+test('a folder swapped in by a rename updates the pages in it', async () => {
+  fs.mkdirSync(path.join(DIR, 'swap'), { recursive: true });
+  save('swap/index.html', '<!doctype html><title>s</title><h1>One</h1>');
+  save('swap/s.js', 'console.log(1)');
+  await sleep(300);
+  const live = await listen();
+  const first = await live.next(() => true);
+  const staged = path.join(DIR, '.swap.new-1'), old = path.join(DIR, '.swap.old-1');
+  fs.mkdirSync(staged);
+  fs.writeFileSync(path.join(staged, 'index.html'), '<!doctype html><title>s</title><h1>Two</h1>');
+  fs.writeFileSync(path.join(staged, 's.js'), 'console.log(1)'); // the same bytes: not a change
+  fs.renameSync(path.join(DIR, 'swap'), old);
+  fs.renameSync(staged, path.join(DIR, 'swap'));
+  fs.rmSync(old, { recursive: true, force: true });
+  const hot = await live.next((s) => s.hot > (first.hot || 0));
+  live.stop();
+  assert.ok(hot, 'a hot update came');
+  assert.equal(hot.files, first.files, 'no reload: only the page changed');
+  assert.deepEqual(hot.hotFiles, [{ path: '/swap/index.html', kind: 'html' }]);
+});
+
 // The browser keeps a file by its ETag: one that stays the same when the bytes change shows the old bytes after a reload.
 test('a file saved with the same size and mtime gets a new ETag, and an unchanged one keeps it', async () => {
   const f = path.join(DIR, 'same.js');

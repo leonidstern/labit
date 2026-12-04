@@ -1533,8 +1533,39 @@ const linked = (abs) => {
   return parts.flatMap((_, i) => (linksOf().get(parts.slice(0, i + 1).join(path.sep) || path.sep) || []).map((l) => path.join(l, ...parts.slice(i + 1))));
 };
 let burstAt = 0; // when the burst now waiting began: writes that never pause (a log, a database) are sent after 1 s anyway
+// A folder swapped in whole (built beside it in a dot folder, then renamed over it: `labit publish`, many build tools)
+// is reported by the watcher as the folder alone, never its files, so no page in it would reload. Its files count as
+// saved, each checked as any save is; a folder of more than 200 files is a burst too big to list (every page reloads).
+let bigBurst = false;
+const filesIn = (rel) => {
+  const out = [];
+  const walk = (dir) => {
+    let list = [];
+    try {
+      list = fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true });
+    } catch {} // gone while looking
+    for (const d of list) {
+      const f = path.join(dir, d.name);
+      if (out.length > 200 || hidden(f)) continue;
+      if (d.isDirectory()) walk(f);
+      else out.push(f);
+    }
+  };
+  walk(rel);
+  return out.length > 200 ? null : out;
+};
 const fileSaved = (file) => {
-  if (!file || hidden(file) || EDITOR_TEMP.test(path.basename(file)) || unchanged(file)) return;
+  if (!file || hidden(file) || EDITOR_TEMP.test(path.basename(file))) return;
+  let folder = false;
+  try {
+    folder = fs.statSync(path.join(ROOT, file)).isDirectory();
+  } catch {} // gone: it goes on as a change
+  if (folder) {
+    const files = filesIn(file);
+    if (files) return files.forEach(fileSaved);
+    bigBurst = true;
+  }
+  if (unchanged(file)) return;
   // Only a page or a folder can change which page is which file. (macOS reports most saves as "rename", so the
   // event's name can't tell; a CSS or JS save leaves the index alone.)
   if (/\.html?$/i.test(file) || !path.extname(file)) indexStale = true;
@@ -1560,7 +1591,8 @@ const fileSaved = (file) => {
       const file = fileFor(p);
       return file !== was.get(p) || (file && savedNow.has(`/${file.split(path.sep).join('/')}`)) || [...missed.values()].some((m) => m.page === p && savedNow.has(`/${m.path.replace(/^\//, '')}`));
     }));
-    const tooMany = hotSaved.size > 50 || otherSaved.size > 50;
+    const tooMany = bigBurst || hotSaved.size > 50 || otherSaved.size > 50;
+    bigBurst = false;
     const hotOnly = !otherSaved.size && hotSaved.size > 0 && !tooMany;
     const hot = [...hotSaved].slice(0, 50).map(([p, kind]) => ({ path: p, kind }));
     const changed = otherSaved.size && !tooMany ? [...otherSaved] : null;
@@ -2719,7 +2751,12 @@ const handler = async (req, res) => {
       if (who) q.set('me', who);
       if (body.page) q.set('to', landing('/' + String(body.page).replace(/^\/+/, '')));
       const tail = q.size ? `?${q}` : '';
-      return answer(res, { name: who, links: hosts.map((h) => `http://${h}:${PORT}/_lab/j/${code}${tail}`) });
+      // Whether an agent hears pins on the invited page (or on any page, with no --page) right now: a link handed over
+      // while nobody listens gets pins nobody answers, so the command says so and the agent listens again first.
+      const now = heard();
+      const to = q.get('to');
+      const listening = to ? now.all || covers(now.pages, to) : now.all || now.pages.length > 0;
+      return answer(res, { name: who, listening, links: hosts.map((h) => `http://${h}:${PORT}/_lab/j/${code}${tail}`) });
     }
     // The ⋯ menu's experiments: a flag turned on or off by the person at this computer (with the lab's key), saved in
     // their own settings so it holds in every lab they run. Every open page hears it on the live stream.

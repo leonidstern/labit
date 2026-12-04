@@ -114,3 +114,40 @@ test('labit --wifi in the folder of a lab with wifi says so and starts nothing; 
   const page = await fetch(B + '/_lab/wifi', { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: '{"on":false}' });
   assert.equal(page.status, 403);
 });
+
+// A link handed over while no agent listens gets pins nobody answers: invite says which it is.
+test('invite says whether an agent is listening for the pins', async () => {
+  const none = await cli(['invite'], { cwd: DIR, env });
+  assert.equal(none.code, 0, none.out);
+  assert.match(none.out, /No agent is listening for pins in this lab[\s\S]*wait --bg/);
+  const waiting = cli(['wait', '--bg', '--timeout', '6'], { cwd: DIR, env });
+  await sleep(800);
+  const heard = await cli(['invite', '--page', '/index'], { cwd: DIR, env });
+  assert.equal(heard.code, 0, heard.out);
+  assert.match(heard.out, /An agent is listening/);
+  assert.doesNotMatch(heard.out, /No agent is listening/);
+  await waiting;
+});
+
+// Asked for a link again hours later, the lab may have stopped (a reboot, a crash): invite starts it again, same folder.
+test('invite on a lab that stopped starts it again and gives a link', async () => {
+  const was = serverJson(DIR);
+  process.kill(was.pid);
+  for (let i = 0; i < 50; i++) {
+    try {
+      process.kill(was.pid, 0);
+      await sleep(100);
+    } catch {
+      break;
+    }
+  }
+  const r = await cli(['invite'], { cwd: DIR, env });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /had stopped: starting it again/);
+  assert.ok(r.out.split('\n').some((l) => /^http:\/\/[^/]+:\d+\/_lab\/j\/[0-9a-f]{32}/.test(l)), r.out);
+  const now = serverJson(DIR);
+  assert.notEqual(now.pid, was.pid, 'a new lab');
+  assert.ok(r.out.includes(`:${now.port}/_lab/j/`), 'the link is the new lab\'s'); // its port is the lab's first free one, as when started by hand
+  const kept = (await (await fetch(`http://localhost:${now.port}/_lab/api/comments?page=/index`)).json()).comments;
+  assert.ok(kept.some((c) => c.text === 'after the switch'), 'pins kept');
+});
