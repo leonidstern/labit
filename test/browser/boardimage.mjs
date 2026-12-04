@@ -292,6 +292,21 @@ try {
         await p.keyboard.up('Control');
         const near = await until(async () => { const d = await drawn(); return d.w === c.iw && d; });
         check(eng, 'zoomed in past its own size, once it rests it is drawn at its full width (never more)', Boolean(near) && near.n === 1, JSON.stringify([await drawn(), c.iw]));
+        // taken again: the same file written in place, nothing else on the board touched. The picture on the screen is the
+        // new one without a reload (Leo, 4 Dec: "why not updating labit when reshot board?"), whole and in its own shape.
+        const look = () => p.evaluate(() => {
+          const cv = document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('#lab-board .f[data-id="c"] canvas.pic');
+          if (!cv?.width) return null;
+          const px = cv.getContext('2d').getImageData(cv.width >> 1, cv.height >> 1, 1, 1).data;
+          return { rgb: [px[0], px[1], px[2]].join(), w: cv.width, h: cv.height, fit: getComputedStyle(cv).objectFit };
+        });
+        const first = await look();
+        const file = path.join(DIR, '.lab', 'boards', name, (await frames(name)).find((f) => f.id === 'c').file);
+        const rev = (await (await fetch(`${B}/_lab/api/board?name=${name}`)).json()).rev;
+        fs.writeFileSync(file, png(900, 900)); // (the lab reads a picture by its bytes, not its name)
+        const second = await until(async () => { const d = await look(); return d && d.rgb !== first.rgb && d; });
+        check(eng, 'a picture written again in place shows without a reload, the board file untouched', Boolean(second) && (await (await fetch(`${B}/_lab/api/board?name=${name}`)).json()).rev === rev, JSON.stringify({ first, now: await look() }));
+        check(eng, 'in its own shape (a square one is not stretched to the old one), held inside its frame', Boolean(second) && Math.abs(second.w - second.h) <= 1 && second.fit === 'contain', JSON.stringify(second));
         const res = await fetch(`${B}/_lab/board/${name}/c-p256`);
         check(eng, 'no preview files: the board serves none and lists none', res.status === 404 && !(await frames(name)).some((f) => 'pv' in f), String(res.status));
       }
