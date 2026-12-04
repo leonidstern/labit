@@ -33,7 +33,7 @@ import { findDevServer, tilde, othersNote } from './lib/devserver.ts';
 import * as B from './lib/board.ts';
 import { putAside as moveAside, writeAtomic as writeWhole } from './lib/files.ts';
 import * as act from './lib/boardact.ts';
-import { IMAGE_FILE, imageInfo, MAX_IMAGE } from './lib/images.mjs';
+import { imageInfo, MAX_IMAGE } from './lib/images.mjs';
 import { IMAGE_TYPES, IMAGES_SAID, imageLine, imageName, imagesOf, MAX_IMAGES, wordsOf } from './lib/schema.mjs';
 import { proxy as makeProxy } from './lib/proxy.ts';
 import { stripTags } from './lib/colabit.ts';

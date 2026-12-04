@@ -117,8 +117,9 @@ const followCamera = () => {
     pin.style.top = `${y}px`;
     // A drawing is as big as the area it covers: its lines go with the zoom (Leo, 21 Nov: "zooming board and drawings doesnt work").
     // An area's outline, shown while its pin is open or pointed at, goes with the zoom too (Leo, 26 Nov: "zoom with selection
-    // pin works weird": it kept its size on the screen while the frame under it grew or shrank).
-    if (at.zone && (S.openId === id || W.pinData.get(pin)?.hot)) boxTo(W.layer.querySelector('.zone.saved'), at.zone);
+    // pin works weird": it kept its size on the screen while the frame under it grew or shrank). Each pin moves its own: with
+    // one open and another pointed at, the first outline on the page took the other's area (Leo, 4 Dec: "wrong selection").
+    if (at.zone) boxTo(W.pinData.get(pin)?.shown, at.zone);
     const svg = at.zone && (pin.querySelector(':scope > svg.ink') as SVGElement | null);
     if (svg && at.zone) [svg.style.width, svg.style.height] = [`${at.zone.width}px`, `${at.zone.height}px`];
     pin.style.visibility = at.clipped && S.openId !== id ? 'hidden' : '';

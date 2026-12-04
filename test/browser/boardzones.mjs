@@ -72,6 +72,36 @@ try {
       await p.keyboard.press('Escape');
       await p.keyboard.press('Shift+Digit1'); // fitted again, as the rest expects
       await sleep(500);
+      // Pointed at after the board was panned or zoomed, its card closed: the outline is on the frame at once, not where the
+      // pin stood at the last whole drawing (Leo, 4 Dec: "selection pin on board sometimes don't show zone for a second")
+      const zoneBox = () => p.evaluate((r) => { const b = new Function(`return ${r}`)().querySelector('.zone')?.getBoundingClientRect(); return b ? { x: b.x, y: b.y, w: b.width, h: b.height } : null; }, widget);
+      for (let i = 0; i < 3 && (await zoneBox()); i++) { await p.keyboard.press('Escape'); await sleep(300); } // (the first one may only leave the reply box)
+      check(eng, 'the card closed, no outline is left', !(await zoneBox()), JSON.stringify(await zoneBox()));
+      for (const [how, move] of [
+        ['panned', async () => { await p.mouse.move(600, 400); await p.mouse.wheel(60, 40); }],
+        ['zoomed', async () => { await p.mouse.move(600, 400); await p.keyboard.down('Meta'); await p.mouse.wheel(0, -30); await p.keyboard.up('Meta'); }],
+      ]) {
+        await sleep(1500); // whatever redraws everything has done so
+        const was = await rect('a');
+        await move();
+        // Pointed at as soon as the board has moved, in the page itself: a later whole drawing would put right what is asked here.
+        const hz = await p.evaluate(async ([r, before]) => {
+          const root = new Function(`return ${r}`)();
+          const box = () => window.__labBoard.box('a').getBoundingClientRect();
+          for (let i = 0; i < 60 && Math.abs(box().x - before.x) < 1 && Math.abs(box().width - before.w) < 1; i++) await new Promise(requestAnimationFrame);
+          const pin = root.querySelector('button.pin');
+          pin.dispatchEvent(new PointerEvent('pointerenter'));
+          const b = root.querySelector('.zone')?.getBoundingClientRect();
+          pin.dispatchEvent(new PointerEvent('pointerleave'));
+          const f = box();
+          return b ? { x: b.x, y: b.y, w: b.width, h: b.height, f: { x: f.x, y: f.y, w: f.width, h: f.height }, moved: Math.abs(f.x - before.x) + Math.abs(f.width - before.w) } : null;
+        }, [widget, was]);
+        const f = hz?.f;
+        check(eng, `${how}, then pointed at: the area's outline is on its place at once`, Boolean(f) && hz.moved > 10 && Math.abs(hz.x - (f.x + f.w * 0.25)) < 8 && Math.abs(hz.w - f.w * 0.5) < 10 && Math.abs(hz.y - (f.y + f.h * 0.25)) < 8 && Math.abs(hz.h - f.h * 0.5) < 10, JSON.stringify(hz));
+      }
+      await p.mouse.move(5, 790);
+      await p.keyboard.press('Shift+Digit1');
+      await sleep(500);
       // a drawing on frame b: a ring
       await sleep(300);
       const fb = await rect('b');
@@ -214,6 +244,48 @@ try {
       const many = await until(async () => { const c = await comments(); return c.length > had4 ? c.at(-1) : null; });
       const mk = many?.anchor?.ink || {};
       check(eng, 'a drawing of 24 strokes keeps all 24, and its marks name frame a', mk.pts?.length === 24 && Boolean(mk.marks?.length) && mk.marks.every((m) => /data-id="a"/.test(m)), JSON.stringify({ lines: mk.pts?.length, marks: mk.marks?.slice(0, 2) }));
+      // Two areas on a board of its own: one open, the other pointed at, then a zoom: each keeps its own outline. The open one
+      // took the other's area and the other's stayed at the old zoom (Leo, 4 Dec: "also showing wrong selection based on
+      // different zoom").
+      await fetch(`${B}/_lab/api/board?name=two`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ v: 1, rev: 0, frames: [{ id: 'a', src: '/pricing', w: 1440, h: 900 }] }) });
+      await p.goto(`${B}/_lab/board/two`);
+      await p.waitForFunction(() => window.__labBoard?.box?.('a') && [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.scrim')), null, { timeout: 8000 });
+      await sleep(1500);
+      const f0 = await rect('a');
+      const areas = [[0.1, 0.55, 0.3, 0.85], [0.6, 0.15, 0.7, 0.35]]; // as shares of the frame: left, top, right, bottom
+      for (const [x0, y0, x1, y1] of areas) {
+        await withAlt(p, async () => {
+          await p.mouse.move(f0.x + f0.w * x0, f0.y + f0.h * y0);
+          await p.mouse.down();
+          await p.mouse.move(f0.x + f0.w * x1, f0.y + f0.h * y1, { steps: 8 });
+          await p.mouse.up();
+        });
+        await until(async () => (await p.locator('textarea').count()) > 0);
+        await p.keyboard.type(`area at ${x0}`);
+        await p.keyboard.press('Enter');
+        await sleep(900);
+      }
+      await p.goto(`${B}/_lab/board/two`); // no undo card left, nothing open
+      await p.waitForFunction(() => window.__labBoard?.box?.('a') && [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('button.pin')), null, { timeout: 8000 });
+      await sleep(1500);
+      // Open the first, point at the second, zoom: all in the page, so that no pointer leaves a pin the zoom moves.
+      const two = await p.evaluate(async (r) => {
+        const root = new Function(`return ${r}`)();
+        const frame = () => new Promise(requestAnimationFrame);
+        const pins = () => [...root.querySelectorAll('button.pin')];
+        pins()[0].click();
+        for (let i = 0; i < 30; i++) await frame();
+        pins()[1].dispatchEvent(new PointerEvent('pointerenter'));
+        const before = window.__labBoard.box('a').getBoundingClientRect().width;
+        const board = document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('#lab-board');
+        board.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, ctrlKey: true, clientX: 600, clientY: 400, bubbles: true, cancelable: true, composed: true }));
+        for (let i = 0; i < 60 && Math.abs(window.__labBoard.box('a').getBoundingClientRect().width - before) < 1; i++) await frame();
+        const f = window.__labBoard.box('a').getBoundingClientRect();
+        const zones = [...root.querySelectorAll('.zone')].map((z) => { const q = z.getBoundingClientRect(); return [(q.x - f.x) / f.width, (q.y - f.y) / f.height, (q.right - f.x) / f.width, (q.bottom - f.y) / f.height].map((n) => Math.round(n * 100) / 100); });
+        return { zones, zoomed: f.width / before };
+      }, widget);
+      const has = (want) => two.zones.some((z) => z.every((n, i) => Math.abs(n - want[i]) < 0.03));
+      check(eng, 'one area open, another pointed at, zoomed: each outline is on its own area', two.zoomed > 1.05 && two.zones.length === 2 && areas.every(has), JSON.stringify(two));
     } finally {
       await browser.close();
     }
