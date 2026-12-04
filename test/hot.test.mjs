@@ -224,12 +224,16 @@ test('a burst of more than 50 hot files and a new folder reloads every page', as
 // `labit publish` (and many build tools) build a folder beside it in a dot folder and rename it over the old one: the
 // watcher reports the folder alone, so its files must count as saved, or no open page in it ever updates.
 test('a folder swapped in by a rename updates the pages in it', async () => {
+  const live = await listen();
+  await live.next(() => true);
   fs.mkdirSync(path.join(DIR, 'swap'), { recursive: true });
   save('swap/index.html', '<!doctype html><title>s</title><h1>One</h1>');
   save('swap/s.js', 'console.log(1)');
-  await sleep(300);
-  const live = await listen();
-  const first = await live.next(() => true);
+  // The first save's update is out (it waits 400 ms while an agent works) before the swap, so it isn't taken for the swap's.
+  const first = await live.next((s) => (s.hotFiles || []).some((f) => f.path === '/swap/index.html'));
+  assert.ok(first, 'the first save was sent');
+  await sleep(500);
+  const before = live.states.at(-1); // the files count with the first save's script in it
   const staged = path.join(DIR, '.swap.new-1'), old = path.join(DIR, '.swap.old-1');
   fs.mkdirSync(staged);
   fs.writeFileSync(path.join(staged, 'index.html'), '<!doctype html><title>s</title><h1>Two</h1>');
@@ -237,11 +241,13 @@ test('a folder swapped in by a rename updates the pages in it', async () => {
   fs.renameSync(path.join(DIR, 'swap'), old);
   fs.renameSync(staged, path.join(DIR, 'swap'));
   fs.rmSync(old, { recursive: true, force: true });
-  const hot = await live.next((s) => s.hot > (first.hot || 0));
+  const hot = await live.next((s) => s.hot > before.hot);
   live.stop();
   assert.ok(hot, 'a hot update came');
-  assert.equal(hot.files, first.files, 'no reload: only the page changed');
-  assert.deepEqual(hot.hotFiles, [{ path: '/swap/index.html', kind: 'html' }]);
+  assert.deepEqual(hot.hotFiles, [{ path: '/swap/index.html', kind: 'html' }], 'the page is swapped in place');
+  // The folder's own rename may be seen while it is away, as a plain change of "/swap" (no page uses it): that can
+  // come as a files update, but never one naming the unchanged script. (A hot-only state keeps the last files update's list.)
+  if (hot.files > before.files) assert.ok(!(hot.changed || []).includes('/swap/s.js'), `the unchanged script is not a change: ${JSON.stringify(hot.changed)}`);
 });
 
 // The browser keeps a file by its ETag: one that stays the same when the bytes change shows the old bytes after a reload.
