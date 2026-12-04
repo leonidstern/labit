@@ -85,6 +85,16 @@ try {
       const dots = () => p.evaluate(() => { const d = document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .dots'); const s = d && getComputedStyle(d); return d ? { img: s.backgroundImage, size: parseFloat(s.backgroundSize), pos: s.backgroundPosition, z: window.__labBoard.camera().z, kids: d.children.length } : null; });
       const d0 = await dots();
       check(eng, 'the canvas is a grid of dots: one background, sized by the zoom', Boolean(d0) && /radial-gradient/.test(d0.img) && d0.kids === 0 && Math.abs(d0.size - 32 * d0.z) < 0.5, JSON.stringify(d0));
+      // A pan moves the dots' layer and paints nothing anew; the dots stay one every 32 px of the board, one on its 0,0.
+      const grid = () => p.evaluate(() => { const d = document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('#lab-board .dots'); const c = window.__labBoard.camera(); const m = new DOMMatrix(getComputedStyle(d).transform); const step = 32 * c.z; const off = (t, at) => { const r = (((t - at * c.z) % step) + step) % step; return Math.min(r, step - r); }; return { off: Math.max(off(m.e, c.x), off(m.f, c.y)), paint: d.style.backgroundSize + d.style.backgroundPosition + d.style.width, at: d.style.transform }; });
+      const g0 = await grid();
+      await p.mouse.move(600, 600);
+      await p.mouse.wheel(13, 7);
+      await sleep(80);
+      const g1 = await grid();
+      check(eng, 'a pan only moves the dots, and they stay on the board\'s grid', g1.paint === g0.paint && g1.at !== g0.at && g0.off < 0.01 && g1.off < 0.01, JSON.stringify([g0, g1]));
+      await p.mouse.wheel(-13, -7);
+      await sleep(300);
 
       // ----- the board fills the window over its page (Leo, 23 Nov, #422): no half, no edge to drag
       const v0 = await rect('[data-lab-board-view]');
@@ -100,6 +110,21 @@ try {
       });
       const off = pans.map((r) => [r[0] - r[6], r[1] - r[7]]);
       check(eng, 'a pan takes the pin along with its frame, never a frame behind', spread(pans, 6) > 20 && Math.max(...off.map((o) => Math.abs(o[0] - off[0][0]))) < 0.6 && Math.max(...off.map((o) => Math.abs(o[1] - off[0][1]))) < 0.6, JSON.stringify([spread(pans, 6), off[0], off[off.length - 1]]));
+
+      // ----- mid-zoom the labels go with the layer; once the camera rests they are sized for its zoom again
+      const iz = () => p.evaluate(() => ({ iz: Number(document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('#lab-board .world').style.getPropertyValue('--iz')), z: window.__labBoard.camera().z }));
+      const z0 = await iz();
+      await p.keyboard.down('Control');
+      for (let i = 0; i < 5; i++) {
+        await p.mouse.wheel(0, 8);
+        await sleep(30);
+      }
+      const z1 = await iz();
+      await p.keyboard.up('Control');
+      await sleep(500);
+      const z2 = await iz();
+      const sized = (r) => Math.abs(r.iz * r.z - 1) < 0.001;
+      check(eng, 'the labels are not sized again mid-zoom, and are at rest', sized(z0) && z1.z < z0.z - 0.01 && z1.iz === z0.iz && sized(z2), JSON.stringify([z0, z1, z2]));
 
       // ----- past the board's edge a pan just stops
       await p.keyboard.press('Shift+Digit2');
