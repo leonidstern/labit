@@ -2,6 +2,7 @@
 // Chromium and WebKit, headless. Not part of `npm test` or CI: numbers are only comparable on one quiet machine.
 // Run: node bench/boardfps.mjs (needs playwright; NODE_PATH can point at a node_modules that has it).
 //   ENGINES=chromium,webkit   RATES=1,4 (Chromium CPU throttle)   REPS=3   LABEL=after (the results file's suffix)
+//   BOARDS=pins (the board with pins only)   RASTER=0 (no traced run)
 //
 // "work" is one frame of a camera move on the page's main thread: from the start of its animation frame to the first task
 // after it, so script, style, layout, paint and commit. Only frames the camera changed in are counted. A 120 Hz screen
@@ -151,7 +152,7 @@ async function runEngine(eng) {
     const cdp = eng === 'chromium' ? await ctx.newCDPSession(p) : null;
     await cdp?.send('Performance.enable');
     for (const rate of cdp ? RATES : [1]) {
-      for (const [name, label] of [['fps', 'pins'], ['fpsbare', 'no pins']]) {
+      for (const [name, label] of [['fps', 'pins'], ['fpsbare', 'no pins']].filter(([, l]) => !process.env.BOARDS || process.env.BOARDS.split(',').includes(l))) {
         await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 }); // loading is not measured
         const s = await open(p, name);
         const note = `${eng} ${label}: ${s.pins} pins (${s.held} held by the browser, the rest placed by script), ${s.ready}/${s.frames} frames live`;
@@ -174,7 +175,7 @@ async function runEngine(eng) {
           }
           // Raster and paint, traced in a run of its own: tracing slows what it watches.
           let raster;
-          if (cdp) {
+          if (cdp && process.env.RASTER !== '0') {
             await p.evaluate(PROBE);
             await browser.startTracing(p, { categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline'] });
             await run(p);
