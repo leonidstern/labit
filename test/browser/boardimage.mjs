@@ -30,7 +30,7 @@ try {
       await p.waitForFunction(() => document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .f[data-id="a"]'), null, { timeout: 8000 });
       await sleep(1500);
       const rect = (id) => p.evaluate((i) => { const r = document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector(`#lab-board .f[data-id="${i}"]`)?.getBoundingClientRect(); return r && { x: r.x, y: r.y, w: r.width, h: r.height }; }, id);
-      const shown = (id) => p.evaluate((i) => { const im = document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector(`#lab-board .f[data-id="${i}"] img`); return im ? im.naturalWidth : -1; }, id);
+      const shown = (id) => p.evaluate((i) => { const cv = document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector(`#lab-board .f[data-id="${i}"] canvas.pic`); return cv ? cv.width : -1; }, id);
       const until = async (fn, tries = 40) => { for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await sleep(150); } return false; };
 
       // "+ image": the file picker's input
@@ -277,24 +277,23 @@ try {
       }
 
 
-      // a picture drawn small shows a preview the page made once and the lab keeps (Leo, 23 Nov: fine lines sparkled far out)
+      // a picture is drawn at the size it is shown, resized in the browser: no preview files, and the full-size decode is not
+      // what is held (Leo, 4 Dec: 32 big pictures on a board lagged in Safari; then "Resize in the browser")
       if (c) {
-        const kept = await until(async () => (await frames(name)).find((f) => f.id === 'c')?.pv?.length === 4, 80);
-        const pv = (await frames(name)).find((f) => f.id === 'c')?.pv;
-        check(eng, 'the page makes previews of 1024, 512, 256 and 128 px once, and the lab keeps them', Boolean(kept) && pv.join() === '1024,512,256,128' && (await fetch(`${B}/_lab/board/${name}/c-p256`)).ok, JSON.stringify(pv));
-        const shownPv = () => p.evaluate(() => { const f = document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('#lab-board .f[data-id="c"]'); const v = f.querySelector('img.pv'); return { on: v.style.visibility !== 'hidden', src: v.getAttribute('src') || '', w: f.getBoundingClientRect().width }; });
+        const drawn = () => p.evaluate(() => { const f = document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('#lab-board .f[data-id="c"]'); const cv = [...f.querySelectorAll('canvas.pic')]; return { n: cv.length, w: cv[0]?.width || 0, shown: Math.round(f.getBoundingClientRect().width * devicePixelRatio), imgs: f.querySelectorAll('img').length }; });
         await p.mouse.move(600, 400);
         await p.keyboard.down('Control');
         for (let i = 0; i < 12; i++) { await p.mouse.wheel(0, 120); await sleep(30); }
         await p.keyboard.up('Control');
-        const far = await until(async () => { const d = await shownPv(); return d.on && d; });
-        check(eng, 'zoomed far out, a small preview shows over the picture', Boolean(far) && /-p(128|256)$/.test(far.src), JSON.stringify(far || await shownPv()));
+        const far = await until(async () => { const d = await drawn(); return d.w > 0 && d.w <= 512 && d; });
+        check(eng, 'zoomed far out, once it rests the picture is drawn small: one canvas at about the size it is shown, never the full picture', Boolean(far) && far.n === 1 && far.imgs === 0 && far.w >= far.shown && c.iw > 2 * far.w, JSON.stringify([far || await drawn(), c.iw]));
         await p.keyboard.down('Control');
         for (let i = 0; i < 30; i++) { await p.mouse.wheel(0, -120); await sleep(30); }
         await p.keyboard.up('Control');
-        check(eng, 'zoomed back in, once it rests the picture itself shows', Boolean(await until(async () => !(await shownPv()).on)), JSON.stringify(await shownPv()));
-        const bad = await fetch(`${B}/_lab/api/image?board=${name}&preview=c`, { method: 'POST', headers: { 'content-type': 'image/png', origin: B }, body: png(300, 200) });
-        check(eng, 'a preview of a size that is not one of them is refused', bad.status === 400 || bad.status === 403, String(bad.status));
+        const near = await until(async () => { const d = await drawn(); return d.w === c.iw && d; });
+        check(eng, 'zoomed in past its own size, once it rests it is drawn at its full width (never more)', Boolean(near) && near.n === 1, JSON.stringify([await drawn(), c.iw]));
+        const res = await fetch(`${B}/_lab/board/${name}/c-p256`);
+        check(eng, 'no preview files: the board serves none and lists none', res.status === 404 && !(await frames(name)).some((f) => 'pv' in f), String(res.status));
       }
     } finally {
       await browser.close();

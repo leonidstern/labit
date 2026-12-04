@@ -1,0 +1,16 @@
+board pictures, 2026-12-04
+note: the "full" columns of this run counted previews too (a bench bug since fixed); decoded MP and times are right.
+code: 2fe963af Boards: pictures load near the view only, at a preview their drawn size; the lab makes previews on a Mac
+machine: Apple M5 Max, 18 cores, load 47.3 50.5 38.1; window 1440×900 at 2x, headless; 3 cold loads per view, 1.5 s per move
+32 pictures of 2880 px, 4.4 MB in all. shown: until every picture in view is drawn; full: pictures fetched at full size by then; MB: all fetched by then; the same 2.5 s after the page started, the camera still.
+mean … max: ms of main-thread work per frame in which the camera moved. gap: ms between animation frames while moving (a late frame is a dropped one; 16.7 at 60 Hz). decoded MP: megapixels of the pictures the page holds loaded at rest (×4 bytes each when decoded).
+
+engine    view      move  shown ms  full  MB     full 2.5s  MB 2.5s  frames  mean   p95    max    >8.3ms  gap p95  gap max  >25ms   decoded MP
+webkit    fitted    pan   158.7     32.0  0.2    32.0       0.2      266     0.8    1.0    3.0    0.0%    18.0     32.0     1.0%    1.2
+webkit    fitted    zoom  158.7     32.0  0.2    32.0       0.2      270     1.0    2.0    4.0    0.0%    18.0     25.0     0.0%    1.2
+webkit    zoom 0.6  pan   64.0      41.0  2.9    41.0       2.9      271     0.6    1.0    1.0    0.0%    17.0     18.0     0.0%    20.4
+webkit    zoom 0.6  zoom  64.0      41.0  2.9    41.0       2.9      268     0.9    1.0    2.0    0.0%    17.0     18.0     0.0%    20.4
+chromium  fitted    pan   85.3      32.0  0.2    32.0       0.2      267     0.6    0.7    0.9    0.0%    16.7     16.8     0.0%    1.2
+chromium  fitted    zoom  85.3      32.0  0.2    32.0       0.2      270     0.6    0.8    1.0    0.0%    16.8     16.8     0.0%    1.2
+chromium  zoom 0.6  pan   47.5      9.0   2.8    9.0        2.8      269     0.4    0.6    0.7    0.0%    16.8     16.8     0.0%    20.4
+chromium  zoom 0.6  zoom  47.5      9.0   2.8    9.0        2.8      270     0.6    0.7    2.2    0.0%    16.7     16.8     0.0%    20.4

@@ -231,3 +231,16 @@ test('board names: /a/b and /a--b never share one; frames placed by the lab neve
   const b = B.place(board).frames[1];
   assert.ok(b.y + b.h <= 999000 - 80, `above it: ${b.y}`);
 });
+
+test('a picture written again in place gets a new address: no page shows the old one from its cache', async () => {
+  const res = await post('board=redone&page=/pricing&x=0&y=0', png(2400, 1200));
+  const { frame } = await res.json();
+  const v = async () => (await board('redone')).frames.find((f) => f.id === frame.id).v;
+  const v0 = await v();
+  assert.ok(v0 > 0, 'a picture says when it was written');
+  await new Promise((r) => setTimeout(r, 20));
+  fs.writeFileSync(path.join(DIR, '.lab/boards/redone', frame.file), png(2400, 600));
+  assert.ok((await v()) > v0, 'and says so again once it is written again');
+  assert.equal((await fetch(`${B}/_lab/board/redone/${frame.id}?v=${await v()}`)).status, 200, 'its address with v is the picture');
+  assert.equal((await fetch(`${B}/_lab/board/redone/${frame.id}-p512`)).status, 404, 'no preview files');
+});

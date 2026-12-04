@@ -4,6 +4,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **Boards full of big pictures pan and zoom smoothly in Safari.** A board draws each picture near the view at the size it is shown, resized in the browser (no preview files), and lets go of the ones far off; a picture written again in place is fetched again. A board of 32 screenshots at 2880 px held 149 megapixels in WebKit before, 4.7 now when it is fitted. The middle and side mouse buttons pan a board again with the pin tool picked.
 - **`labit publish` updates the open pages of what it publishes.** It builds the page beside it and swaps it in with a rename, which the lab's file watcher saw as a folder only, so pages open on the computer or a phone stayed as they were. A folder swapped in whole now counts as every file in it saved (each still checked, so only what changed updates).
 - **`labit invite` makes sure someone hears the pins before you hand over a link.** Asked again later, it starts the lab again if it stopped, and says whether an agent is listening on the page; the skill tells the agent to listen again first when nobody is.
 - **A lab an agent starts outlives the agent.** Started with no terminal, the lab runs on in the background, says where its output goes (`.lab/lab.log`) and keeps running when the agent's command or session ends. It no longer stops on SIGHUP when it has no terminal, and every stop now leaves a line with the time and the reason.

@@ -202,6 +202,27 @@ try {
       await sleep(250);
       const h2 = await cam();
       check(eng, 'the middle button drags the board too, with the hand, and picks nothing', Math.abs(h2.x - h1.x) > 20 && (await picked()) === '' && grabbing && places('sel') === moved, JSON.stringify([h1, h2, grabbing]));
+      // With the pin tool picked (C) the middle button still pans: only the primary button pins (Leo, 4 Dec: "side mouse buttons
+      // and wheel doesnt grab board anymore")
+      await p.keyboard.press('c');
+      await sleep(200);
+      const pinTool = await p.evaluate(() => window.__labBoardWidget?.pinning());
+      await p.mouse.move(300, 600);
+      await p.mouse.down({ button: 'middle' });
+      await p.mouse.move(360, 640, { steps: 6 });
+      await p.mouse.up({ button: 'middle' });
+      await sleep(250);
+      const h3 = await cam();
+      const boxes = await p.evaluate(() => [...document.querySelectorAll('*')].filter((n) => n.shadowRoot?.querySelector('textarea')).length);
+      check(eng, 'with the pin tool picked the middle button still pans the board, and opens no comment box', pinTool === true && Math.abs(h3.x - h2.x) > 20 && boxes === 0, JSON.stringify([pinTool, h2, h3, boxes]));
+      await p.keyboard.press('v'); // the arrow again (not Esc: on an empty board it goes back to the page)
+      await p.waitForFunction(() => !window.__labBoardWidget?.pinning(), null, { timeout: 2000 }).catch(() => {});
+      check(eng, 'V puts the arrow back', !(await p.evaluate(() => window.__labBoardWidget?.pinning())));
+      await p.mouse.move(360, 640); // and back where it was, for the checks after
+      await p.mouse.down({ button: 'middle' });
+      await p.mouse.move(300, 600, { steps: 6 });
+      await p.mouse.up({ button: 'middle' });
+      await sleep(250);
       // A side button (back, forward) drags it too, and its lift steps no page back (Leo, 26 Nov: "mouse side buttons to pan
       // board"). Playwright's mouse has no side buttons: Chromium's own input does.
       const xb = eng === 'chromium' ? await ctx.newCDPSession(p) : null;

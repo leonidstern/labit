@@ -33,7 +33,7 @@ import { findDevServer, tilde, othersNote } from './lib/devserver.ts';
 import * as B from './lib/board.ts';
 import { putAside as moveAside, writeAtomic as writeWhole } from './lib/files.ts';
 import * as act from './lib/boardact.ts';
-import { IMAGE_FILE, imageInfo, MAX_IMAGE } from './lib/images.mjs';
+import { imageInfo, MAX_IMAGE } from './lib/images.mjs';
 import { IMAGE_TYPES, IMAGES_SAID, imageLine, imageName, imagesOf, MAX_IMAGES, wordsOf } from './lib/schema.mjs';
 import { proxy as makeProxy } from './lib/proxy.ts';
 import { stripTags } from './lib/colabit.ts';
@@ -2511,6 +2511,19 @@ const serverOf = async (lab) => {
 // add, move, pick, list; the answer is {text, board} (what the command prints), or 422 {error, text}.
 /** The board a page starts with, before one is stored. @type {(name: string, page: string) => B.Board} */
 const boardFor = (name, page) => ({ v: 1, name, rev: 0, of: page, frames: [] });
+// The board as a page gets it: each picture with v, when its file was written, which its address carries (?v=), so a picture
+// written again in place is fetched again, never the one the browser kept (Leo, 4 Dec: "different zoom can show different picture").
+const boardOut = (b) => ({
+  ...b,
+  frames: b.frames.map((f) => {
+    if (f.kind !== 'image' || !f.file) return f;
+    try {
+      return { ...f, v: Math.round(fs.statSync(B.imageFile(ROOT, b.name, f.file)).mtimeMs) };
+    } catch {
+      return f;
+    }
+  }),
+});
 const boardApi = async (req, res, url) => {
   const json = (code, data) => answer(res, data, code);
   if (req.method === 'POST') {
@@ -2540,7 +2553,7 @@ const boardApi = async (req, res, url) => {
   if (other && boardPage(other.split(/[?#]/)[0]) !== boardPage(page.split(/[?#]/)[0])) return json(409, { error: `board ${name} is about ${other}` });
   if (req.method === 'GET') {
     const was = boardGet(name);
-    if (was) return json(200, { ...B.place(was), exists: true, home: boardHome(was), status: boardStatus(was) });
+    if (was) return json(200, { ...B.place(boardOut(was)), exists: true, home: boardHome(was), status: boardStatus(was) });
     if (!page) return json(404, { error: `no board ${name}` });
     return json(200, { ...B.place(boardFor(name, page)), exists: false });
   }
@@ -2549,14 +2562,14 @@ const boardApi = async (req, res, url) => {
   // requests were both open before either body came (two tabs, a slow link) were both taken, the second over the first.
   const body = await sent(req);
   const was = boardGet(name);
-  if (was && body.rev !== was.rev) return json(409, { error: 'the board changed since you read it', board: B.place(was) });
+  if (was && body.rev !== was.rev) return json(409, { error: 'the board changed since you read it', board: B.place(boardOut(was)) });
   const next = B.check({ ...(page && !body.of ? { of: page } : {}), ...body }, name, was);
   if (typeof next === 'string') return json(422, { error: next });
   B.save(ROOT, next);
   boardCache.delete(name);
   boardList = null;
   watchBoards();
-  return json(200, { ...B.place(boardGet(name)), exists: true });
+  return json(200, { ...B.place(boardOut(boardGet(name))), exists: true });
 };
 // A picture sent to POST /_lab/api/image and not yet in a comment: its file and what it is, or null when it is gone or too old.
 const stagedFile = (token) => {
@@ -2601,23 +2614,6 @@ const imageApi = async (req, res, url) => {
   if (bytes === null) return json(413, tooBig);
   const info = imageInfo(bytes);
   if (!info || info.type !== req.headers['content-type']) return json(415, { error: "That isn't a png, jpeg, webp or gif picture." });
-  // A preview of a picture already on the board (?preview=<frame>): its long side one of the preview sizes, under the picture's own.
-  const of = url.searchParams.get('preview');
-  if (of !== null) {
-    const b = name && boardGet(name);
-    const f = b && b.frames.find((x) => x.id === of && x.kind === 'image');
-    const size = Math.max(info.w, info.h);
-    if (!f || !B.PREVIEWS.includes(size) || size >= Math.max(f.iw || 0, f.ih || 0) || info.ext === 'gif') return json(400, { error: 'a preview is of a picture on the board, its long side one of ' + B.PREVIEWS.join(', ') });
-    for (const n of fs.readdirSync(path.dirname(B.imageFile(ROOT, name, f.file)))) if (n.startsWith(`${of}-p${size}.`)) fs.rmSync(path.join(path.dirname(B.imageFile(ROOT, name, f.file)), n), { force: true });
-    writeAtomic(B.imageFile(ROOT, name, B.previewFile(of, size, info.ext)), bytes);
-    const board = { ...b, frames: b.frames.map((x) => (x.id === of ? { ...x, pv: [...new Set([...(x.pv || []), size])].sort((p, q) => q - p) } : x)) };
-    board.rev++;
-    B.save(ROOT, board);
-    boardCache.delete(name);
-    boardList = null;
-    watchBoards();
-    return json(200, { pv: board.frames.find((x) => x.id === of).pv });
-  }
   if (name === null) {
     const token = randomBytes(12).toString('hex');
     fs.mkdirSync(STAGED, { recursive: true, mode: 0o700 });
@@ -2635,7 +2631,7 @@ const imageApi = async (req, res, url) => {
   boardCache.delete(name);
   boardList = null;
   watchBoards();
-  return json(200, { board: B.place(boardGet(name)), frame: out.frame, text: `Added ${out.frame.id} (${act.shown(board, out.frame)})` });
+  return json(200, { board: B.place(boardOut(boardGet(name))), frame: out.frame, text: `Added ${out.frame.id} (${act.shown(board, out.frame)})` });
 };
 // A pick reaches the agent as a pin from the person on the board, once (a pick that changes nothing posts nothing).
 const pickedPin = async (board, frame) => {
@@ -3090,13 +3086,10 @@ const handler = async (req, res) => {
     // ---------- boards: a variant's page, and the board's data (lib/board.ts) ----------
     // /_lab/board/<name> is the board page, /_lab/board/<name>/<frame> a variant's own page.
     if (pathname.startsWith('/_lab/board/') || pathname === '/_lab/api/board' || pathname === '/_lab/api/image') {
-      const m = /^\/_lab\/board\/([a-z0-9][a-z0-9_-]{0,79})\/([a-z][a-z0-9]*)(?:-p(\d{2,4}))?$/.exec(pathname);
+      const m = /^\/_lab\/board\/([a-z0-9][a-z0-9_-]{0,79})\/([a-z][a-z0-9]*)$/.exec(pathname);
       if (m && (req.method === 'GET' || req.method === 'HEAD')) {
         const pic = boardGet(m[1])?.frames.find((f) => f.id === m[2] && f.kind === 'image');
-        if (m[3] && !pic?.pv?.includes(+m[3])) return notFound(req, res, pathname);
-        const shown = m[3] ? fs.readdirSync(path.dirname(B.imageFile(ROOT, m[1], pic.file))).find((n) => n.startsWith(`${m[2]}-p${m[3]}.`) && IMAGE_FILE.test(n)) : pic?.file;
-        if (m[3] && !shown) return notFound(req, res, pathname);
-        const file = pic ? B.imageFile(ROOT, m[1], shown) : B.frameFile(ROOT, m[1], m[2]);
+        const file = pic ? B.imageFile(ROOT, m[1], pic.file) : B.frameFile(ROOT, m[1], m[2]);
         if (!fs.existsSync(file)) return notFound(req, res, pathname);
         if (pic) return sendFile(req, res, file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': 'inline' });
         return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
