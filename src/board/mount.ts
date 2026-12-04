@@ -9,7 +9,7 @@
 import { clamp, fitAll, fitFrame, panBy, zoomAt } from './camera.ts';
 import type { Cam, Box } from './camera.ts';
 
-type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; iw?: number; ih?: number; pv?: number[]; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string };
+type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; iw?: number; ih?: number; pv?: number[]; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string };
 type Board = { rev: number; frames: Frame[]; of?: string } & Record<string, unknown>;
 type Card = { s: Frame; f: Frame; box: HTMLElement; inner: HTMLElement; frame?: HTMLIFrameElement; pending?: HTMLIFrameElement; seen: number; pv?: HTMLImageElement; full?: HTMLImageElement; at?: number; near?: boolean };
 type Spot = { left: number; top: number; zone: { left: number; top: number; width: number; height: number } | null; clipped?: boolean };
@@ -198,7 +198,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     if (!settled && was !== undefined && (at === 0 || (was && at > was))) at = was;
     else if (!settled && was === undefined && at === 0 && sizes.length) at = Math.max(...sizes);
     if (at) {
-      if (pv.getAttribute('src') !== `${c.f.src}-p${at}`) pv.src = `${c.f.src}-p${at}`;
+      const url = `${c.f.src}-p${at}${c.f.v ? `?v=${c.f.v}` : ''}`; // (v: when the picture was written, so a new one is fetched anew)
+      if (pv.getAttribute('src') !== url) pv.src = url;
       pv.style.visibility = '';
       if (settled && full.getAttribute('src')) {
         // the picture itself goes once the preview over it has loaded (a blank frame between the two, else)
@@ -207,7 +208,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
         else pv.addEventListener('load', drop, { once: true, signal });
       }
     } else {
-      if (!full.getAttribute('src')) full.src = c.f.src;
+      const url = `${c.f.src}${c.f.v ? `?v=${c.f.v}` : ''}`;
+      if (full.getAttribute('src') !== url) full.src = url;
       if (full.complete && full.naturalWidth) pv.style.visibility = 'hidden'; // else when it loads (its listener in show())
     }
     c.at = at;

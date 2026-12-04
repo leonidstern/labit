@@ -2541,7 +2541,7 @@ const boardApi = async (req, res, url) => {
   if (req.method === 'GET') {
     const was = boardGet(name);
     wantPreviews(was);
-    if (was) return json(200, { ...B.place(was), exists: true, home: boardHome(was), status: boardStatus(was), ...(LAB_PREVIEWS && { previews: 'lab' }) });
+    if (was) return json(200, { ...B.place(boardOut(was)), exists: true, home: boardHome(was), status: boardStatus(was), ...(LAB_PREVIEWS && { previews: 'lab' }) });
     if (!page) return json(404, { error: `no board ${name}` });
     return json(200, { ...B.place(boardFor(name, page)), exists: false });
   }
@@ -2550,14 +2550,14 @@ const boardApi = async (req, res, url) => {
   // requests were both open before either body came (two tabs, a slow link) were both taken, the second over the first.
   const body = await sent(req);
   const was = boardGet(name);
-  if (was && body.rev !== was.rev) return json(409, { error: 'the board changed since you read it', board: B.place(was) });
+  if (was && body.rev !== was.rev) return json(409, { error: 'the board changed since you read it', board: B.place(boardOut(was)) });
   const next = B.check({ ...(page && !body.of ? { of: page } : {}), ...body }, name, was);
   if (typeof next === 'string') return json(422, { error: next });
   B.save(ROOT, next);
   boardCache.delete(name);
   boardList = null;
   watchBoards();
-  return json(200, { ...B.place(boardGet(name)), exists: true });
+  return json(200, { ...B.place(boardOut(boardGet(name))), exists: true });
 };
 // A picture sent to POST /_lab/api/image and not yet in a comment: its file and what it is, or null when it is gone or too old.
 const stagedFile = (token) => {
@@ -2590,13 +2590,41 @@ const LAB_PREVIEWS = process.platform === 'darwin' && process.env.LABIT_PAGE_PRE
 const previewQueue = []; // [board, frame] waiting
 const previewFailed = new Set(); // board/frame sips could not read: not tried again in this run
 let previewBusy = false;
-const previewsMissing = (f) => (f.kind === 'image' && f.file && !f.file.endsWith('.gif') ? B.PREVIEWS.filter((s) => s < Math.max(f.iw || 0, f.ih || 0) && !f.pv?.includes(s)) : []);
+// A preview counts only while it is as new as its picture: a picture written again in place (a script that remakes a board's
+// screenshots, with the previews it knows of) left the others as they were, and a zoom that showed one of them showed the old
+// picture (Leo, 4 Dec: "now different zoom can show different picture"). pvFresh: the sizes kept that are; null, no picture.
+const mtime = (file) => {
+  try {
+    return fs.statSync(file).mtimeMs;
+  } catch {
+    return -1;
+  }
+};
+const pvFresh = (name, f) => {
+  if (f.kind !== 'image' || !f.file) return null;
+  const dir = path.dirname(B.imageFile(ROOT, name, f.file));
+  const at = mtime(path.join(dir, f.file));
+  if (at < 0) return null;
+  let names = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {}
+  return { at, sizes: (f.pv || []).filter((s) => names.some((n) => n.startsWith(`${f.id}-p${s}.`) && IMAGE_FILE.test(n) && mtime(path.join(dir, n)) >= at)) };
+};
+const previewsMissing = (name, f) => {
+  if (f.kind !== 'image' || !f.file || f.file.endsWith('.gif')) return [];
+  const kept = pvFresh(name, f)?.sizes || [];
+  return B.PREVIEWS.filter((s) => s < Math.max(f.iw || 0, f.ih || 0) && !kept.includes(s));
+};
+// The board as a page gets it: each picture's previews only those as new as it, and v, when the picture was written (its
+// address and its previews' carry it, so a page that holds the old ones fetches them again).
+const boardOut = (b) => ({ ...b, frames: b.frames.map((f) => { const fresh = pvFresh(b.name, f); return fresh ? { ...f, pv: fresh.sizes, v: Math.round(fresh.at) } : f; }) });
 const sips = (args) => new Promise((ok) => execFile('sips', args, { timeout: 60e3 }, (err, out) => ok(err ? null : String(out))));
 const wantPreviews = (b) => {
   if (!LAB_PREVIEWS || !b) return;
   for (const f of b.frames) {
     const key = `${b.name}/${f.id}`;
-    if (previewsMissing(f).length && !previewFailed.has(key) && !previewQueue.some(([n, id]) => `${n}/${id}` === key)) previewQueue.push([b.name, f.id]);
+    if (previewsMissing(b.name, f).length && !previewFailed.has(key) && !previewQueue.some(([n, id]) => `${n}/${id}` === key)) previewQueue.push([b.name, f.id]);
   }
   void runPreviews();
 };
@@ -2607,7 +2635,7 @@ const runPreviews = async () => {
     for (let next; (next = previewQueue.shift()); ) {
       const [name, id] = next;
       const f = boardGet(name)?.frames.find((x) => x.id === id && x.kind === 'image');
-      const sizes = f ? previewsMissing(f) : [];
+      const sizes = f ? previewsMissing(name, f) : [];
       if (!sizes.length) continue;
       const file = B.imageFile(ROOT, name, f.file);
       const alpha = await sips(['-g', 'hasAlpha', file]);
@@ -2635,7 +2663,7 @@ const runPreviews = async () => {
       // The board as it is now (it may have changed while sips ran), with these sizes added to the picture's.
       const b = boardGet(name);
       if (!b?.frames.some((x) => x.id === id)) continue;
-      const board = { ...b, frames: b.frames.map((x) => (x.id === id ? { ...x, pv: [...new Set([...(x.pv || []), ...made])].sort((p, q) => q - p) } : x)) };
+      const board = { ...b, frames: b.frames.map((x) => (x.id === id ? { ...x, pv: [...new Set([...(pvFresh(name, x)?.sizes || []), ...made])].sort((p, q) => q - p) } : x)) };
       board.rev++;
       B.save(ROOT, board);
       boardCache.delete(name);
@@ -2705,7 +2733,7 @@ const imageApi = async (req, res, url) => {
   boardList = null;
   watchBoards();
   wantPreviews(boardGet(name));
-  return json(200, { board: B.place(boardGet(name)), frame: out.frame, text: `Added ${out.frame.id} (${act.shown(board, out.frame)})` });
+  return json(200, { board: B.place(boardOut(boardGet(name))), frame: out.frame, text: `Added ${out.frame.id} (${act.shown(board, out.frame)})` });
 };
 // A pick reaches the agent as a pin from the person on the board, once (a pick that changes nothing posts nothing).
 const pickedPin = async (board, frame) => {

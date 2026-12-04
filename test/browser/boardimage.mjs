@@ -289,7 +289,7 @@ try {
         for (let i = 0; i < 12; i++) { await p.mouse.wheel(0, 120); await sleep(30); }
         await p.keyboard.up('Control');
         const far = await until(async () => { const d = await shownPv(); return d.on && d; });
-        check(eng, 'zoomed far out, a small preview shows over the picture', Boolean(far) && /-p(128|256)$/.test(far.src), JSON.stringify(far || await shownPv()));
+        check(eng, 'zoomed far out, a small preview shows over the picture', Boolean(far) && /-p(128|256)(\?v=\d+)?$/.test(far.src), JSON.stringify(far || await shownPv()));
         // the picture itself is not held while a preview is enough (Leo, 4 Dec: 32 big pictures on a board lagged in Safari)
         check(eng, 'and once it rests the picture itself is let go: only the preview is held', Boolean(await until(async () => !(await shownPv()).full)), JSON.stringify(await shownPv()));
         await p.keyboard.down('Control');
