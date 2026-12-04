@@ -771,7 +771,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       if (down) down.far = true; // a second finger: this was no tap
     } else {
       // A mouse or pen's primary button picks and moves (Space or another button: the hand); a finger pans.
-      const plain = !coarse && e.pointerType !== 'touch' && !space;
+      const plain = !coarse && e.pointerType !== 'touch' && e.button === 0 && !space;
       down = { x: e.clientX, y: e.clientY, id: at(e), far: false, at: performance.now(), t: e.timeStamp, hand: !plain, mid: e.pointerType !== 'touch' && [1, 3, 4].includes(e.button), shift: e.shiftKey };
       hand();
       clearTimeout(holdTimer);
