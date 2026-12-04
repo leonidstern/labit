@@ -1,0 +1,12 @@
+board pins by CSS translate during a camera move (tried, not kept), 2026-12-04
+Variants run one after another in three rounds on one machine (load 10-14, so compare within this table only), the dots
+fix in all of them; 40 pins, Chromium at 4x CPU throttle, WebKit as is; ms per camera frame.
+
+                                     Chromium pan  Chromium zoom   WebKit pan  WebKit zoom
+left/top each frame (as on main)     3.82          6.08            1.82        3.26
+translate, plus --lab-pan in calc()  4.46          6.36            2.32        3.20
+translate, plain px                  3.78          6.38            2.15        3.18
+translate and will-change            4.40          6.03            2.54        2.99
+
+Layout went to 0 in Chromium, but it was only 0.14 ms of a pan frame at 4x: left/top on 40 fixed pins is cheap to lay out.
+The pins' cost is style recalc (about 2 ms of 4 at 4x), which a translate written per pin pays all the same.
