@@ -3540,9 +3540,9 @@ if (!process.env.LAB_DEV && !process.env.LABIT_NO_FOLLOW && process.platform !==
   }, Number(process.env.LABIT_FOLLOW_MS || 30000)).unref();
 process.on('SIGINT', () => bye('SIGINT'));
 process.on('SIGTERM', () => bye('SIGTERM'));
-// SIGHUP is the terminal it ran in closing. With no terminal it is the agent's shell or session going, which the lab
-// outlives: it says so and stays.
-process.on('SIGHUP', () => (NO_TTY ? console.log(`[lab] SIGHUP at ${new Date().toISOString()} with no terminal: this lab keeps running`) : bye('SIGHUP, its terminal closed')));
+// SIGHUP is the terminal it ran in closing. A lab that detached (no terminal: the agent's shell or session going)
+// outlives it: it says so and stays. A lab kept in front (a test run, the preview pane, LABIT_FOREGROUND) still ends.
+process.on('SIGHUP', () => (DETACHED ? console.log(`[lab] SIGHUP at ${new Date().toISOString()} with no terminal: this lab keeps running`) : bye('SIGHUP, its terminal closed')));
 // An agent that stopped reading (its shell gone) makes writes to the lab's output fail: that is no reason to crash.
 if (NO_TTY) for (const s of [process.stdout, process.stderr]) s.on('error', () => {});
 // A checkout: the page script is built from src/, not kept in git (lib/build.ts). Its path is built at run time so the
