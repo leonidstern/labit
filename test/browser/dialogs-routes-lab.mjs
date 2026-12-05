@@ -130,7 +130,7 @@ try {
     // The ⋯ menu's pins opens the pins panel: its group headings say where each pin is.
     const PANEL = `const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
       const wait = (f, i = 60) => new Promise((res) => (function at(k) { const x = f(); x || !k ? res(x) : setTimeout(at, 50, k - 1); })(i));
-      if (r.querySelector('.pinswin').hidden) r.querySelector('.moved-btn').click();`;
+      if (r.querySelector('.pinswin').hidden) r.querySelector('.moved-btn').dispatchEvent(new MouseEvent('click'));`;
     const menu = () => p.evaluate(new Function(`${PANEL}
       return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then(() => ({ moved: / lost$/.test(r.querySelector('.moved-btn').textContent) ? r.querySelector('.moved-btn').textContent : '', rows: [...r.querySelectorAll('.pinswin .choice .at')].map((h) => h.textContent) }));`));
     // The panel opens from the ⋯ menu on a computer too, with no tab on the window's edge (Leo, 28 Nov: "open from ...

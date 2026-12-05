@@ -73,10 +73,11 @@ const keys = () => JSON.parse(fs.readFileSync(path.join(DIR, '.lab/server.json')
 const api = (body) => fetch(`${B}/_lab/api/comments`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B, 'x-lab-admin': keys().token }, body: JSON.stringify(body) }).then((r) => r.json());
 const list = async (page) => (await (await fetch(`${B}/_lab/api/comments?page=${encodeURIComponent(page)}`)).json()).comments || [];
 
-// The widget's shadow root, and the panel opened (its ⋯ menu's pins row clicked) when it is closed.
+// The widget's shadow root, and the panel opened (its ⋯ menu's pins row clicked) when it is closed. The click is not passed
+// up to the menu: its own close hands the focus back to ⋯ a moment later, out of a dialog a row has just opened.
 const R = `const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
   const wait = (f, i = 60) => new Promise((res) => (function at(k) { const x = f(); x || !k ? res(x) : setTimeout(at, 50, k - 1); })(i));`;
-const PANEL = `${R} if (r.querySelector('.pinswin').hidden) r.querySelector('.moved-btn').click();`;
+const PANEL = `${R} if (r.querySelector('.pinswin').hidden) r.querySelector('.moved-btn').dispatchEvent(new MouseEvent('click'));`;
 // Where the open pin is against an element of the page, and its card against it.
 const NEAR = `${R} const pinAt = (sel) => { const pin = r.querySelector('button.pin.open'), d = document.querySelector(sel)?.getBoundingClientRect(), b = pin?.getBoundingClientRect();
     const c = r.querySelector('.card:not(.out)')?.getBoundingClientRect();
@@ -211,7 +212,7 @@ try {
     await p.goto(`${B}${pc}`);
     await ready();
     const m6 = await p.evaluate(new Function(`${R} const e = r.querySelector('.moved-btn'), t = e.textContent; const tab = { n: (/([0-9]+) new/.exec(t) || /pins · ([0-9]+)/.exec(t))?.[1], green: Boolean(e.querySelector('b.new')), label: t };
-      e.click();
+      e.dispatchEvent(new MouseEvent('click'));
       return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then(async () => {
         const rows = [...r.querySelectorAll('.pinswin .choice')].length, sw = r.querySelector('.pinswin .btn[aria-pressed]')?.textContent;
         const nb = r.querySelector('.pinswin .tabs .btn.new'), nlabel = nb?.textContent; nb?.click(); await new Promise((res) => setTimeout(res, 300));
@@ -336,7 +337,7 @@ try {
     await p.goto(`${B}${pq}`);
     await ready();
     const m13 = await p.evaluate(new Function(`${R} const e = r.querySelector('.moved-btn'), t = e.textContent; const tab = { n: (/([0-9]+) new/.exec(t) || /pins · ([0-9]+)/.exec(t))?.[1], green: Boolean(e.querySelector('b.new')), label: t };
-      e.click();
+      e.dispatchEvent(new MouseEvent('click'));
       return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then(() => ({ tab, rows: [...r.querySelectorAll('.pinswin .choice .t')].map((t) => t.textContent) }));`));
     await p.evaluate(() => localStorage.removeItem('lab-hide-done'));
     check(eng, 'done hidden, nothing new: the ⋯ menu\'s pins number is the rows the panel lists', !m13.tab.green && Number(m13.tab.n) === m13.rows.length, JSON.stringify(m13));

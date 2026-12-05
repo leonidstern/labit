@@ -132,7 +132,7 @@ for (const [n, eng] of engines().entries()) {
   // Opened from the menu it shows on the left edge at its height; with wide margins, beside the content.
   // (The ⋯ menu's pins opens the pins panel; its lost row opens the pin.)
   const open = async () => shadow(() => {
-    if (r.querySelector('.pinswin').hidden) r.querySelector('.moved-btn').click();
+    if (r.querySelector('.pinswin').hidden) r.querySelector('.moved-btn').dispatchEvent(new MouseEvent('click'));
     const row = () => new Promise((res) => (function at(i) { const x = r.querySelector('.pinswin:not([hidden]) .pr.lost .choice'); return x || !i ? res(x) : setTimeout(at, 50, i - 1); })(40));
     return row().then((x) => (x?.click(), new Promise((res) => setTimeout(() => res([...r.querySelectorAll('button.pin.moved')].map((b) => [b.style.left, b.style.top])), 400))));
   });

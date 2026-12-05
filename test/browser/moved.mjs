@@ -49,7 +49,7 @@ try {
       const state = () => shadow(() => { const t = r.querySelector('.moved-btn').textContent || ''; return { pins: r.querySelectorAll('button.pin').length, moved: (/ (\d+) lost$/.exec(t) || [])[1] || '0', shown: / lost$/.test(t) }; });
       // The ⋯ menu's pins opens the pins panel, and its first lost row opens that pin.
       const openLost = () => shadow(() => {
-        if (r.querySelector('.pinswin').hidden) r.querySelector('.moved-btn').click();
+        if (r.querySelector('.pinswin').hidden) r.querySelector('.moved-btn').dispatchEvent(new MouseEvent('click'));
         return new Promise((res) => (function at(i) {
           const x = r.querySelector('.pinswin:not([hidden]) .pr.lost .choice');
           if (x || !i) { x?.click(); setTimeout(res, 500); } else setTimeout(at, 50, i - 1);
@@ -78,7 +78,7 @@ try {
 
       // The panel's hide lost takes the lost rows out, and shows them again.
       const hl = await shadow(() => {
-        r.querySelector('.moved-btn').click();
+        r.querySelector('.moved-btn').dispatchEvent(new MouseEvent('click'));
         const btn = () => [...r.querySelectorAll('.pinswin .btn')].find((b) => / lost · /.test(b.textContent));
         const lost = () => r.querySelectorAll('.pinswin .pr.lost').length;
         return new Promise((res) => setTimeout(() => { const on = lost(); btn().click(); setTimeout(() => { const off = lost(); btn().click(); setTimeout(() => res([on, off, lost()]), 200); }, 200); }, 600));
