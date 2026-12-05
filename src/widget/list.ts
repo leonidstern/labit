@@ -105,7 +105,7 @@ export function pillLine() {
   return { text: !top ? '' : stale ? `No update for ${mins(top.at)}` : top.line, last: stale && top.line ? `Last: ${top.line}` : '', stale, waiting: all.filter((e) => e.s === 'wait').length };
 }
 
-export const stepNew = (dir) => {
+export const stepNew = () => {
   const fresh = W.threads().filter((c) => !W.isPage(c) && W.unread(c).length);
   if (!fresh.length) return;
   const tops = new Map(fresh.map((c) => [c.id, W.position(c.anchor || {}).top])); // read once each, not in the comparator
@@ -116,10 +116,7 @@ export const stepNew = (dir) => {
   const here = open ? top(open) : null;
   const after = here == null ? -1 : fresh.findIndex((c) => top(c) > here);
   const at = fresh.findIndex((c) => c.id === W.S.openId);
-  const next = at >= 0 ? (at + dir + fresh.length) % fresh.length
-    : here == null ? (dir > 0 ? 0 : fresh.length - 1)
-    : dir > 0 ? (after < 0 ? 0 : after)
-    : ((after < 0 ? fresh.length : after) - 1 + fresh.length) % fresh.length;
+  const next = at >= 0 ? (at + 1) % fresh.length : after < 0 ? 0 : after;
   W.S.chatOpen = false; // N new from the chat: the chat closes and the new comment opens
   W.goTo(fresh[next], !W.coarse); // the reply box takes the cursor (not on phones: no keyboard popping up)
 };
