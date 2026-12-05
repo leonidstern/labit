@@ -22,3 +22,6 @@ process.env.XDG_CONFIG_HOME = made('labit-test-config-');
 // Every lab a test starts ends with the test file that started it, also when the file fails or is stopped before its
 // own cleanup (local.mjs watches its parent).
 process.env.LABIT_EXIT_WITH_PARENT = '1';
+// Labs keep each page's parsed comments and hand them out again (local.mjs commentsOf): frozen under tests, so code that
+// changes a kept comment in place fails a test instead of quietly changing what the next caller reads.
+process.env.LABIT_FREEZE_KEPT = '1';
