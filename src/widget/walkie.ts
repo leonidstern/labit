@@ -85,12 +85,13 @@ function tooBig(t) {
   return r.width * r.height > 0.3 * win.innerWidth * win.innerHeight || t.querySelectorAll(PICK).length > 6;
 }
 // Every frame on the page, the ones inside shadow roots too (a board shows its pages in frames under its own layer).
-// While walking, the list is kept (the pointer asks for it on every move) until something is added to or taken from the
-// page or one of those shadow roots, or a second has gone by (a shadow root attached later says nothing).
+// While walking, pointer moves (asked many times a second) reuse the list until something is added to or taken from the
+// page or one of those shadow roots, or a second has gone by (a shadow root attached later says nothing). Everything
+// else (a click, a circle, a scroll that settled) looks afresh, so what is saved never comes from a stale list.
 let frames: HTMLIFrameElement[] | null = null, framesAt = 0;
 const framesGone = new MutationObserver(() => (frames = null));
-function allFrames(): HTMLIFrameElement[] {
-  if (frames && performance.now() - framesAt < 1000) return frames;
+function allFrames(kept = false): HTMLIFrameElement[] {
+  if (kept && frames && performance.now() - framesAt < 1000) return frames;
   const out = [];
   framesGone.disconnect();
   const walk = (root) => {
@@ -172,8 +173,8 @@ function point(el, x?: number, y?: number) {
 }
 // What is under a point, looking into same-origin frames: the frame's page is asked at the matching spot, scaled the
 // way the board shows it. Found by its box, as a board's frames don't take the pointer.
-function frameAt(x, y) {
-  const fs = allFrames();
+function frameAt(x, y, kept = false) {
+  const fs = allFrames(kept);
   for (let i = fs.length - 1; i >= 0; i--) {
     const f = fs[i], r = f.getBoundingClientRect();
     if (x < r.left || x > r.right || y < r.top || y > r.bottom || !r.width) continue;
@@ -204,8 +205,8 @@ function holds(a, b) {
   for (let n = b; n; n = n.parentElement || n.getRootNode().host) if (n === a) return true;
   return false;
 }
-function at(x, y, fallback?) {
-  const fr = frameAt(x, y);
+function at(x, y, fallback?, kept = false) {
+  const fr = frameAt(x, y, kept);
   if (fr) {
     // a meaningful thing over the frame (a button on top of it) is what is pointed at, not the frame's page under it
     const top = stackAt(x, y).find((n) => n === fr.f || holds(n, fr.f) || target(n));
@@ -222,7 +223,7 @@ function onMove(e) {
   if (!on || e.pointerType === 'touch') return;
   lastX = e.clientX;
   lastY = e.clientY;
-  point(at(e.clientX, e.clientY, e.target), e.clientX, e.clientY);
+  point(at(e.clientX, e.clientY, e.target, true), e.clientX, e.clientY);
   const lm = moves[moves.length - 1];
   if (!lm || Math.hypot(e.clientX - lm.x, e.clientY - lm.y) > 6) moves.push({ x: e.clientX, y: e.clientY, t: now() });
   if (drag && e.buttons & 1) return showQuote(e.clientX, e.clientY); // selecting words: no circle or shake
