@@ -210,8 +210,9 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     const s = f.shot;
     return s ? { url: `/_lab/shot/${s.key}?v=${s.v}`, iw: s.iw, ih: s.ih } : null;
   };
+  let ahead = 1; // zooming in: a step ahead of the zoom, so the sharper one is there as it gets there
   const widthFor = (fw: number, p: { iw: number; ih: number }) => {
-    const need = fw * cam.z * devicePixelRatio;
+    const need = fw * cam.z * devicePixelRatio * ahead;
     const s = STEPS.find((n) => n >= need) ?? STEPS[STEPS.length - 1];
     const tallest = gl && p.iw && p.ih ? Math.floor((gl.max * p.iw) / p.ih) : s; // (a long page: as wide as its height lets it be)
     return Math.max(1, Math.min(p.iw || s, s, tallest));
@@ -252,31 +253,34 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     c.wantV = url;
     const r = gl!;
     let held = true; // its turn among the three: given up as soon as it is decoded
-    const free = () => held && ((held = false), decoding--, queued.shift()?.());
+    const free = () => held && ((held = false), decoding--, queued.pop()?.()); // (the newest first: what the view shows now)
+    // Still worth showing: the one asked for last, or an earlier one sharper than the one there (a fast zoom asks again at
+    // each step, and each was thrown away for the next: blurred till the zoom stopped, Leo 5 Dec "blur on fast zoom in").
+    const useful = () => gl === r && Boolean(c.near) && (c.job === job || (w > (c.at || 0) && c.wantV === url));
     const run = async () => {
       try {
         if (c.job !== job || signal.aborted || gl !== r) return;
         const px = await inWorker(url, w, r.max, !r.pixels);
         if (px?.b) {
-          if (c.job !== job || !c.near || gl !== r) return void px.b.close();
+          if (!useful()) return void px.b.close();
           return show(r.texture(px.b));
         }
         if (px) {
           free(); // (the next one decodes while this one goes to the GPU)
           const t = await r.pixels!(px as Px & { d: Uint8Array });
-          if (c.job !== job || !c.near || gl !== r) return void r.drop(t);
+          if (!useful()) return void r.drop(t);
           return show(t);
         }
         const res = await fetch(url, { signal });
         const blob = res.ok ? await res.blob() : null;
-        if (!blob || c.job !== job) return;
+        if (!blob || !useful()) return;
         let bmp: ImageBitmap;
         try {
           bmp = await createImageBitmap(blob, { resizeWidth: w, resizeQuality: 'high' }); // (its own shape, kept)
         } catch {
           bmp = await createImageBitmap(blob); // (no resize here: made smaller below if the renderer can't take it whole)
         }
-        if (c.job !== job || !c.near || gl !== r) return void bmp.close();
+        if (!useful()) return void bmp.close();
         let pic: ImageBitmap | HTMLCanvasElement = bmp;
         if (bmp.width > r.max || bmp.height > r.max) {
           const k = r.max / Math.max(bmp.width, bmp.height);
@@ -297,7 +301,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       c.tex = t;
       c.at = w;
       c.v = url;
-      c.job = 0;
+      if (c.job === job) c.job = 0;
       paint();
     };
     const go = () => (decoding++, void run());
@@ -498,9 +502,11 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     camMoved = false;
     world.style.transform = `scale(${cam.z}) translate(${cam.x}px,${cam.y}px)`;
     if (cam.z !== paintedZ) {
+      ahead = cam.z > paintedZ ? Math.min(2, Math.max(1.25, (cam.z / paintedZ) ** 8)) : 1; // (where the zoom will be some 8 frames on)
       paintedZ = cam.z;
       if (!layered || !shown) sizeGhost();
       for (const c of cards) pictureOf(c, false);
+      ahead = 1;
       const pc = `${Math.round(cam.z * 100)}%`;
       if (zoomBtn.textContent !== pc) zoomBtn.textContent = pc;
     }
