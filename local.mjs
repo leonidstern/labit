@@ -665,6 +665,16 @@ const api = await apiOn(db);
 // of every page each time. Checked against the store itself, not a revision number, so a change by any route (the
 // api, a move, the archive, a file edited by hand) is seen at once. Callers get their own array; the comments in it
 // are shared, so they are read, never changed (a change goes through the store: setComment).
+// Under tests (test/setup.mjs) the kept comments are frozen, so code that changes one in place throws there instead
+// of quietly changing what the next caller gets.
+const FREEZE_KEPT = process.env.LABIT_FREEZE_KEPT === '1';
+const deepFreeze = (o) => {
+  if (o && typeof o === 'object' && !Object.isFrozen(o)) {
+    Object.freeze(o);
+    for (const v of Object.values(o)) deepFreeze(v);
+  }
+  return o;
+};
 const commentLists = new Map(); // page -> { h: the page's store Map, raw: its strings in order, list }
 const commentsOf = (page) => {
   const h = db.get(`lab:comments:${page}`);
@@ -684,6 +694,7 @@ const commentsOf = (page) => {
   }
   const raw = [...h.values()];
   const list = raw.map((v) => JSON.parse(v)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  if (FREEZE_KEPT) list.forEach(deepFreeze);
   commentLists.set(page, { h, raw, list });
   return list.slice();
 };
