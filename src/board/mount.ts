@@ -164,8 +164,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   // renderer, the full-size decode never kept (32 screenshots held whole at 2880 px were 150 megapixels, and Safari lagged:
   // Leo, 4 Dec). A page's picture is the lab's screenshot of it, a pasted one its own file. Only a picture near the view has
   // one (near, from wake()); one far off lets it go once the camera rests. Sizes go in steps, so a zoom decodes a picture
-  // again only now and then: a bigger one once the camera rests (mid-zoom the one there is scaled), a smaller one once it is
-  // under half the one drawn. Never over the picture's own width, nor taller than the renderer takes.
+  // again only now and then: a bigger one as soon as the zoom passes a step (the one there is scaled till it comes), a
+  // smaller one once the camera rests and it is under half the one drawn. Never over the picture's own width, nor taller than the renderer takes.
   const STEPS = [256, 512, 1024, 1536, 2048, 3072, 4096];
   const picOf = (f: Frame) => {
     if (f.kind === 'image') return { url: `${f.src}${f.v ? `?v=${f.v}` : ''}`, iw: f.iw || 0, ih: f.ih || 0 }; // (v: when the picture was written: a new one is fetched anew)
@@ -238,8 +238,10 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     const have = c.job ? c.want || 0 : c.at || 0;
     if (!have) return paintPicture(c, p.url, want); // nothing there yet: at once, moving or not
     // Written again since (a page saved, its screenshot taken anew): drawn again at any size, the old one on the screen till then.
+    // A sharper one is asked for mid-zoom, as soon as the one there is a step too small (Leo, 5 Dec: "zoom sometimes is
+    // blurry"); a smaller one only once the camera rests.
     const old = (c.job ? c.wantV : c.v) !== p.url;
-    if (settled && (old || want > have || want * 2 <= have)) paintPicture(c, p.url, want);
+    if (want > have || (settled && (old || want * 2 <= have))) paintPicture(c, p.url, want);
   };
 
   // Words are drawn once into a small canvas at the screen's size (the canvas's own text) and kept as a picture: a frame's
@@ -291,8 +293,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   // (hover) and what is picked (Leo, 23 Nov: "just same as hover").
   const dark = matchMedia('(prefers-color-scheme: dark)');
   dark.addEventListener('change', () => paint(), { signal });
-  const hex = (h: string, a = 1): RGBA => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255, a];
-  const C = { bg: hex('#f7f7f7'), bgDark: hex('#1b1b1a'), dot: hex('#000000', 0.1), dotDark: hex('#ffffff', 0.1), page: hex('#ffffff'), card: hex('#f6f5f1'), edge: hex('#000000', 0.08), ring: hex('#1f7a4d') };
+  // (#f7f7f7, #1b1b1a, black and white at a tenth, white, #f6f5f1, black at .08, #1f7a4d: as shares of 255)
+  const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1] };
   const hovers = matchMedia('(hover: hover)').matches;
   let hover = ''; // the frame under a mouse (Leo, 21 Nov: "cursor should have selection")
   let pressed = ''; // the frame a press started on: a picture's name shows as the press starts (Leo, 23 Nov: "it appears with delay?")
