@@ -88,8 +88,45 @@ const moving = () => {
 // and ran a frame late, so the pins swam behind the frames; Leo, 19 Nov: "zoom feels weird, slow"). An open card or a
 // new comment's box on the board moves by as much as its pin, as it is (what is typed in it stays). Pins the browser
 // holds move by themselves. False when it can't (a pin being dragged): the caller draws everything again.
-const followCamera = () => {
+// A pan, the zoom the same (Leo, 5 Dec: "i think pins are most laggy element there"): each pin's own place written every
+// frame had its style worked out again against the widget's sheet, 10 to 20 µs a pin (180 pins: 2 ms of Chrome's frame,
+// 4 of Safari's), and the layer moved whole is 0.1 ms. So the pins are placed once as the pan starts (the ones near the
+// board's box shown, the box cutting them), the layer then slides with the camera, and each pin is placed again once
+// the zoom changes or the camera rests. Only on a board's own page (nothing scrolled: the layer's fixed pins, cards and
+// outlines all slide alike), no pin held by the browser, no sheet.
+type Cam3 = [number, number, number];
+type Box4 = [number, number, number, number];
+let placedAt: Cam3 | null = null; // the camera the pins were last placed for
+let loose = false; // placed for a slide: near ones shown, the box cutting them
+let settle: ReturnType<typeof setTimeout>;
+const unslide = () => {
+  const L = W.layer.style;
+  L.translate = L.clipPath = '';
+  loose = false;
+};
+const canSlide = () => !scrollX && !scrollY && !S.draft && ![...W.pinsById.values()].some(heldPin) && ![S.openCard, W.layer.querySelector('.float:not(.out)')].some((n: HTMLElement | null) => n && n.style.position !== 'fixed');
+const slide = (c: Cam3, box: Box4) => {
+  const [dx, dy] = [(c[0] - placedAt![0]) * c[2], (c[1] - placedAt![1]) * c[2]];
+  const [l, t, r, b] = [box[0] - dx, box[1] - dy, box[0] + box[2] - dx, box[1] + box[3] - dy];
+  Object.assign(W.layer.style, { translate: `${dx}px ${dy}px`, clipPath: `polygon(${l}px ${t}px,${r}px ${t}px,${r}px ${b}px,${l}px ${b}px)` });
+};
+const followCamera = (c?: Cam3, box?: Box4) => {
   if (S.grabbing) return false;
+  clearTimeout(settle);
+  if (c && box) {
+    settle = setTimeout(() => (unslide(), place(c, false, box)), 150);
+    if (loose && placedAt && c[2] === placedAt[2]) {
+      if (W.pinsById.size > 100) moving();
+      return (slide(c, box), true);
+    }
+    unslide();
+    loose = c[2] === placedAt?.[2] && canSlide();
+    if (loose) slide((placedAt = c), box);
+  } else unslide();
+  return place(c, loose, box);
+};
+const place = (c: Cam3 | undefined, near: boolean, box?: Box4) => {
+  placedAt = c || null;
   // Only what is held to the board (onBoard: fixed, placed by its pin). A phone's sheet is not: it sits on the screen's
   // bottom, and one sliding away has a top of its own for that, which the camera going back under it added 251 px to (it
   // jumped up the screen and slid down from there: iOS 27 simulator, 21 Nov).
@@ -122,7 +159,9 @@ const followCamera = () => {
     if (at.zone) boxTo(W.pinData.get(pin)?.shown, at.zone);
     const svg = at.zone && (pin.querySelector(':scope > svg.ink') as SVGElement | null);
     if (svg && at.zone) [svg.style.width, svg.style.height] = [`${at.zone.width}px`, `${at.zone.height}px`];
-    pin.style.visibility = at.clipped && S.openId !== id ? 'hidden' : '';
+    // (placed for a slide: a pin within a box's width or height of the box shows, the box cutting it)
+    const off = at.clipped && !(near && box && Math.abs(x - box[0] - box[2] / 2) < box[2] * 1.5 && Math.abs(y - box[1] - box[3] / 2) < box[3] * 1.5);
+    pin.style.visibility = off && S.openId !== id ? 'hidden' : '';
   }
   if (S.draft?.anchor?.kind === 'board') {
     const pin = W.layer.querySelector('.pin.draft') as HTMLElement | null;
@@ -155,7 +194,8 @@ export function bindBoardCam(w: unknown) {
     if (!S.on) return;
     // The camera alone: no redraw. (The page's own pins are hidden under the view all at once, by the host's
     // data-board: styles.css, .onp.)
-    if (d?.camera && followCamera()) return;
+    if (d?.camera && followCamera(d.camera, d.box)) return;
+    unslide();
     S.moveFrame ||= requestAnimationFrame(() => ((S.moveFrame = 0), W.render()));
   });
 }

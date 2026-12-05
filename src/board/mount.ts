@@ -479,7 +479,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     // The widget moves the board's pins with it, in this same frame (detail.camera: only the camera moved, so that is
     // all it does: a whole redraw of the widget on every frame of a pinch took 70 ms a frame; Leo, 19 Nov: "zoom feels
     // weird, slow").
-    dispatchEvent(whole ? new Event('lab-board-moved') : new CustomEvent('lab-board-moved', { detail: { camera: true } }));
+    dispatchEvent(whole ? new Event('lab-board-moved') : new CustomEvent('lab-board-moved', { detail: { camera: [cam.x, cam.y, cam.z], box: [ox, oy, view.w, view.h] } }));
     whole = false;
   };
   // Once the camera has rested (REST: a trackpad's short pauses between strokes are no rest) pictures are fetched at their
