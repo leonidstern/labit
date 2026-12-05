@@ -42,7 +42,7 @@ const look = (pin: HTMLElement, dpr: number): Omit<Ghost, 'a'> | null => {
     x.shadowBlur = s.blur * dpr;
     x.shadowOffsetX = (s.x + FAR) * dpr;
     x.shadowOffsetY = s.y * dpr;
-    x.fillStyle = '#000';
+    x.fillStyle = 'black'; // (any opaque fill: only its shadow is kept)
     x.beginPath();
     x.roundRect(PAD - FAR - s.spread, PAD - s.spread, w + s.spread * 2, h + s.spread * 2, r.map((v) => Math.max(0, v + s.spread)));
     x.fill();
