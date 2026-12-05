@@ -4,6 +4,7 @@
 // moving the pins with it, and the page's pins hiding under a board's view.
 import { heldPin } from './pinhold.ts';
 import { anchorAt, boxTo, position } from './anchoring.ts';
+import { ghostsOf } from './pinghost.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let W: any;
@@ -102,18 +103,46 @@ const slide = (c: Cam3, box: Box4) => {
   const [l, t, r, b] = [box[0] - dx, box[1] - dy, box[0] + box[2] - dx, box[1] + box[3] - dy];
   Object.assign(W.layer.style, { translate: `${dx}px ${dy}px`, clipPath: `polygon(${l}px ${t}px,${r}px ${t}px,${r}px ${b}px,${l}px ${b}px)` });
 };
+// A zoom with many pins: the board draws them (pinghost.ts), the layer see-through, till the camera rests.
+let ghosting = false;
+const theBoard = () => (window as unknown as { __labBoard?: { ghost?: (g: unknown) => void } }).__labBoard;
+const unghost = () => {
+  if (!ghosting) return;
+  ghosting = false;
+  W.layer.style.opacity = '';
+  theBoard()?.ghost?.(null); // (drawn at once: the pins and the board change in one frame)
+};
+const ghost = () => {
+  if (W.pinsById.size < 40 || !theBoard()?.ghost) return false;
+  const pins: [HTMLElement, unknown][] = [];
+  for (const pin of W.pinsById.values()) {
+    const a = W.pinData.get(pin)?.c.anchor;
+    if (a?.kind === 'board' && pin.getClientRects().length) pins.push([pin, a]);
+  }
+  const list = ghostsOf(pins);
+  if (!list) return false;
+  ghosting = true;
+  W.layer.style.opacity = '0';
+  theBoard()!.ghost!(list);
+  return true;
+};
 const followCamera = (c?: Cam3, box?: Box4) => {
-  if (S.grabbing) return false;
+  if (S.grabbing) return (unghost(), false);
   clearTimeout(settle);
   if (c && box) {
-    settle = setTimeout(() => (unslide(), place(c, false, box)), 150);
+    settle = setTimeout(() => (unslide(), place(c, false, box), unghost()), 150);
+    if (ghosting) return true;
     if (loose && placedAt && c[2] === placedAt[2]) {
       return (slide(c, box), true);
     }
     unslide();
+    if (placedAt && c[2] !== placedAt[2] && canSlide() && ghost()) return true;
     loose = c[2] === placedAt?.[2] && canSlide();
     if (loose) slide((placedAt = c), box);
-  } else unslide();
+  } else {
+    unslide();
+    unghost();
+  }
   return place(c, loose, box);
 };
 const place = (c: Cam3 | undefined, near: boolean, box?: Box4) => {
@@ -186,6 +215,7 @@ export function bindBoardCam(w: unknown) {
     // data-board: styles.css, .onp.)
     if (d?.camera && followCamera(d.camera, d.box)) return;
     unslide();
+    unghost();
     S.moveFrame ||= requestAnimationFrame(() => ((S.moveFrame = 0), W.render()));
   });
 }

@@ -11,6 +11,7 @@ import { clamp, fitAll, fitFrame, panBy, zoomAt } from './camera.ts';
 import type { Cam, Box } from './camera.ts';
 import { renderer } from './draw.ts';
 import type { Item, Renderer, RGBA, Tex } from './draw.ts';
+import type { Ghost } from '../widget/pinghost.ts';
 
 type Flip = { src: string; ms: number[]; cols: number; x: number; y: number; w: number; h: number; iw: number; ih: number }; // a flip-book on a page (lib/shots.ts): in page px
 type Shot = { key: string; v: number; w: number; h: number; iw: number; ih: number; spots?: Record<string, [number, number]>; flips?: Flip[] }; // a page's picture (lib/shots.ts): h, the page's height at its width
@@ -124,6 +125,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     gl?.destroy();
     gl = null;
     for (const c of cards) Object.assign(c, { tex: undefined, at: 0, job: 0, l: undefined });
+    ghostTex.clear();
     sprites.clear();
     void start('2d');
   }).then((r) => {
@@ -323,6 +325,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     return [j, ms[j] - t];
   };
   let tick: ReturnType<typeof setTimeout> | undefined;
+  let ghosts: Ghost[] | null = null;
+  const ghostTex = new Map<HTMLCanvasElement, Tex>();
 
   // Words are drawn once into a small canvas at the screen's size (the canvas's own text) and kept as a picture: a frame's
   // name over it, a title card's lines. Kept by their words, font and colour; once there are many, the ones the last paint
@@ -430,6 +434,15 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
         const s = sprite([{ t: label(c.s) || '', font: `13px ${FONT}`, lh: 18 }], ink);
         if (s) names.push({ x, y: y - 4 - s.h, w: s.w, h: s.h, tex: s.tex, alpha: 0.75, clip: [x, -1e9, x + w, 1e9] });
       }
+    }
+    // The widget's pins, drawn here while a zoom goes (widget/pinghost.ts), over everything as the page has them: each at its spot, scaled from its own corner as the page scales it.
+    for (const g of ghosts || []) {
+      const p = boardApi.spot(g.a as FramePin);
+      if (p.clipped) continue;
+      const [bx, by] = [p.left - scrollX - ox + g.dx + g.ox * (1 - g.k), p.top - scrollY - oy + g.dy + g.oy * (1 - g.k)];
+      let t = ghostTex.get(g.s);
+      if (!t) ghostTex.set(g.s, (t = gl.texture(g.s)));
+      names.push({ x: bx - g.pad * g.k, y: by - g.pad * g.k, w: (g.w + g.pad * 2) * g.k, h: (g.h + g.pad * 2) * g.k, tex: t, alpha: g.alpha });
     }
     // The dots fade out below a third of the zoom, where they would run together: all there from 35 %, gone at 20 %.
     const fade = Math.max(0, Math.min(1, (z - 0.2) / 0.15));
@@ -1233,6 +1246,11 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   };
   const boardApi = {
     name,
+    /** The widget's pins drawn by the board (a zoom: widget/pinghost.ts), or not (null); drawn now, in this frame. */
+    ghost: (list: Ghost[] | null) => {
+      ghosts = list;
+      paintNow();
+    },
     /** When the newest move or take-off ⌘Z would put back was made (0: none): one ⌘Z undoes only the newest thing, the board's or a pin's. */
     undoAt: () => taken.at(-1)?.at || 0,
     back,

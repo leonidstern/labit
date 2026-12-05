@@ -34,6 +34,11 @@ try {
   for (const eng of engines()) {
     await L.up();
     await put([{ id: 'r', src: '/red', w: 400, h: 600, x: 0, y: 0 }, { id: 'b', src: '/blue', w: 400, h: 600, x: 480, y: 0 }, { id: 'g', src: '/flip', w: 400, h: 600, x: 960, y: 0 }]);
+    // 48 pins down the blue page's right edge (its middle is looked at below): enough for a zoom to have the board draw them (widget/pinghost.ts)
+    for (let i = 0; i < 48; i++) {
+      const anchor = { kind: 'board', board: 'gpu', frame: 'b', fx: 300 + (i % 4) * 25, fy: 20 + Math.floor(i / 4) * 45, selector: '', x: 0, y: 0, docX: 0, docY: 0, width: 1200, height: 800 };
+      await fetch(`${B}/_lab/api/comments`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ page: '/_board/gpu', name: 'tester', text: `pin ${i}`, anchor }) });
+    }
     // Chrome's engine has WebGPU in a headless run only when let (with a GPU: Chrome itself, where it is installed). On
     // SwiftShader, its WebGPU without a GPU, the canvas can't show a frame: the board loses the device and draws in 2D.
     const browser = await pw[eng].launch(eng === 'chromium' ? { args: ['--enable-unsafe-webgpu'], ...(process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app') && { channel: 'chrome' }) } : {});
@@ -41,7 +46,7 @@ try {
       for (const gpu of ['', '2d']) {
         const as = `${eng}${gpu ? ' 2d' : ''}`;
         const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
-        await ctx.addInitScript(() => localStorage.setItem('lab-name', 'tester'));
+        await ctx.addInitScript(() => { localStorage.setItem('lab-name', 'tester'); localStorage.setItem('lab-on', '1'); });
         const p = await ctx.newPage();
         const errors = [];
         p.on('pageerror', (e) => errors.push(e.message));
@@ -92,6 +97,19 @@ try {
           await sleep(300);
         }
         check(as, 'a flip-book plays its frames in turn', seen.has('green') && seen.has('yellow'), [...seen].join());
+        // A zoom with that many pins: the board draws them (the pins' layer see-through) till the camera rests, then the pins are back.
+        const layer = () => p.evaluate(() => { const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot; return [r?.querySelector('.layer')?.style.opacity, r?.querySelectorAll('.layer > *').length]; });
+        await p.mouse.move(600, 400);
+        await p.keyboard.down('Control');
+        for (let i = 0; i < 4; i++) {
+          await p.mouse.wheel(0, -3);
+          await sleep(16);
+        }
+        await p.keyboard.up('Control');
+        const [mid, n] = await layer();
+        await sleep(600);
+        const [rest] = await layer();
+        check(as, 'a zoom with many pins has the board draw them, then shows them again', mid === '0' && rest === '' && n >= 48, JSON.stringify({ mid, rest, n }));
         check(as, 'no page errors', !errors.length, errors.join(' | '));
         await ctx.close();
       }
