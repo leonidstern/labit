@@ -48,6 +48,13 @@ export const clamp = (c: Cam, b: Box[], v: { w: number; h: number }, was?: Cam):
   const same = was && Math.abs(was.z - z) < 1e-9 ? was : undefined;
   return { z, x: hold(c.x, e.x, e.w, v.w, z, same?.x), y: hold(c.y, e.y, e.h, v.h, z, same?.y) };
 };
+// A board pin's size at a zoom (1: as on a page): from 15 % down it shrinks with the board, and under 40 % of its size (about
+// 6 % zoom) it is not shown (0), as the frames' names are (Leo, 5 Dec: the phone opened a board at 2 % with every pin piled
+// in one row over frames smaller than a pin). The widget sizes its pins by it (boardcam.ts), the board its drawn ones (mount.ts).
+export const pinScale = (z: number) => {
+  const k = Math.min(1, z / 0.15);
+  return k < 0.4 ? 0 : k;
+};
 export const panBy = (c: Cam, dx: number, dy: number): Cam => ({ ...c, x: c.x + dx / c.z, y: c.y + dy / c.z });
 /** Zoom to z2 with the world point under screen (sx, sy) staying there: cam' = s / z' - (s / z - cam). */
 export const zoomAt = (c: Cam, sx: number, sy: number, z2: number, b: Box[], v: { w: number; h: number }): Cam => {

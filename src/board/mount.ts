@@ -7,7 +7,7 @@
 // Camera: cam = { x, y, z }, box = (world + cam) * z, the box's own px from its top left. What is seen is drawn on one canvas
 // (draw.ts: WebGPU, or 2D where there is none). The world is one element with one transform, a box per frame in it, empty
 // and never painted: what the widget ties a board's pins to (pinhold.ts), so the browser carries them with the camera.
-import { clamp, fitAll, fitFrame, panBy, zoomAt } from './camera.ts';
+import { clamp, fitAll, fitFrame, panBy, pinScale, zoomAt } from './camera.ts';
 import type { Cam, Box } from './camera.ts';
 import { renderer } from './draw.ts';
 import type { Item, Renderer, RGBA, Tex } from './draw.ts';
@@ -467,13 +467,16 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       }
     }
     // The widget's pins, drawn here while a zoom goes (widget/pinghost.ts), over everything as the page has them: each at its spot, scaled from its own corner as the page scales it.
-    for (const g of ghosts || []) {
+    // (each its own size at this zoom: smaller far out, none when the frames are smaller than a pin)
+    const pk = pinScale(z);
+    for (const g of pk ? ghosts || [] : []) {
       const p = boardApi.spot(g.a as FramePin);
       if (p.clipped) continue;
-      const [bx, by] = [p.left - scrollX - ox + g.dx + g.ox * (1 - g.k), p.top - scrollY - oy + g.dy + g.oy * (1 - g.k)];
+      const gk = g.k * pk;
+      const [bx, by] = [p.left - scrollX - ox + g.dx + g.ox * (1 - gk), p.top - scrollY - oy + g.dy + g.oy * (1 - gk)];
       let t = ghostTex.get(g.s);
       if (!t) ghostTex.set(g.s, (t = gl.texture(g.s)));
-      names.push({ x: bx - g.pad * g.k, y: by - g.pad * g.k, w: (g.w + g.pad * 2) * g.k, h: (g.h + g.pad * 2) * g.k, tex: t, alpha: g.alpha });
+      names.push({ x: bx - g.pad * gk, y: by - g.pad * gk, w: (g.w + g.pad * 2) * gk, h: (g.h + g.pad * 2) * gk, tex: t, alpha: g.alpha });
     }
     // The dots fade out below a third of the zoom, where they would run together: all there from 35 %, gone at 20 %.
     const fade = Math.max(0, Math.min(1, (z - 0.2) / 0.15));
@@ -1284,6 +1287,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       ghosts = list;
       paintNow();
     },
+    /** A board pin's size at zoom z (1: as on a page, 0: not shown): camera.ts pinScale. */
+    pinScale,
     /** When the newest move or take-off ⌘Z would put back was made (0: none): one ⌘Z undoes only the newest thing, the board's or a pin's. */
     undoAt: () => taken.at(-1)?.at || 0,
     back,
@@ -1334,7 +1339,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       const zone = pic && a.zw && a.imgX2 !== undefined ? { left: sx + scrollX, top: sy + scrollY, width: (a.imgX2 - a.imgX!) * pic.w * cam.z, height: ((a.imgY2 ?? a.imgY ?? 0) - (a.imgY || 0)) * pic.h * cam.z }
         : f && p && a.zw ? { left: sx + scrollX, top: sy + scrollY, width: a.zw * f.w * cam.z, height: (a.zh || 0) * c!.s.h * cam.z }
         : !a.frame && a.zw && a.docW ? { left: sx + scrollX, top: sy + scrollY, width: a.docW * cam.z, height: (a.docH || 0) * cam.z } : null;
-      return { left: sx + scrollX + (zone && a.pinX ? zone.width : 0), top: sy + scrollY + (zone && a.pinY ? zone.height : 0), zone, ...((!inBox(sx, sy) || !shown) && { clipped: true }) };
+      return { left: sx + scrollX + (zone && a.pinX ? zone.width : 0), top: sy + scrollY + (zone && a.pinY ? zone.height : 0), zone, ...((!inBox(sx, sy) || !shown || !pinScale(cam.z)) && { clipped: true }) }; // (far out, where pins are not shown: camera.ts pinScale)
     },
     camera: () => ({ ...cam }),
     /** A pin gone to (W, a pick in the list): the camera brings its spot into view, at the same zoom, when it is off the

@@ -105,7 +105,7 @@ const slide = (c: Cam3, box: Box4) => {
 };
 // A zoom with many pins: the board draws them (pinghost.ts), the layer see-through, till the camera rests.
 let ghosting = false;
-const theBoard = () => (window as unknown as { __labBoard?: { ghost?: (g: unknown) => void } }).__labBoard;
+const theBoard = () => (window as unknown as { __labBoard?: { ghost?: (g: unknown) => void; pinScale?: (z: number) => number; camera?: () => { z: number } } }).__labBoard;
 const unghost = () => {
   if (!ghosting) return;
   ghosting = false;
@@ -125,6 +125,18 @@ const ghost = () => {
   W.layer.style.opacity = '0';
   theBoard()!.ghost!(list);
   return true;
+};
+// Far out a board's pins are smaller with it, and not shown once its frames are smaller than a pin (camera.ts pinScale: the
+// board's spot says they are cut then, so the open one alone stays). Written only when it changes: every pin's style is
+// worked out again for it.
+const sizePins = (c?: Cam3) => {
+  const pk = c ? (theBoard()?.pinScale?.(c[2]) ?? 1) : 1;
+  const size = pk && pk < 1 ? String(pk) : '';
+  if (W.layer.style.getPropertyValue('--lab-pk') !== size) {
+    if (size) W.layer.style.setProperty('--lab-pk', size);
+    else W.layer.style.removeProperty('--lab-pk');
+  }
+  return pk;
 };
 const followCamera = (c?: Cam3, box?: Box4) => {
   if (S.grabbing) return (unghost(), false);
@@ -163,6 +175,7 @@ const place = (c: Cam3 | undefined, near: boolean, box?: Box4) => {
     if (a?.kind === 'board' && !heldPin(pin)) moves.push([id, pin, position(a)]);
   }
   const [sx, sy] = [scrollX, scrollY];
+  const pk = sizePins(c);
   for (const [id, pin, at] of moves) {
     // A drawing is placed by its corner (its lines are laid from there), any other pin by its own spot: the corner where the
     // drag ended is a drawing's pin spot too, which put it beside what was circled, by its own size, after a zoom (21 Nov, Mac test).
@@ -180,7 +193,7 @@ const place = (c: Cam3 | undefined, near: boolean, box?: Box4) => {
     if (svg && at.zone) [svg.style.width, svg.style.height] = [`${at.zone.width}px`, `${at.zone.height}px`];
     // (placed for a slide: a pin within a box's width or height of the box shows, the box cutting it)
     const off = at.clipped && !(near && box && Math.abs(x - box[0] - box[2] / 2) < box[2] * 1.5 && Math.abs(y - box[1] - box[3] / 2) < box[3] * 1.5);
-    pin.style.visibility = off && S.openId !== id ? 'hidden' : '';
+    pin.style.visibility = (off || !pk) && S.openId !== id ? 'hidden' : '';
   }
   if (S.draft?.anchor?.kind === 'board') {
     const pin = W.layer.querySelector('.pin.draft') as HTMLElement | null;
@@ -211,6 +224,7 @@ export function bindBoardCam(w: unknown) {
   addEventListener('lab-board-moved', (e) => {
     const d = (e as CustomEvent).detail;
     if (!S.on) return;
+    sizePins(d?.camera || [0, 0, theBoard()?.camera?.().z ?? 1]); // (a whole redraw says no camera: the board's)
     // The camera alone: no redraw. (The page's own pins are hidden under the view all at once, by the host's
     // data-board: styles.css, .onp.)
     if (d?.camera && followCamera(d.camera, d.box)) return;

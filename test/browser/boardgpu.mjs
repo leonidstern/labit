@@ -110,6 +110,25 @@ try {
         await sleep(600);
         const [rest] = await layer();
         check(as, 'a zoom with many pins has the board draw them, then shows them again', mid === '0' && rest === '' && n >= 48, JSON.stringify({ mid, rest, n }));
+        // Far out the pins are smaller with the board (under 15 %), and gone once its frames are smaller than a pin (under 6 %):
+        // a frame far off makes the board big enough to zoom that far out.
+        const cur = await (await fetch(`${B}/_lab/api/board?name=gpu`)).json();
+        if (!cur.frames.some((f) => f.id === 'far')) await fetch(`${B}/_lab/api/board?name=gpu`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ ...cur, frames: [...cur.frames, { id: 'far', src: '/blue', w: 400, h: 600, x: 30000, y: 20000 }] }) });
+        await p.goto(`${B}/_lab/board/gpu?far${gpu ? '&gpu=2d' : ''}#4320,3033,0.12`); // the blue page in the middle, at 12 % (a query of its own: loaded anew)
+        await p.waitForFunction(() => window.__labBoard?.drawn()?.shown, null, { timeout: 15000 }).catch(() => {});
+        await sleep(800);
+        await p.mouse.move(600, 400);
+        const zoomOut = async (z) => {
+          await p.keyboard.down('Control');
+          for (let i = 0; i < 200 && (await p.evaluate(() => __labBoard.camera().z)) > z; i++) await p.mouse.wheel(0, 5);
+          await p.keyboard.up('Control');
+          await sleep(500);
+          return p.evaluate(() => { const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot; const pins = [...r.querySelectorAll('button.pin')]; return { z: __labBoard.camera().z, shown: pins.filter((q) => getComputedStyle(q).visibility !== 'hidden').length, w: Math.max(...pins.map((q) => q.getBoundingClientRect().width)) }; });
+        };
+        const small = await zoomOut(0.12);
+        check(as, 'far out, the pins are smaller with the board', small.shown >= 48 && small.w < 26, JSON.stringify(small));
+        const none = await zoomOut(0.055);
+        check(as, 'further out, past a pin\'s size, they are not shown', none.shown === 0, JSON.stringify(none));
         check(as, 'no page errors', !errors.length, errors.join(' | '));
         await ctx.close();
       }

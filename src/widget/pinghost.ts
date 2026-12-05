@@ -5,7 +5,8 @@
 // faded or smaller kinds), the pins' layer goes see-through, and the board draws those pictures where the pins are, in its
 // own frame (board/mount.ts ghost). Once the camera rests the pins are placed again and shown, the pictures gone.
 
-/** A pin as the board draws it: its anchor, its picture (pad px of shadow room round the pin), and its place on it. */
+/** A pin as the board draws it: its anchor, its picture (pad px of shadow room round the pin), and its place on it (k: its
+ * scale as its kind has it, the zoom's size not in it: the board puts that in, as it zooms). */
 export type Ghost = { a: unknown; s: HTMLCanvasElement; pad: number; dx: number; dy: number; w: number; h: number; k: number; ox: number; oy: number; alpha: number };
 
 const PAD = 14;
@@ -99,7 +100,7 @@ const look = (pin: HTMLElement, dpr: number): Omit<Ghost, 'a'> | null => {
     }
   }
   const [ox, oy] = cs.transformOrigin.split(' ').map((v, i) => px(v, i ? h : w));
-  return { s: cv, pad: PAD, dx: px(cs.marginLeft), dy: px(cs.marginTop), w, h, k: parseFloat(cs.scale) || 1, ox, oy, alpha: parseFloat(cs.opacity) };
+  return { s: cv, pad: PAD, dx: px(cs.marginLeft), dy: px(cs.marginTop), w, h, k: (parseFloat(cs.scale) || 1) / (parseFloat(cs.getPropertyValue('--lab-pk')) || 1), ox, oy, alpha: parseFloat(cs.opacity) };
 };
 
 // Pins drawn as they look: any other kind (a drawing, one being dragged, one turning its ring, one with a hover tip
