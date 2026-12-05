@@ -443,8 +443,11 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       // A page's name always (Leo, 26 Nov: "show frame names right away"), a picture's only once pressed or picked (Leo, 23 Nov:
       // "dont show picture names files always"); no size (Leo, 26 Nov: "their resolution no needed to show at all").
       if (!img || picks.has(f.id) || f.id === pressed) {
-        const s = sprite([{ t: label(c.s) || '', font: `13px ${FONT}`, lh: 18 }], ink);
-        if (s) names.push({ x, y: y - 4 - s.h, w: s.w, h: s.h, tex: s.tex, alpha: 0.75, clip: [x, -1e9, x + w, 1e9] });
+        // Below a third of the zoom it shrinks with the board, and under 7 px it goes (Leo, 5 Dec, a far-out board: names at
+        // full size over the row above, "fix that"): it always fits in the gap over its frame.
+        const k = Math.min(1, z / 0.35);
+        const s = 13 * k >= 7 ? sprite([{ t: label(c.s) || '', font: `13px ${FONT}`, lh: 18 }], ink) : null;
+        if (s) names.push({ x, y: y - (4 + s.h) * k, w: s.w * k, h: s.h * k, tex: s.tex, alpha: 0.75, clip: [x, -1e9, x + w, 1e9] });
       }
     }
     // The widget's pins, drawn here while a zoom goes (widget/pinghost.ts), over everything as the page has them: each at its spot, scaled from its own corner as the page scales it.
