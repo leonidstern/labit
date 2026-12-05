@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { choiceSpills, FOREGROUND_CAP, letter, listenPages, replyChoices, replyIntent, waitSeconds, type Opts } from './args.ts';
 import { mySession } from './agents.ts';
-import { askPages, keyFor, knownRoots, runningLabs, type Lab } from './labs.ts';
+import { askAllPages, keyFor, knownRoots, runningLabs, type Lab } from './labs.ts';
 import { findLab, labAck, labCall, setWifi, WAIT_SAID } from './labcall.ts';
 import { read as readBoard } from './board.ts';
 import { dashed } from './boardact.ts';
@@ -101,10 +101,12 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
   if (pos[0] === 'list') {
     const labs = runningLabs();
     if (!labs.length) console.log('No labs running.');
-    for (const lab of labs) {
+    // Every lab is asked at once (2 s each, before: one after another), and said in the same order.
+    const infos = await askAllPages(labs, 2000);
+    for (const [n, lab] of labs.entries()) {
       let pages = '';
       try {
-        const info = await (await askPages(lab.port, 2000)).json();
+        const info = infos[n];
         const waiting = info.pages.reduce((n, p) => n + (p.waiting ?? p.open), 0);
         pages = ` · ${info.pages.length} page${info.pages.length === 1 ? '' : 's'}${waiting ? `, ${waiting} waiting` : ''}${info.listening ? ` · ${info.listening} listening` : ''}`;
       } catch {}
@@ -132,12 +134,8 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     // everything else up there too.
     const here = runningLabs().filter((l) => opts.all || forHere(l));
     const near = here.filter((l) => l.root === HERE || l.root.startsWith(HERE + path.sep));
-    for (const lab of opts.all || !near.length ? here : near) {
-      try {
-        const res = await askPages(lab.port, 2000);
-        if (res.ok) labs.push(await res.json());
-      } catch {}
-    }
+    // Every lab is asked at once, kept in the order they were asked.
+    for (const info of await askAllPages(opts.all || !near.length ? here : near, 2000)) if (info) labs.push(info);
     labs.sort((a, b) => a.name.localeCompare(b.name));
     // One group per local lab. Names only when there's more than one.
     const groups = labs.map((lab) => ({ name: lab.name, pages: lab.pages }));
@@ -501,20 +499,28 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     }
 
     // A comment by its id (of the thread or of a reply in it) or by the number on its card.
-    // The store: one file per page in .lab/comments/.
-    const data = {};
+    // The store: one file per page in .lab/comments/. Read from the last file back, stopping at the one that has the
+    // id (a busy lab has many pages, and an id is in one of them); only a number on a card needs every file. What was
+    // read goes into data in the files' own order, so a page found in two files is the later one's, as before.
     const store = path.join(dir, '.lab/comments');
-    if (fs.existsSync(store))
-      for (const name of fs.readdirSync(store).filter((n) => n.endsWith('.json'))) {
-        try {
-          const file = JSON.parse(fs.readFileSync(path.join(store, name), 'utf8'));
-          if (typeof file.page === 'string' && file.comments) data[file.page] = file.comments;
-        } catch {} // a file half written or put aside: the others still count
-      }
-    const want = opts.page ? '/' + opts.page.replace(/^\/+/, '') : null;
+    const names = fs.existsSync(store) ? fs.readdirSync(store).filter((n) => n.endsWith('.json')) : [];
+    const read: [string, Record<string, any>][] = [];
     let hit = null;
-    // A reply's id: the answer goes in its thread, and says which message it answers (shown as a quote, as in chat).
-    for (const [page, list] of Object.entries(data)) if (list[ref]) hit = { page, id: list[ref].parent || ref, to: list[ref].parent ? ref : '' };
+    for (let i = names.length - 1; i >= 0; i--) {
+      try {
+        const file = JSON.parse(fs.readFileSync(path.join(store, names[i]), 'utf8'));
+        if (typeof file.page !== 'string' || !file.comments) continue;
+        read.unshift([file.page, file.comments]);
+        // A reply's id: the answer goes in its thread, and says which message it answers (shown as a quote, as in chat).
+        const c = file.comments[ref];
+        if (c) {
+          hit = { page: file.page, id: c.parent || ref, to: c.parent ? ref : '' };
+          break;
+        }
+      } catch {} // a file half written or put aside: the others still count
+    }
+    const data = Object.fromEntries(read);
+    const want = opts.page ? '/' + opts.page.replace(/^\/+/, '') : null;
     if (!hit && /^\d+$/.test(ref || '')) {
       const hits = Object.entries(data)
         .filter(([page]) => !want || page === want)

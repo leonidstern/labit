@@ -660,7 +660,33 @@ const db = new Map(Object.entries(saved).map(([page, h]) => [`lab:comments:${pag
 saved = null;
 fs.mkdirSync(STORE, { recursive: true });
 const api = await apiOn(db);
-const commentsOf = (page) => [...(db.get(`lab:comments:${page}`)?.values() ?? [])].map((v) => JSON.parse(v)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+// A page's comments, oldest first. Each page's parsed list is kept and handed out again while the page's store holds
+// the very same strings: /_lab/pending (asked every few seconds by each session's hook) read and sorted every comment
+// of every page each time. Checked against the store itself, not a revision number, so a change by any route (the
+// api, a move, the archive, a file edited by hand) is seen at once. Callers get their own array; the comments in it
+// are shared, so they are read, never changed (a change goes through the store: setComment).
+const commentLists = new Map(); // page -> { h: the page's store Map, raw: its strings in order, list }
+const commentsOf = (page) => {
+  const h = db.get(`lab:comments:${page}`);
+  if (!h?.size) {
+    commentLists.delete(page);
+    return [];
+  }
+  const kept = commentLists.get(page);
+  if (kept && kept.h === h && kept.raw.length === h.size) {
+    let i = 0;
+    let same = true;
+    for (const v of h.values()) if (v !== kept.raw[i++]) {
+      same = false;
+      break;
+    }
+    if (same) return kept.list.slice();
+  }
+  const raw = [...h.values()];
+  const list = raw.map((v) => JSON.parse(v)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  commentLists.set(page, { h, raw, list });
+  return list.slice();
+};
 const pages = () => [...db.keys()].filter((k) => k.startsWith('lab:comments:') && db.get(k).size).map((k) => k.slice('lab:comments:'.length));
 
 // Done threads leave the live store when nothing has been said or done in them for a month (the last message, or the

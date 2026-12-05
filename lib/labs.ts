@@ -32,6 +32,10 @@ export const runningLabs = (): Lab[] =>
 /** Asks the lab on `port` for its pages (GET /_lab/pages: its name, folder, pages and who listens), giving up after
  *  `ms`. Rejects when nothing answers there. */
 export const askPages = (port: number, ms: number) => fetch(`http://localhost:${port}/_lab/pages`, { signal: AbortSignal.timeout(ms) });
+/** Asks every lab at once for its pages (each giving up after `ms`): the answers in the labs' order, null for a lab that
+ *  did not answer or answered with an error. */
+export const askAllPages = (labs: { port: number }[], ms: number): Promise<any[]> =>
+  Promise.all(labs.map((lab) => askPages(lab.port, ms).then((res) => (res.ok ? res.json() : null)).catch(() => null)));
 
 // ---------- parked labs ----------
 // A lab parked from the switcher stops and leaves ~/.labit/parked/<port>.json: how to start it again, the same way.
