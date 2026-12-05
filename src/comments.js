@@ -1821,19 +1821,22 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     }
   }, true);
   // Motion (src/widget/motion.ts: pause and speed from a right-click or ⋯ → motion, a pin's moment) is its own file, loaded
-  // on a phone once something on the page moves (a video, an animation: looked for a second after the page starts, when
-  // one starts, and each second), when P or S is pressed, or a comment has a moment; mo: the module, once it is.
+  // once something on the page moves (a video, an animation: looked for a second after the page starts, when one
+  // starts, and on a phone each second), when P or S is pressed, or a comment has a moment; mo: the module, once it is.
   const loadMotion = () => (moAsked ??= part('motion').then((m) => (m.bindMotion(W), (mo = m), placeBar(), m)).catch(() => (moAsked = null))); // placeBar: phones get ⋯ → motion
   // A computer's right-click menu is the motion file's (motion.ts menuAt): it comes in once the page is idle, so the first
-  // right-click opens at once instead of after a download (Leo, 26 Nov: "it was some super lag"). So a computer loads it
-  // anyway and looks for nothing moving.
+  // right-click opens at once instead of after a download (Leo, 26 Nov: "it was some super lag").
   if (!coarse) setTimeout(() => void loadMotion(), 1500);
-  else {
-    const lookForMotion = () => {
-      if (!moAsked && (document.querySelector('video') || document.getAnimations().some((a) => !root.contains(/** @type {any} */ (a.effect)?.target)))) void loadMotion();
-    };
-    for (const type of ['animationstart', 'play']) addEventListener(type, lookForMotion, true);
-    setTimeout(lookForMotion, 1000);
+  const lookForMotion = () => {
+    if (!moAsked && (document.querySelector('video') || document.getAnimations().some((a) => !root.contains(/** @type {any} */ (a.effect)?.target)))) void loadMotion();
+  };
+  for (const type of ['animationstart', 'play']) addEventListener(type, lookForMotion, true);
+  // Computers: an animation a script started says nothing; the pointer moving over the page looks again (once a second),
+  // so a right-click on it opens the motion menu.
+  let lookedAt = 0;
+  if (!coarse) addEventListener('pointermove', () => !moAsked && performance.now() - lookedAt > 1000 && ((lookedAt = performance.now()), lookForMotion()), { capture: true, passive: true });
+  setTimeout(lookForMotion, 1000);
+  if (coarse) {
     const phone = setInterval(() => (moAsked ? clearInterval(phone) : document.hidden || lookForMotion()), 1000);
   }
   doneBtn.addEventListener('click', toggleDone);
