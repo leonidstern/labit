@@ -85,15 +85,23 @@ function tooBig(t) {
   return r.width * r.height > 0.3 * win.innerWidth * win.innerHeight || t.querySelectorAll(PICK).length > 6;
 }
 // Every frame on the page, the ones inside shadow roots too (a board shows its pages in frames under its own layer).
+// While walking, the list is kept (the pointer asks for it on every move) until something is added to or taken from the
+// page or one of those shadow roots, or a second has gone by (a shadow root attached later says nothing).
+let frames: HTMLIFrameElement[] | null = null, framesAt = 0;
+const framesGone = new MutationObserver(() => (frames = null));
 function allFrames(): HTMLIFrameElement[] {
+  if (frames && performance.now() - framesAt < 1000) return frames;
   const out = [];
+  framesGone.disconnect();
   const walk = (root) => {
+    if (on) framesGone.observe(root, { childList: true, subtree: true });
     for (const n of root.querySelectorAll('*')) {
       if (n.localName === 'iframe') out.push(n);
       if (n.shadowRoot && n !== W.host) walk(n.shadowRoot);
     }
   };
   walk(document);
+  if (on) [frames, framesAt] = [out, performance.now()];
   return out;
 }
 const framePath = new WeakMap();
@@ -521,6 +529,8 @@ function stop(send: boolean) {
   ring = null;
   clearTimeout(scrollIdle);
   on = false;
+  frames = null;
+  framesGone.disconnect();
   clearInterval(timer);
   if (!bodyOff) document.body.removeAttribute('data-lab-off');
   W.host.removeAttribute('data-walking');
