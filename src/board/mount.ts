@@ -1166,16 +1166,23 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       return q ? { ...a, ...(await q) } : a;
     },
     // Where a board pin is, in page px (the pins' layer is the page's): with its frame, else at the point it was put.
-    spot: (a: FramePin & { bx?: number; by?: number; zh?: number; docW?: number; docH?: number; pinX?: number; pinY?: number }): Spot => {
+    spot: (a: FramePin & { bx?: number; by?: number; zh?: number; docW?: number; docH?: number; pinX?: number; pinY?: number; imgX?: number; imgY?: number; imgX2?: number; imgY2?: number }): Spot => {
       const c = find(a.frame || '');
       const f = c?.f;
+      // A pin on a picture holds to the picture where it sits in its frame (whole, centred: paintNow), not to the frame's box: a
+      // phone draws a wide picture's frame 390 × 844, the picture a strip across its middle (Leo, 5 Dec: pins off on mobile).
+      const pic = f?.kind === 'image' && f.iw && f.ih && a.imgX !== undefined ? (() => {
+        const k = Math.min(f.w / f.iw!, f.h / f.ih!);
+        return { x: (f.w - f.iw! * k) / 2, y: (f.h - f.ih! * k) / 2, w: f.iw! * k, h: f.ih! * k };
+      })() : null;
       const p = inFrame(c, a);
-      const [wx, wy] = f && p ? [f.x + p[0] / kx(f), f.y + p[1] / ky(f)] : [a.bx || 0, a.by || 0];
+      const [wx, wy] = f && pic ? [f.x + pic.x + a.imgX! * pic.w, f.y + pic.y + (a.imgY || 0) * pic.h] : f && p ? [f.x + p[0] / kx(f), f.y + p[1] / ky(f)] : [a.bx || 0, a.by || 0];
       const [sx, sy] = [ox + (wx + cam.x) * cam.z, oy + (wy + cam.y) * cam.z];
       // An area or a drawing on a frame: its box is its shares of the frame (as drawn, whatever the device), from its corner, and its
-      // pin where the drag ended.
+      // pin where the drag ended; on a picture, its shares of the picture.
       // One on the board itself (not within one frame): its size is in the board's px.
-      const zone = f && p && a.zw ? { left: sx + scrollX, top: sy + scrollY, width: a.zw * f.w * cam.z, height: (a.zh || 0) * c!.s.h * cam.z }
+      const zone = pic && a.zw && a.imgX2 !== undefined ? { left: sx + scrollX, top: sy + scrollY, width: (a.imgX2 - a.imgX!) * pic.w * cam.z, height: ((a.imgY2 ?? a.imgY ?? 0) - (a.imgY || 0)) * pic.h * cam.z }
+        : f && p && a.zw ? { left: sx + scrollX, top: sy + scrollY, width: a.zw * f.w * cam.z, height: (a.zh || 0) * c!.s.h * cam.z }
         : !a.frame && a.zw && a.docW ? { left: sx + scrollX, top: sy + scrollY, width: a.docW * cam.z, height: (a.docH || 0) * cam.z } : null;
       return { left: sx + scrollX + (zone && a.pinX ? zone.width : 0), top: sy + scrollY + (zone && a.pinY ? zone.height : 0), zone, ...((!inBox(sx, sy) || !shown) && { clipped: true }) };
     },
