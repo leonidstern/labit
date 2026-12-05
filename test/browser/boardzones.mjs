@@ -151,9 +151,7 @@ try {
       await open();
       const inks = await until(async () => p.evaluate((r) => new Function(`return ${r}`)().querySelectorAll('.pin.ink svg path, svg.ink path').length, widget));
       check(eng, 'after a reload the drawing is drawn again', Boolean(inks));
-      // D with the keyboard focus inside a live frame's page still draws (it drew nothing there: Mac test, 21 Nov)
-      await p.evaluate(() => { const fr = window.__labBoard.frame('b'); fr?.contentWindow?.focus(); fr?.contentDocument?.body?.focus?.(); });
-      await sleep(200);
+      // D draws on a frame again (a second drawing on the same frame)
       const inkCount = async () => (await comments()).filter((c) => c.anchor?.ink).length;
       const had = await inkCount();
       const fb2 = await rect('b');

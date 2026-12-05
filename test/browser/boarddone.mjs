@@ -46,7 +46,7 @@ try {
       check(eng, 'a done pin on a page is frosted (no white disc, not see-through)', frosted(onPage), JSON.stringify(onPage));
       await p.goto(B + '/pricing#board=done');
       await p.reload();
-      await p.waitForFunction(() => document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .f[data-id="a"] iframe[data-ready]'), null, { timeout: 10000 });
+      await p.waitForFunction(() => window.__labBoard?.drawn().frames.find((f) => f.id === 'a')?.pic, null, { timeout: 15000 });
       await sleep(1200);
       const all = await pins();
       const d = all.find((x) => /resolved/.test(x.cls) && /\bonb\b/.test(x.cls));

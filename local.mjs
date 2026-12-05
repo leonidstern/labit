@@ -33,6 +33,7 @@ import { findDevServer, tilde, othersNote } from './lib/devserver.ts';
 import * as B from './lib/board.ts';
 import { putAside as moveAside, writeAtomic as writeWhole } from './lib/files.ts';
 import * as act from './lib/boardact.ts';
+import { shooter } from './lib/shots.ts';
 import { imageInfo, MAX_IMAGE } from './lib/images.mjs';
 import { IMAGE_TYPES, IMAGES_SAID, imageLine, imageName, imagesOf, MAX_IMAGES, wordsOf } from './lib/schema.mjs';
 import { proxy as makeProxy } from './lib/proxy.ts';
@@ -1241,7 +1242,8 @@ const allowedHost = (h = '') => {
   const name = h.toLowerCase().replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
   return ['localhost', '127.0.0.1', '::1'].includes(name) || (WIFI && (name === `${hostName}.local` || wifiAddrs().includes(name)));
 };
-const inFrame = (req) => req.headers['sec-fetch-dest'] === 'iframe';
+// A page in a frame, or taken as a board's picture (lib/shots.ts): nobody opened it, and the widget in it draws nothing.
+const inFrame = (req) => req.headers['sec-fetch-dest'] === 'iframe' || req.headers['x-lab-shot'] === '1';
 const sameOrigin = (req) => {
   if (!req.headers.origin) return !req.headers['sec-fetch-site'] || req.headers['sec-fetch-site'] === 'same-origin';
   try {
@@ -1624,6 +1626,7 @@ const fileSaved = (file) => {
     }
     // A burst too big to list (a branch switch, a build), in either list: no list, so every page reloads, as it always did.
     const savedNow = new Set([...hotSaved.keys(), ...otherSaved]);
+    shotsSaved(bigBurst || hotSaved.size > 50 || otherSaved.size > 50 ? null : savedNow); // (a board asks for them again: below)
     refreshText(pages().filter((p) => {
       const file = fileFor(p);
       return file !== was.get(p) || (file && savedNow.has(`/${file.split(path.sep).join('/')}`)) || [...missed.values()].some((m) => m.page === p && savedNow.has(`/${m.path.replace(/^\//, '')}`));
@@ -1721,6 +1724,7 @@ const watchBoards = () => {
       boardCache.delete(m[1]);
       boardList = null;
       if (m[2]) hot.add(`/_lab/board/${m[1]}/${m[2]}`);
+      if (m[2]) shots.stale((src) => src === `/_lab/board/${m[1]}/${m[2]}`); // a variant's copy saved: its picture is out of date
       clearTimeout(timer);
       timer = setTimeout(() => {
         version = { ...version, boards: version.boards + 1, boardNames: [...names], ...(hot.size ? { hot: (version.hot || 0) + 1, hotFiles: [...hot].map((path) => ({ path, kind: 'html' })) } : {}) };
@@ -1734,6 +1738,41 @@ const watchBoards = () => {
   }
 };
 watchBoards();
+
+// A board's pages are pictures the lab takes (lib/shots.ts), in .lab/shots: no page is live inside a board (Leo, 5 Dec: "i
+// dont like iframes"). A saved page's pictures are taken again when an open board asks for them, and the boards they are on
+// are told (a new `boards` count): the old picture shows until the new one is there.
+const shotPins = (src) => B.names(ROOT).flatMap((n) => {
+  const b = boardGet(n);
+  const ids = new Set(b?.frames.filter((f) => f.src === src).map((f) => f.id));
+  if (!ids.size) return [];
+  return [...new Set([boardHome(b), `/_board/${n}`].filter(Boolean))].flatMap((k) => commentsOf(k)).filter((c) => !c.parent && c.anchor?.kind === 'board' && c.anchor.board === n && ids.has(c.anchor.frame) && c.anchor.selector).map((c) => c.anchor);
+});
+const boardsOf = (src) => B.names(ROOT).filter((n) => boardGet(n)?.frames.some((f) => f.src === src));
+const shots = shooter({
+  dir: path.join(LAB, 'shots'),
+  url: (src) => `http://127.0.0.1:${PORT}${src}`,
+  anchors: shotPins,
+  log: (m) => console.log(`[lab] ${m}`),
+  done: (src) => {
+    const names = boardsOf(src);
+    if (!names.length) return;
+    version = { ...version, boards: version.boards + 1, boardNames: names };
+    broadcast();
+  },
+});
+process.on('exit', () => shots.close());
+// These files were saved: the pictures of pages they may change are out of date. Only pages are told apart; a stylesheet,
+// a script or a picture can change any page.
+const shotsSaved = (files) => {
+  const pagesOnly = files && [...files].every((f) => /\.html?$/i.test(f));
+  const gone = shots.stale(pagesOnly ? (src) => files.has(`/${(fileFor(boardPage(src.split(/[?#]/)[0])) || '').split(path.sep).join('/')}`) || src.startsWith('/_lab/board/') : null);
+  // The boards they are on read themselves again (the timer's broadcast tells them), which asks for the new pictures.
+  const names = [...new Set([...gone].flatMap(boardsOf))];
+  if (names.length) version = { ...version, boards: version.boards + 1, boardNames: names };
+};
+/** A frame as the board draws it: a page's frame with its picture (none yet: a title card; no browser here: none ever). */
+const withShot = (f) => (f.kind === 'image' || !shots.can ? f : { ...f, shot: shots.get({ src: f.src, w: f.w, h: f.h }) || undefined });
 
 // Comments people made that Claude hasn't been given yet, whole threads, as the agent text shows them.
 // (seen: the one "given up to" time of labs before 17 Nov, kept as it was; nothing moves it now.)
@@ -2590,7 +2629,10 @@ const boardApi = async (req, res, url) => {
   if (other && boardPage(other.split(/[?#]/)[0]) !== boardPage(page.split(/[?#]/)[0])) return json(409, { error: `board ${name} is about ${other}` });
   if (req.method === 'GET') {
     const was = boardGet(name);
-    if (was) return json(200, { ...B.place(boardOut(was)), exists: true, home: boardHome(was), status: boardStatus(was) });
+    if (was) {
+      const out = B.place(boardOut(was));
+      return json(200, { ...out, frames: out.frames.map((f) => (f.state === 'archived' ? f : withShot(f))), exists: true, home: boardHome(was), status: boardStatus(was), shots: shots.can });
+    }
     if (!page) return json(404, { error: `no board ${name}` });
     return json(200, { ...B.place(boardFor(name, page)), exists: false });
   }
@@ -3152,6 +3194,20 @@ const handler = async (req, res) => {
         const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><title>board ${bp[1]}</title><style>html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#f7f7f7}@media (prefers-color-scheme:dark){html,body{background:#1b1b1a}}</style></head><body><script type="module">import{own}from"/_lab/boardview.js";own("${bp[1]}")</script></body></html>`;
         return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, inject(withIcon(html), widget(`/_board/${bp[1]}`, isLoopback(req), nameFor(req), true, req)));
       }
+    }
+    // A board's picture of a page (lib/shots.ts), by its key; and what a point on such a picture is on in the page itself
+    // (a pin put on it keeps its element, as one on the page does).
+    if (pathname.startsWith('/_lab/shot/') && (req.method === 'GET' || req.method === 'HEAD')) {
+      const file = shots.file(pathname.slice('/_lab/shot/'.length));
+      if (!file || !fs.existsSync(file)) return notFound(req, res, pathname);
+      return sendFile(req, res, file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=31536000, immutable' }); // (?v= when it is taken again)
+    }
+    if (pathname === '/_lab/api/shot' && req.method === 'POST') {
+      if (!isLoopback(req) && !isDevice(req)) return plain(res, 403, 'forbidden');
+      const b = await sent(req);
+      const [w, h, x, y] = [b.w, b.h, b.x, b.y].map(Number);
+      if (typeof b.src !== 'string' || !B.labPath(b.src.split(/[?#]/)[0]) || ![w, h, x, y].every(Number.isFinite) || w < 1 || h < 1) return plain(res, 400, 'src, w, h, x and y');
+      return answer(res, { anchor: await shots.anchor({ src: b.src, w, h }, x, y) });
     }
     // A comment's pictures: only the names the lab gives (<comment id>-<n>.<type>), only to whoever may read the comments.
     if (pathname.startsWith('/_lab/attachments/') && (req.method === 'GET' || req.method === 'HEAD')) {

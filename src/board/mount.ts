@@ -1,17 +1,21 @@
 // A board's frames on one canvas you pan and zoom, mounted into a box: the box of a board view (overlay.ts), over the
 // page that links the board (Leo, 19 Nov: "can board be part of same page?") or, at the board's own address
 // (/_lab/board/<name>), over an empty page. The board file and its API come from the lab (lib/board.ts, GET
-// /_lab/api/board). Frames are the lab's own pages in iframes, named "lab:<id>", which the widget in them reads as
-// "draw nothing, bind nothing" (src/widget/frame.ts, it finds window.__labBoard on top).
+// /_lab/api/board). A page's frame is a picture of the page the lab takes and takes again when it is saved (lib/shots.ts):
+// no page is live inside a board (Leo, 5 Dec: "i dont like iframes"); opening a frame goes to the page itself.
 //
-// Camera: cam = { x, y, z }, box = (world + cam) * z, the box's own px from its top left. The world is one element with one
-// transform; a frame is a box in it.
+// Camera: cam = { x, y, z }, box = (world + cam) * z, the box's own px from its top left. What is seen is drawn on one canvas
+// (draw.ts: WebGPU, or 2D where there is none). The world is one element with one transform, a box per frame in it, empty
+// and never painted: what the widget ties a board's pins to (pinhold.ts), so the browser carries them with the camera.
 import { clamp, fitAll, fitFrame, panBy, zoomAt } from './camera.ts';
 import type { Cam, Box } from './camera.ts';
+import { renderer } from './draw.ts';
+import type { Item, Renderer, RGBA, Tex } from './draw.ts';
 
-type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string };
-type Board = { rev: number; frames: Frame[]; of?: string } & Record<string, unknown>;
-type Card = { s: Frame; f: Frame; box: HTMLElement; inner: HTMLElement; frame?: HTMLIFrameElement; pending?: HTMLIFrameElement; seen: number; pic?: HTMLCanvasElement; at?: number; job?: number; want?: number; near?: boolean; v?: number; wantV?: number }; // (v, wantV: when the picture drawn, or being drawn, was written)
+type Shot = { key: string; v: number; w: number; h: number; iw: number; ih: number; spots?: Record<string, [number, number]> }; // a page's picture (lib/shots.ts): h, the page's height at its width
+type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot };
+type Board = { rev: number; frames: Frame[]; of?: string; shots?: boolean } & Record<string, unknown>;
+type Card = { s: Frame; f: Frame; box: HTMLElement; tex?: Tex; at?: number; job?: number; want?: number; near?: boolean; v?: string; wantV?: string; tall?: boolean }; // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
 type Spot = { left: number; top: number; zone: { left: number; top: number; width: number; height: number } | null; clipped?: boolean };
 
 type MountOpts = {
@@ -23,37 +27,20 @@ type MountOpts = {
 };
 
 const coarse = matchMedia('(pointer: coarse)').matches;
-const CAP = coarse ? 3 : 8; // frames alive at once (a phone draws them at 390 wide, so three side by side stay light)
-const AT_ONCE = coarse ? 1 : 2; // frames loading at once
-const WAKE = coarse ? 56 : 120; // a frame is woken when it is in view and at least this many screen px wide (a phone: every frame fitted, live)
 
-// The frame outlines (kept out of the CSS: words in it ship to every browser):
-// - hover: what a click picks (Leo, 21 Nov: "cursor should have selection")
-// - .sel, .pick: picked or open, the same line as hover (Leo, 23 Nov: "just same as hover")
-// - .pick .b: a selected frame is dragged, with the others selected
+// The boxes are empty and see-through: the canvas under them draws (paintAll). .pick: a selected frame is dragged, with the
+// others selected.
 const css = `
 #lab-board{position:fixed;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;cursor:default;background:#f7f7f7;color:#1d1d1b;font:13px/1.35 system-ui,-apple-system,sans-serif;overscroll-behavior:none}
 @media (prefers-color-scheme:dark){#lab-board{background:#1b1b1a;color:#e9e8e4}}
-#lab-board .dots{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;background-image:radial-gradient(circle,var(--lab-black-2,rgba(0,0,0,.1)) .5px,transparent 1px)}
-@media (prefers-color-scheme:dark){#lab-board .dots{background-image:radial-gradient(circle,var(--lab-white-2,rgba(255,255,255,.1)) .5px,transparent 1px)}}
+#lab-board .gl{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
 #lab-board .world{position:absolute;left:0;top:0;transform-origin:0 0}
 #lab-board.alt{cursor:inherit}
 #lab-board.grab,#lab-board.grab *{cursor:grab!important}
 #lab-board.grab.grabbing,#lab-board.grab.grabbing *{cursor:grabbing!important}
-#lab-board .f{position:absolute;outline:calc(1px*var(--iz,1)) solid rgba(0,0,0,.08)}
-#lab-board .b{position:absolute;inset:0;background:#fff;contain:layout paint}
-#lab-board .f.off{content-visibility:hidden}
-@media (hover:hover){#lab-board:not(.alt,.grab) .f:hover{outline:calc(1px*var(--iz)) solid #1f7a4d}}
-#lab-board .f.sel,#lab-board .f.pick{outline:calc(1px*var(--iz)) solid #1f7a4d}
-#lab-board:not(.alt,.grab) .f.pick .b{cursor:move}
+#lab-board .f{position:absolute}
+#lab-board:not(.alt,.grab) .f.pick{cursor:move}
 #lab-board .marq{position:absolute;z-index:4;box-sizing:border-box;border:1px solid #1f7a4d;background:color-mix(in srgb,#1f7a4d 8%,transparent);pointer-events:none}
-#lab-board iframe,#lab-board img,#lab-board canvas.pic{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;pointer-events:none}
-#lab-board .f.in iframe{pointer-events:auto}
-@media (prefers-reduced-motion:no-preference){#lab-board.ease .f{transition:top var(--lab-t-slow,.3s) var(--lab-ease,ease),height var(--lab-t-slow,.3s) var(--lab-ease,ease)}}
-#lab-board .t{position:absolute;left:0;bottom:100%;white-space:nowrap;max-width:calc(100% / var(--iz));overflow:hidden;text-overflow:ellipsis;transform-origin:0 100%;transform:scale(var(--iz));padding-bottom:4px;opacity:.75}
-#lab-board .f.i:not(.sel,.pick,.down) .t{visibility:hidden} /* a picture's file name only once it is pressed or picked (Leo, 23 Nov: "dont show picture names files always"); a page's name always (Leo, 26 Nov: "show frame names right away") */
-#lab-board .c{position:absolute;inset:0;box-sizing:border-box;padding:calc(20px*var(--iz));font-size:calc(14px*var(--iz));line-height:1.5;color:#1d1d1b;background:#f6f5f1}
-#lab-board .c b{display:block;font-size:calc(22px*var(--iz));font-weight:600;margin-bottom:calc(6px*var(--iz))}
 #lab-board .none{position:absolute;inset:0;display:grid;place-items:center;opacity:.7}
 #lab-hand{position:fixed;z-index:2147483647;cursor:grab;touch-action:none}
 #lab-hand.grabbing{cursor:grabbing}
@@ -64,23 +51,19 @@ const css = `
 #lab-board .zm .zo{min-width:3.2em;text-align:right}
 #lab-board .zm:not(.open) .zc{display:none}
 @media (prefers-color-scheme:dark){#lab-board .zm button:hover,#lab-board .zm.open button{background:rgba(255,255,255,.08)}}
-#lab-board img,#lab-board canvas.pic{object-fit:contain}
-#lab-board .f.i .b{background:none}#lab-board .b canvas.pic{background:none;will-change:transform} /* each picture its own layer, the picture itself its texture (Safari does that only for a bare one, no background): a zoom scales it, never paints it again (Leo, 23 Nov: fine lines sparkled while zooming). No white card under it: at a half pixel its edge showed through as a light line while moving (Leo, 23 Nov: "some artifacts appears sometimes when moving images") */
 #lab-board.drop{outline:2px solid #1f7a4d;outline-offset:-2px}
 #lab-board .ghost{position:absolute;width:200px;height:120px;margin:-60px 0 0 -100px;display:grid;place-items:center;border:calc(1px*var(--iz,1)) dashed currentColor;background:rgba(127,127,127,.12);font-size:calc(14px*var(--iz,1));opacity:.8;pointer-events:none}
 #lab-board .note{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:6;max-width:calc(100% - 32px);padding:8px 12px;border-radius:var(--_r-s,6px);background:#1d1d1b;color:#fff;pointer-events:none}
-#lab-board .done{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;z-index:5;font:inherit;color:inherit;background:none;border:0;padding:8px;text-decoration:underline;cursor:pointer}
 `;
 
 /** The board called name in root (an element with id lab-board, positioned: it is the board's box). destroy() lets go of
  * every listener and the frames. */
 export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}) {
   // Its parts live in a shadow root when the view has one (overlay.ts): the sheet goes there, and what the page's event
-  // listeners see of a press is the host, so a press is read from its composed path (src(), below).
+  // listeners see of a press is the host, so a press is read from its composed path (inside(), below).
   const scope = root.getRootNode() as Document | ShadowRoot;
   if (!scope.getElementById('lab-board-css')) (scope instanceof ShadowRoot ? scope : document.head).append(Object.assign(document.createElement('style'), { id: 'lab-board-css', textContent: css }));
   const inside = (e: Event, n: Node | null) => Boolean(n) && e.composedPath().includes(n!);
-  const src = (e: Event) => e.composedPath()[0] as HTMLElement; // what was pressed, through the shadow root
   const focused = () => (scope instanceof ShadowRoot ? scope.activeElement : document.activeElement) as HTMLElement | null;
   const ac = new AbortController();
   const signal = ac.signal;
@@ -95,18 +78,34 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     if (shown) return;
     shown = true;
     root.style.removeProperty('visibility');
+    paint();
     dispatchEvent(new Event('lab-board-moved')); // the widget draws the board's pins now: until here they are told as out of sight (spot, below), not left hanging over an empty board
   };
-  // The canvas: a grid of dots, one background on one element (Leo, 19 Nov: "more fancy, maybe dotted, more our
-  // style"; then "more whiter pls and smaller dots less visible": near white, 1 px dots at a tenth of black, and a
-  // hairline round each frame so a white page still has an edge on it). It goes with the camera (placeDots) and fades
-  // out below a quarter zoom, where the dots would run together.
-  const dots = document.createElement('div');
-  dots.className = 'dots';
-  dots.setAttribute('aria-hidden', 'true');
   const world = document.createElement('div');
   world.className = 'world';
-  root.append(dots, world);
+  root.append(world);
+  // What is seen is drawn on the canvas (draw.ts), made once the renderer has started (WebGPU takes a moment to): the board
+  // is shown only then. ?gpu=2d in the address, or localStorage lab-board-gpu = 2d, draws without WebGPU (to compare).
+  let gl: Renderer | null = null;
+  let want = new URLSearchParams(location.search).get('gpu');
+  try {
+    want ||= localStorage.getItem('lab-board-gpu');
+  } catch {}
+  const start = (kind: string | null) => renderer(kind, () => {
+    // The GPU went away while drawing (a driver reset): the board goes on in 2D, every picture made again there.
+    gl?.destroy();
+    gl = null;
+    for (const c of cards) Object.assign(c, { tex: undefined, at: 0, job: 0 });
+    sprites.clear();
+    void start('2d');
+  }).then((r) => {
+    if (signal.aborted) return r.destroy();
+    gl = r;
+    root.prepend(r.canvas);
+    wake();
+    paint();
+  });
+  void start(want);
 
   let of = opts.of || '';
   let cards: Card[] = [];
@@ -126,9 +125,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   let moved = false; // the person moved the camera: a resize no longer fits everything again
   let selected = '';
   let picks = new Set<string>(); // the frames a click or a box picked (their ring): Backspace or Delete takes them off the board, a drag moves them
-  let entered = '';
   let focus = false; // the camera is fitted to one frame (a phone's first view, Tab): a swipe goes to the next
-  let lastDown = 0;
   let checked = { x: 1e9, y: 1e9, z: 0 }; // the camera at the last wake/cull check
   let still: ReturnType<typeof setTimeout> | undefined;
   let movedAt = -1e9; // when the camera last moved
@@ -148,9 +145,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     const c = opts.keep && ls(opts.keep);
     return c && [c.x, c.y, c.z].every(Number.isFinite) && c.z > 0 ? c : null;
   };
-  let layered = false; // the world is its own layer (the camera is moving)
-  let paintedZ = 0; // the zoom the labels were last sized for
-  let tile = 0; // the size the dots' tile is painted at, screen px
+  let layered = false; // the camera is moving
+  let paintedZ = 0; // the zoom the pictures were last sized for
 
   const boxes = (): Box[] => cards.map((c) => c.f);
   const ago = (iso?: string) => {
@@ -159,73 +155,69 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   };
   const text = (tag: string, t: string, to: Node) => to.appendChild(Object.assign(document.createElement(tag), { textContent: t }));
 
-  // A title card: what the frame is, as plain text. No screenshot (it would go stale), no count of comments.
-  const card = (c: Card) => {
-    const el = document.createElement('div');
-    el.className = 'c';
-    text('b', c.s.label || c.s.src, el);
-    if (c.s.label) text('div', c.s.src, el);
-    const when = ago(edited[c.s.src.replace(/\.html?$/i, '').replace(/\/$/, '') || '/']);
-    if (when) text('div', when, el);
-    return el;
-  };
+  // A title card, while a page's picture is being taken (or on a computer with no browser to take it): what the frame is,
+  // as plain text, no count of comments. Its lines, first in bold.
+  const cardLines = (c: Card) => [c.s.label || c.s.src, ...(c.s.label ? [c.s.src] : []), ago(edited[c.s.src.replace(/\.html?$/i, '').replace(/\/$/, '') || '/'])].filter(Boolean);
 
-  // A picture is drawn at the size it is shown (Leo, 4 Dec: "Resize in the browser", no preview files): a canvas of the
-  // frame's width on the screen × devicePixelRatio, from the picture fetched and decoded off the main thread at that size
-  // (createImageBitmap's resize), the full-size decode never kept. Safari fetched and decoded every picture of a board, lazy
-  // or not, and kept them all: 32 screenshots at 2880 px were 150 megapixels held, and the board lagged (Leo, 4 Dec).
-  // Only a picture near the view has one (near, from wake()); one far off lets it go once the camera rests. Sizes go in steps,
-  // so a zoom draws a picture again only now and then: a bigger one once the camera rests (mid-zoom the one there is scaled),
-  // a smaller one once it is under half the one drawn. Under the picture's own width, never over it.
+  // A picture is drawn at the size it is shown (Leo, 4 Dec: "Resize in the browser", no preview files): fetched, decoded off
+  // the main thread at the frame's width on the screen × devicePixelRatio (createImageBitmap's resize) and handed to the
+  // renderer, the full-size decode never kept (32 screenshots held whole at 2880 px were 150 megapixels, and Safari lagged:
+  // Leo, 4 Dec). A page's picture is the lab's screenshot of it, a pasted one its own file. Only a picture near the view has
+  // one (near, from wake()); one far off lets it go once the camera rests. Sizes go in steps, so a zoom decodes a picture
+  // again only now and then: a bigger one once the camera rests (mid-zoom the one there is scaled), a smaller one once it is
+  // under half the one drawn. Never over the picture's own width, nor taller than the renderer takes.
   const STEPS = [256, 512, 1024, 1536, 2048, 3072, 4096];
-  const widthFor = (c: Card) => {
+  const picOf = (f: Frame) => {
+    if (f.kind === 'image') return { url: `${f.src}${f.v ? `?v=${f.v}` : ''}`, iw: f.iw || 0, ih: f.ih || 0 }; // (v: when the picture was written: a new one is fetched anew)
+    const s = f.shot;
+    return s ? { url: `/_lab/shot/${s.key}?v=${s.v}`, iw: s.iw, ih: s.ih } : null;
+  };
+  const widthFor = (c: Card, p: { iw: number; ih: number }) => {
     const need = c.f.w * cam.z * devicePixelRatio;
     const s = STEPS.find((n) => n >= need) ?? STEPS[STEPS.length - 1];
-    return Math.min(c.f.iw || s, s);
+    const tallest = gl && p.iw && p.ih ? Math.floor((gl.max * p.iw) / p.ih) : s; // (a long page: as wide as its height lets it be)
+    return Math.max(1, Math.min(p.iw || s, s, tallest));
   };
   let decoding = 0; // pictures being fetched and decoded (three at a time)
   const queued: (() => void)[] = [];
   let jobs = 0;
   const release = (c: Card) => {
-    if (c.pic) Object.assign(c.pic, { width: 0, height: 0 }); // its pixels go now, not when the canvas is collected
+    gl?.drop(c.tex);
+    c.tex = c.v = undefined;
     c.at = c.job = 0;
   };
-  const paintPicture = (c: Card, w: number) => {
+  const paintPicture = (c: Card, url: string, w: number) => {
     const job = (c.job = ++jobs);
     c.want = w;
-    const v = (c.wantV = c.f.v);
+    c.wantV = url;
+    const r = gl!;
     const run = async () => {
       try {
-        if (c.job !== job || signal.aborted) return;
-        const res = await fetch(`${c.f.src}${v ? `?v=${v}` : ''}`, { signal }); // (v: when the picture was written: a new one is fetched anew)
+        if (c.job !== job || signal.aborted || gl !== r) return;
+        const res = await fetch(url, { signal });
         const blob = res.ok ? await res.blob() : null;
         if (!blob || c.job !== job) return;
         let bmp: ImageBitmap;
         try {
           bmp = await createImageBitmap(blob, { resizeWidth: w, resizeQuality: 'high' }); // (its own shape, kept)
         } catch {
-          bmp = await createImageBitmap(blob); // (no resize here: drawn smaller below)
+          bmp = await createImageBitmap(blob); // (no resize here: made smaller below if the renderer can't take it whole)
         }
-        if (c.job !== job || !c.near) return void bmp.close();
-        const h = Math.max(1, Math.round((w * bmp.height) / bmp.width));
-        // A new canvas, swapped in once drawn: the one there stays on the screen till then (a canvas given a new size is blank).
-        const cv = Object.assign(document.createElement('canvas'), { width: w, height: h, className: 'pic' });
-        const x = cv.getContext('2d');
-        if (x) {
-          x.imageSmoothingQuality = 'high';
-          x.drawImage(bmp, 0, 0, w, h);
+        if (c.job !== job || !c.near || gl !== r) return void bmp.close();
+        let pic: ImageBitmap | HTMLCanvasElement = bmp;
+        if (bmp.width > r.max || bmp.height > r.max) {
+          const k = r.max / Math.max(bmp.width, bmp.height);
+          pic = Object.assign(document.createElement('canvas'), { width: Math.floor(bmp.width * k), height: Math.floor(bmp.height * k) });
+          pic.getContext('2d')?.drawImage(bmp, 0, 0, pic.width, pic.height);
+          bmp.close();
         }
-        bmp.close();
-        cv.setAttribute('role', 'img');
-        cv.setAttribute('aria-label', c.f.label || '');
-        if (c.pic) {
-          c.pic.replaceWith(cv);
-          Object.assign(c.pic, { width: 0, height: 0 });
-        } else c.inner.append(cv);
-        c.pic = cv;
+        const old = c.tex;
+        c.tex = r.texture(pic);
+        r.drop(old); // (the one there stayed on the screen till now)
         c.at = w;
-        c.v = v;
+        c.v = url;
         c.job = 0;
+        paint();
       } catch (e) {
         if (c.job === job) c.job = 0;
         if (!signal.aborted) console.warn('[lab] picture', e);
@@ -239,54 +231,148 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     else queued.push(go);
   };
   const pictureOf = (c: Card, settled: boolean) => {
-    if (c.f.kind !== 'image') return;
-    if (!c.near) return void (settled && (c.at || c.job) && release(c));
-    const want = widthFor(c);
+    const p = picOf(c.f);
+    if (!p || !gl) return;
+    if (!c.near) return void (settled && (c.tex || c.job) && release(c));
+    const want = widthFor(c, p);
     const have = c.job ? c.want || 0 : c.at || 0;
-    if (!have) return paintPicture(c, want); // nothing there yet: at once, moving or not
-    // Written again since (a screenshot taken anew): drawn again at any size, the old one on the screen till then.
-    const old = (c.job ? c.wantV : c.v) !== c.f.v;
-    if (settled && (old || want > have || want * 2 <= have)) paintPicture(c, want);
+    if (!have) return paintPicture(c, p.url, want); // nothing there yet: at once, moving or not
+    // Written again since (a page saved, its screenshot taken anew): drawn again at any size, the old one on the screen till then.
+    const old = (c.job ? c.wantV : c.v) !== p.url;
+    if (settled && (old || want > have || want * 2 <= have)) paintPicture(c, p.url, want);
   };
 
-  // One camera write per frame: a trackpad sends two or three wheel events a frame, each was a transform, a --iz restyle
-  // of every label and a pin redraw (Leo, 19 Nov: "lags a lot"). Nothing here reads the page's layout, and the labels
-  // are sized again only when the zoom changed (a pan restyles nothing).
+  // Words are drawn once into a small canvas at the screen's size (the canvas's own text) and kept as a picture: a frame's
+  // name over it, a title card's lines. Kept by their words, font and colour; once there are many, the ones the last paint
+  // did not draw go.
+  type Sprite = { tex: Tex; w: number; h: number; used: number };
+  type Line = { t: string; font: string; lh: number; gap?: number };
+  const sprites = new Map<string, Sprite>();
+  let paints = 0;
+  const measurer = document.createElement('canvas').getContext('2d');
+  const FONT = 'system-ui,-apple-system,sans-serif';
+  const sprite = (lines: Line[], color: string): Sprite | null => {
+    if (!gl || !measurer) return null;
+    const dpr = devicePixelRatio || 1;
+    const key = `${dpr} ${color} ${lines.map((l) => `${l.font}|${l.t}`).join('\n')}`;
+    const had = sprites.get(key);
+    if (had) return ((had.used = paints), had);
+    let [w, h] = [1, 0];
+    for (const l of lines) {
+      measurer.font = l.font;
+      w = Math.max(w, measurer.measureText(l.t).width);
+      h += l.lh + (l.gap || 0);
+    }
+    w = Math.min(2048, Math.ceil(w) + 2);
+    const cv = Object.assign(document.createElement('canvas'), { width: Math.ceil(w * dpr), height: Math.ceil(h * dpr) });
+    const x = cv.getContext('2d');
+    if (!x) return null;
+    x.scale(dpr, dpr);
+    x.fillStyle = color;
+    x.textBaseline = 'middle';
+    let y = 0;
+    for (const l of lines) {
+      x.font = l.font;
+      x.fillText(l.t, 0, y + l.lh / 2);
+      y += l.lh + (l.gap || 0);
+    }
+    const s = { tex: gl.texture(cv), w, h, used: paints };
+    sprites.set(key, s);
+    return s;
+  };
+  // A title card's words: its name in bold, then the rest (as the card was: 22 px, then 14 px, 20 px in from its corner).
+  const cardSprite = (c: Card) => {
+    const [first, ...rest] = cardLines(c);
+    return sprite([{ t: first, font: `600 22px ${FONT}`, lh: 33, gap: 6 }, ...rest.map((t) => ({ t, font: `14px ${FONT}`, lh: 21 }))], '#1d1d1b');
+  };
+
+  // The board's colours: near white, 1 px dots at a tenth of black (Leo, 19 Nov: "more whiter pls and smaller dots less
+  // visible"), and a hairline round each frame so a white page still has an edge on it; green round what a click picks
+  // (hover) and what is picked (Leo, 23 Nov: "just same as hover").
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  dark.addEventListener('change', () => paint(), { signal });
+  const hex = (h: string, a = 1): RGBA => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255, a];
+  const C = { bg: hex('#f7f7f7'), bgDark: hex('#1b1b1a'), dot: hex('#000000', 0.1), dotDark: hex('#ffffff', 0.1), page: hex('#ffffff'), card: hex('#f6f5f1'), edge: hex('#000000', 0.08), ring: hex('#1f7a4d') };
+  const hovers = matchMedia('(hover: hover)').matches;
+  let hover = ''; // the frame under a mouse (Leo, 21 Nov: "cursor should have selection")
+  let pressed = ''; // the frame a press started on: a picture's name shows as the press starts (Leo, 23 Nov: "it appears with delay?")
+  const GRID = 32;
+  // The board as it is now, in one draw: the dots, then each frame on the screen (its white page or title card, its picture,
+  // its outline), then the names over them all.
+  const paintNow = () => {
+    if (!gl || signal.aborted) return;
+    paints++;
+    const z = cam.z;
+    const d = dark.matches;
+    const [W, H] = [view.w, view.h];
+    const items: Item[] = [];
+    const names: Item[] = [];
+    const ink = d ? '#e9e8e4' : '#1d1d1b';
+    const ring = hovers && !root.classList.contains('alt') && !root.classList.contains('grab') ? hover : '';
+    for (const c of cards) {
+      const f = c.f;
+      const [x, y, w, h] = [(f.x + cam.x) * z, (f.y + cam.y) * z, f.w * z, f.h * z];
+      if (x > W || y - 24 > H || x + w < 0 || y + h < 0) continue;
+      const clip = [x, y, x + w, y + h] as const;
+      const img = f.kind === 'image';
+      const t = c.tex;
+      if (!img) items.push({ x, y, w, h, fill: t ? C.page : C.card });
+      if (t && img) {
+        // whole and centred in its frame (onPicture, below, reads a point of it so)
+        const k = Math.min(w / t.w, h / t.h);
+        items.push({ x: x + (w - t.w * k) / 2, y: y + (h - t.h * k) / 2, w: t.w * k, h: t.h * k, tex: t, clip });
+      } else if (t) items.push({ x, y, w, h: (w * t.h) / t.w, tex: t, clip }); // a page from its top, as wide as its frame
+      else if (!img) {
+        const s = cardSprite(c);
+        if (s) items.push({ x: x + 20, y: y + 20, w: s.w, h: s.h, tex: s.tex, clip });
+      }
+      items.push({ x: x - 1, y: y - 1, w: w + 2, h: h + 2, line: picks.has(f.id) || f.id === ring ? C.ring : C.edge, lw: 1 }); // (outside its edge, as an outline)
+      // A page's name always (Leo, 26 Nov: "show frame names right away"), a picture's only once pressed or picked (Leo, 23 Nov:
+      // "dont show picture names files always"); no size (Leo, 26 Nov: "their resolution no needed to show at all").
+      if (!img || picks.has(f.id) || f.id === pressed) {
+        const s = sprite([{ t: label(c.s) || '', font: `13px ${FONT}`, lh: 18 }], ink);
+        if (s) names.push({ x, y: y - 4 - s.h, w: s.w, h: s.h, tex: s.tex, alpha: 0.75, clip: [x, -1e9, x + w, 1e9] });
+      }
+    }
+    // The dots fade out below a third of the zoom, where they would run together: all there from 35 %, gone at 20 %.
+    const fade = Math.max(0, Math.min(1, (z - 0.2) / 0.15));
+    const dot = d ? C.dotDark : C.dot;
+    gl.draw({ w: W, h: H, dpr: devicePixelRatio || 1, bg: d ? C.bgDark : C.bg, ...(fade > 0 && { dots: { x: cam.x, y: cam.y, z, grid: GRID, color: [dot[0], dot[1], dot[2], dot[3] * fade] as const } }), items: [...items, ...names] });
+    if (sprites.size > 300) {
+      for (const [k, s] of sprites) {
+        if (s.used === paints) continue;
+        gl.drop(s.tex);
+        sprites.delete(k);
+      }
+    }
+  };
+
+  // One camera write per frame: a trackpad sends two or three wheel events a frame, each was a transform and a pin redraw
+  // (Leo, 19 Nov: "lags a lot"). draw(): the camera moved (the world's boxes go with it, the widget's pins with them, and the
+  // board is drawn); paint(): only the board is drawn again (a picture came, the pointer is over another frame).
   let drawFrame = 0;
-  let whole = false; // the next paint is not the camera alone
+  let camMoved = false;
+  let whole = false; // the next camera write is not the camera alone
   let sizing = false; // the box is changing size: fitted and held to its edges again once it rests
   const draw = () => {
+    camMoved = true;
     drawFrame ||= requestAnimationFrame(paintCam);
   };
-  // The dots: one every GRID px of the board, a dot on the board's own 0,0. A move only moves and scales their layer
-  // (a background written anew on every frame painted the whole screen again each time): the tile keeps the size it was
-  // painted at, so mid-zoom the dots grow and shrink with it, and it is painted at its own size again once the camera
-  // rests, or on the way when it is out by half or double. The layer starts up to one tile left of and above the box,
-  // and is twice the box and some, so at half its painted size it still covers it.
-  const placeDots = () => {
-    const step = GRID * cam.z;
-    let k = step / (tile || step);
-    if (!tile || k < 0.5 || k > 2 || (!layered && k !== 1)) {
-      k = 1;
-      tile = step;
-      Object.assign(dots.style, { backgroundSize: `${step}px ${step}px`, backgroundPosition: `${-step / 2}px ${-step / 2}px`, width: `calc(200% + ${step * 2}px)`, height: `calc(200% + ${step * 2}px)` });
-    }
-    const at = (c: number) => ((((c * cam.z) % step) + step) % step) - step;
-    dots.style.transform = `translate(${at(cam.x)}px,${at(cam.y)}px) scale(${k})`;
+  const paint = () => {
+    drawFrame ||= requestAnimationFrame(paintCam);
   };
-  // The labels, title cards and outlines keep their size on the screen by --iz, 1 / zoom. Written mid-zoom it restyled
-  // every one of them on every frame, so it waits for the camera to rest and they grow and shrink with the layer till
-  // then (a board not yet shown is sized at once, so it never shows them at another zoom's size).
-  const sizeLabels = () => world.style.setProperty('--iz', String(1 / cam.z));
+  // The ghost of a picture being added keeps its size on the screen by --iz, 1 / zoom, written once the camera rests.
+  const sizeGhost = () => world.style.setProperty('--iz', String(1 / cam.z));
   const paintCam = () => {
     drawFrame = 0;
     if (signal.aborted) return;
+    paintNow();
+    if (!camMoved) return;
+    camMoved = false;
     world.style.transform = `scale(${cam.z}) translate(${cam.x}px,${cam.y}px)`;
-    placeDots();
     if (cam.z !== paintedZ) {
       paintedZ = cam.z;
-      dots.style.opacity = String(Math.max(0, Math.min(1, (cam.z - 0.2) / 0.15))); // all there from 35 %, gone at 20 %
-      if (!layered || !shown) sizeLabels();
+      if (!layered || !shown) sizeGhost();
       for (const c of cards) pictureOf(c, false);
       const pc = `${Math.round(cam.z * 100)}%`;
       if (zoomBtn.textContent !== pc) zoomBtn.textContent = pc;
@@ -297,12 +383,9 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     dispatchEvent(whole ? new Event('lab-board-moved') : new CustomEvent('lab-board-moved', { detail: { camera: true } }));
     whole = false;
   };
-  // While the camera moves the world is its own layer (the browser moves the picture it has, it doesn't draw every live
-  // frame again at each step); a layer kept after it stops would stay a blurry bitmap at the new zoom. So it is let go
-  // once the camera has rested (REST: a trackpad's short pauses between strokes keep the layer), and the same rest is
-  // when frames are woken and the address is written: nothing is loaded and no timer is set per event mid-gesture.
+  // Once the camera has rested (REST: a trackpad's short pauses between strokes are no rest) pictures are fetched at their
+  // new size and the address is written: nothing is loaded and no timer is set per event mid-gesture.
   const REST = 180;
-  const GRID = 32;
   const rest = () => {
     still = undefined;
     if (signal.aborted) return;
@@ -312,12 +395,10 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       sizing = false;
       // Once the person has arranged the board the board is never fitted again: it keeps its zoom (Leo, 21 Nov: "do not zoom
       // images on board on resize board"). Till then a new size fits it, as the view settles.
-      return go(moved || kept ? cam : fitAll(boxes(), view), false); // (which rests again, and lets the layer go then)
+      return go(moved || kept ? cam : fitAll(boxes(), view), false); // (which rests again)
     }
     layered = false;
-    placeDots(); // painted at the zoom it rests at
-    sizeLabels();
-    world.style.willChange = dots.style.willChange = '';
+    sizeGhost();
     wake();
     keepCam();
     if (!opts.hash) return;
@@ -333,12 +414,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   });
   const moving = () => {
     movedAt = performance.now();
-    if (!layered) {
-      layered = true;
-      // The dots' layer goes with the world's, and with it: kept at rest, WebKit would make the world over it a layer
-      // too, a blurry bitmap of its frames at any zoom but 100 %.
-      world.style.willChange = dots.style.willChange = 'transform';
-    }
+    layered = true;
     still ||= setTimeout(rest, REST);
   };
   // The camera goes to next, held to the board's edges: past an edge it just stops (Leo, 19 Nov: "remove weird bounce
@@ -354,165 +430,34 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     cam = c;
     draw();
     moving();
-    // A frame coming into view is shown at once; loading one waits for the rest.
+    // A picture coming into view is fetched at once; one going out of it waits for the rest.
     if (Math.abs(cam.x - checked.x) * cam.z > 64 || Math.abs(cam.y - checked.y) * cam.z > 64 || Math.abs(cam.z / (checked.z || 1) - 1) > 0.05) wake(false);
   };
 
-  // Which frames are alive. Those in view and wide enough, nearest the centre first, up to the cap, two loading at a time;
-  // when the cap is reached the one seen longest ago is dropped back to its card (never the selected or entered one).
-  const loading = () => cards.filter((c) => c.frame && !c.frame.dataset.ready).length;
+  // Which pictures are near the view: within half a view of it, so a pan finds the next ones there. Mid-move (load false) a
+  // picture only ever comes, never goes.
   function wake(load = true) {
     if (signal.aborted) return;
     checked = { ...cam };
-    const now = performance.now();
-    const near = (c: Card) => {
-      const f = c.f;
-      return { l: (f.x + cam.x) * cam.z, t: (f.y + cam.y) * cam.z, r: (f.x + f.w + cam.x) * cam.z, b: (f.y + f.h + cam.y) * cam.z };
-    };
-    // A picture is near within half a view of it, so a pan finds the next ones loaded.
     const [mx, my] = [Math.max(200, view.w / 2), Math.max(200, view.h / 2)];
-    const seen = cards.filter((c) => {
-      const r = near(c);
-      const inView = r.r > -200 && r.l < view.w + 200 && r.b > -200 && r.t < view.h + 200;
-      if (inView || load) c.box.classList.toggle('off', !inView); // mid-move a frame is only ever shown, never hidden
-      if (c.f.kind === 'image') {
-        const close = r.r > -mx && r.l < view.w + mx && r.b > -my && r.t < view.h + my;
-        if (close || load) c.near = close; // (the same: mid-move a picture only ever comes, never goes)
-        pictureOf(c, load);
-      }
-      return r.r > 0 && r.l < view.w && r.b > 0 && r.t < view.h;
-    });
-    for (const c of seen) if (c.frame) c.seen = now;
-    if (!load) return;
-    const dist = (c: Card) => {
-      const r = near(c);
-      return Math.hypot((r.l + r.r) / 2 - view.w / 2, (r.t + r.b) / 2 - view.h / 2);
-    };
-    const want = seen.filter((c) => !c.frame && c.f.kind !== 'image' && c.f.w * cam.z >= WAKE).sort((a, b) => dist(a) - dist(b));
-    const alive = () => cards.filter((c) => c.frame);
-    for (const c of want) {
-      if (loading() >= AT_ONCE) break;
-      if (alive().length >= CAP) {
-        const old = alive().filter((o) => o.f.id !== selected && o.f.id !== entered && !seen.includes(o)).sort((a, b) => a.seen - b.seen)[0];
-        if (!old) break;
-        sleep(old);
-      }
-      live(c);
+    for (const c of cards) {
+      const f = c.f;
+      const [l, t, r, b] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z, (f.x + f.w + cam.x) * cam.z, (f.y + f.h + cam.y) * cam.z];
+      const close = r > -mx && l < view.w + mx && b > -my && t < view.h + my;
+      if (close || load) c.near = close;
+      pictureOf(c, load);
     }
-  }
-  // again: its page saved, a frame loads it anew in a second frame behind the first, and the two are swapped once the new one
-  // has loaded and been measured: no blank frame, no height falling back to the device's (Leo, 26 Nov: "when board opened and
-  // page updated can it be more smooth").
-  function live(c: Card, again = false) {
-    if (c.frame && !again) return;
-    const fr = document.createElement('iframe');
-    fr.name = `lab:${c.f.id}`;
-    fr.title = c.f.label || c.f.src;
-    fr.style.height = `${c.s.h}px`; // laid out in its device's height first: what 100vh is (grow, below)
-    // Saved again while the last save's frame still loads: the newer one takes its place (one waits per card, the newest).
-    if (again) {
-      c.pending?.remove();
-      c.pending = fr;
-    }
-    fr.addEventListener('load', () => {
-      if (!fr.isConnected) return; // a newer save took its place, or the frame was put to sleep
-      if (c.pending === fr) c.pending = undefined;
-      grow(c, fr);
-      fr.dataset.ready = '1';
-      fr.style.visibility = '';
-      for (const n of Array.from(c.inner.children)) if (n !== fr && n !== c.pending) n.remove(); // the card or old frame it covered (taken out after, not before: an iframe moved in the page loads again), never a newer one still loading
-      c.frame = fr;
-      if (entered === c.f.id) focusIn(c);
-      wake(); // the next one may load now
-    }, { once: true });
-    fr.src = c.f.src;
-    if (!again) c.frame = fr;
-    c.seen = performance.now();
-    // Shown once it has loaded, over its card until then: a reload showed the card, then a blank white frame, then the page
-    // (Leo, 21 Nov: "inside canvas after reload one thing not flicker second thing there flickering").
-    fr.style.visibility = 'hidden';
-    c.inner.append(fr);
-  }
-  function sleep(c: Card) {
-    c.frame?.remove();
-    c.frame = c.pending = undefined;
-    c.inner.replaceChildren(card(c));
   }
 
-  // A page is drawn whole, its frame as tall as the page, never a box that scrolls inside (Leo, 26 Nov: "dont show pages inside
-  // boards pls i cant scroll there zoom or whatever, always show full thing"). Laid out in its device's height first, then the
-  // frame is made as tall as the page; whatever grew with it (sized by the window's height: 100vh) is held at the height it
-  // had in the device, else such a page grew without end. Later growth (pictures, fonts) follows, once per step: a step the
-  // same as the last that the page only takes with the frame is that loop again and stops it. Kept per frame and width, so a
-  // reload draws them tall at once.
-  let eased: ReturnType<typeof setTimeout> | undefined;
-  const tallKey = `lab-tall:${name}`;
-  const tall: Record<string, number> = ls(tallKey) || {};
-  const grow = (c: Card, fr: HTMLIFrameElement) => {
-    const d = fr.contentDocument;
-    const w = fr.contentWindow as (Window & typeof globalThis) | null;
-    if (!d?.body || !w) return;
-    const de = d.documentElement;
-    de.style.overflow = 'hidden';
-    const page = () => Math.min(30000, Math.max(de.scrollHeight, d.body.scrollHeight));
-    const all = [...d.body.querySelectorAll<HTMLElement>('*')];
-    const was = all.map((n) => n.offsetHeight);
-    let h = page();
-    let step = 0;
-    const set = (to: number) => {
-      const k = c.s.id + ':' + c.s.w;
-      const first = !tall[k]; // a frame measured for the first time may fit the board again; a page saved keeps the camera
-      [step, h] = [to - h, to];
-      fr.style.height = `${h}px`;
-      tall[k] = h;
-      ls(tallKey, tall);
-      lay(first);
-    };
-    set(h);
-    if (page() > h + 1) for (const [i, n] of all.entries()) if (n.offsetHeight > was[i] + 1) n.style.cssText += `;height:${was[i]}px!important;min-height:0!important`;
-    set(page());
-    // A wheel or a pinch over it (entered) moves the board: the page has nothing to scroll (Leo, 26 Nov: "i cant scroll there
-    // zoom or whatever"). Over a box of the page's own that scrolls, it scrolls that box. Its points are the frame's, put on the screen.
-    const at = (e: MouseEvent): [number, number] => {
-      const r = fr.getBoundingClientRect();
-      const k = r.width / w.innerWidth;
-      return [r.left + e.clientX * k, r.top + e.clientY * k];
-    };
-    w.addEventListener('wheel', (e) => {
-      for (let n = e.target as Element | null; n && n !== d.body; n = n.parentElement) if (n.scrollHeight > n.clientHeight && /auto|scroll/.test(w.getComputedStyle(n).overflowY)) return;
-      wheel(e, ...at(e));
-    }, { passive: false });
-    w.addEventListener('gesturestart', pinch0);
-    w.addEventListener('gesturechange', (e) => pinchTo(e, ...at(e as MouseEvent)));
-    new w.ResizeObserver(() => requestAnimationFrame(() => { // (next frame: set inside it, the observer's loop was an error)
-      const to = page();
-      if (to <= h + 1) return;
-      // A step the same as the last is the loop only when the page grows with its frame (100vh): asked at the last height
-      // again, that page is shorter by the step, and it stays. A page that grew by itself as much (a picture, a font) is as
-      // tall there too, and the frame follows it (CodeRabbit on #611: two equal steps of growth were left cut off).
-      if (Math.abs(to - h - step) <= 1) {
-        fr.style.height = `${h - step}px`;
-        const back = page();
-        fr.style.height = `${h}px`;
-        if (back < to - 1) return;
-      }
-      set(to);
-    })).observe(d.body);
-  };
-  // Where each frame is drawn: as stored, as tall as its page, and moved down by as much as the frames over it grew (the gap
+  // Where each frame is drawn: as stored, as tall as its page (its screenshot: a page is drawn whole, never a box that
+  // scrolls inside; Leo, 26 Nov: "always show full thing"), and moved down by as much as the frames over it grew (the gap
   // between them as it was, up to 160 px: a frame already put lower is not moved again).
   const lay = (fit = true) => {
     if (down?.mode) return;
-    // Once the board is shown a frame's new height and the frames it moves ease there, not jump (no motion when reduced).
-    if (shown) {
-      root.classList.add('ease');
-      clearTimeout(eased);
-      eased = setTimeout(() => root.classList.remove('ease'), 400);
-    }
     const by = [...cards].sort((p, q) => p.s.y - q.s.y);
     for (const [i, c] of by.entries()) {
       const s = c.s;
-      const h = Math.max(s.h, tall[s.id + ':' + s.w] || 0);
+      const h = Math.max(s.h, s.shot ? Math.round((s.shot.h * s.w) / s.shot.w) : 0);
       let y = s.y;
       // A frame put by hand stays where it was dropped: only a frame grown into it moves it down (Leo, 30 Nov: the board
       // "auto-snapping" a dropped frame to 160 px under the one above was weird). The lab's own rows keep their gap.
@@ -528,7 +473,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   };
 
   // ---------- frames in the world ----------
-  const label = (f: Frame) => f.label || (f.kind === 'image' ? f.file : f.src); // no size (Leo, 26 Nov: "their resolution no needed to show at all")
+  const label = (f: Frame) => f.label || (f.kind === 'image' ? f.file : f.src);
+  let opened = false; // shown once
   function show(b: Board) {
     if (signal.aborted) return;
     latest = b;
@@ -539,44 +485,45 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     // page). Only how it's drawn here.
     const next = coarse ? [...shown].sort((p, q) => p.y - q.y || p.x - q.x).map((f, i) => ({ ...f, x: i * (390 + 80), y: 0, w: 390, h: 844, ow: f.w, oh: f.h })) : shown;
     const old = new Map(cards.map((c) => [c.f.id, c]));
+    // Each frame is an empty box in the world, never painted (the canvas draws it): what its pins are held to.
     cards = next.map((f) => {
       const was = old.get(f.id);
       old.delete(f.id);
-      if (was && was.s.src === f.src) {
-        if (!was.frame && f.kind !== 'image' && (was.s.w !== f.w || was.s.h !== f.h)) was.inner.replaceChildren(card({ ...was, s: f }));
-        was.s = was.f = f;
-        return was;
+      const c = was && was.s.src === f.src ? Object.assign(was, { s: f, f }) : { s: f, f, box: document.createElement('div') };
+      if (c !== was && was) {
+        was.box.remove();
+        release(was);
       }
-      was?.box.remove();
-      const box = document.createElement('div');
-      box.className = f.kind === 'image' ? 'f i' : 'f';
-      const inner = document.createElement('div');
-      inner.className = 'b';
-      const c: Card = { s: f, f, box, inner, seen: 0 };
-      box.dataset.id = f.id;
-      if (f.kind === 'image') {
-        // (its canvas: pictureOf, once it is near the view)
-      } else inner.appendChild(card(c));
-      box.append(inner);
-      const tag = text('div', '', box);
-      tag.className = 't';
-      tag.setAttribute('data-lab-off', ''); // the label opens its frame: no pin there
-      world.append(box);
+      c.box.className = f.kind === 'image' ? 'f i' : 'f';
+      c.box.dataset.id = f.id;
+      c.box.setAttribute('role', 'img');
+      c.box.setAttribute('aria-label', label(f) || '');
+      if (!c.box.isConnected) world.append(c.box);
       return c;
     });
-    for (const c of old.values()) c.box.remove();
-    lay();
-    for (const c of cards) paint(c); // (their pictures: wake(), below)
-    if (selected && !cards.some((c) => c.f.id === selected)) selected = entered = '';
+    for (const c of old.values()) {
+      c.box.remove();
+      release(c);
+    }
+    // A frame's first picture may make it taller: the board fits again (until the camera is moved). After that the camera
+    // stays where it is, a page saved or a frame added (a pasted picture lands under the pointer and stays there).
+    const first = cards.some((c) => c.s.shot && !c.tall);
+    for (const c of cards) c.tall ||= Boolean(c.s.shot);
+    const refit = !opened || first;
+    lay(refit);
+    if (selected && !find(selected)) selected = '';
     pickFrames(picks);
     world.querySelector('.none')?.remove();
     measure(); // the box as it is now, for the fit
-    const m = opts.hash ? /^#(-?\d+),(-?\d+),([\d.]+)$/.exec(location.hash) : null;
+    // The camera in the address is read once, as the board opens: later its own fit wrote it there (a board read again as its
+    // pages' pictures come in, taller than their frames were, is fitted anew).
+    const m = opts.hash && !opened ? /^#(-?\d+),(-?\d+),([\d.]+)$/.exec(location.hash) : null;
+    opened = true;
     const hash = m && +m[3] > 0 ? m : null; // (a zoom of "." or 0 is none: the camera is fitted instead)
     const was = !moved && !hash ? keptCam() : null; // where it was when last closed here
     if (hash && !moved) cam = { x: +hash[1], y: +hash[2], z: +hash[3] };
     else if (was) [cam, moved] = [was, true];
-    else if (!moved) {
+    else if (!moved && refit) {
       // Every frame in view, as on a computer, phones too (Leo, 19 Nov: one frame at a time read as a slider, "dont like
       // this view at all"): drag pans, pinch zooms, Tab or a frame's label still fits one.
       focus = false;
@@ -603,28 +550,29 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       return reveal();
     }
     show(b);
-    // Shown with its frames' pages in them, all at once: frame by frame as each loaded, one stood there blank and white for a
-    // moment beside another that already had its page (Leo, 21 Nov: "one thing not flicker second thing there flickering").
-    // A frame that takes longer than that moment shows its card, then its page.
+    // Shown once drawn with the pictures in view, all at once: picture by picture, one frame stood there blank beside another
+    // that already had its page (Leo, 21 Nov: "one thing not flicker second thing there flickering"). WebGPU takes a moment
+    // to start; a picture that takes longer than that moment comes in after.
     const t0 = performance.now();
+    let t1 = 0;
     const ready = () => {
       if (signal.aborted) return;
-      if (loading() && performance.now() - t0 < 450) return void setTimeout(ready, 16);
+      const now = performance.now();
+      if (!gl && now - t0 < 1600) return void setTimeout(ready, 16);
+      t1 ||= now;
+      if (cards.some((c) => c.near && c.job && !c.tex) && now - t1 < 450) return void setTimeout(ready, 16);
       reveal();
     };
     ready();
   };
-  // When each page was saved, for "edited 5m ago" (a variant's file has no such time here: the card says none).
+  // When each page was saved, for "edited 5m ago" on its title card (a variant's file has no such time here: the card says none).
   fetch('/_lab/pages').then((r) => r.json()).then((d) => {
     edited = Object.fromEntries((d.pages || []).map((p: { path: string; edited: string }) => [p.path, p.edited]));
-    for (const c of cards) if (!c.frame && c.f.kind !== 'image') c.inner.replaceChildren(card(c));
+    paint();
   }).catch(() => {});
 
-  // The label above a frame is only text (a click on it is a click on the board).
-  const paint = (c: Card) => ((c.box.querySelector('.t') as HTMLElement).textContent = label(c.s));
-
-  // ---------- the frame the camera is on, and entering ----------
-  // \`selected\` is the frame Tab last moved to; the open (entered) frame and the picked ones wear the ring.
+  // ---------- the frame the camera is on, and opening ----------
+  // `selected` is the frame Tab last moved to; the picked ones wear the ring.
   const find = (id: string) => cards.find((c) => c.f.id === id);
   // A click on a frame picks it, a click on the canvas lets go, a box drawn on the canvas picks the frames it touches, Shift
   // adds or takes one off; Backspace or Delete then takes them off the board, a drag moves them (Leo, 21 Nov: "Plain drag
@@ -632,41 +580,22 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   function pickFrames(ids: Iterable<string>) {
     picks = new Set([...ids].filter((id) => find(id)));
     for (const c of cards) c.box.classList.toggle('pick', picks.has(c.f.id));
+    paint();
   }
-  function select(id: string) {
-    if (entered && entered !== id) leave();
-    selected = id;
-    for (const c of cards) c.box.classList.toggle('sel', c.f.id === entered);
-  }
-  function focusIn(c: Card) {
-    c.frame?.focus();
-    c.frame?.contentWindow?.focus();
-  }
-  function enter(id: string) {
+  // A page's frame opens the page itself, in this tab (Leo, 5 Dec: no page is live inside a board, "i dont like iframes"); the
+  // board keeps its camera for the way back. A picture is only looked at.
+  function open(id: string) {
     const c = find(id);
-    if (!c || c.f.kind === 'image') return; // a picture is only looked at, never entered
-    select(id);
-    entered = id;
-    select(id); // the ring, now that it is open
-    c.box.classList.add('in');
-    if (!c.frame) live(c); // a card is woken to be entered, cap or not
-    else focusIn(c);
-    if (coarse) done.hidden = false;
+    if (!c || c.f.kind === 'image') return;
+    moved = true;
+    keepCam();
+    if (opts.hash) {
+      try {
+        history.replaceState(history.state, '', `#${Math.round(cam.x)},${Math.round(cam.y)},${cam.z.toFixed(3)}`);
+      } catch {}
+    }
+    location.assign(c.f.src);
   }
-  function leave() {
-    const c = find(entered);
-    entered = '';
-    done.hidden = true;
-    if (!c) return;
-    c.box.classList.remove('in', 'sel');
-    // The keys stay with the frame's document until focus is moved back: M, ⇧B and Esc would go to the wrong one.
-    (c.frame?.contentWindow as unknown as { __labSpot?: { clear?: () => void } } | null | undefined)?.__labSpot?.clear?.();
-    c.frame?.blur();
-    window.focus();
-  }
-  const done = Object.assign(document.createElement('button'), { className: 'done', type: 'button', textContent: 'done', hidden: true });
-  done.addEventListener('click', () => (leave(), select('')));
-  root.append(done);
   // The zoom, quiet in the top-right corner (the widget has both bottom ones) (Leo, 19 Nov: "show zoom somewhere"); a tap offers fit · 50% · 100%.
   const zoomBox = document.createElement('div');
   zoomBox.className = 'zm';
@@ -685,7 +614,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     zoomBox.append(b);
   }
   root.append(zoomBox);
-  const ours = (e: Event) => inside(e, zoomBox) || inside(e, done); // its own clicks (zoom, done), not the board's
+  const ours = (e: Event) => inside(e, zoomBox); // its own clicks (the zoom), not the board's
 
   // ---------- input: the board owns its surface (these run before the widget's own listeners) ----------
   // Points are the box's own: the screen's less where the box is.
@@ -719,6 +648,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   let handLayer: HTMLElement | null = null;
   const hand = () => {
     const grab = space || Boolean(down?.mid);
+    if (root.classList.contains('grab') !== grab) paint();
     root.classList.toggle('grab', grab);
     root.classList.toggle('grabbing', grab && Boolean(down?.hand));
     if (space && !handLayer) {
@@ -745,26 +675,37 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   // it picks and moves frames (Leo, 26 Nov: "cant comment pin on board": the board pinned only on ⌥, which the pin tool turns
   // into "use", so with it picked nothing pinned at all).
   const pins = (altKey: boolean) => !boardWidget()?.pinning() === altKey;
-  const setAlt = (v: boolean) => root.classList.toggle('alt', pins((alt = v)));
+  const setAlt = (v: boolean) => {
+    const was = root.classList.contains('alt');
+    if (root.classList.toggle('alt', pins((alt = v))) !== was) paint(); // (no green ring under the pin pointer)
+  };
   on('keydown', (e: KeyboardEvent) => setAlt(e.altKey), true);
   on('keyup', (e: KeyboardEvent) => setAlt(e.altKey), true);
   on('blur', () => setAlt(false));
-  on('pointermove', (e: PointerEvent) => void (setAlt(e.altKey), (last = inBox(e.clientX, e.clientY) ? { x: e.clientX, y: e.clientY } : null)), true);
+  on('pointermove', (e: PointerEvent) => {
+    setAlt(e.altKey);
+    last = inBox(e.clientX, e.clientY) ? { x: e.clientX, y: e.clientY } : null;
+    // The frame under a mouse wears the ring (what a click picks), found by the point: the boxes are see-through.
+    const h = hovers && e.pointerType === 'mouse' && !pts.size && last && mine(e) ? at(e) : '';
+    if (h !== hover) {
+      hover = h;
+      paint();
+    }
+  }, true);
+  root.addEventListener('pointerleave', () => hover && ((hover = ''), paint()), { signal });
 
   on('pointerdown', (e: PointerEvent) => {
-    if (!mine(e) || ours(e) || entered && src(e) instanceof HTMLIFrameElement) return;
+    if (!mine(e) || ours(e)) return;
     if (zoomBox.classList.contains('open')) zoomBox.classList.remove('open');
     measure();
     theirs = false;
     // Only the primary button: the middle and side buttons pan with the pin or draw tool picked too (Leo, 4 Dec: "side mouse
     // buttons and wheel doesnt grab board anymore": with the pin tool on they went to the widget and nothing moved).
     if (e.pointerType !== 'touch' && e.button === 0 && !space && !pts.size && boardWidget() && (pins(e.altKey) || boardWidget()!.drawing?.())) {
-      lastDown = performance.now();
       theirs = true; // a pin (pins(), above, or D, drawing), no Space: the widget's own click (a pin) and drag (an area, or ink)
       return;
     }
     eat(e);
-    lastDown = performance.now();
     (document.activeElement as HTMLElement | null)?.blur?.();
     focused()?.blur?.();
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -779,7 +720,10 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       down = { x: e.clientX, y: e.clientY, id: at(e), far: false, at: performance.now(), t: e.timeStamp, hand: !plain, mid: e.pointerType !== 'touch' && [1, 3, 4].includes(e.button), shift: e.shiftKey };
       hand();
       clearTimeout(holdTimer);
-      if (plain && down.id) find(down.id)?.box.classList.add('down'); // a picture's name shows as the press starts, not on the lift (Leo, 23 Nov: "it appears with delay?")
+      if (plain && down.id) {
+        pressed = down.id; // a picture's name shows as the press starts
+        paint();
+      }
       if (e.pointerType === 'touch') {
         const d = down;
         holdTimer = window.setTimeout(() => {
@@ -873,7 +817,10 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     clearTimeout(holdTimer);
     if (pts.size || !d) return;
     down = null;
-    for (const c of cards) c.box.classList.remove('down');
+    if (pressed) {
+      pressed = '';
+      paint();
+    }
     hand();
     // Right after the page loads, the live frames keep the page busy: the finger's lift can be handled before the 400 ms
     // timer runs, and the first hold was taken for a tap (Leo, 19 Nov). The touch's own times decide it then.
@@ -892,22 +839,19 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       }
       return;
     }
-    if (d.far && coarse && focus && e.type === 'pointerup' && Math.abs(e.clientX - d.x) > 48 && Math.abs(e.clientX - d.x) > 2 * Math.abs(e.clientY - d.y) && !entered) return step(e.clientX < d.x ? 1 : -1); // a swipe on a phone: the next frame
+    if (d.far && coarse && focus && e.type === 'pointerup' && Math.abs(e.clientX - d.x) > 48 && Math.abs(e.clientX - d.x) > 2 * Math.abs(e.clientY - d.y) ) return step(e.clientX < d.x ? 1 : -1); // a swipe on a phone: the next frame
     if (d.far && !d.hand) return drop(d, e.type === 'pointercancel'); // a box drawn, or frames moved
     if (d.far || e.type === 'pointercancel') return;
     const widget = boardWidget();
     // An open comment or the chat: this tap only closes it, as a click outside one does on a page (Leo, 19 Nov: "clicking
     // outside comment should work here same as on page", "same with chat"). A drag (a pan) is no tap and closes nothing.
     if (widget?.dismiss?.()) return;
-    // A click on the canvas or on another frame closes the open one, as Esc does: the board's keys, paste and drag work again
-    // (Leo, 23 Nov: a double-click opened a frame and the board took nothing until a reload).
-    if (entered && d.id !== entered) leave();
     // A click picks the frame under it alone (none: lets go of all); with Shift it adds that frame or takes it off, and on the canvas leaves the rest.
     if (!d.hand) pickFrames(d.id ? (d.shift ? (picks.has(d.id) ? [...picks].filter((id) => id !== d.id) : [...picks, d.id]) : [d.id]) : d.shift ? picks : []);
-    // A double tap opens the frame under it to use it.
+    // A double tap or double click opens the frame's page.
     const again = performance.now() - tap.at < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 24;
     tap = { at: performance.now(), x: e.clientX, y: e.clientY };
-    if (again && d.id) enter(d.id);
+    if (again && d.id) open(d.id);
   };
   on('pointerup', up, true);
   on('pointercancel', up, true);
@@ -927,7 +871,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   on('mousedown', (e: MouseEvent) => e.button === 1 && mine(e) && e.preventDefault(), true);
   // A mouse or trackpad. Pinch on a trackpad arrives as a wheel with ctrlKey (Chrome, Firefox); ⌘ or Ctrl and a wheel zoom.
   // A wheel over a pin on the board is the board's too: it went to the page behind (Leo, 19 Nov: "scroll inside board
-  // working weird"). An entered frame's page has nothing to scroll (it is drawn whole): its wheel comes here too (frame.ts).
+  // working weird").
   const overPin = (e: Event) => {
     const t = e.composedPath()[0];
     return t instanceof Element && Boolean(t.closest('.pin')) && inBox((e as WheelEvent).clientX, (e as WheelEvent).clientY);
@@ -936,14 +880,14 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   // so e^(-deltaY / 100) is that scale again, as Safari's gesture gives it below (it was four times that: a small pinch
   // shot to the most zoom). ⌘ + wheel is the same per px. One event never does more than a quarter.
   let wheelAt = -1e9;
-  // (x, y: where it is on the screen; a wheel in an entered frame tells its own, grow() above.)
-  const wheel = (e: WheelEvent, x = e.clientX, y = e.clientY) => {
+  const wheel = (e: WheelEvent) => {
+    const [x, y] = [e.clientX, e.clientY];
     e.preventDefault();
     e.stopImmediatePropagation();
     // Holding D, the board holds still: a drawing's strokes are where they were drawn on the screen, and a pan between two
     // of them put them apart from the frames they were on (issue 423).
     if (boardWidget()?.drawing?.()) return;
-    const t = performance.now(); // (not the event's own time: a frame's starts later)
+    const t = performance.now();
     if (t - wheelAt > 250) measure(); // where the box is, read once as a gesture starts, never per event
     wheelAt = t;
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.h : 1; // lines (a mouse in Firefox), pages, px
@@ -970,20 +914,20 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   const step = (by: number) => {
     if (!cards.length) return;
     const c = cards[(cards.findIndex((o) => o.f.id === selected) + by + cards.length) % cards.length];
-    select(c.f.id);
+    selected = c.f.id;
     go(fitFrame(c.f, view));
     focus = true;
   };
-  const press = (e: Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey'> & { repeat?: boolean }, fromFrame = false): boolean => {
+  const press = (e: Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey'> & { repeat?: boolean }): boolean => {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
     const digit = /^Digit(\d)$/.exec(e.code)?.[1];
     if (e.shiftKey && digit === '1') go(fitAll(boxes(), view));
     else if (e.shiftKey && digit === '2') go(zoomAt(cam, view.w / 2, view.h / 2, 1, boxes(), view));
     else if (e.shiftKey && digit === '0') go(find(selected) ? fitFrame(find(selected)!.f, view) : fitAll(boxes(), view));
-    else if (!e.shiftKey && (e.key === '+' || e.key === '=' || e.key === '-') && !fromFrame) go(zoomAt(cam, view.w / 2, view.h / 2, cam.z * (e.key === '-' ? 0.8 : 1.25), boxes(), view));
-    else if (e.shiftKey && e.code === 'KeyB' && !entered && opts.back) back();
-    else if (e.key === 'Enter' && !e.shiftKey && selected && !entered) enter(selected);
-    else if (e.key === 'Tab' && !entered && cards.length) step(e.shiftKey ? -1 : 1);
+    else if (!e.shiftKey && (e.key === '+' || e.key === '=' || e.key === '-')) go(zoomAt(cam, view.w / 2, view.h / 2, cam.z * (e.key === '-' ? 0.8 : 1.25), boxes(), view));
+    else if (e.shiftKey && e.code === 'KeyB' && opts.back) back();
+    else if (e.key === 'Enter' && !e.shiftKey && (selected || picks.size === 1)) open(selected || [...picks][0]);
+    else if (e.key === 'Tab' && cards.length) step(e.shiftKey ? -1 : 1);
     else if (e.key === 'Escape') {
       // Heard in the frame, which keeps an Esc its page used (a menu closing) to itself: this one is ours.
       // Mid-drag it cancels the drag: moved frames go back unsaved, a box being drawn goes and the pick is as before it.
@@ -993,15 +937,14 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
         if (d.mode === 'marq') pickFrames([...d.base!]);
         drop(d, true);
         hand();
-      } else if (entered) leave();
-      else if (picks.size) pickFrames([]);
+      } else if (picks.size) pickFrames([]);
       else if (opts.back && !coarse) back(); // an empty board's Esc goes back to the page, as ⇧B does
       else return false;
     } else return false;
     return true;
   };
   on('keydown', (e: KeyboardEvent) => {
-    if (e.key === ' ' && !typing(e) && !(entered && focused() instanceof HTMLIFrameElement)) {
+    if (e.key === ' ' && !typing(e)) {
       e.preventDefault(); // the hand, not a scroll
       if (!space) {
         space = true;
@@ -1009,7 +952,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       }
       return;
     }
-    if (e.defaultPrevented || typing(e) || (entered && focused() instanceof HTMLIFrameElement)) return;
+    if (e.defaultPrevented || typing(e)) return;
     if (press(e)) e.preventDefault();
   });
   on('keyup', (e: KeyboardEvent) => e.key === ' ' && space && ((space = false), hand()));
@@ -1062,7 +1005,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   };  // Backspace or Delete with frames picked takes them all off, one ⌘Z puts them all back where they were; ⌘Z after a move puts those back.
   if (!coarse) {
     on('keydown', (e: KeyboardEvent) => {
-      if (typing(e) || entered) return;
+      if (typing(e)) return;
       // Backspace on the board is never the browser's "back" (WebKit's can be): with nothing picked it does nothing at all.
       if (e.key === 'Backspace' && !e.metaKey && !e.ctrlKey && !e.altKey) e.preventDefault();
       const gone = (e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.ctrlKey && !e.altKey && picks.size > 0;
@@ -1121,7 +1064,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   };
   const pictures = (dt: DataTransfer | null) => [...(dt?.files || [])].filter((f) => f.type.startsWith('image/'));
   on('paste', (e: ClipboardEvent) => {
-    if (typing(e, false) || entered) return; // a text box, or an open frame (its page gets it), has its own paste
+    if (typing(e, false)) return; // a text box has its own paste
     const got = pictures(e.clipboardData);
     if (!got.length) return; // a text paste stays untouched
     measure();
@@ -1131,7 +1074,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   }, true);
   const files = (e: DragEvent) => e.dataTransfer?.types.includes('Files');
   on('dragover', (e: DragEvent) => {
-    if (!mine(e) || !files(e) || entered) return;
+    if (!mine(e) || !files(e)) return;
     e.preventDefault();
     e.dataTransfer!.dropEffect = 'copy';
     root.classList.add('drop');
@@ -1139,7 +1082,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   on('dragleave', (e: DragEvent) => mine(e) && root.classList.remove('drop'), true);
   on('drop', (e: DragEvent) => {
     root.classList.remove('drop');
-    if (!mine(e) || !files(e) || entered) return;
+    if (!mine(e) || !files(e)) return;
     e.preventDefault();
     void putAll(pictures(e.dataTransfer), { x: e.clientX, y: e.clientY }, e.altKey);
   }, true);
@@ -1162,60 +1105,42 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     const share = (v: number) => Math.min(1, Math.max(0, v));
     return { file: f.file, nw: f.iw, nh: f.ih, imgX: share((x - (f.w - dw) / 2) / dw), imgY: share((y - (f.h - dh) / 2) / dh) };
   };
-  // A pin on a page's frame keeps what it is on in that page (its element, words, section: what a page's own pin keeps), and
-  // the frame's page finds it again (frame.ts, with the same code as a page's pins). Its px in the frame stay, for a frame
-  // that is asleep or loading, or whose page no longer has it.
-  type Spotter = Window & { __labSpot?: { anchor?: (x: number, y: number) => Record<string, unknown>; spot?: (a: object) => { left: number; top: number } | null } };
-  const spotter = (c?: Card) => {
-    try {
-      const w = c?.frame?.dataset.ready ? (c.frame.contentWindow as Spotter | null) : null;
-      return w?.__labSpot?.spot && w.innerWidth ? w : null;
-    } catch {
-      return null; // (another origin's page)
-    }
-  };
+  // A pin on a page's frame keeps what it is on in that page (its element, words, section: what a page's own pin keeps): the
+  // lab asks the page as the pin goes down (POST /_lab/api/shot, in the browser it takes the pictures with), and finds that
+  // element again each time it takes the page's picture (its spots). Its px in the frame stay, for a page that no longer has it.
   // What a page's pin says of its element, taken onto a board pin (not its kind, its picture or its area: the board's own).
   const ON_PAGE = ['selector', 'x', 'y', 'docX', 'docY', 'width', 'height', 'element', 'eh', 'text', 'fp', 'quote', 'word', 'inside', 'section', 'block', 'shadow', 'component', 'source', 'looks', 'rules', 'box', 'chosen', 'state', 'cssText', 'gapAbove', 'gapBelow', 'gapN', 'gapOf', 'gapDy', 'sx', 'scheme', 'background', 'build'];
-  const onPage = (c: Card | undefined, wx: number, wy: number) => {
-    const w = spotter(c);
-    if (!w || !c) return {};
-    const k = w.innerWidth / c.f.w; // the page's px per world px (1, unless the frame is drawn at another width)
-    let a: Record<string, unknown> | undefined;
-    try {
-      a = w.__labSpot!.anchor?.((wx - c.f.x) * k, (wy - c.f.y) * k);
-    } catch {}
-    return a?.selector ? Object.fromEntries(ON_PAGE.filter((n) => a![n] !== undefined).map((n) => [n, a![n]])) : {};
-  };
-  // Where a frame's pin is now in the frame as stored (fx, fy): on its element when the frame's page has it, else as put.
   type FramePin = { frame?: string; fx?: number; fy?: number; selector?: string; zw?: number };
+  const asked = new Map<string, Promise<Record<string, unknown>>>(); // a new pin's point -> what it is on in its page
+  const askKey = (a: FramePin) => `${a.frame},${a.fx},${a.fy}`;
+  const onPage = (c: Card, x: number, y: number, key: string) => {
+    const q = fetch('/_lab/api/shot', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src: c.s.src, w: c.s.ow || c.s.w, h: c.s.oh || c.s.h, x, y }) })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const a = d?.anchor as Record<string, unknown> | undefined;
+        return a?.selector ? Object.fromEntries(ON_PAGE.filter((n) => a[n] !== undefined).map((n) => [n, a[n]])) : {};
+      })
+      .catch(() => ({}));
+    asked.set(key, q);
+    if (asked.size > 20) asked.delete(asked.keys().next().value!);
+  };
+  // Where a frame's pin is now in the frame as stored (fx, fy): on its element as the page's last picture found it, else as put.
   const inFrame = (c: Card | undefined, a: FramePin): [number, number] | null => {
     if (!c || a.fx === undefined) return null;
-    const w = a.selector && !a.zw ? spotter(c) : null;
-    let s: { left: number; top: number } | null | undefined = null;
-    try {
-      s = w?.__labSpot!.spot!(a);
-    } catch {}
+    const s = a.selector && !a.zw ? c.f.shot?.spots?.[`${a.fx},${a.fy},${a.selector}`] : null;
     if (!s) return [a.fx, a.fy || 0];
-    const k = c.f.w / w!.innerWidth;
-    return [s.left * k * kx(c.f), s.top * k * ky(c.f)];
+    const k = (c.s.ow || c.s.w) / c.f.shot!.w; // stored px per page px (1, unless the frame was made wider since)
+    return [s[0] * k, s[1] * k];
   };
   const boardApi = {
     name,
     /** When the newest move or take-off ⌘Z would put back was made (0: none): one ⌘Z undoes only the newest thing, the board's or a pin's. */
     undoAt: () => taken.at(-1)?.at || 0,
     back,
-    busy: () => performance.now() - lastDown < 1500,
-    key: (k: Parameters<typeof press>[0]) => press(k, true),
-    /** A press inside an entered frame (its page tells, frame.ts): outside any open comment or the chat, so they close. */
-    pressed: () => void boardWidget()?.dismiss?.(),
-    /** A middle or side button dragged in an entered frame (frame.ts): the board pans by those screen px. */
-    pan: (dx: number, dy: number) => go(panBy(cam, dx, dy), true, true),
-    frame: (id: string) => find(id)?.frame,
-    /** A frame's page was saved and wants a reload (live.ts): the board loads it anew behind it and swaps (live, above). */
-    again: (name: string) => {
-      const c = find(name.slice(4));
-      return Boolean(c?.frame?.dataset.ready && (live(c, true), true));
-    },
+    /** A key as if pressed on the board (tests). */
+    key: (k: Parameters<typeof press>[0]) => press(k),
+    /** A page's frame opened: its page, in this tab. */
+    open,
     box: (id: string) => find(id)?.box || null, // a frame's box in the world: what the widget ties a board pin to
     size: (id: string) => { const c = find(id); return c ? { w: c.s.ow || c.s.w, h: c.s.oh || c.s.h, t: c.f.oh || c.f.h } : null; }, // its size in world px, read without laying the page out: h as stored (an area's shares), t as drawn (its whole page)
     /** A screen point is on this board (a page's view is less than the window). Its box read now: read as the view slid
@@ -1230,15 +1155,17 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       const f = near?.f;
       // A point on a frame is its px of the frame as stored (the same on every device); a phone draws it at 390 wide, so it is scaled up
       // from there, and says it was laid out so (lay).
-      // A pin (not an area's corners) on a page's frame: what it is on in the page too.
-      const on: Record<string, unknown> = page && f?.kind !== 'image' && near && !gap(near) ? onPage(near, (sx - ox) / cam.z - cam.x, (sy - oy) / cam.z - cam.y) : {};
-      return { ...on, kind: 'board', board: name, ...(f && { frame: f.id, fx: Math.round((wx - f.x) * kx(f)), fy: Math.round((wy - f.y) * ky(f)), ...(f.ow && { lay: f.w }) }), ...(f?.kind === 'image' && onPicture(f, wx - f.x, wy - f.y)), bx: wx, by: wy, ...(!on.selector && { selector: '', x: 0, y: 0, docX: 0, docY: 0, width: view.w, height: view.h }) };
+      const on = f && { frame: f.id, fx: Math.round((wx - f.x) * kx(f)), fy: Math.round((wy - f.y) * ky(f)) };
+      // A pin (not an area's corners) on a page's frame: what it is on in the page too, asked for now and taken on as it is sent (settled).
+      if (page && on && f.kind !== 'image' && latest?.shots && !gap(near)) onPage(near, on.fx, on.fy, askKey(on));
+      return { kind: 'board', board: name, ...(on && { ...on, ...(f.ow && { lay: f.w }) }), ...(f?.kind === 'image' && onPicture(f, wx - f.x, wy - f.y)), bx: wx, by: wy, selector: '', x: 0, y: 0, docX: 0, docY: 0, width: view.w, height: view.h };
+    },
+    /** A new pin's anchor with what it is on in its frame's page, once the lab has told (anchor(), above): a pin waits for it as it is sent. */
+    settled: async <A extends FramePin>(a: A): Promise<A> => {
+      const q = asked.get(askKey(a));
+      return q ? { ...a, ...(await q) } : a;
     },
     // Where a board pin is, in page px (the pins' layer is the page's): with its frame, else at the point it was put.
-    /** Where a pin on a frame is now, in the frame's px as stored: on its element in the frame's page, else where it was put. */
-    at: (a: FramePin) => inFrame(find(a.frame || ''), a),
-    /** The page in a frame changed (frame.ts): its pins are found again. */
-    changed: () => dispatchEvent(new Event('lab-board-moved')),
     spot: (a: FramePin & { bx?: number; by?: number; zh?: number; docW?: number; docH?: number; pinX?: number; pinY?: number }): Spot => {
       const c = find(a.frame || '');
       const f = c?.f;
@@ -1276,8 +1203,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       glide(to, () => ((home = null), done?.()));
     },
     selected: () => selected,
-    entered: () => entered,
-    live: () => cards.filter((c) => c.frame).map((c) => c.f.id),
+    /** What the board draws now (tests, the bench): with what, and each frame's picture (its address) or its title card. */
+    drawn: () => ({ gpu: gl?.kind || '', shown, frames: cards.map((c) => ({ id: c.f.id, pic: c.v || '', w: c.tex?.w || 0, h: c.tex?.h || 0, near: Boolean(c.near), fh: c.f.h, named: c.f.kind !== 'image' || picks.has(c.f.id) || c.f.id === pressed })) }),
   };
   // The box changed size (the window, or a page's view dragged smaller): everything fits again until the camera was moved.
   // While it changes (a view's edge being dragged) what is on the screen stays where it is: the camera goes with the
@@ -1314,6 +1241,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     // "closing/opening board drawer should not move zoom/position inside board").
     sizing = true;
     cancelAnimationFrame(drawFrame);
+    camMoved = true;
     paintCam(); // now, before this frame is drawn (a frame later the frames would trail the edge by one step of the drag)
     moving();
   });
@@ -1341,8 +1269,11 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     clearTimeout(late);
     afterClick = null;
     handLayer?.remove();
-    if (entered) leave();
-    for (const c of cards) c.frame?.remove();
+    for (const c of cards) release(c);
+    for (const s of sprites.values()) gl?.drop(s.tex);
+    sprites.clear();
+    gl?.destroy();
+    gl = null;
     root.replaceChildren();
   };
   return { api: boardApi, destroy };

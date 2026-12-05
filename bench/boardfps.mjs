@@ -1,7 +1,10 @@
-// How long a frame of a board takes while it is panned and zoomed: ten live pages in a grid, with and without 40 pins.
+// How long a frame of a board takes while it is panned and zoomed: ten pages in a grid, drawn on the board's canvas from
+// the lab's screenshots of them (board/draw.ts, lib/shots.ts), with WebGPU and with the 2D canvas, with and without 40 pins.
 // Chromium and WebKit, headless. Not part of `npm test` or CI: numbers are only comparable on one quiet machine.
-// Run: node bench/boardfps.mjs (needs playwright; NODE_PATH can point at a node_modules that has it).
-//   ENGINES=chromium,webkit   RATES=1,4 (Chromium CPU throttle)   REPS=3   LABEL=after (the results file's suffix)
+// Run: node bench/boardfps.mjs (needs playwright, and Chrome for the screenshots; NODE_PATH can point at a node_modules that
+// has playwright). Chromium is Chrome itself where it is installed (its headless WebGPU has the GPU; Playwright's own has
+// SwiftShader, which can't show a WebGPU canvas: the board draws in 2D there, and the row says so).
+//   ENGINES=chromium,webkit   GPUS=webgpu,2d   RATES=1,4 (Chromium CPU throttle)   REPS=3   LABEL=after (the results file's suffix)
 //   BOARDS=pins (the board with pins only)   RASTER=0 (no traced run)
 //
 // "work" is one frame of a camera move on the page's main thread: from the start of its animation frame to the first task
@@ -25,8 +28,9 @@ const RATES = (process.env.RATES || '1,4').split(',').map(Number);
 const SIZE = { width: 1440, height: 900 };
 const Z = 0.4; // where each run starts: the dots all there, six frames or so in view
 const BUDGET = 8.3;
+const GPUS = (process.env.GPUS || 'webgpu,2d').split(',');
 
-// ---------- the lab: ten pages, two of them never still ----------
+// ---------- the lab: ten pages (two of them never still, as the page: on the board each is its picture) ----------
 const DIR = tmp('labit-boardfps-');
 const PORT = claimPort(12400, 30);
 const B = `http://localhost:${PORT}`;
@@ -115,16 +119,17 @@ const state = (p) => p.evaluate(() => {
   const view = document.querySelector('[data-lab-board-view]')?.shadowRoot;
   const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot;
   const pins = r ? [...r.querySelectorAll('button.pin')] : [];
-  const f = view ? [...view.querySelectorAll('#lab-board iframe')] : [];
-  return { pins: pins.length, held: pins.filter((q) => q.hasAttribute('part')).length, frames: f.length, ready: f.filter((x) => x.dataset.ready).length };
+  const d = window.__labBoard?.drawn();
+  const f = d?.frames || [];
+  return { pins: pins.length, held: pins.filter((q) => q.hasAttribute('part')).length, frames: f.length, ready: f.filter((x) => x.w).length, gpu: d?.gpu || '', iframes: view ? view.querySelectorAll('iframe').length : 0 };
 });
 
-async function open(p, name) {
+async function open(p, name, gpu) {
   await p.goto('about:blank'); // a new document each time: only the address's # would not load it again
-  await p.goto(`${B}/_lab/board/${name}${start}`);
+  await p.goto(`${B}/_lab/board/${name}${gpu === '2d' ? '?gpu=2d' : ''}${start}`);
   await p.waitForFunction(() => window.__labBoard && [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.scrim')), null, { timeout: 15000 });
   await p.mouse.move(SIZE.width / 2 + 40, SIZE.height / 2 + 30);
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 160; i++) { // (the first look takes the pages' pictures)
     await sleep(250);
     const s = await state(p);
     if (s.ready === s.frames && s.frames > 2 && (name !== 'fps' || s.pins >= 40)) break;
@@ -143,7 +148,8 @@ const f2 = (n) => (n === undefined || Number.isNaN(n) ? '-' : n.toFixed(2));
 const rows = [];
 const notes = [];
 async function runEngine(eng) {
-  const browser = await pw[eng].launch();
+  const chrome = eng === 'chromium' && process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app');
+  const browser = await pw[eng].launch(eng === 'chromium' ? { args: ['--enable-unsafe-webgpu'], ...(chrome && { channel: 'chrome' }) } : {});
   try {
     const ctx = await browser.newContext({ viewport: SIZE, deviceScaleFactor: 2 });
     await ctx.addInitScript(() => { try { localStorage.setItem('lab-name', 'bench'); localStorage.setItem('lab-on', '1'); } catch {} }); // (about:blank has none)
@@ -152,10 +158,10 @@ async function runEngine(eng) {
     const cdp = eng === 'chromium' ? await ctx.newCDPSession(p) : null;
     await cdp?.send('Performance.enable');
     for (const rate of cdp ? RATES : [1]) {
-      for (const [name, label] of [['fps', 'pins'], ['fpsbare', 'no pins']].filter(([, l]) => !process.env.BOARDS || process.env.BOARDS.split(',').includes(l))) {
+      for (const gpu of GPUS) for (const [name, label] of [['fps', 'pins'], ['fpsbare', 'no pins']].filter(([, l]) => !process.env.BOARDS || process.env.BOARDS.split(',').includes(l))) {
         await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 }); // loading is not measured
-        const s = await open(p, name);
-        const note = `${eng} ${label}: ${s.pins} pins (${s.held} held by the browser, the rest placed by script), ${s.ready}/${s.frames} frames live`;
+        const s = await open(p, name, gpu);
+        const note = `${eng} ${gpu} ${label}: drawn with ${s.gpu || 'nothing'}, ${s.pins} pins (${s.held} held by the browser, the rest placed by script), ${s.ready}/${s.frames} pictures drawn, ${s.iframes} iframes`;
         if (!notes.includes(note)) notes.push(note);
         await cdp?.send('Emulation.setCPUThrottlingRate', { rate });
         for (const [scenario, run] of Object.entries(SCENARIOS)) {
@@ -186,7 +192,7 @@ async function runEngine(eng) {
           }
           const sorted = [...work].sort((a, b) => a - b);
           const n = work.length || 1;
-          const row = { eng, rate, pins: label, scenario, frames: work.length, mean: work.reduce((a, b) => a + b, 0) / n, p50: pct(sorted, 0.5), p95: pct(sorted, 0.95), max: sorted.at(-1), over: (100 * work.filter((w) => w > BUDGET).length) / n };
+          const row = { eng, gpu: s.gpu, rate, pins: label, scenario, frames: work.length, mean: work.reduce((a, b) => a + b, 0) / n, p50: pct(sorted, 0.5), p95: pct(sorted, 0.95), max: sorted.at(-1), over: (100 * work.filter((w) => w > BUDGET).length) / n };
           if (cdp) {
             row.script = sum.ScriptDuration / n;
             row.style = sum.RecalcStyleDuration / n;
@@ -196,7 +202,7 @@ async function runEngine(eng) {
             row.raster = raster;
           }
           rows.push(row);
-          console.log(`${eng} ${rate}x ${label} ${scenario}: ${work.length} frames, p50 ${f1(row.p50)} ms, p95 ${f1(row.p95)} ms`);
+          console.log(`${eng} ${s.gpu} ${rate}x ${label} ${scenario}: ${work.length} frames, p50 ${f1(row.p50)} ms, p95 ${f1(row.p95)} ms`);
         }
       }
     }
@@ -206,7 +212,7 @@ async function runEngine(eng) {
   }
 }
 
-const server = startLab(DIR, labEnv(), { stdio: 'ignore' });
+const server = startLab(DIR, labEnv({ LABIT_CHROME: undefined }), { stdio: 'ignore' }); // (the screenshots need Chrome)
 try {
   await labUp(B);
   await seed();
@@ -216,7 +222,7 @@ try {
   fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 5 });
 }
 
-const cols = [['engine', (r) => r.eng, 8], ['cpu', (r) => `${r.rate}x`, 3], ['pins', (r) => r.pins, 7], ['move', (r) => r.scenario, 5], ['frames', (r) => String(r.frames), 6], ['mean', (r) => f2(r.mean), 6], ['p50', (r) => f1(r.p50), 6], ['p95', (r) => f1(r.p95), 6], ['max', (r) => f1(r.max), 6], ['>8.3ms', (r) => `${f1(r.over)}%`, 6], ['script', (r) => f2(r.script), 6], ['style', (r) => f2(r.style), 6], ['layout', (r) => f2(r.layout), 6], ['other', (r) => f2(r.other), 6], ['task', (r) => f2(r.task), 6], ['raster', (r) => f2(r.raster), 6]];
+const cols = [['engine', (r) => r.eng, 8], ['draw', (r) => r.gpu, 6], ['cpu', (r) => `${r.rate}x`, 3], ['pins', (r) => r.pins, 7], ['move', (r) => r.scenario, 5], ['frames', (r) => String(r.frames), 6], ['mean', (r) => f2(r.mean), 6], ['p50', (r) => f1(r.p50), 6], ['p95', (r) => f1(r.p95), 6], ['max', (r) => f1(r.max), 6], ['>8.3ms', (r) => `${f1(r.over)}%`, 6], ['script', (r) => f2(r.script), 6], ['style', (r) => f2(r.style), 6], ['layout', (r) => f2(r.layout), 6], ['other', (r) => f2(r.other), 6], ['task', (r) => f2(r.task), 6], ['raster', (r) => f2(r.raster), 6]];
 const table = [cols.map(([h, , w]) => h.padEnd(w)).join('  '), ...rows.map((r) => cols.map(([, get, w]) => get(r).padEnd(w)).join('  '))].map((l) => l.trimEnd()).join('\n');
 let commit = '';
 try {

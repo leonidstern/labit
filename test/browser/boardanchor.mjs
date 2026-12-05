@@ -1,4 +1,4 @@
-// A pin on a board's frame keeps to what it is on in the frame's page, in real browsers (WebKit and Chrome's engine): the
+// A pin on a board's frame keeps to what it is on in the frame's page (found again in each new picture the lab takes of it), in real browsers (WebKit and Chrome's engine): the
 // page changes (more above it, a frame showing only its section) and the pin goes with its element; an element that is gone,
 // and an old pin that has only its px in the frame, stay at those px. Not part of `npm test`; CI runs it in the `browser` job.
 // Run: node test/browser/boardanchor.mjs (needs playwright; NODE_PATH can point at a node_modules that has it).
@@ -34,17 +34,20 @@ try {
       p.on('pageerror', (e) => console.log('pageerror', e.message));
       await p.goto(`${B}/_lab/board/${name}`);
       const root = 'document.querySelector("[data-lab-board-view]")?.shadowRoot';
-      await p.waitForFunction((r) => new Function(`return ${r}`)()?.querySelector('iframe[name="lab:a"]')?.dataset.ready, root, { timeout: 8000 });
-      await sleep(1500);
-      // Where the goal line's left middle is on the screen (null: not on the page), and what scale the frame is drawn at.
-      const goal = () => p.evaluate((r) => {
-        const fr = new Function(`return ${r}`)().querySelector('iframe[name="lab:a"]');
-        const g = fr.contentDocument.getElementById('goal');
-        if (!g) return null;
-        const [f, e] = [fr.getBoundingClientRect(), g.getBoundingClientRect()];
-        const k = f.width / fr.contentWindow.innerWidth;
-        return { x: f.x + (e.x + 40) * k, y: f.y + (e.y + e.height / 2) * k, k, fx: f.x, fy: f.y };
-      }, root);
+      // The frame's picture (the lab's screenshot of the page), and a new one after a save.
+      const pic = () => p.evaluate(() => window.__labBoard?.drawn().frames[0]?.pic || '');
+      const picked = async (not = '') => { for (let i = 0; i < 100; i++) { const v = await pic(); if (v && v !== not) return v; await sleep(150); } return ''; };
+      await picked();
+      await sleep(800);
+      // Where the goal line's left middle is on the screen (it is 60 px of heading and `above` px down the page, 30 px tall),
+      // and what scale the frame is drawn at. null: the page has no goal line now.
+      let above = 100;
+      const goal = () => p.evaluate(([r, above]) => {
+        const f = new Function(`return ${r}`)().querySelector('#lab-board .f[data-id="a"]').getBoundingClientRect();
+        if (above === null) return null;
+        const k = f.width / 600;
+        return { x: f.x + 40 * k, y: f.y + (60 + above + 15) * k, k, fx: f.x, fy: f.y };
+      }, [root, above]);
       // Every pin's tip (its lower left corner) on the screen.
       const tips = () => p.evaluate(() => {
         const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot;
@@ -69,7 +72,7 @@ try {
       // ----- an old pin with only its px in the frame (before pins kept their element), 300 px down the frame
       await fetch(`${B}/_lab/api/comments`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ page: `/_board/${name}`, name: 'old', text: 'old pin', anchor: { kind: 'board', board: name, frame: 'a', fx: 300, fy: 300, selector: '', x: 0, y: 0, docX: 0, docY: 0 } }) });
       await p.reload();
-      await p.waitForFunction((r) => new Function(`return ${r}`)()?.querySelector('iframe[name="lab:a"]')?.dataset.ready, root, { timeout: 8000 });
+      await picked();
       await sleep(1500);
       const g1 = await goal();
       const old = () => ({ x: g1.fx + 300 * g1.k, y: g1.fy + 300 * g1.k });
@@ -78,18 +81,21 @@ try {
       check(eng, 'the old pin is at its px in the frame', near(t1, old()), JSON.stringify([t1, old()]));
 
       // ----- the page changes: 220 px more above the goal line (a frame showing another part, an edit)
+      let shot = await pic();
       save(feed(320));
-      let g2;
-      for (let i = 0; i < 40; i++) { await sleep(150); g2 = await goal(); if (g2 && g2.y > g1.y + 100) break; }
+      above = 320;
+      shot = await picked(shot);
       await sleep(1200);
+      const g2 = await goal();
       const t2 = await tips();
-      check(eng, 'the page changed: the goal line moved down', g2 && g2.y > g1.y + 100, JSON.stringify([g1, g2]));
+      check(eng, 'the page changed: its new picture is drawn', Boolean(shot), shot);
       check(eng, 'the pin went with the goal line', near(t2, g2), JSON.stringify([t2, g2]));
       check(eng, 'the old pin stays at its px', near(t2, old()), JSON.stringify([t2, old()]));
 
       // ----- the goal line is taken out: the pin waits at the px it was put at
       save(feed(320, ''));
-      for (let i = 0; i < 40 && (await goal()); i++) await sleep(150);
+      above = null;
+      await picked(shot);
       await sleep(1200);
       const t3 = await tips();
       const was = { x: g1.fx + an.fx * g1.k, y: g1.fy + an.fy * g1.k };

@@ -30,7 +30,9 @@ try {
       await p.waitForFunction(() => document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .f[data-id="a"]'), null, { timeout: 8000 });
       await sleep(1500);
       const rect = (id) => p.evaluate((i) => { const r = document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector(`#lab-board .f[data-id="${i}"]`)?.getBoundingClientRect(); return r && { x: r.x, y: r.y, w: r.width, h: r.height }; }, id);
-      const shown = (id) => p.evaluate((i) => { const cv = document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector(`#lab-board .f[data-id="${i}"] canvas.pic`); return cv ? cv.width : -1; }, id);
+      // a frame as the board draws it (board/draw.ts): its picture's width as decoded (0: none yet), and whether its name shows
+      const drawnOf = (id) => p.evaluate((i) => window.__labBoard.drawn().frames.find((f) => f.id === i), id);
+      const shown = async (id) => (await drawnOf(id))?.w ?? -1;
       const until = async (fn, tries = 40) => { for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await sleep(150); } return false; };
 
       // "+ image": the file picker's input
@@ -178,10 +180,9 @@ try {
       const bBefore = (await frames(name)).find((f) => f.id === 'e');
       const rb3 = await rect('e');
       check(eng, 'no × on a picture', await p.locator('.f .rm').count() === 0);
-      check(eng, 'no white card under a picture (its edge showed as a light line while moving)', await p.evaluate(() => getComputedStyle(document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('#lab-board .f[data-id="e"] .b')).backgroundColor) === 'rgba(0, 0, 0, 0)');
-      const nameShown = () => p.evaluate(() => getComputedStyle(document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('#lab-board .f[data-id="e"] .t')).visibility === 'visible');
+      const nameShown = async () => Boolean((await drawnOf('e'))?.named);
       check(eng, 'a picture\'s file name is not shown till it is picked', !(await nameShown()));
-      check(eng, 'nor any other picture\'s name (a page\'s shows always: Leo, 26 Nov)', await p.evaluate(() => [...document.querySelector('[data-lab-board-view]').shadowRoot.querySelectorAll('#lab-board .f.i .t')].every((t) => getComputedStyle(t).visibility === 'hidden')));
+      check(eng, 'nor any other picture\'s name (a page\'s shows always: Leo, 26 Nov)', await p.evaluate(() => [...document.querySelector('[data-lab-board-view]').shadowRoot.querySelectorAll('#lab-board .f.i')].every((b) => !window.__labBoard.drawn().frames.find((f) => f.id === b.dataset.id).named)));
       await p.mouse.move(rb3.x + rb3.w / 2, rb3.y + rb3.h / 2);
       await p.mouse.down();
       check(eng, 'its file name shows as the press starts, not on the lift', await nameShown());
@@ -280,33 +281,28 @@ try {
       // a picture is drawn at the size it is shown, resized in the browser: no preview files, and the full-size decode is not
       // what is held (Leo, 4 Dec: 32 big pictures on a board lagged in Safari; then "Resize in the browser")
       if (c) {
-        const drawn = () => p.evaluate(() => { const f = document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('#lab-board .f[data-id="c"]'); const cv = [...f.querySelectorAll('canvas.pic')]; return { n: cv.length, w: cv[0]?.width || 0, shown: Math.round(f.getBoundingClientRect().width * devicePixelRatio), imgs: f.querySelectorAll('img').length }; });
+        const drawn = () => p.evaluate(() => { const f = document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('#lab-board .f[data-id="c"]'); return { w: window.__labBoard.drawn().frames.find((x) => x.id === 'c').w, shown: Math.round(f.getBoundingClientRect().width * devicePixelRatio), kids: f.children.length }; });
         await p.mouse.move(600, 400);
         await p.keyboard.down('Control');
         for (let i = 0; i < 12; i++) { await p.mouse.wheel(0, 120); await sleep(30); }
         await p.keyboard.up('Control');
         const far = await until(async () => { const d = await drawn(); return d.w > 0 && d.w <= 512 && d; });
-        check(eng, 'zoomed far out, once it rests the picture is drawn small: one canvas at about the size it is shown, never the full picture', Boolean(far) && far.n === 1 && far.imgs === 0 && far.w >= far.shown && c.iw > 2 * far.w, JSON.stringify([far || await drawn(), c.iw]));
+        check(eng, 'zoomed far out, once it rests the picture is drawn small: decoded at about the size it is shown, never the full picture', Boolean(far) && far.kids === 0 && far.w >= far.shown && c.iw > 2 * far.w, JSON.stringify([far || await drawn(), c.iw]));
         await p.keyboard.down('Control');
         for (let i = 0; i < 30; i++) { await p.mouse.wheel(0, -120); await sleep(30); }
         await p.keyboard.up('Control');
         const near = await until(async () => { const d = await drawn(); return d.w === c.iw && d; });
-        check(eng, 'zoomed in past its own size, once it rests it is drawn at its full width (never more)', Boolean(near) && near.n === 1, JSON.stringify([await drawn(), c.iw]));
+        check(eng, 'zoomed in past its own size, once it rests it is drawn at its full width (never more)', Boolean(near), JSON.stringify([await drawn(), c.iw]));
         // taken again: the same file written in place, nothing else on the board touched. The picture on the screen is the
         // new one without a reload (Leo, 4 Dec: "why not updating labit when reshot board?"), whole and in its own shape.
-        const look = () => p.evaluate(() => {
-          const cv = document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('#lab-board .f[data-id="c"] canvas.pic');
-          if (!cv?.width) return null;
-          const px = cv.getContext('2d').getImageData(cv.width >> 1, cv.height >> 1, 1, 1).data;
-          return { rgb: [px[0], px[1], px[2]].join(), w: cv.width, h: cv.height, fit: getComputedStyle(cv).objectFit };
-        });
+        const look = async () => { const d = await drawnOf('c'); return d?.w ? d : null; };
         const first = await look();
         const file = path.join(DIR, '.lab', 'boards', name, (await frames(name)).find((f) => f.id === 'c').file);
         const rev = (await (await fetch(`${B}/_lab/api/board?name=${name}`)).json()).rev;
         fs.writeFileSync(file, png(900, 900)); // (the lab reads a picture by its bytes, not its name)
-        const second = await until(async () => { const d = await look(); return d && d.rgb !== first.rgb && d; });
+        const second = await until(async () => { const d = await look(); return d && d.pic !== first.pic && d; });
         check(eng, 'a picture written again in place shows without a reload, the board file untouched', Boolean(second) && (await (await fetch(`${B}/_lab/api/board?name=${name}`)).json()).rev === rev, JSON.stringify({ first, now: await look() }));
-        check(eng, 'in its own shape (a square one is not stretched to the old one), held inside its frame', Boolean(second) && Math.abs(second.w - second.h) <= 1 && second.fit === 'contain', JSON.stringify(second));
+        check(eng, 'in its own shape (a square one is not stretched to the old one), held inside its frame', Boolean(second) && Math.abs(second.w - second.h) <= 1, JSON.stringify(second));
         const res = await fetch(`${B}/_lab/board/${name}/c-p256`);
         check(eng, 'no preview files: the board serves none and lists none', res.status === 404 && !(await frames(name)).some((f) => 'pv' in f), String(res.status));
       }

@@ -1,11 +1,9 @@
-// A board's frames when one page is saved, and when a frame is put to sleep and woken again (issue 428), in real browsers
-// (WebKit and Chrome's engine). Not part of `npm test`; CI runs it in the `browser` job.
+// A board's frames when one page is saved, and when a picture far from the view is let go and fetched again (issue 428), in
+// real browsers (WebKit and Chrome's engine). Not part of `npm test`; CI runs it in the `browser` job.
 // Run: node test/browser/boardframes.mjs (needs playwright; NODE_PATH can point at a node_modules that has it).
 //
-// What a frame keeps: a frame put back to its card (more than 8 alive, 3 on a phone) loads its page again when it is
-// woken, so whatever that page held only in itself (a scroll, a typed field, a script's state) starts over. Its pins do
-// not: they are stored on the board by frame and spot, not in the frame's page, and the board, its camera and the other
-// frames are not touched.
+// A frame is the lab's picture of its page (lib/shots.ts): a save takes that page's picture again and the board shows the
+// new one; the board, its camera and the other frames are not touched. Its pins are stored on the board by frame and spot.
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
@@ -29,7 +27,7 @@ try {
   for (const eng of engines()) {
     await L.up();
     await put('two', [{ id: 'a', src: '/pricing', w: 400, h: 400, x: 0, y: 0 }, { id: 'b', src: '/checkout', w: 400, h: 400, x: 500, y: 0 }]);
-    // a on its own at the left, nine more far to the right: going to those puts a to sleep
+    // a on its own at the left, nine more far to the right: going to those lets a's picture go
     await put('many', [{ id: 'a', src: '/pricing', w: 300, h: 300, x: 0, y: 0 }, ...Array.from({ length: 9 }, (_, i) => ({ id: 'n' + i, src: '/checkout', w: 300, h: 300, x: 5000 + (i % 3) * 340, y: Math.floor(i / 3) * 340 }))]);
     const browser = await pw[eng].launch();
     try {
@@ -38,32 +36,30 @@ try {
       const p = await ctx.newPage();
       p.on('pageerror', (e) => console.log('pageerror', e.message));
       const view = 'document.querySelector("[data-lab-board-view]").shadowRoot';
-      const frameDoc = (id) => p.evaluate(([v, i]) => { const f = new Function(`return ${v}`)().querySelector(`iframe[name="lab:${i}"]`); return f?.dataset.ready ? { kept: f.contentWindow.__kept === 1, h1: f.contentDocument.querySelector('h1')?.textContent } : null; }, [view, id]);
-      const keep = (id) => p.evaluate(([v, i]) => { new Function(`return ${v}`)().querySelector(`iframe[name="lab:${i}"]`).contentWindow.__kept = 1; }, [view, id]);
+      const drawn = () => p.evaluate(() => __labBoard.drawn());
+      const picOf = (d, id) => d.frames.find((f) => f.id === id);
       const cam = () => p.evaluate(() => __labBoard.camera());
+      const until = async (ok, ms = 15000) => { let d; for (let t = 0; t < ms; t += 150) { d = await drawn(); if (ok(d)) return d; await sleep(150); } return d; };
 
-      // ----- one changed frame: only it reloads; the other frame, the board and its camera stay as they were
+      // ----- one changed page: only its frame's picture changes; the other frame, the board and its camera stay as they were
       await p.goto(B + '/_lab/board/two');
-      await p.waitForFunction((v) => [...new Function(`return ${v}`)().querySelectorAll('iframe')].filter((f) => f.dataset.ready).length === 2, view, { timeout: 8000 });
-      await sleep(800);
+      const d0 = await until((d) => d.frames.every((f) => f.pic));
+      await sleep(500);
       await p.evaluate(() => (window.__kept = 1));
-      await keep('a');
-      await keep('b');
       const c0 = await cam();
-      const a0 = await frameDoc('a');
       save('pricing.html', page('Pricing', 'Pricing two'));
-      let a1;
-      for (let i = 0; i < 40 && a1?.h1 !== 'Pricing two'; i++) { await sleep(150); a1 = await frameDoc('a'); }
+      const d1 = await until((d) => picOf(d, 'a').pic !== picOf(d0, 'a').pic);
       await sleep(800);
-      const b1 = await frameDoc('b');
-      check(eng, 'the saved page\'s frame shows the change', a0?.h1 === 'Pricing one' && a1?.h1 === 'Pricing two', JSON.stringify([a0, a1]));
-      check(eng, 'the other frame is not reloaded', b1?.kept === true && b1.h1 === 'Checkout one', JSON.stringify(b1));
+      const d2 = await drawn();
+      check(eng, 'the saved page\'s frame shows its new picture', picOf(d1, 'a').pic !== picOf(d0, 'a').pic, JSON.stringify([d0.frames, d1.frames]));
+      check(eng, 'the other frame keeps its picture', picOf(d2, 'b').pic === picOf(d0, 'b').pic, JSON.stringify(d2.frames));
       check(eng, 'the board page is not reloaded', await p.evaluate(() => window.__kept === 1));
       check(eng, 'the camera did not move', JSON.stringify(await cam()) === JSON.stringify(c0), JSON.stringify([c0, await cam()]));
 
-      // ----- a frame put to sleep and woken: its page loads again, its pin stays on its spot
+      // ----- a picture let go far from the view and fetched again: its pin stays on its spot
       await p.goto(B + '/_lab/board/many');
-      await sleep(1500);
+      await until((d) => d.shown);
+      await sleep(800);
       // the board's box on the screen, and a zoom about a world point until the camera is at z
       const box = await p.evaluate((v) => { const r = new Function(`return ${v}`)().querySelector('#lab-board').getBoundingClientRect(); return [r.x, r.y]; }, view);
       const zoomTo = async (wx, wy, z) => {
@@ -81,7 +77,7 @@ try {
       await p.keyboard.press('Shift+Digit1');
       await sleep(300);
       await zoomTo(150, 150, 1);
-      await p.waitForFunction((v) => new Function(`return ${v}`)().querySelector('iframe[name="lab:a"]')?.dataset.ready, view, { timeout: 8000 });
+      await until((d) => picOf(d, 'a').pic);
       const rect = (id) => p.evaluate(([v, i]) => { const r = new Function(`return ${v}`)().querySelector(`#lab-board .f[data-id="${i}"]`).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width }; }, [view, id]);
       const ra = await rect('a');
       await withAlt(p, () => p.mouse.click(ra.x + ra.w * 0.6, ra.y + ra.w * 0.4));
@@ -89,24 +85,21 @@ try {
       await p.keyboard.type('pin on a');
       await p.keyboard.press('Enter');
       let saved;
-      for (let i = 0; i < 30 && !saved; i++) { await sleep(150); saved = (await (await fetch(`${B}/_lab/api/comments?page=/_board/many`)).json()).comments?.[0]; }
+      for (let i = 0; i < 60 && !saved; i++) { await sleep(150); saved = (await (await fetch(`${B}/_lab/api/comments?page=/_board/many`)).json()).comments?.[0]; }
       check(eng, 'the pin is stored on the board by frame', saved?.anchor?.frame === 'a', JSON.stringify(saved?.anchor));
       await p.keyboard.press('Escape');
-      await keep('a');
-      // to the nine on the right, close enough to wake them all: a is the one put to sleep
+      // to the nine on the right: a's picture is let go
       await p.keyboard.press('Shift+Digit1');
       await sleep(300);
       await zoomTo(5500, 500, 0.7);
-      let slept = false;
-      for (let i = 0; i < 40 && !slept; i++) { await sleep(150); slept = !(await p.evaluate(() => __labBoard.live().includes('a'))); }
-      check(eng, 'with nine others in view, a is put to sleep (the cap)', slept, JSON.stringify(await p.evaluate(() => __labBoard.live())));
+      const gone = await until((d) => !picOf(d, 'a').pic, 6000);
+      check(eng, 'far from the view, a\'s picture is let go', !picOf(gone, 'a').pic, JSON.stringify(picOf(gone, 'a')));
       // back to a
       await p.keyboard.press('Shift+Digit1');
       await sleep(300);
       await zoomTo(150, 150, 1);
-      let back;
-      for (let i = 0; i < 40 && !back; i++) { await sleep(150); back = await frameDoc('a'); }
-      check(eng, 'woken again, a loads its page anew (what it held only in itself starts over)', back && back.kept === false && back.h1 === 'Pricing two', JSON.stringify(back));
+      const back = await until((d) => picOf(d, 'a').pic);
+      check(eng, 'back near it, a\'s picture is drawn again', Boolean(picOf(back, 'a').pic), JSON.stringify(picOf(back, 'a')));
       const rb = await rect('a');
       const pin = await p.evaluate(() => { const b = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot.querySelector('button.pin'); const q = b?.getBoundingClientRect(); return q && { x: q.x, y: q.y + q.height }; });
       const s = rb.w / 300;

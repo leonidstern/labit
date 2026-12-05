@@ -25,3 +25,5 @@ process.env.LABIT_EXIT_WITH_PARENT = '1';
 // Labs keep each page's parsed comments and hand them out again (local.mjs commentsOf): frozen under tests, so code that
 // changes a kept comment in place fails a test instead of quietly changing what the next caller reads.
 process.env.LABIT_FREEZE_KEPT = '1';
+// No board screenshots (lib/shots.ts): a unit test's lab never starts a browser (a test that wants them sets LABIT_CHROME).
+process.env.LABIT_CHROME ??= 'none';

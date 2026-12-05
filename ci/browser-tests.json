@@ -8,8 +8,6 @@
   "moved": 6,
   "zoom": 2,
   "shiftkeys": 3,
-  "frame": 5,
-  "framescroll": 4,
   "boardclose": 22,
   "pagecss": 25,
   "livereload": 28,
@@ -108,5 +106,6 @@
   "redteam-popups": 60,
   "redteam-views": 60,
   "redteam-panel": 90,
-  "tuck": 8
+  "tuck": 8,
+  "boardgpu": 30
 }
