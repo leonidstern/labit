@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-type Shot = { v: number; w: number; h: number; iw: number; ih: number; spots?: Record<string, [number, number]> };
+type Flip = { src: string; ms: number[]; cols: number; x: number; y: number; w: number; h: number; iw: number; ih: number };
+type Shot = { v: number; w: number; h: number; iw: number; ih: number; spots?: Record<string, [number, number]>; flips?: Flip[] };
 type Ask = { src: string; w: number; h: number };
 type Anchor = Record<string, unknown>;
 
@@ -127,6 +128,21 @@ const spotsOf = async (list: Anchor[]) => {
     }
   });
 };
+// A page's flip-books, played by the board on the GPU over its picture (Leo, 5 Dec: an animated frame, "optimized"): an
+// element with data-lab-flip, one picture of its frames in a grid (data-lab-cols across, left to right then down), and
+// data-lab-ms, each frame's time. Where it is in page px, and the picture's own size.
+const flipsOf = () => {
+  const k = visualViewport?.scale || 1;
+  return Promise.all([...document.querySelectorAll<HTMLElement>('[data-lab-flip]')].map(async (e) => {
+    const r = e.getBoundingClientRect();
+    const d = e.dataset;
+    const i = new Image();
+    i.src = d.labFlip!;
+    await i.decode().catch(() => {});
+    const ms = d.labMs!.split(',').map(Number);
+    return { src: new URL(i.src).pathname, ms, cols: +d.labCols! || 1, x: r.left * k, y: r.top * k, w: r.width * k, h: r.height * k, iw: i.naturalWidth, ih: i.naturalHeight };
+  }));
+};
 const anchorAt = async (x: number, y: number) => {
   const w = window as unknown as Page;
   for (let i = 0; i < 100 && !w.__labSpot; i++) await new Promise((r) => setTimeout(r, 30));
@@ -216,15 +232,16 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         const { result } = await send<{ result: { value: ({ left: number; top: number } | null)[] } }>('Runtime.evaluate', { expression: call(spotsOf, pins), awaitPromise: true, returnByValue: true });
         pins.forEach((p, i) => result.value?.[i] && (spots[spotKey(p)] = [Math.round(result.value[i]!.left), Math.round(result.value[i]!.top)]));
       }
+      const flips = (await send<{ result: { value: Flip[] } }>('Runtime.evaluate', { expression: call(flipsOf), awaitPromise: true, returnByValue: true })).result.value?.filter((f) => f.iw && f.ms.length && f.ms.every((m) => m > 0));
       const bytes = Buffer.from(data, 'base64');
       const was = meta(key);
       let same = false;
       try {
-        same = bytes.equals(fs.readFileSync(file(key))) && JSON.stringify(was?.spots || {}) === JSON.stringify(spots);
+        same = bytes.equals(fs.readFileSync(file(key))) && JSON.stringify([was?.spots || {}, was?.flips || []]) === JSON.stringify([spots, flips || []]);
       } catch {}
       fresh.set(key, Date.now());
       if (same) return false;
-      const next = { src: a.src, v: Math.max(Date.now(), (was?.v || 0) + 1), w: a.w, h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(Object.keys(spots).length && { spots }) };
+      const next = { src: a.src, v: Math.max(Date.now(), (was?.v || 0) + 1), w: a.w, h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(Object.keys(spots).length && { spots }), ...(flips?.length && { flips }) };
       fs.mkdirSync(o.dir, { recursive: true });
       fs.writeFileSync(file(key), bytes);
       fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(next));
