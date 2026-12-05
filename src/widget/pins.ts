@@ -13,20 +13,20 @@ const ago = (at: string) => {
 
 // Its looks come with it, made of the widget's own parts: the question rows (button.choice) for its rows, the card's text
 // buttons (button.btn) for resolve, show done and hide, the spot note's line (.spotnote) for its group names, the chat's
-// list box (.list) for the panel. Only where it sits, the tab on the window's edge and how a row's lines stack are its own.
-const CSS = `.pinswin { animation: lab-fade var(--_fade); } .pinswin.aside { opacity: .14; transition: opacity var(--_t-quick) var(--_ease-out); } .pinswin.aside:hover, .pinswin.aside:focus-within { opacity: 1; } @media (pointer: coarse) and (max-width: 560px), (pointer: coarse) and (max-height: 500px) { .pinswin { top: auto; height: var(--_sheet-max); } } .edge { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 2; min-width: 20px; padding: 10px 4px; border: 0; border-radius: var(--_r-s) 0 0 var(--_r-s); background: var(--_bg); color: var(--_muted); box-shadow: var(--_shadow-low); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; cursor: pointer; } :is(.edge, .pinswin .new, .more-menu b.new) { color: var(--_green-fg); } .pin.scrolling { opacity: 0 !important; } .pin.apart { visibility: hidden !important; } .card.byrow { position: fixed !important; left: var(--lab-rx) !important; top: var(--lab-ry) !important; } .pin.shut { visibility: hidden !important; transition: none !important; } :host([data-modal]) .pin:not(.inm, .draft), :host(:not([data-modal])) .pin.inm { visibility: hidden !important; } button.pin:is(.lit, .open) { box-shadow: var(--_on); } button.pin.found::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; --_halo: color-mix(in srgb, var(--_green) 75%, transparent); animation: lab-halo calc(var(--_t-slow) * 2.5) var(--_ease-out) both; } .pinswin .tabs { flex-wrap: nowrap; align-items: baseline; gap: 10px; padding: 10px 14px 2px; } .pinswin .tabs > * { white-space: nowrap; } .pinswin .tabs > b { flex: 1; font-weight: 600; } .pinswin .msgs { padding: 0 4px 4px; gap: 0; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .spotnote { padding-left: 10px; } .pinswin .pr { position: relative; } .pinswin .choice { flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; } .pinswin .lost { opacity: .6; } .pinswin small { font-size: 12px; letter-spacing: 0; color: var(--_muted); } .pinswin :is(small, .spotnote) :is(b, span) { font-size: inherit; color: inherit; } .pinswin .done .t { opacity: .5; } .pinswin .t { max-width: 70%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .pr > .btn { position: absolute; top: 7px; right: 10px; opacity: 0; } .pinswin .pr:has(> .btn) small { padding-right: 64px; } .pinswin .pr:is(:hover, :focus-within, .cur) > .btn { opacity: 1; } @media (pointer: coarse) { .pinswin .pr > .btn { opacity: 1; } }`;
+// list box (.list) for the panel. Only where it sits and how a row's lines stack are its own.
+const CSS = `.pinswin { animation: lab-fade var(--_fade); } .pinswin.aside { opacity: .14; transition: opacity var(--_t-quick) var(--_ease-out); } .pinswin.aside:hover, .pinswin.aside:focus-within { opacity: 1; } @media (pointer: coarse) and (max-width: 560px), (pointer: coarse) and (max-height: 500px) { .pinswin { top: auto; height: var(--_sheet-max); } } :is(.pinswin .new, .more-menu b.new) { color: var(--_green-fg); } .pin.scrolling { opacity: 0 !important; } .pin.apart { visibility: hidden !important; } .card.byrow { position: fixed !important; left: var(--lab-rx) !important; top: var(--lab-ry) !important; } .pin.shut { visibility: hidden !important; transition: none !important; } :host([data-modal]) .pin:not(.inm, .draft), :host(:not([data-modal])) .pin.inm { visibility: hidden !important; } button.pin:is(.lit, .open) { box-shadow: var(--_on); } button.pin.found::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; --_halo: color-mix(in srgb, var(--_green) 75%, transparent); animation: lab-halo calc(var(--_t-slow) * 2.5) var(--_ease-out) both; } .pinswin .tabs { flex-wrap: nowrap; align-items: baseline; gap: 10px; padding: 10px 14px 2px; } .pinswin .tabs > * { white-space: nowrap; } .pinswin .tabs > b { flex: 1; font-weight: 600; } .pinswin .msgs { padding: 0 4px 4px; gap: 0; } .pinswin .msgs > :first-child { margin-top: 0; } .pinswin .spotnote { padding-left: 10px; } .pinswin .pr { position: relative; } .pinswin .choice { flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; } .pinswin .lost { opacity: .6; } .pinswin small { font-size: 12px; letter-spacing: 0; color: var(--_muted); } .pinswin :is(small, .spotnote) :is(b, span) { font-size: inherit; color: inherit; } .pinswin .done .t { opacity: .5; } .pinswin .t { max-width: 70%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .pinswin .pr > .btn { position: absolute; top: 7px; right: 10px; opacity: 0; } .pinswin .pr:has(> .btn) small { padding-right: 64px; } .pinswin .pr:is(:hover, :focus-within, .cur) > .btn { opacity: 1; } @media (pointer: coarse) { .pinswin .pr > .btn { opacity: 1; } }`;
 
-let edge: HTMLButtonElement;
+let styled = false;
 let opened = '';
 let flipped = '';
 let going = '', goingUntil = 0; // the row just picked, until its pin is open
-/** Draws, on every drawing: the tab on the window's edge (computers) and the ⋯ entry (phones), with the page's pin count,
+/** Draws, on every drawing: the ⋯ menu's pins row, with the page's pin count,
  *  green when some are new, and the panel while it is open (places: where each pin is now, comments.js render's). */
 export function drawPins(w: unknown, places: Map<string, any>) {
   W = w;
-  if (!edge) {
-    W.root.append(W.el('style', {}, CSS), (edge = W.el('button', { type: 'button', class: 'edge' })));
-    edge.addEventListener('click', () => W.togglePins());
+  if (!styled) {
+    styled = true;
+    W.root.append(W.el('style', {}, CSS));
   }
   // A pin just opened ("new", the list, this panel, a tap): its green outline while open, as a computer shows it on hover
   // (no bigger: Leo, 28 Nov), and the sent pin's green ring leaves it
@@ -77,14 +77,8 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   const listed = all.filter((c) => W.S.showDone || !done(c) || W.unread(c).length);
   const fresh = all.filter((c) => W.unread(c).length).length;
   const gone = all.filter((c) => (!c.resolved || W.S.showDone || W.unread(c).length) && (places.get(c.id) || W.placeOf(c)).moved).length;
-  const says = `pins · ${listed.length}${fresh ? ` · ${fresh} new` : ''}${gone ? ` · ${gone} lost` : ''}`;
   const shown = !W.pinsEl.hidden;
-  // The tab is gone while the panel is open (the panel's › and a click outside close it).
-  edge.hidden = true; // (no tab on the window's edge: the panel opens from the ⋯ menu, as on a phone; Leo, 28 Nov: "open from ... remove ear")
-  edge.classList.toggle('new', fresh > 0);
-  edge.textContent = String(fresh || listed.length);
-  edge.title = says;
-  edge.setAttribute('aria-label', says);
+  // (No tab on the window's edge: the panel opens from the ⋯ menu, as on a phone; Leo, 28 Nov: "open from ... remove ear".)
   W.movedBtn.hidden = !W.S.on || !all.length;
   const label = W.el('span'); // one piece: the menu's rows put a second one at their far end (a key)
   label.append(`${shown ? 'hide pins' : 'pins'} · ${listed.length}`, ...(fresh ? [W.el('b', { class: 'new' }, ` · ${fresh} new`)] : []), gone ? ` · ${gone} lost` : '');

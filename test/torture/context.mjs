@@ -531,7 +531,7 @@ const IN_PAGE = () => {
   /** The widget as it shows: its pins (each with the tip it points with), what it lists as moved, an open box. */
   const shown = (marks = []) => {
     const r = root();
-    const moved = r?.querySelector('.edge'); // its label: "pins · 3 · 1 lost"
+    const moved = r?.querySelector('.moved-btn'); // its label: "pins · 3 · 1 lost"
     const box = r?.querySelector('.float textarea');
     return {
       widget: Boolean(r), ready: Boolean(r?.querySelector('.scrim')) && document.readyState === 'complete',
@@ -540,7 +540,7 @@ const IN_PAGE = () => {
         const cs = getComputedStyle(p);
         return { label: p.getAttribute('aria-label') || '', cls: p.className, tip: [p.classList.contains('flip') ? b.right : b.left, b.bottom], hidden: cs.visibility === 'hidden' || cs.display === 'none' || !b.width };
       }) : [],
-      moved: moved && / lost$/.test(moved.getAttribute('aria-label') || '') ? moved.getAttribute('aria-label') : '',
+      moved: moved && / lost$/.test(moved.textContent || '') ? moved.textContent : '',
       draft: box ? box.value : null, focused: r?.activeElement?.localName || '',
       rects: Object.fromEntries(marks.map((t) => [t, find(t) ? rect(find(t)) : null])),
       rev: document.getElementById('ctx-rev')?.dataset.rev ?? document.querySelector('[id^="page-"]')?.dataset.rev ?? null,

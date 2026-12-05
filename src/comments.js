@@ -121,7 +121,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     lineUp,
     dlgKit,
     get pinsPart() { return pinsPart; },
-    get togglePins() { return togglePins; },
     get boardsBtn() { return boardsBtn; },
     drawList,
     get el() { return el; },

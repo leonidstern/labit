@@ -804,9 +804,9 @@ const inPage = () => {
     const r = root();
     if (!r) return null;
     const pins = [...r.querySelectorAll('button.pin')];
-    const movedBtn = r.querySelector('.edge'); // its label: "pins · 3 · 1 lost"
-    const flagged = Boolean(movedBtn) && / lost$/.test(movedBtn.getAttribute('aria-label') || ''); // "pins · 3 · 1 lost"
-    const out = { pins: pins.length, flagged, movedText: flagged ? movedBtn.getAttribute('aria-label') : '', ...asked(anchor) };
+    const movedBtn = r.querySelector('.moved-btn'); // its label: "pins · 3 · 1 lost"
+    const flagged = Boolean(movedBtn) && / lost$/.test(movedBtn.textContent || ''); // "pins · 3 · 1 lost"
+    const out = { pins: pins.length, flagged, movedText: flagged ? movedBtn.textContent : '', ...asked(anchor) };
     const el = truth ? elAt(truth.ord) : null;
     if (truth) {
       out.truthOk = Boolean(el) && el.localName === truth.tag;
@@ -839,8 +839,8 @@ const inPage = () => {
     const r = root();
     if (!r || document.readyState !== 'complete') return '';
     const pins = [...r.querySelectorAll('button.pin')];
-    const movedBtn = r.querySelector('.edge'); // its label: "pins · 3 · 1 lost"
-    const lost = movedBtn && / lost$/.test(movedBtn.getAttribute('aria-label') || '') ? movedBtn.getAttribute('aria-label') : '';
+    const movedBtn = r.querySelector('.moved-btn'); // its label: "pins · 3 · 1 lost"
+    const lost = movedBtn && / lost$/.test(movedBtn.textContent || '') ? movedBtn.textContent : '';
     if (!pins.length && !lost) return '';
     return pins.map((p) => { const b = p.getBoundingClientRect(); return `${p.className} ${Math.round(b.left + scrollX)} ${Math.round(b.top + scrollY)}`; }).join(';') + lost;
   };

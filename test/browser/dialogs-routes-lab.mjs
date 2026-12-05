@@ -130,13 +130,13 @@ try {
     // The ⋯ menu's pins opens the pins panel: its group headings say where each pin is.
     const PANEL = `const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
       const wait = (f, i = 60) => new Promise((res) => (function at(k) { const x = f(); x || !k ? res(x) : setTimeout(at, 50, k - 1); })(i));
-      if (r.querySelector('.pinswin').hidden) r.querySelector('.edge').click();`;
+      if (r.querySelector('.pinswin').hidden) r.querySelector('.moved-btn').click();`;
     const menu = () => p.evaluate(new Function(`${PANEL}
-      return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then(() => ({ moved: / lost$/.test(r.querySelector('.edge').getAttribute('aria-label')) ? r.querySelector('.edge').getAttribute('aria-label') : '', rows: [...r.querySelectorAll('.pinswin .choice .at')].map((h) => h.textContent) }));`));
+      return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then(() => ({ moved: / lost$/.test(r.querySelector('.moved-btn').textContent) ? r.querySelector('.moved-btn').textContent : '', rows: [...r.querySelectorAll('.pinswin .choice .at')].map((h) => h.textContent) }));`));
     // The panel opens from the ⋯ menu on a computer too, with no tab on the window's edge (Leo, 28 Nov: "open from ...
     // remove ear").
     const fromMenu = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
-      const b = r.querySelector('.moved-btn'), e = r.querySelector('.edge'); const row = Boolean(b && !b.hidden), edgeShown = Boolean(e && !e.hidden && e.getClientRects().length);
+      const b = r.querySelector('.moved-btn'); const row = Boolean(b && !b.hidden), edgeShown = Boolean(r.querySelector('.edge'));
       b?.click(); return new Promise((res) => setTimeout(() => { const open = !r.querySelector('.pinswin').hidden; r.querySelector('.pinswin').hidden || b.click(); res({ row, edgeShown, open, label: b?.textContent }); }, 300));`));
     // A pin shows the plain arrow, not the hand (Leo, 28 Nov: "remove hand on pins just cursor").
     const cur = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot; const b = r.querySelector('button.pin'); return b ? getComputedStyle(b).cursor : 'none';`));

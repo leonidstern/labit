@@ -66,7 +66,7 @@ const SHOWN = `${ROOT} const shown = () => [...r.querySelectorAll('button.pin')]
   const on = (k, sel) => { const d = document.querySelector(sel)?.getBoundingClientRect(); return Boolean(d && d.width && Math.abs(k.bottom - d.top) < 60 && k.left >= d.left - 30 && k.left <= d.right); };`;
 const PANEL = `${ROOT}
   const wait = (f, i = 60) => new Promise((res) => (function at(k) { const x = f(); x || !k ? res(x) : setTimeout(at, 50, k - 1); })(i));
-  if (r.querySelector('.pinswin').hidden) r.querySelector('.edge').click();`;
+  if (r.querySelector('.pinswin').hidden) r.querySelector('.moved-btn').click();`;
 
 try {
   for (const eng of engines('chromium,webkit')) {
