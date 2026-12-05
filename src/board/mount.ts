@@ -33,9 +33,11 @@ const coarse = matchMedia('(pointer: coarse)').matches;
 
 // A picture for WebGPU, in a worker (its own source: String(job)): fetched, decoded at the width asked, no side over max, and
 // handed back as its pixels, premultiplied (the GPU takes them a strip a frame: draw.ts). Safari spent 8 to 27 ms of the
-// page's own time taking a decoded picture whole, a frame dropped each time (Leo, 5 Dec: "want 120fps experience").
-type Px = { w: number; h: number; d: Uint8Array };
-const job = async ({ data: { id, url, w, max } }: MessageEvent) => {
+// page's own time taking a decoded picture whole, a frame dropped each time (Leo, 5 Dec: "want 120fps experience"). For the
+// 2D canvas (bm) it comes back as the picture itself: Safari decoded on the page's own thread, 11 to 32 ms a picture, and a
+// zoom decodes many (Leo, 5 Dec: "steel lagging on zoom without pins").
+type Px = { w: number; h: number; d?: Uint8Array; b?: ImageBitmap };
+const job = async ({ data: { id, url, w, max, bm } }: MessageEvent) => {
   try {
     const b = await (await fetch(url)).blob();
     let bmp: ImageBitmap;
@@ -46,9 +48,15 @@ const job = async ({ data: { id, url, w, max } }: MessageEvent) => {
     }
     const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
     const [W, H] = [Math.max(1, Math.floor(bmp.width * k)), Math.max(1, Math.floor(bmp.height * k))];
-    const g = new OffscreenCanvas(W, H).getContext('2d')!;
+    if (bm && k === 1) return (self as unknown as Worker).postMessage({ id, w: W, h: H, b: bmp }, [bmp]);
+    const o = new OffscreenCanvas(W, H);
+    const g = o.getContext('2d')!;
     g.drawImage(bmp, 0, 0, W, H);
     bmp.close();
+    if (bm) {
+      const b = o.transferToImageBitmap();
+      return (self as unknown as Worker).postMessage({ id, w: W, h: H, b }, [b]);
+    }
     const d = g.getImageData(0, 0, W, H).data;
     for (let i = 3; i < d.length; i += 4) if (d[i] < 255) for (let j = i - 3; j < i; j++) d[j] = (d[j] * d[i]) / 255;
     (self as unknown as Worker).postMessage({ id, w: W, h: H, d }, [d.buffer]);
@@ -216,18 +224,18 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   const replies = new Map<number, (p: Px | null) => void>();
   let asks = 0;
   if (worker) {
-    worker.onmessage = ({ data }) => (replies.get(data.id)?.(data.d ? data : null), replies.delete(data.id));
+    worker.onmessage = ({ data }) => (replies.get(data.id)?.(data.d || data.b ? data : null), replies.delete(data.id));
     worker.onerror = () => {
       worker = null;
       for (const f of replies.values()) f(null);
       replies.clear();
     };
   }
-  const inWorker = (url: string, w: number, max: number) =>
+  const inWorker = (url: string, w: number, max: number, bm: boolean) =>
     new Promise<Px | null>((ok) => {
       if (!worker) return ok(null);
       replies.set(++asks, ok);
-      worker.postMessage({ id: asks, url: new URL(url, location.href).href, w, max });
+      worker.postMessage({ id: asks, url: new URL(url, location.href).href, w, max, bm });
     });
   let decoding = 0; // pictures being fetched and decoded (three at a time)
   const queued: (() => void)[] = [];
@@ -248,10 +256,14 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     const run = async () => {
       try {
         if (c.job !== job || signal.aborted || gl !== r) return;
-        const px = r.pixels ? await inWorker(url, w, r.max) : null;
+        const px = await inWorker(url, w, r.max, !r.pixels);
+        if (px?.b) {
+          if (c.job !== job || !c.near || gl !== r) return void px.b.close();
+          return show(r.texture(px.b));
+        }
         if (px) {
           free(); // (the next one decodes while this one goes to the GPU)
-          const t = await r.pixels!(px);
+          const t = await r.pixels!(px as Px & { d: Uint8Array });
           if (c.job !== job || !c.near || gl !== r) return void r.drop(t);
           return show(t);
         }
