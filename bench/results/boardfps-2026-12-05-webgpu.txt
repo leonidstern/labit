@@ -1,0 +1,31 @@
+board frame times, 2026-12-05
+code: a91329b4 Board: drawn with WebGPU from the lab's screenshots of its pages, no iframes
+machine: Apple M5 Max, 18 cores, load 31.4 31.9 29.7; window 1440×900 at 2x, headless; 2 runs of 1.5 s each, pooled
+ms per frame in which the camera moved. script … task: Chromium's renderer main thread per such frame; raster: its raster threads.
+
+engine    draw    cpu  pins     move   frames  mean    p50     p95     max     >8.3ms  script  style   layout  other   task    raster
+chromium  webgpu  1x   pins     pan    180     1.13    1.1     1.5     1.7     0.0%    0.27    0.56    0.05    0.51    1.39    -
+chromium  webgpu  1x   pins     zoom   180     1.23    1.2     1.6     1.7     0.0%    0.31    0.54    0.12    0.59    1.56    -
+chromium  webgpu  1x   no pins  pan    182     0.39    0.4     0.5     0.6     0.0%    0.17    0.04    0.00    0.36    0.57    -
+chromium  webgpu  1x   no pins  zoom   182     0.46    0.5     0.6     0.6     0.0%    0.19    0.04    0.05    0.40    0.68    -
+chromium  2d      1x   pins     pan    182     1.03    1.0     1.2     1.3     0.0%    0.23    0.49    0.04    0.44    1.20    -
+chromium  2d      1x   pins     zoom   182     1.15    1.1     1.3     1.4     0.0%    0.28    0.50    0.10    0.50    1.38    -
+chromium  2d      1x   no pins  pan    182     0.44    0.4     0.6     0.6     0.0%    0.18    0.04    0.00    0.39    0.62    -
+chromium  2d      1x   no pins  zoom   181     0.47    0.5     0.6     0.8     0.0%    0.20    0.04    0.05    0.36    0.65    -
+webkit    webgpu  1x   pins     pan    177     2.17    2.0     3.0     6.0     0.0%    -       -       -       -       -       -
+webkit    webgpu  1x   pins     zoom   180     2.32    2.0     4.0     8.0     0.0%    -       -       -       -       -       -
+webkit    webgpu  1x   no pins  pan    181     0.99    1.0     2.0     6.0     0.0%    -       -       -       -       -       -
+webkit    webgpu  1x   no pins  zoom   180     1.19    1.0     3.0     4.0     0.0%    -       -       -       -       -       -
+webkit    2d      1x   pins     pan    180     1.93    2.0     3.0     3.0     0.0%    -       -       -       -       -       -
+webkit    2d      1x   pins     zoom   179     2.05    2.0     3.0     7.0     0.0%    -       -       -       -       -       -
+webkit    2d      1x   no pins  pan    178     0.84    1.0     1.0     3.0     0.0%    -       -       -       -       -       -
+webkit    2d      1x   no pins  zoom   181     1.02    1.0     2.0     4.0     0.0%    -       -       -       -       -       -
+
+chromium webgpu pins: drawn with webgpu, 40 pins (0 held by the browser, the rest placed by script), 10/10 pictures drawn, 0 iframes
+chromium webgpu no pins: drawn with webgpu, 0 pins (0 held by the browser, the rest placed by script), 10/10 pictures drawn, 0 iframes
+chromium 2d pins: drawn with 2d, 40 pins (0 held by the browser, the rest placed by script), 10/10 pictures drawn, 0 iframes
+chromium 2d no pins: drawn with 2d, 0 pins (0 held by the browser, the rest placed by script), 10/10 pictures drawn, 0 iframes
+webkit webgpu pins: drawn with webgpu, 40 pins (0 held by the browser, the rest placed by script), 10/10 pictures drawn, 0 iframes
+webkit webgpu no pins: drawn with webgpu, 0 pins (0 held by the browser, the rest placed by script), 10/10 pictures drawn, 0 iframes
+webkit 2d pins: drawn with 2d, 40 pins (0 held by the browser, the rest placed by script), 10/10 pictures drawn, 0 iframes
+webkit 2d no pins: drawn with 2d, 0 pins (0 held by the browser, the rest placed by script), 10/10 pictures drawn, 0 iframes
