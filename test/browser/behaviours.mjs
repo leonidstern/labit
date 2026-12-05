@@ -125,14 +125,14 @@ for (const [n, eng] of engines().entries()) {
     await fetch(B + '/_lab/api/comments', { method: 'POST', headers: { 'content-type': 'application/json', origin: B, 'x-lab-admin': adminKey, 'x-lab-agent': '1' }, body: JSON.stringify({ page: '/index', action: 'delete', id: c.id }) });
   }
   await fetch(B + '/_lab/api/comments', { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ page: '/index', name: 'Sam', text: 'gone', anchor: { selector: '#nope', x: 0.5, y: 0.5, docX: 0.6, docY: 400, width: 1000, element: '<p id="nope">' } }) });
-  await untilShadow(p, (r) => r.querySelector('.edge')?.getAttribute('aria-label')?.endsWith('· 1 lost'), null, 2000);
+  await untilShadow(p, (r) => r.querySelector('.moved-btn')?.textContent?.endsWith('· 1 lost'), null, 2000);
   const pins = await shadow(() => { return [...r.querySelectorAll('button.pin')].map((b) => [b.classList.contains('moved'), b.style.left, b.style.top]); });
   check(eng, 'a pin keeps its element when the page adds a class to it', pins.every(([m, l]) => !m || l === '10px'), JSON.stringify(pins));
-  check(eng, 'a pin whose element is gone is off the page, and the ⋯ menu counts it', pins.every(([m]) => !m) && (await shadow(() => { return r.querySelector('.edge').getAttribute('aria-label'); })).endsWith('· 1 lost'), JSON.stringify([pins, await shadow(() => { return r.querySelector('.edge').getAttribute('aria-label'); })]));
+  check(eng, 'a pin whose element is gone is off the page, and the ⋯ menu counts it', pins.every(([m]) => !m) && (await shadow(() => { return r.querySelector('.moved-btn').textContent; })).endsWith('· 1 lost'), JSON.stringify([pins, await shadow(() => { return r.querySelector('.moved-btn').textContent; })]));
   // Opened from the menu it shows on the left edge at its height; with wide margins, beside the content.
   // (The ⋯ menu's pins opens the pins panel; its lost row opens the pin.)
   const open = async () => shadow(() => {
-    if (r.querySelector('.pinswin').hidden) r.querySelector('.edge').click();
+    if (r.querySelector('.pinswin').hidden) r.querySelector('.moved-btn').dispatchEvent(new MouseEvent('click'));
     const row = () => new Promise((res) => (function at(i) { const x = r.querySelector('.pinswin:not([hidden]) .pr.lost .choice'); return x || !i ? res(x) : setTimeout(at, 50, i - 1); })(40));
     return row().then((x) => (x?.click(), new Promise((res) => setTimeout(() => res([...r.querySelectorAll('button.pin.moved')].map((b) => [b.style.left, b.style.top])), 400))));
   });

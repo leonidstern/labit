@@ -121,7 +121,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     lineUp,
     dlgKit,
     get pinsPart() { return pinsPart; },
-    get togglePins() { return togglePins; },
     get boardsBtn() { return boardsBtn; },
     drawList,
     get el() { return el; },
@@ -1863,7 +1862,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     }
     setTimeout(() => void part('goto').then((m) => m.goToBlock(target, host, ms('hold', 2)), () => {}), coarse ? 60 : 0); // after the sheet has started closing
   });
-  listBtn.addEventListener('click', () => stepNew(1));
+  listBtn.addEventListener('click', () => stepNew());
   walkieBtn.addEventListener('click', () => {
     closeOthers();
     render();
@@ -1948,7 +1947,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       // Words typed in a reply box aren't thrown away: it nudges instead, send or clear them first.
       const typed = /** @type {HTMLTextAreaElement | null} */ (root.querySelector('.card textarea, .float textarea'));
       if (typed?.value.trim()) return shake(typed.closest('.card, .float'));
-      return optKey && e.shiftKey ? stepBack() : stepNew(1);
+      return optKey && e.shiftKey ? stepBack() : stepNew();
     }
     const act = actionOf(e);
     // The list's keys, with comments shown and nothing typed: L list, T chat, J/K next/previous, R reply, E resolve.
@@ -1970,7 +1969,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       if (k === 'slow') return void loadMotion().then((m) => m?.setSlow(!S.slow));
       if (k === 'chat') return chatBtn.click();
       if (k === 'walkie') return walkieBtn.hidden || S.openId || S.draft || walkieBtn.click(); // not over an open card: its keys stay its own
-      if (k === 'next') return stepNew(1);
+      if (k === 'next') return stepNew();
       if (k === 'draw') return void ((S.dKey = true), (S.drew = false), part('draw')); // held, D draws (draw.ts); ⇧D tapped alone stays the board's
       // E (Leo, 21 Nov: "another key its clashing now with draw, move to E"): done threads show or hide; with a thread open it is its resolve (the same key, the thread open first).
       if (k === 'done' && !S.openId) return toggleDone();

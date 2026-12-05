@@ -356,12 +356,12 @@ const INFO = () => {
     return [b.left, b.top, b.width, b.height].map((x) => Math.round(x * 10) / 10);
   };
   const el = (id) => document.getElementById(id);
-  const moved = r?.querySelector('.edge');
+  const moved = r?.querySelector('.moved-btn');
   return {
     hosts: hosts.length,
     scripts: document.querySelectorAll('script[src*="/_lab/comments.js"]').length,
     pins: r ? [...r.querySelectorAll('button.pin')].map((p) => ({ label: p.getAttribute('aria-label') || '', cls: p.className, rect: rect(p) })) : null,
-    moved: moved && / lost$/.test(moved.getAttribute('aria-label') || '') ? moved.getAttribute('aria-label') : '', // "pins · 3 · 1 lost"
+    moved: moved && / lost$/.test(moved.textContent || '') ? moved.textContent : '', // "pins · 3 · 1 lost"
     els: { 'anchor-a': rect(el('anchor-a')), 'tok-page': rect(el('tok-page')), 'tok-comp': rect(el('tok-comp')) },
     route: el('tok-page')?.dataset.route ?? null,
     v: { page: el('tok-page')?.dataset.v ?? null, comp: el('tok-comp')?.dataset.v ?? null, mod: el('tok-mod')?.dataset.v ?? null, css: getComputedStyle(document.documentElement).getPropertyValue('--v').trim() || null },

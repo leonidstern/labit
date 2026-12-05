@@ -1,5 +1,5 @@
 // Red team, round 1: the pins panel and getting to a pin from it. A waiting pin's row (in a closed dialog, on another view,
-// made on the other layout) opens what it needs and the pin opens on its spot, its card beside it; the edge tab says what
+// made on the other layout) opens what it needs and the pin opens on its spot, its card beside it; the ⋯ menu's pins row says what
 // the panel lists; the panel gets out of the way of the open pin; a live page with 40 pins stays light.
 // Run: NODE_PATH=<node_modules with playwright> node test/browser/redteam-panel.mjs
 import fs from 'node:fs';
@@ -73,10 +73,11 @@ const keys = () => JSON.parse(fs.readFileSync(path.join(DIR, '.lab/server.json')
 const api = (body) => fetch(`${B}/_lab/api/comments`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B, 'x-lab-admin': keys().token }, body: JSON.stringify(body) }).then((r) => r.json());
 const list = async (page) => (await (await fetch(`${B}/_lab/api/comments?page=${encodeURIComponent(page)}`)).json()).comments || [];
 
-// The widget's shadow root, and the panel opened (its edge tab clicked) when it is closed.
+// The widget's shadow root, and the panel opened (its ⋯ menu's pins row clicked) when it is closed. The click is not passed
+// up to the menu: its own close hands the focus back to ⋯ a moment later, out of a dialog a row has just opened.
 const R = `const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
   const wait = (f, i = 60) => new Promise((res) => (function at(k) { const x = f(); x || !k ? res(x) : setTimeout(at, 50, k - 1); })(i));`;
-const PANEL = `${R} if (r.querySelector('.pinswin').hidden) r.querySelector('.edge').click();`;
+const PANEL = `${R} if (r.querySelector('.pinswin').hidden) r.querySelector('.moved-btn').dispatchEvent(new MouseEvent('click'));`;
 // Where the open pin is against an element of the page, and its card against it.
 const NEAR = `${R} const pinAt = (sel) => { const pin = r.querySelector('button.pin.open'), d = document.querySelector(sel)?.getBoundingClientRect(), b = pin?.getBoundingClientRect();
     const c = r.querySelector('.card:not(.out)')?.getBoundingClientRect();
@@ -200,7 +201,7 @@ try {
     check(eng, 'a drawer sliding in on the right: the panel steps aside (never to the other side), its pin and card are not under it', r5 === true && m5.on && !m5.pinUnder && !m5.cardUnder, JSON.stringify({ row: r5, ...m5 }));
     await p.keyboard.press('Escape');
 
-    // 6. The edge tab's number and its green say what the panel lists: two pins from mia, one of them resolved by her
+    // 6. The ⋯ menu's pins row's number and its green say what the panel lists: two pins from mia, one of them resolved by her
     // since, done ones hidden (the panel's switch, kept): the green tab's number of new ones is what "new · N" lists, N rows.
     const pc = `/${eng}-count`;
     const mk = (sel, text) => api({ page: pc, name: 'mia', text, anchor: { kind: 'element', selector: sel, x: 0.1, y: 0.5, width: 1000, height: 700, element: `<p id="${sel.slice(1)}">`, text: 'Ada Byron owns this workspace and pays for it.' } });
@@ -210,8 +211,8 @@ try {
     await p.evaluate(() => localStorage.setItem('lab-hide-done', '1'));
     await p.goto(`${B}${pc}`);
     await ready();
-    const m6 = await p.evaluate(new Function(`${R} const e = r.querySelector('.edge'); const tab = { n: e.textContent, green: e.classList.contains('new'), label: e.getAttribute('aria-label') };
-      e.click();
+    const m6 = await p.evaluate(new Function(`${R} const e = r.querySelector('.moved-btn'), t = e.textContent; const tab = { n: (/([0-9]+) new/.exec(t) || /pins · ([0-9]+)/.exec(t))?.[1], green: Boolean(e.querySelector('b.new')), label: t };
+      e.dispatchEvent(new MouseEvent('click'));
       return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then(async () => {
         const rows = [...r.querySelectorAll('.pinswin .choice')].length, sw = r.querySelector('.pinswin .btn[aria-pressed]')?.textContent;
         const nb = r.querySelector('.pinswin .tabs .btn.new'), nlabel = nb?.textContent; nb?.click(); await new Promise((res) => setTimeout(res, 300));
@@ -221,7 +222,7 @@ try {
       });`));
     await p.evaluate(() => localStorage.removeItem('lab-hide-done'));
     const saysNew = Number(/new · (\d+)/.exec(m6.nlabel || '')?.[1]);
-    check(eng, 'done hidden: the green edge tab\'s new count and the panel\'s "new · N" are the N rows "new" lists', res6.comment?.resolved === true && m6.tab.green && Number(m6.tab.n) === m6.newRows.length && saysNew === m6.newRows.length, JSON.stringify(m6));
+    check(eng, 'done hidden: the ⋯ menu\'s green new count and the panel\'s "new · N" are the N rows "new" lists', res6.comment?.resolved === true && m6.tab.green && Number(m6.tab.n) === m6.newRows.length && saysNew === m6.newRows.length, JSON.stringify(m6));
     await p.keyboard.press('Escape');
 
     // 7. A dropdown that opens on the pointer going down, as Radix's DropdownMenu does (a click alone opens nothing): a pin
@@ -326,7 +327,7 @@ try {
     check(eng, 'a phone pin on a phone-only element, seen on a computer: listed under "made on a phone", not drawn', m12.groups.some((g) => g.startsWith('made on a phone')) && m12.drawn === 0, JSON.stringify(m12));
     await p.keyboard.press('Escape');
 
-    // 12. Done ones hidden and nothing new: the edge tab's number is the number of rows the panel lists (3 pins, 2 of them
+    // 12. Done ones hidden and nothing new: the ⋯ menu's pins row's number is the number of rows the panel lists (3 pins, 2 of them
     // resolved and read: "1", not "3").
     const pq = `/${eng}-count2`;
     const mk2 = (text) => api({ page: pq, name: 'leo', text, anchor: { kind: 'element', selector: '#ada', x: 0.1, y: 0.5, width: 1000, height: 700, element: '<p id="ada">', text: 'Ada Byron owns this workspace and pays for it.' } });
@@ -335,11 +336,11 @@ try {
     await p.evaluate(() => localStorage.setItem('lab-hide-done', '1'));
     await p.goto(`${B}${pq}`);
     await ready();
-    const m13 = await p.evaluate(new Function(`${R} const e = r.querySelector('.edge'); const tab = { n: e.textContent, green: e.classList.contains('new'), label: e.getAttribute('aria-label') };
-      e.click();
+    const m13 = await p.evaluate(new Function(`${R} const e = r.querySelector('.moved-btn'), t = e.textContent; const tab = { n: (/([0-9]+) new/.exec(t) || /pins · ([0-9]+)/.exec(t))?.[1], green: Boolean(e.querySelector('b.new')), label: t };
+      e.dispatchEvent(new MouseEvent('click'));
       return wait(() => r.querySelector('.pinswin:not([hidden]) .choice')).then(() => ({ tab, rows: [...r.querySelectorAll('.pinswin .choice .t')].map((t) => t.textContent) }));`));
     await p.evaluate(() => localStorage.removeItem('lab-hide-done'));
-    check(eng, 'done hidden, nothing new: the edge tab\'s number is the rows the panel lists', !m13.tab.green && Number(m13.tab.n) === m13.rows.length, JSON.stringify(m13));
+    check(eng, 'done hidden, nothing new: the ⋯ menu\'s pins number is the rows the panel lists', !m13.tab.green && Number(m13.tab.n) === m13.rows.length, JSON.stringify(m13));
     await p.keyboard.press('Escape');
 
     // 13. A page pin at the window's right edge, under the open panel: its row opens it and the panel moves to the other
