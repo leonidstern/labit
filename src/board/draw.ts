@@ -18,6 +18,8 @@ export type Renderer = {
   max: number;
   /** Takes the picture (an ImageBitmap is closed once it is on the GPU). */
   texture: (src: ImageBitmap | HTMLCanvasElement) => Tex;
+  /** WebGPU: takes a picture's pixels (premultiplied RGBA) a strip a frame, so no frame waits on a whole picture. */
+  pixels?: (p: { w: number; h: number; d: Uint8Array }) => Promise<Tex>;
   drop: (t: Tex | undefined) => void;
   draw: (s: Scene) => void;
   destroy: () => void;
@@ -126,17 +128,37 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     shared = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: { buffer: store } }] });
   };
   const held = new Map<number, { t: any; group: any }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
-  const upload = (src: ImageBitmap | HTMLCanvasElement | null) => {
-    const [w, h] = src ? [Math.max(1, src.width), Math.max(1, src.height)] : [1, 1];
-    const t = device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: USAGE.texBind | USAGE.texCopyDst | USAGE.attach });
-    if (!src) device.queue.writeTexture({ texture: t }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4 }, [1, 1]);
-    else device.queue.copyExternalImageToTexture({ source: src }, { texture: t, premultipliedAlpha: true }, [w, h]);
-    if (src && 'close' in src) src.close();
+  const make = (w: number, h: number) => device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: USAGE.texBind | USAGE.texCopyDst | USAGE.attach });
+  const hold = (t: any, w: number, h: number) => { // eslint-disable-line @typescript-eslint/no-explicit-any
     const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(1), entries: [{ binding: 0, resource: t.createView() }, { binding: 1, resource: sampler }] });
     const id = ++ids;
     held.set(id, { t, group });
     return { w, h, id };
   };
+  const upload = (src: ImageBitmap | HTMLCanvasElement | null) => {
+    const [w, h] = src ? [Math.max(1, src.width), Math.max(1, src.height)] : [1, 1];
+    const t = make(w, h);
+    if (!src) device.queue.writeTexture({ texture: t }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4 }, [1, 1]);
+    else device.queue.copyExternalImageToTexture({ source: src }, { texture: t, premultipliedAlpha: true }, [w, h]);
+    if (src && 'close' in src) src.close();
+    return hold(t, w, h);
+  };
+  // A quarter of a million px a frame (1 MB): well under a ms of the page's time in Safari and Chrome.
+  const pixels = ({ w, h, d }: { w: number; h: number; d: Uint8Array }) =>
+    new Promise<Tex>((ok) => {
+      const t = make(w, h);
+      const rows = Math.max(1, Math.floor(2.5e5 / w));
+      let y = 0;
+      const strip = () => {
+        if (gone) return;
+        const n = Math.min(rows, h - y);
+        device.queue.writeTexture({ texture: t, origin: [0, y] }, d, { offset: y * w * 4, bytesPerRow: w * 4 }, [w, n]);
+        y += n;
+        if (y < h) requestAnimationFrame(strip);
+        else ok(hold(t, w, h));
+      };
+      strip();
+    });
   const white = upload(null); // (an item with no picture samples this)
   const max = Math.min(8192, adapter.limits?.maxTextureDimension2D || 8192);
   return {
@@ -144,6 +166,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     canvas,
     max,
     texture: upload,
+    pixels,
     drop: (t) => {
       const h = t && held.get(t.id);
       if (!h || t!.id === white.id) return;

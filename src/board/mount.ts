@@ -28,6 +28,32 @@ type MountOpts = {
 
 const coarse = matchMedia('(pointer: coarse)').matches;
 
+// A picture for WebGPU, in a worker (its own source: String(job)): fetched, decoded at the width asked, no side over max, and
+// handed back as its pixels, premultiplied (the GPU takes them a strip a frame: draw.ts). Safari spent 8 to 27 ms of the
+// page's own time taking a decoded picture whole, a frame dropped each time (Leo, 5 Dec: "want 120fps experience").
+type Px = { w: number; h: number; d: Uint8Array };
+const job = async ({ data: { id, url, w, max } }: MessageEvent) => {
+  try {
+    const b = await (await fetch(url)).blob();
+    let bmp: ImageBitmap;
+    try {
+      bmp = await createImageBitmap(b, { resizeWidth: w, resizeQuality: 'high' });
+    } catch {
+      bmp = await createImageBitmap(b);
+    }
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const [W, H] = [Math.max(1, Math.floor(bmp.width * k)), Math.max(1, Math.floor(bmp.height * k))];
+    const g = new OffscreenCanvas(W, H).getContext('2d')!;
+    g.drawImage(bmp, 0, 0, W, H);
+    bmp.close();
+    const d = g.getImageData(0, 0, W, H).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i] < 255) for (let j = i - 3; j < i; j++) d[j] = (d[j] * d[i]) / 255;
+    (self as unknown as Worker).postMessage({ id, w: W, h: H, d }, [d.buffer]);
+  } catch {
+    (self as unknown as Worker).postMessage({ id });
+  }
+};
+
 // The boxes are empty and see-through: the canvas under them draws (paintAll). .pick: a selected frame is dragged, with the
 // others selected.
 const css = `
@@ -178,6 +204,27 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     const tallest = gl && p.iw && p.ih ? Math.floor((gl.max * p.iw) / p.ih) : s; // (a long page: as wide as its height lets it be)
     return Math.max(1, Math.min(p.iw || s, s, tallest));
   };
+  // The worker, while it works: none where a page's rules forbid one (its pictures are decoded here then, as before).
+  let worker: Worker | null = null;
+  try {
+    worker = new Worker(URL.createObjectURL(new Blob([`onmessage=${String(job)}`], { type: 'text/javascript' })));
+  } catch {}
+  const replies = new Map<number, (p: Px | null) => void>();
+  let asks = 0;
+  if (worker) {
+    worker.onmessage = ({ data }) => (replies.get(data.id)?.(data.d ? data : null), replies.delete(data.id));
+    worker.onerror = () => {
+      worker = null;
+      for (const f of replies.values()) f(null);
+      replies.clear();
+    };
+  }
+  const inWorker = (url: string, w: number, max: number) =>
+    new Promise<Px | null>((ok) => {
+      if (!worker) return ok(null);
+      replies.set(++asks, ok);
+      worker.postMessage({ id: asks, url: new URL(url, location.href).href, w, max });
+    });
   let decoding = 0; // pictures being fetched and decoded (three at a time)
   const queued: (() => void)[] = [];
   let jobs = 0;
@@ -191,9 +238,18 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     c.want = w;
     c.wantV = url;
     const r = gl!;
+    let held = true; // its turn among the three: given up as soon as it is decoded
+    const free = () => held && ((held = false), decoding--, queued.shift()?.());
     const run = async () => {
       try {
         if (c.job !== job || signal.aborted || gl !== r) return;
+        const px = r.pixels ? await inWorker(url, w, r.max) : null;
+        if (px) {
+          free(); // (the next one decodes while this one goes to the GPU)
+          const t = await r.pixels!(px);
+          if (c.job !== job || !c.near || gl !== r) return void r.drop(t);
+          return show(t);
+        }
         const res = await fetch(url, { signal });
         const blob = res.ok ? await res.blob() : null;
         if (!blob || c.job !== job) return;
@@ -211,20 +267,21 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
           pic.getContext('2d')?.drawImage(bmp, 0, 0, pic.width, pic.height);
           bmp.close();
         }
-        const old = c.tex;
-        c.tex = r.texture(pic);
-        r.drop(old); // (the one there stayed on the screen till now)
-        c.at = w;
-        c.v = url;
-        c.job = 0;
-        paint();
+        show(r.texture(pic));
       } catch (e) {
         if (c.job === job) c.job = 0;
         if (!signal.aborted) console.warn('[lab] picture', e);
       } finally {
-        decoding--;
-        queued.shift()?.();
+        free();
       }
+    };
+    const show = (t: Tex) => {
+      r.drop(c.tex); // (the one there stayed on the screen till now)
+      c.tex = t;
+      c.at = w;
+      c.v = url;
+      c.job = 0;
+      paint();
     };
     const go = () => (decoding++, void run());
     if (decoding < 3) go();
@@ -1283,6 +1340,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     sprites.clear();
     gl?.destroy();
     gl = null;
+    worker?.terminate();
     root.replaceChildren();
   };
   return { api: boardApi, destroy };
