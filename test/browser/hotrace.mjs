@@ -28,8 +28,10 @@ try {
     const browser = await pw[eng].launch();
     try {
       const pg = await (await browser.newContext()).newPage();
+      // Each state the live stream brings is a lab-state event on the window (src/widget/live.ts).
+      await pg.addInitScript(() => addEventListener('lab-state', () => (window.__heard = 1)));
       await pg.goto(B + '/');
-      await sleep(1800);
+      await pg.waitForFunction(() => window.__heard, null, { timeout: 5000 }); // the page has heard the live stream's first message
       const links = () => pg.evaluate(() => document.querySelectorAll('link[rel=stylesheet]').length);
       const color = () => pg.evaluate(() => getComputedStyle(document.getElementById('m')).color);
       let lost = 0;
