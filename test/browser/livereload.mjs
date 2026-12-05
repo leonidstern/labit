@@ -60,11 +60,13 @@ try {
     }
     const browser = await pw[eng].launch();
     try {
-      const open = async (url, wait = 1500) => {
+      const open = async (url) => {
         const p = await browser.newPage();
+        // Each state the live stream brings is a lab-state event on the window (src/widget/live.ts).
+        await p.addInitScript(() => addEventListener('lab-state', () => (window.__heard = 1)));
         await p.goto(B + url);
         await p.waitForSelector('script[data-live]', { state: 'attached', timeout: 5000 });
-        await sleep(wait); // the page has heard the live stream's first message
+        await p.waitForFunction(() => window.__heard, null, { timeout: 5000 }); // the page has heard the live stream's first message
         return p;
       };
 

@@ -1,5 +1,5 @@
 // Threads (src/widget/thread.ts, lib/commands.ts): an answer to a later message in the thread says which one, so the
-// widget quotes it, as the chat does.
+// widget quotes it, as the chat does; questions with choices and their picks; labit thread <id>. One lab for all of them.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,7 +9,7 @@ import { choiceSpills, parseArgs, replyChoices } from '../lib/args.ts';
 
 const HOME = tmp('thread'); // nobody's real ~/.config
 const { DIR, PORT, B } = site('thread-lab', 9150, 40);
-const env = { ...process.env, XDG_CONFIG_HOME: HOME, PORT: '' };
+const env = { ...process.env, XDG_CONFIG_HOME: HOME, PORT: '', LAB_SETTLE_MS: '100' }; // a waiting agent hears a new pin in 0.1 s, not 2
 fs.writeFileSync(path.join(DIR, 'package.json'), '{}');
 fs.writeFileSync(path.join(DIR, 'bar.html'), '<!doctype html><title>Bar</title><p id="x">Hi</p>');
 const lab = spawnLab(DIR, PORT, { flags: ['--new'], env });
@@ -158,4 +158,68 @@ test('a note without quoted words gets the note', async () => {
   const q = await cli('reply', quoted.id, 'Which?', '--choice', 'Hi', '--choice', 'Hey');
   assert.equal(q.code, 0, q.out);
   assert.doesNotMatch(q.out, /no quoted words/);
+});
+
+// The rules feature (reply --suggest-rule, /_lab/rule) was removed on 27 Nov: its option is unknown, and a suggest field
+// sent along with a reply is not kept or shown to the agent.
+test('--suggest-rule is an unknown option; a suggest field is not kept', async () => {
+  const pin = await post({ name: 'leo', text: 'and the menu', anchor: { kind: 'element', selector: '#x', x: 0.1, y: 0.1 } });
+  await cli('reply', pin.id, 'Changed the menu.');
+  await cli('wait', '--bg', '--timeout', '2');
+  await post({ name: 'leo', text: 'where is it now', parent: pin.id, suggest: 'sneaky' });
+  const handed = (await cli('wait', '--bg', '--timeout', '3')).out;
+  assert.match(handed, /where is it now/);
+  assert.doesNotMatch(handed, /suggest-rule|How the person wants answers/);
+  assert.equal((await thread()).find((c) => c.text === 'where is it now').suggest, undefined, 'a suggest field sent along is not kept');
+  const old = await cli('reply', pin.id, 'And here.', '--suggest-rule', 'Never mind this one.');
+  assert.notEqual(old.code, 0);
+  assert.match(old.out, /Unknown option --suggest-rule/);
+  assert.equal((await thread()).some((c) => /And here|Never mind/.test(c.text)), false, 'nothing is posted');
+  const rule = await fetch(`${B}/_lab/rule`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ page: '/bar', id: pin.id, action: 'keep' }) });
+  assert.equal(rule.status, 404, 'the route is gone');
+});
+
+// Ask with choices and listen in one command: the pick, when the person makes it, is what the wait returns, with the
+// question it answers.
+test('reply --choice --wait returns the pick', async () => {
+  const pin = await post({ name: 'leo', text: 'which tone now?', anchor: { kind: 'text', selector: '#x', x: 0.5, y: 0.5, quote: { exact: 'Hi', prefix: '', suffix: '' } } });
+  await cli('wait', '--bg', '--timeout', '2'); // the pin itself is read
+  const asking = cli('reply', pin.id, 'Which tone now?', '--choice', 'Hi', '--choice', 'Hello', '--recommend', 'B', '--wait', '--timeout', '20');
+  let ask;
+  for (let i = 0; i < 50 && !ask; i++) {
+    ask = (await thread()).find((c) => c.choices && c.parent === pin.id);
+    if (!ask) await sleep(100);
+  }
+  assert.ok(ask, 'the question is saved');
+  assert.deepEqual([ask.choices, ask.recommend, ask.intent], [['Hi', 'Hello'], 1, 'question']);
+  await post({ name: 'leo', text: 'Picked B: Hello', parent: ask.id, to: ask.id, picked: 1 });
+  const { code, out } = await asking;
+  assert.equal(code, 0, out);
+  assert.match(out, /Asked with A\) Hi {2}B\) Hello {2}\(your pick: B\)/);
+  assert.match(out, /Picked B: Hello \(their pick on your question id /);
+  assert.ok(out.includes(`(their pick on your question id ${ask.id})`));
+  assert.match(out, /^A pick .*: make that change, then .* resolve <id> with no words; words only if/m, 'one rule for a pick: change it, resolve with no words');
+  assert.match(out, /resolve <id> with no words \(words only if/, 'the same rule where the question was asked');
+});
+
+// labit thread <id>: one thread whole, every message, open or resolved, by the thread's id or a reply's (#425).
+test('a resolved thread is printed whole, every message, and only that thread', async () => {
+  const as = (...args) => command(args, { cwd: DIR, env: { ...env, CLAUDE_CODE_SESSION_ID: 'thread-1' }, timeout: 30000 });
+  const pinOf = (t) => post({ name: 'leo', text: t, anchor: { kind: 'element', selector: '#x', x: 0.5, y: 0.5 } });
+  const other = await pinOf('another pin');
+  const pin = await pinOf('make it green');
+  const replies = [];
+  for (let i = 1; i <= 12; i++) replies.push(await post({ name: 'leo', text: i === 1 ? 'actually not green: bold' : `note ${i}`, parent: pin.id }));
+  assert.equal((await as('reply', pin.id, 'Made it bold.', '--done')).code, 0); // closes it
+  const out = await as('thread', pin.id);
+  assert.equal(out.code, 0, out.out);
+  assert.match(out.out, new RegExp(`id ${pin.id} · resolved `));
+  assert.match(out.out, /^comment: make it green$/m);
+  assert.match(out.out, /actually not green: bold/, 'the early revision is there');
+  assert.match(out.out, /note 12/);
+  assert.match(out.out, /Made it bold\./);
+  assert.doesNotMatch(out.out, /another pin/, 'only that thread');
+  const byReply = await as('thread', replies[4].id);
+  assert.equal(byReply.out, out.out, "a reply's id gives its thread");
+  assert.ok(other.id);
 });

@@ -41,11 +41,13 @@ try {
     try {
       const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
       await ctx.addInitScript(() => localStorage.setItem('lab-name', 'tester'));
+      // Each state the live stream brings is a lab-state event on the window (src/widget/live.ts).
+      await ctx.addInitScript(() => addEventListener('lab-state', () => (window.__heard = 1)));
       const open = async (p) => {
         const pg = await ctx.newPage();
         await pg.goto(B + p);
         await pg.waitForFunction(() => [...document.querySelectorAll('*')].some((n) => n.shadowRoot), null, { timeout: 5000 });
-        await sleep(800);
+        await pg.waitForFunction(() => window.__heard, null, { timeout: 5000 }); // the page has heard the live stream's first message
         await pg.evaluate(() => (window.__kept = 1));
         return pg;
       };
@@ -113,12 +115,12 @@ try {
 
       // A page that is short when it loads and builds itself 700 ms later.
       const late = await open('/late');
-      await sleep(900);
+      await late.waitForFunction(() => document.getElementById('late').childElementCount > 0, null, { timeout: 5000 }); // built
       await late.evaluate(() => scrollTo(0, 3000));
       await sleep(1800);
       save('app.js', app + '\n// saved');
       await late.waitForFunction(() => !window.__kept, null, { timeout: 8000 }).catch(() => {});
-      await sleep(2000);
+      await late.waitForFunction(() => Math.abs(scrollY - 3000) < 3, null, { timeout: 5000 }).catch(() => {});
       const ly = await late.evaluate(() => Math.round(scrollY));
       check(eng, 'a page built after it loads gets its scroll back', Math.abs(ly - 3000) < 3, `3000 -> ${ly}`);
       // #428: its file saved mid-drawing, the page waits for the drawing to be sent before it reloads (it lost the strokes).

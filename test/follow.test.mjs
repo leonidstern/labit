@@ -25,7 +25,7 @@ const point = (to) => {
 };
 const PORT = String(claimPort(8600, 90));
 const B = `http://localhost:${PORT}`;
-const env = { ...process.env, LABIT_HOME: path.join(TMP, 'home'), LABIT_NO_UPDATE_CHECK: '1', LABIT_IDLE_MS: '0', LABIT_FOLLOW_MS: '300', LABIT_FOLLOW_WAIT_MS: '3000', LABIT_EXIT_WITH_PARENT: '', CLAUDE_CODE_SESSION_ID: 'sess-f', CODEX_THREAD_ID: '', AMP_CURRENT_THREAD_ID: '' };
+const env = { ...process.env, LABIT_HOME: path.join(TMP, 'home'), LABIT_NO_UPDATE_CHECK: '1', LABIT_IDLE_MS: '0', LABIT_FOLLOW_MS: '300', LABIT_FOLLOW_WAIT_MS: '1500', LABIT_EXIT_WITH_PARENT: '', CLAUDE_CODE_SESSION_ID: 'sess-f', CODEX_THREAD_ID: '', AMP_CURRENT_THREAD_ID: '' };
 const server = () => serverJson(DIR);
 const page = async () => {
   for (let i = 0; i < 100; i++) {
@@ -83,10 +83,22 @@ test('the link moves to a newer build: the lab moves onto it, same port, and a w
 
 test('a build that does not load: the lab stays on the one it runs', async () => {
   const pid = server().pid;
-  const bad = build('c', 'main ccc');
-  fs.writeFileSync(path.join(bad, 'local.mjs'), 'this is not javascript (');
-  point(bad);
-  await sleep(4500); // tried once, waited 3 s, gave up
-  assert.equal(server().pid, pid);
-  assert.match(await page(), /edge: main bbb/);
+  // The pin the last test's wait got leaves the lab "working", and a working lab doesn't move: an agent listening
+  // again lets it try the newer build.
+  const stop = new AbortController();
+  const listening = cli(['wait', '--timeout', '30'], { cwd: DIR, env, signal: stop.signal }, path.join(LINK, 'local.mjs'));
+  try {
+    const bad = build('c', 'main ccc');
+    fs.writeFileSync(path.join(bad, 'local.mjs'), 'this is not javascript (');
+    point(bad);
+    // Tried once, waited LABIT_FOLLOW_WAIT_MS, gave up: the lab says so in its log.
+    const log = path.join(DIR, '.lab', 'lab.log');
+    await until(() => /the newer labit didn't start/.test(fs.readFileSync(log, 'utf8')), 'the lab did not give up on the build that does not load');
+    assert.match(fs.readFileSync(log, 'utf8'), /a newer labit is installed \(.*[/\\]c[/\\]local\.mjs\)/, 'it tried the build');
+    assert.equal(server().pid, pid);
+    assert.match(await page(), /edge: main bbb/);
+  } finally {
+    stop.abort();
+    await listening;
+  }
 });

@@ -24,7 +24,7 @@ fs.writeFileSync(NEVER, '');
 fs.writeFileSync(NPX, `#!/bin/sh\nif [ -f "${HANG}" ]; then echo "$3" > "${path.join(TMP, 'asked-hang')}"; echo "${NEVER}"; exit 0; fi\necho "$3" > "${path.join(TMP, 'asked')}"\necho "${LAB}"\n`, { mode: 0o755 });
 const PORT = String(claimPort(8500, 90));
 const B = `http://localhost:${PORT}`;
-const env = { ...process.env, LABIT_HOME: HOME, LABIT_NO_UPDATE_CHECK: '', LABIT_OFFER_UPDATE: '1', LABIT_NPX: NPX, LABIT_IDLE_MS: '0', LABIT_FOLLOW_WAIT_MS: '5000', LABIT_FOLLOW_MS: '300', LABIT_EXIT_WITH_PARENT: '' };
+const env = { ...process.env, LABIT_HOME: HOME, LABIT_NO_UPDATE_CHECK: '', LABIT_OFFER_UPDATE: '1', LABIT_NPX: NPX, LABIT_IDLE_MS: '0', LABIT_FOLLOW_WAIT_MS: '1500', LABIT_FOLLOW_MS: '300', LABIT_EXIT_WITH_PARENT: '' };
 const server = () => serverJson(DIR);
 const page = async () => {
   for (let i = 0; i < 100; i++) {
@@ -36,7 +36,11 @@ const page = async () => {
   }
   assert.fail('the lab is not answering');
 };
-spawnLab(DIR, PORT, { env, detached: true, stdio: 'ignore' }).unref();
+// What the lab says goes to a file: it says when it gave up on a release that never loaded.
+const LOG = path.join(TMP, 'lab.out');
+const out = fs.openSync(LOG, 'a');
+spawnLab(DIR, PORT, { env, detached: true, stdio: ['ignore', out, out] }).unref();
+fs.closeSync(out);
 // A second lab, already on npm's newest (0.0.1 is older than any labit): it has nothing to offer.
 const DIR2 = path.join(TMP, 'site2');
 const HOME2 = path.join(TMP, 'home2');
@@ -114,8 +118,9 @@ test('a release that never loads: the lab asked npx, and keeps running', async (
   try {
     const out = await update(DIR, env);
     assert.equal(out.code, 0, out.text);
-    // Past the lab's wait for the newer one to say it loaded (LABIT_FOLLOW_WAIT_MS).
-    await sleep(6500);
+    // The lab waits LABIT_FOLLOW_WAIT_MS for the newer one to say it loaded, then says it gave up.
+    for (let i = 0; i < 100 && !/the newer labit didn't start/.test(fs.readFileSync(LOG, 'utf8')); i++) await sleep(100);
+    assert.match(fs.readFileSync(LOG, 'utf8'), /the newer labit didn't start/, 'the lab gave up on that release');
     assert.equal(fs.readFileSync(path.join(TMP, 'asked-hang'), 'utf8').trim(), '@leonidstern/labit@9.9.9', 'npx was asked');
     assert.equal(server().pid, pid, 'the same lab');
     assert.ok(alive(pid), 'still running');
