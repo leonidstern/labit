@@ -86,7 +86,9 @@ test('a build that does not load: the lab stays on the one it runs', async () =>
   // The pin the last test's wait got leaves the lab "working", and a working lab doesn't move: an agent listening
   // again lets it try the newer build.
   const stop = new AbortController();
-  const listening = cli(['wait', '--timeout', '30'], { cwd: DIR, env, signal: stop.signal }, path.join(LINK, 'local.mjs'));
+  // Run from the build the link points at now, not through the link: the link is about to change, and a wait still
+  // starting up would load the broken build instead.
+  const listening = cli(['wait', '--timeout', '30'], { cwd: DIR, env, signal: stop.signal }, path.join(fs.realpathSync(LINK), 'local.mjs'));
   try {
     const bad = build('c', 'main ccc');
     fs.writeFileSync(path.join(bad, 'local.mjs'), 'this is not javascript (');
