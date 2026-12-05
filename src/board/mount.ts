@@ -240,6 +240,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     });
   let decoding = 0; // pictures being fetched and decoded (six at a time: over wifi, 60 pictures came in 0.7 s, not 1.3)
   const queued: (() => void)[] = [];
+  const later: (() => void)[] = []; // a far picture's small one: after every one near the view, in board order
   let jobs = 0;
   const release = (c: Pic & { l?: Pic[] }) => {
     gl?.drop(c.tex);
@@ -247,16 +248,16 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     c.at = c.job = 0;
     c.l?.forEach(release);
   };
-  const paintPicture = (c: Pic, url: string, w: number) => {
+  const paintPicture = (c: Pic, url: string, w: number, far = false) => {
     const job = (c.job = ++jobs);
     c.want = w;
     c.wantV = url;
     const r = gl!;
     let held = true; // its turn among the three: given up as soon as it is decoded
-    const free = () => held && ((held = false), decoding--, queued.pop()?.()); // (the newest first: what the view shows now)
+    const free = () => held && ((held = false), decoding--, (queued.pop() || later.shift())?.()); // (the newest first: what the view shows now)
     // Still worth showing: the one asked for last, or an earlier one sharper than the one there (a fast zoom asks again at
     // each step, and each was thrown away for the next: blurred till the zoom stopped, Leo 5 Dec "blur on fast zoom in").
-    const useful = () => gl === r && Boolean(c.near) && (c.job === job || (w > (c.at || 0) && c.wantV === url));
+    const useful = () => gl === r && (far || Boolean(c.near)) && (c.job === job || (w > (c.at || 0) && c.wantV === url));
     const run = async () => {
       try {
         if (c.job !== job || signal.aborted || gl !== r) return;
@@ -306,11 +307,20 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     };
     const go = () => (decoding++, void run());
     if (decoding < 6) go();
-    else queued.push(go);
+    else (far ? later : queued).push(go);
   };
-  const keep = (c: Pic, near: boolean | undefined, url: string, want: number, settled: boolean) => {
+  // A page's picture far from the view is still there, small (small: its width, 256 px or less), so a pan never shows an
+  // empty frame, only one getting sharper (Leo, 5 Dec: "and loading/lazyloading"): asked for once the camera rests, after
+  // the near ones; a sharp one far off is made small again. A flip-book's far off goes.
+  const keep = (c: Pic, near: boolean | undefined, url: string, want: number, settled: boolean, small = 0) => {
     c.near = near;
-    if (!near) return void (settled && (c.tex || c.job) && release(c));
+    if (!near) {
+      if (!settled) return;
+      if (!small) return void ((c.tex || c.job) && release(c));
+      const has = c.job ? c.want || 0 : c.at || 0;
+      if (has !== small || (c.job ? c.wantV : c.v) !== url) paintPicture(c, url, small, true);
+      return;
+    }
     const have = c.job ? c.want || 0 : c.at || 0;
     if (!have) return paintPicture(c, url, want); // nothing there yet: at once, moving or not
     // Written again since (a page saved, its screenshot taken anew): drawn again at any size, the old one on the screen till then.
@@ -323,7 +333,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   const pictureOf = (c: Card, settled: boolean) => {
     const p = picOf(c.f);
     if (!p || !gl) return;
-    keep(c, c.near, p.url, widthFor(c.f.w, p), settled);
+    keep(c, c.near, p.url, widthFor(c.f.w, p), settled, Math.min(STEPS[0], p.iw || STEPS[0]));
     const s = c.f.shot;
     const fl = s?.flips || [];
     c.l?.slice(fl.length).forEach(release);

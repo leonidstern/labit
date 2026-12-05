@@ -1,4 +1,4 @@
-// A board's frames when one page is saved, and when a picture far from the view is let go and fetched again (issue 428), in
+// A board's frames when one page is saved, and when a picture far from the view is made small and fetched sharp again (issue 428), in
 // real browsers (WebKit and Chrome's engine). Not part of `npm test`; CI runs it in the `browser` job.
 // Run: node test/browser/boardframes.mjs (needs playwright; NODE_PATH can point at a node_modules that has it).
 //
@@ -88,18 +88,19 @@ try {
       for (let i = 0; i < 60 && !saved; i++) { await sleep(150); saved = (await (await fetch(`${B}/_lab/api/comments?page=/_board/many`)).json()).comments?.[0]; }
       check(eng, 'the pin is stored on the board by frame', saved?.anchor?.frame === 'a', JSON.stringify(saved?.anchor));
       await p.keyboard.press('Escape');
-      // to the nine on the right: a's picture is let go
+      // to the nine on the right: a's picture is made small (kept, so a pan back never shows it empty)
+      const sharp = picOf(await until((d) => picOf(d, 'a').w > 256), 'a').w;
       await p.keyboard.press('Shift+Digit1');
       await sleep(300);
       await zoomTo(5500, 500, 0.7);
-      const gone = await until((d) => !picOf(d, 'a').pic, 6000);
-      check(eng, 'far from the view, a\'s picture is let go', !picOf(gone, 'a').pic, JSON.stringify(picOf(gone, 'a')));
+      const gone = await until((d) => picOf(d, 'a').w && picOf(d, 'a').w <= 256, 6000);
+      check(eng, 'far from the view, a\'s picture is made small', picOf(gone, 'a').pic && picOf(gone, 'a').w <= 256 && sharp > 256, JSON.stringify([sharp, picOf(gone, 'a')]));
       // back to a
       await p.keyboard.press('Shift+Digit1');
       await sleep(300);
       await zoomTo(150, 150, 1);
-      const back = await until((d) => picOf(d, 'a').pic);
-      check(eng, 'back near it, a\'s picture is drawn again', Boolean(picOf(back, 'a').pic), JSON.stringify(picOf(back, 'a')));
+      const back = await until((d) => picOf(d, 'a').w > 256);
+      check(eng, 'back near it, a\'s picture is drawn sharp again', picOf(back, 'a').w > 256, JSON.stringify(picOf(back, 'a')));
       const rb = await rect('a');
       const pin = await p.evaluate(() => { const b = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot.querySelector('button.pin'); const q = b?.getBoundingClientRect(); return q && { x: q.x, y: q.y + q.height }; });
       const s = rb.w / 300;
