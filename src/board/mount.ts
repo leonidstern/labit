@@ -211,8 +211,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     return s ? { url: `/_lab/shot/${s.key}?v=${s.v}`, iw: s.iw, ih: s.ih } : null;
   };
   let ahead = 1; // zooming in: a step ahead of the zoom, so the sharper one is there as it gets there
-  const widthFor = (fw: number, p: { iw: number; ih: number }) => {
-    const need = fw * cam.z * devicePixelRatio * ahead;
+  const widthFor = (fw: number, p: { iw: number; ih: number }, k = 1) => {
+    const need = fw * cam.z * devicePixelRatio * k;
     const s = STEPS.find((n) => n >= need) ?? STEPS[STEPS.length - 1];
     const tallest = gl && p.iw && p.ih ? Math.floor((gl.max * p.iw) / p.ih) : s; // (a long page: as wide as its height lets it be)
     return Math.max(1, Math.min(p.iw || s, s, tallest));
@@ -312,7 +312,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   // A page's picture far from the view is still there, small (small: its width, 256 px or less), so a pan never shows an
   // empty frame, only one getting sharper (Leo, 5 Dec: "and loading/lazyloading"): asked for once the camera rests, after
   // the near ones; a sharp one far off is made small again. A flip-book's far off goes.
-  const keep = (c: Pic, near: boolean | undefined, url: string, want: number, settled: boolean, small = 0) => {
+  // ask: the width asked for when one is (zooming in, a step ahead: ahead); want, the one the screen needs now, says when.
+  const keep = (c: Pic, near: boolean | undefined, url: string, want: number, settled: boolean, small = 0, ask = want) => {
     c.near = near;
     if (!near) {
       if (!settled) return;
@@ -322,18 +323,19 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       return;
     }
     const have = c.job ? c.want || 0 : c.at || 0;
-    if (!have) return paintPicture(c, url, want); // nothing there yet: at once, moving or not
+    if (!have) return paintPicture(c, url, ask); // nothing there yet: at once, moving or not
     // Written again since (a page saved, its screenshot taken anew): drawn again at any size, the old one on the screen till then.
     // A sharper one is asked for mid-zoom, as soon as the one there is a step too small (Leo, 5 Dec: "zoom sometimes is
     // blurry"); a smaller one only once the camera rests.
     const old = (c.job ? c.wantV : c.v) !== url;
-    if (want > have || (settled && (old || want * 2 <= have))) paintPicture(c, url, want);
+    if (want > have) paintPicture(c, url, Math.max(want, ask));
+    else if (settled && (old || want * 2 <= have)) paintPicture(c, url, want);
   };
   // A page's flip-books are pictures of their own (all frames in one, decoded at the size they are shown, like the page's).
   const pictureOf = (c: Card, settled: boolean) => {
     const p = picOf(c.f);
     if (!p || !gl) return;
-    keep(c, c.near, p.url, widthFor(c.f.w, p), settled, Math.min(STEPS[0], p.iw || STEPS[0]));
+    keep(c, c.near, p.url, widthFor(c.f.w, p), settled, Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(c.f.w, p, ahead));
     const s = c.f.shot;
     const fl = s?.flips || [];
     c.l?.slice(fl.length).forEach(release);
