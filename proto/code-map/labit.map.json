@@ -1,0 +1,796 @@
+{
+ "v": 1,
+ "title": "labit",
+ "about": "Pin comments on your own web pages; a coding agent picks them up and replies.",
+ "rows": [
+  [
+   "browser",
+   "server",
+   "cli"
+  ],
+  [
+   "design",
+   "agents",
+   "hosted"
+  ],
+  [
+   "checks",
+   "docs"
+  ]
+ ],
+ "actors": [
+  {
+   "id": "person",
+   "label": "You",
+   "type": "person",
+   "description": "In a browser or on a phone, on a lab page."
+  },
+  {
+   "id": "agent",
+   "label": "Coding agent",
+   "type": "system",
+   "description": "Claude Code, Codex, Cursor or opencode, in your project."
+  },
+  {
+   "id": "devserver",
+   "label": "Your dev server",
+   "type": "system",
+   "description": "Vite, Next, Astro…, when the lab sits in front of it (--proxy)."
+  },
+  {
+   "id": "redis",
+   "label": "Upstash Redis",
+   "type": "database",
+   "description": "Where hosted colabit keeps comments."
+  }
+ ],
+ "groups": [
+  {
+   "id": "browser",
+   "label": "In the browser",
+   "description": "The widget the lab puts into every page: pins, threads, chat, boards."
+  },
+  {
+   "id": "design",
+   "label": "Design",
+   "description": "How labit looks and moves: tokens, corners and type, motion, components."
+  },
+  {
+   "id": "server",
+   "label": "Lab server",
+   "description": "local.mjs on Node 22, no packages: serves your pages, keeps comments, talks to the agent."
+  },
+  {
+   "id": "cli",
+   "label": "labit command",
+   "description": "What the agent and you run: wait, reply, board, gc, pages."
+  },
+  {
+   "id": "agents",
+   "label": "Agent plugins",
+   "description": "How each coding agent learns labit and is woken by a new pin."
+  },
+  {
+   "id": "hosted",
+   "label": "Hosted colabit",
+   "description": "The same widget and comments API for deployed sites, on Vercel."
+  },
+  {
+   "id": "checks",
+   "label": "Checks",
+   "description": "Unit, browser and torture tests, benchmarks and CI."
+  },
+  {
+   "id": "docs",
+   "label": "Docs",
+   "description": "README, changelog, design rules, examples."
+  }
+ ],
+ "components": [
+  {
+   "id": "widget",
+   "group": "browser",
+   "label": "Comment widget",
+   "description": "Click anywhere to pin a comment; the page script that bundles every widget part.",
+   "paths": [
+    "src/comments.js",
+    "src/widget/"
+   ]
+  },
+  {
+   "id": "anchoring",
+   "group": "browser",
+   "label": "Anchoring",
+   "description": "Where a pin points (element, words, pixel, code line, video second) and finding it again after a change.",
+   "paths": [
+    "src/widget/anchoring.ts",
+    "src/widget/pinhold.ts",
+    "src/widget/framework.ts"
+   ]
+  },
+  {
+   "id": "threads",
+   "group": "browser",
+   "label": "Threads and chat",
+   "description": "Comment cards, the chat drawer and the message box.",
+   "paths": [
+    "src/widget/thread.ts",
+    "src/widget/sheets.ts",
+    "src/widget/sheetmove.ts",
+    "src/widget/composer.ts",
+    "src/widget/chat.ts",
+    "src/widget/messages.ts",
+    "src/widget/stick.ts",
+    "src/widget/attach.ts",
+    "src/widget/pics.ts"
+   ]
+  },
+  {
+   "id": "pinspanel",
+   "group": "browser",
+   "label": "Pins panel and switcher",
+   "description": "Every pin of a page in one list; ⌘K to go to any lab or page.",
+   "paths": [
+    "src/widget/pins.ts",
+    "src/widget/list.ts",
+    "src/widget/switcher.ts"
+   ]
+  },
+  {
+   "id": "drawing",
+   "group": "browser",
+   "label": "Drawing, motion, walkie",
+   "description": "Draw a pin, pin a moment of a video, talk while you point.",
+   "paths": [
+    "src/widget/draw.ts",
+    "src/widget/ink.ts",
+    "src/widget/motion.ts",
+    "src/widget/walkie.ts"
+   ]
+  },
+  {
+   "id": "reload",
+   "group": "browser",
+   "label": "Live reload",
+   "description": "A save patches the page in place without losing your place or an open comment.",
+   "paths": [
+    "src/widget/reload.ts",
+    "src/widget/live.ts",
+    "src/widget/hold.ts"
+   ]
+  },
+  {
+   "id": "boardview",
+   "group": "browser",
+   "label": "Board view",
+   "description": "Frames and pictures on a canvas you pan and zoom, in a drawer over the page.",
+   "paths": [
+    "src/board/",
+    "src/widget/boardcam.ts",
+    "src/widget/frame.ts"
+   ]
+  },
+  {
+   "id": "tokens",
+   "group": "design",
+   "label": "Colours and tokens",
+   "description": "White, ink and green with see-through steps; every page and the widget use these names.",
+   "paths": [
+    "src/lab.css",
+    "public/"
+   ],
+   "spec": "ds:tokens"
+  },
+  {
+   "id": "shape",
+   "group": "design",
+   "label": "Corners and type",
+   "description": "Two corner sizes (6 and 12, squircle where it works), the system font, 11 px caps labels.",
+   "paths": [
+    "docs/design-rules.md"
+   ],
+   "spec": "ds:shape"
+  },
+  {
+   "id": "motionds",
+   "group": "design",
+   "label": "Motion",
+   "description": "Quick, base and slow times with five curves; drawers open slow and close fast.",
+   "paths": [
+    "docs/motion.md",
+    "src/widget/motion.css"
+   ],
+   "spec": "ds:motion"
+  },
+  {
+   "id": "styles",
+   "group": "design",
+   "label": "Stylesheets",
+   "description": "The CSS files every component below is drawn from: one for the widget, small ones for attach, switcher, walkie and motion.",
+   "paths": [
+    "src/widget/styles.css",
+    "src/widget/attach.css",
+    "src/widget/switcher.css",
+    "src/widget/walkie.css"
+   ]
+  },
+  {
+   "id": "http",
+   "group": "server",
+   "label": "HTTP server",
+   "description": "Serves the folder's pages, puts the widget in, and answers every /_lab/ route.",
+   "paths": [
+    "local.mjs",
+    "lib/dev.ts"
+   ]
+  },
+  {
+   "id": "comments",
+   "group": "server",
+   "label": "Comments API",
+   "description": "Lists, adds, answers and resolves comments; the plain text an agent reads.",
+   "paths": [
+    "lib/comments-api.mjs",
+    "lib/schema.mjs",
+    "lib/cut.mjs",
+    "lib/moment.mjs",
+    "lib/status.mjs"
+   ]
+  },
+  {
+   "id": "boards",
+   "group": "server",
+   "label": "Boards",
+   "description": "A board is frames and pictures in .lab/boards/<name>.json; the board commands.",
+   "paths": [
+    "lib/board.ts",
+    "lib/boardact.ts",
+    "lib/images.mjs"
+   ]
+  },
+  {
+   "id": "devfront",
+   "group": "server",
+   "label": "Dev server front",
+   "description": "The lab in front of your dev server: finds it, proxies it, says where an element is written.",
+   "paths": [
+    "lib/proxy.ts",
+    "lib/devserver.ts",
+    "lib/pageload.ts",
+    "lib/source-line.mjs"
+   ]
+  },
+  {
+   "id": "watch",
+   "group": "server",
+   "label": "File watcher",
+   "description": "Watches the folder so saves reach open pages.",
+   "paths": [
+    "lib/watch.ts"
+   ]
+  },
+  {
+   "id": "settings",
+   "group": "server",
+   "label": "Settings",
+   "description": "labit.json in the project and settings.json in ~/.config/labit; your actions.",
+   "paths": [
+    "lib/settings.ts",
+    "lib/actions.ts"
+   ]
+  },
+  {
+   "id": "labs",
+   "group": "server",
+   "label": "Labs on this computer",
+   "description": "Every lab that runs here, parked labs, and cleaning up old .lab folders.",
+   "paths": [
+    "lib/labs.ts",
+    "lib/gc.ts"
+   ]
+  },
+  {
+   "id": "store",
+   "group": "server",
+   "label": ".lab files",
+   "description": "Comments, boards, pictures and state, written whole in the project's .lab folder.",
+   "paths": [
+    "lib/files.ts"
+   ],
+   "shape": "database"
+  },
+  {
+   "id": "serverhelp",
+   "group": "server",
+   "label": "Server helpers",
+   "description": "Builds the page script, release checks, ids, what ships with a site.",
+   "paths": [
+    "lib/"
+   ]
+  },
+  {
+   "id": "commands",
+   "group": "cli",
+   "label": "Commands",
+   "description": "publish, gc, list, pages, board, update: the commands that answer and exit.",
+   "paths": [
+    "lib/commands.ts",
+    "lib/args.ts"
+   ]
+  },
+  {
+   "id": "labcall",
+   "group": "cli",
+   "label": "Agent link",
+   "description": "wait and reply: the agent's calls to this folder's lab, and which agent is calling.",
+   "paths": [
+    "lib/labcall.ts",
+    "lib/agents.ts"
+   ]
+  },
+  {
+   "id": "skill",
+   "group": "agents",
+   "label": "labit skill",
+   "description": "Teaches the agent to wait for pins, answer them and use boards.",
+   "paths": [
+    "skills/"
+   ]
+  },
+  {
+   "id": "hooks",
+   "group": "agents",
+   "label": "Wake hooks",
+   "description": "Wakes a session when a pin comes in while nobody is listening; Codex, Cursor, opencode too.",
+   "paths": [
+    "hooks/"
+   ]
+  },
+  {
+   "id": "manifests",
+   "group": "agents",
+   "label": "Plugin packages",
+   "description": "Claude Code, Cursor and other agents' plugin files.",
+   "paths": [
+    ".claude-plugin/",
+    ".cursor-plugin/",
+    ".agents/",
+    "plugin.json"
+   ]
+  },
+  {
+   "id": "coapi",
+   "group": "hosted",
+   "label": "colabit API",
+   "description": "The lab's comments API for your own deployed sites, kept in Redis.",
+   "paths": [
+    "co/api/"
+   ]
+  },
+  {
+   "id": "cotools",
+   "group": "hosted",
+   "label": "colabit setup",
+   "description": "Add people and sites, try it locally, deploy.",
+   "paths": [
+    "co/"
+   ]
+  },
+  {
+   "id": "unit",
+   "group": "checks",
+   "label": "Unit tests",
+   "description": "Node tests that start real labs in temp folders.",
+   "paths": [
+    "test/"
+   ]
+  },
+  {
+   "id": "browsertests",
+   "group": "checks",
+   "label": "Browser tests",
+   "description": "Chromium and WebKit drive the widget and boards; phone layouts.",
+   "paths": [
+    "test/browser/",
+    "test/phone/"
+   ]
+  },
+  {
+   "id": "torture",
+   "group": "checks",
+   "label": "Torture tests",
+   "description": "Dev servers, hot swap and agent sync under stress.",
+   "paths": [
+    "test/torture/"
+   ]
+  },
+  {
+   "id": "bench",
+   "group": "checks",
+   "label": "Benchmarks",
+   "description": "Frame times, pictures, anchoring situations.",
+   "paths": [
+    "bench/"
+   ]
+  },
+  {
+   "id": "ci",
+   "group": "checks",
+   "label": "CI and release",
+   "description": "GitHub workflows, size caps, affected-test runs, the npm publish.",
+   "paths": [
+    ".github/",
+    "ci/",
+    "scripts/",
+    "package.json",
+    "tsconfig.json",
+    "knip.json"
+   ]
+  },
+  {
+   "id": "readme",
+   "group": "docs",
+   "label": "Docs",
+   "description": "README, changelog, design and motion rules.",
+   "paths": [
+    "README.md",
+    "CHANGELOG.md",
+    "docs/",
+    "LICENSE"
+   ]
+  },
+  {
+   "id": "examples",
+   "group": "docs",
+   "label": "Examples",
+   "description": "Small sample projects.",
+   "paths": [
+    "examples/"
+   ]
+  },
+  {
+   "id": "ds-bar",
+   "group": "design",
+   "label": "Bar and menus",
+   "description": "The pill in the corner and what opens from it.",
+   "paths": [],
+   "spec": "ds:bar"
+  },
+  {
+   "id": "ds-pins",
+   "group": "design",
+   "label": "Pins",
+   "description": "The teardrop on the page and every state it shows.",
+   "paths": [],
+   "spec": "ds:pins"
+  },
+  {
+   "id": "ds-comment",
+   "group": "design",
+   "label": "Comment box and cards",
+   "description": "Writing a comment, the chips that answer, a pin’s thread.",
+   "paths": [],
+   "spec": "ds:comment"
+  },
+  {
+   "id": "ds-chat",
+   "group": "design",
+   "label": "Chat, list and sheets",
+   "description": "The conversation, the pin list, and sheets on phones.",
+   "paths": [],
+   "spec": "ds:chat"
+  },
+  {
+   "id": "ds-switch",
+   "group": "design",
+   "label": "Switcher",
+   "description": "⌘K to any page of any lab.",
+   "paths": [],
+   "spec": "ds:switcher"
+  },
+  {
+   "id": "ds-media",
+   "group": "design",
+   "label": "Walkie, pictures, motion",
+   "description": "Talking, pasted pictures, and comments on moving things.",
+   "paths": [],
+   "spec": "ds:media"
+  },
+  {
+   "id": "ds-board",
+   "group": "design",
+   "label": "Boards",
+   "description": "The board drawer: frames, picks, zoom, drops.",
+   "paths": [],
+   "spec": "ds:board"
+  },
+  {
+   "id": "ds-base",
+   "group": "design",
+   "label": "Base and themes",
+   "description": "Light and dark, keys, focus, scrollbars.",
+   "paths": [],
+   "spec": "ds:base"
+  },
+  {
+   "id": "ds-pages",
+   "group": "design",
+   "label": "Lab pages",
+   "description": "What lab pages are built from: the page list, box, pill, table, text.",
+   "paths": [],
+   "spec": "ds:pages"
+  },
+  {
+   "id": "ds-undrawn",
+   "group": "design",
+   "label": "Not drawn yet",
+   "description": "CSS rules no drawn component covers, listed so nothing is left out.",
+   "paths": [],
+   "spec": "ds:undrawn"
+  }
+ ],
+ "edges": [
+  {
+   "from": "person",
+   "to": "widget",
+   "label": "pins, replies",
+   "evidence": "README.md"
+  },
+  {
+   "from": "widget",
+   "to": "http",
+   "label": "comments over HTTP",
+   "evidence": "src/comments.js"
+  },
+  {
+   "from": "boardview",
+   "to": "http",
+   "label": "loads boards",
+   "evidence": "src/board/mount.ts"
+  },
+  {
+   "from": "pinspanel",
+   "to": "http",
+   "label": "lists labs",
+   "evidence": "src/widget/switcher.ts"
+  },
+  {
+   "from": "http",
+   "to": "reload",
+   "label": "pushes saves",
+   "evidence": "local.mjs"
+  },
+  {
+   "from": "widget",
+   "to": "anchoring",
+   "label": "places pins",
+   "evidence": "src/comments.js"
+  },
+  {
+   "from": "widget",
+   "to": "threads",
+   "label": "opens",
+   "evidence": "src/comments.js"
+  },
+  {
+   "from": "http",
+   "to": "comments",
+   "label": "routes comments",
+   "evidence": "local.mjs"
+  },
+  {
+   "from": "http",
+   "to": "boards",
+   "label": "routes boards",
+   "evidence": "local.mjs"
+  },
+  {
+   "from": "http",
+   "to": "devfront",
+   "label": "proxies through",
+   "evidence": "local.mjs"
+  },
+  {
+   "from": "devfront",
+   "to": "devserver",
+   "label": "forwards to",
+   "evidence": "lib/proxy.ts"
+  },
+  {
+   "from": "http",
+   "to": "watch",
+   "label": "watches with",
+   "evidence": "local.mjs"
+  },
+  {
+   "from": "http",
+   "to": "settings",
+   "label": "reads",
+   "evidence": "local.mjs"
+  },
+  {
+   "from": "http",
+   "to": "labs",
+   "label": "registers in",
+   "evidence": "local.mjs"
+  },
+  {
+   "from": "http",
+   "to": "store",
+   "label": "writes comments",
+   "evidence": "local.mjs"
+  },
+  {
+   "from": "boards",
+   "to": "store",
+   "label": "writes boards",
+   "evidence": "lib/board.ts"
+  },
+  {
+   "from": "agent",
+   "to": "skill",
+   "label": "follows",
+   "evidence": "skills/labit/SKILL.md"
+  },
+  {
+   "from": "agent",
+   "to": "commands",
+   "label": "runs labit",
+   "evidence": "skills/labit/SKILL.md"
+  },
+  {
+   "from": "commands",
+   "to": "labcall",
+   "label": "wait, reply",
+   "evidence": "lib/commands.ts"
+  },
+  {
+   "from": "labcall",
+   "to": "http",
+   "label": "/_lab/wait, ack",
+   "evidence": "lib/labcall.ts"
+  },
+  {
+   "from": "commands",
+   "to": "boards",
+   "label": "board new, add",
+   "evidence": "lib/commands.ts"
+  },
+  {
+   "from": "hooks",
+   "to": "http",
+   "label": "checks pending",
+   "evidence": "hooks/wake.ts"
+  },
+  {
+   "from": "agent",
+   "to": "hooks",
+   "label": "runs on events",
+   "evidence": null,
+   "dashed": true
+  },
+  {
+   "from": "coapi",
+   "to": "redis",
+   "label": "keeps comments",
+   "evidence": "co/api/comments.mjs"
+  },
+  {
+   "from": "widget",
+   "to": "coapi",
+   "label": "on deployed sites",
+   "evidence": "lib/colabit.ts",
+   "dashed": true
+  },
+  {
+   "from": "unit",
+   "to": "http",
+   "label": "start real labs",
+   "evidence": "test/harness.mjs"
+  },
+  {
+   "from": "browsertests",
+   "to": "widget",
+   "label": "drive",
+   "evidence": "test/browser/board.mjs"
+  },
+  {
+   "from": "torture",
+   "to": "devfront",
+   "label": "stress",
+   "evidence": "test/torture/dev-servers.mjs"
+  },
+  {
+   "from": "bench",
+   "to": "boardview",
+   "label": "measure",
+   "evidence": "bench/boardfps.mjs"
+  },
+  {
+   "from": "ci",
+   "to": "unit",
+   "label": "runs",
+   "evidence": ".github/workflows/test.yml"
+  },
+  {
+   "from": "tokens",
+   "to": "styles",
+   "label": "gives tokens to",
+   "evidence": "src/lab.css"
+  },
+  {
+   "from": "shape",
+   "to": "styles",
+   "label": "rules for",
+   "evidence": "docs/design-rules.md"
+  },
+  {
+   "from": "motionds",
+   "to": "styles",
+   "label": "times and curves",
+   "evidence": "docs/motion.md"
+  },
+  {
+   "from": "widget",
+   "to": "styles",
+   "label": "styled by",
+   "evidence": "src/comments.js"
+  },
+  {
+   "from": "ds-bar",
+   "to": "widget",
+   "label": "drawn by",
+   "evidence": "src/comments.js",
+   "quiet": true
+  },
+  {
+   "from": "ds-pins",
+   "to": "anchoring",
+   "label": "placed by",
+   "evidence": "src/widget/anchoring.ts",
+   "quiet": true
+  },
+  {
+   "from": "ds-comment",
+   "to": "threads",
+   "label": "drawn by",
+   "evidence": "src/widget/composer.ts",
+   "quiet": true
+  },
+  {
+   "from": "ds-chat",
+   "to": "threads",
+   "label": "drawn by",
+   "evidence": "src/widget/chat.ts",
+   "quiet": true
+  },
+  {
+   "from": "ds-switch",
+   "to": "pinspanel",
+   "label": "drawn by",
+   "evidence": "src/widget/switcher.ts",
+   "quiet": true
+  },
+  {
+   "from": "ds-media",
+   "to": "drawing",
+   "label": "drawn by",
+   "evidence": "src/widget/walkie.ts",
+   "quiet": true
+  },
+  {
+   "from": "ds-board",
+   "to": "boardview",
+   "label": "drawn by",
+   "evidence": "src/board/mount.ts",
+   "quiet": true
+  },
+  {
+   "from": "ds-pages",
+   "to": "http",
+   "label": "served by",
+   "evidence": "local.mjs",
+   "quiet": true
+  }
+ ]
+}
