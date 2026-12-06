@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { claimPort } from './port.mjs';
+import { stopLab } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
 const pw = (() => {
@@ -145,7 +146,7 @@ try {
     }
   }
 } finally {
-  server.kill();
+  await stopLab(server); // gone before its folder is: a board lab may still be writing a page's screenshot there
   fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 5 });
 }
 console.log(failed ? `${failed} failed` : 'all passed');

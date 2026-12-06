@@ -62,11 +62,10 @@ button:focus-visible { outline: 2px solid var(--_accent); outline-offset: 2px; }
   transform: translate(var(--lab-zx), var(--lab-zy)) scale(var(--lab-zk)); transform-origin: 0 0; pointer-events: none; }
 @layer zoom { :host([data-zoom]) .ui > * { pointer-events: auto; } } /* a layer: loses to their own pointer-events rules */
 .pin, .pin * { -webkit-user-select: none; user-select: none; } /* a hold on a placed pin selected its letter on iOS and later taps did nothing; the page-level rule skips the widget host */
-.layer[data-moving] .pin:not(.open, .ink, .dragging, :hover) { box-shadow: 0 0 0 1px var(--_edge); } /* boardcam.ts moving */
 .pin { box-shadow: 0 0 0 1px var(--_edge), 0 2px 8px rgba(0,0,0,.16); position: absolute; width: 28px; height: 28px; margin: -28px 0 0 0; border-radius: 14px 14px 14px 2px;
        background: var(--_bg); border: 0;
        display: grid; place-items: center; cursor: default; padding: 0; color: var(--_fg); font-size: 12px; font-weight: 500;
-       font-variant-numeric: tabular-nums; letter-spacing: 0; transform-origin: 0 100%;
+       font-variant-numeric: tabular-nums; letter-spacing: 0; transform-origin: 0 100%; scale: var(--lab-pk, 1); /* --lab-pk: a board's pins far out (boardcam.ts) */
        transition: transform var(--_t-quick) var(--_ease), opacity var(--_t-quick) var(--_ease-out); } /* the green edge comes at once: eased, it flickered on a click (Leo, 18 Nov) */
 /* A 1 px edge in the text colour (dark on light pins, light in dark mode) so a pin shows on white and black alike;
    the one you point at or have open gets a green edge. */
@@ -113,7 +112,7 @@ button.pin.done { color: var(--_green-fg); }
    under it, the blur the rest, with a green edge. Done reads green, open reads white. Pointed at or open it is a plain pin. */
 button.pin.resolved:not(:hover, .open) { background: color-mix(in srgb, var(--_green) 16%, var(--_bg) 64%); /* 80% in all */
   backdrop-filter: blur(6px); box-shadow: 0 0 0 1px var(--_green); }
-.pin.moved:not(.resolved) { scale: .8; }
+.pin.moved:not(.resolved) { scale: calc(.8 * var(--lab-pk, 1)); }
 .pin.unsure:not(.resolved) { outline: 1.5px dashed var(--_amber); outline-offset: 2px; } /* a guess: look-alikes, or its words changed */
 /* The agent's ring sits on the same edge: both at once read as one half-amber, half-green ring, a loader that looks
    stuck (Leo, 24 Nov). The ring wins; the card still says the spot is a guess. Most often its words changed because
@@ -191,8 +190,12 @@ button.pin.ink, button.pin.ink:is(:hover, :active, .open) { margin: 0; backgroun
 .ptr.draw span { opacity: 0; transition: none; } /* the pin and the pen dot morph into each other: size, corners and colour together, not a red pin for a moment (Leo, 23 Nov: "morphing from dot to pin blinking") */
 .ptr.still { opacity: 0; transition: none; } /* a pin was just placed under it: gone at once, not a fade over the new pin */
 .ptr span { grid-area: 1 / 1; font-size: 12px; letter-spacing: 0; font-weight: 600; line-height: 1; transition: opacity var(--_t-quick) var(--_ease-out), transform var(--_t-quick) var(--_ease-out); }
-.pin.new::after { content: ''; position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%;
-                  background: var(--_fg); box-shadow: 0 0 0 2px var(--_bg); }
+/* The new dot is on every pin, shown on a new one: read (the pin opened), it shrinks away instead of going at once (Leo, 6 Dec:
+   "can new dot be removed seamless"); one that gets news grows in. */
+.pin::after { content: ''; position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%;
+              background: var(--_fg); box-shadow: 0 0 0 2px var(--_bg); pointer-events: none; scale: 0; opacity: 0;
+              transition: scale var(--_t-base) var(--_ease), opacity var(--_t-base) var(--_ease-out); }
+.pin.new::after { scale: 1; opacity: 1; }
 .card { position: absolute; width: 320px; max-width: calc(100vw - 24px); background: var(--_bg); border-radius: var(--_radius);
         box-shadow: var(--_shadow); padding: 12px 14px 14px; transform-origin: 14px 0; z-index: 1;
         display: flex; flex-direction: column; max-height: min(460px, 62vh); }
@@ -569,7 +572,7 @@ kbd::before { content: '('; } kbd::after { content: ')'; } /* read as a hint: ch
 @supports (corner-shape: squircle) {
   :host { --_radius: calc(var(--lab-radius, 12px) * 1.8); --_r-s: 11px; }
   *, *::before, *::after { corner-shape: squircle; }
-  .pin, .pin .ring, .pin.new::after, .send, .bar .toggle:not(.secondary)::before,
+  .pin, .pin .ring, .pin::after, .send, .bar .toggle:not(.secondary)::before,
   .msg :is(.stamp, .stamp-room) .ring { corner-shape: round; } /* circles stay circles */
 }
 @keyframes lab-pin { from { transform: scale(1.1); } }
@@ -695,7 +698,7 @@ kbd::before { content: '('; } kbd::after { content: ')'; } /* read as a hint: ch
   .float { --_box-bg: inherit; --_box-edge: inherit; } /* phones: the new comment sheet's box is the same glass */
   .box { backdrop-filter: blur(18px) saturate(1.8); }
   /* Pins a size smaller (22 px), the tail still on the spot: 28 px covered words on a phone. Closed ones smaller still. */
-  .pin { scale: .8; }
+  .pin { scale: calc(.8 * var(--lab-pk, 1)); }
   /* …but a 44 pt place to tap (iOS 44 pt, Leo 16 Nov: hard to hit at 22): an invisible circle round the pin, so it
      looks the same and a finger near it still opens it. 56 px at .8 is 44.8 pt; a moved pin (.64) gets 70 px. */
   .pin .hit { display: block; position: absolute; inset: -14px; border-radius: 50%; }
@@ -703,7 +706,7 @@ kbd::before { content: '('; } kbd::after { content: ')'; } /* read as a hint: ch
   /* Messages at 15 px (13 on computers): closer to the phone's own 17 px text, threads still short. */
   .msg .p { font-size: 15px; letter-spacing: -.016em; line-height: 21px; }
   .msg .quote { font-size: 14px; letter-spacing: -.011em; }
-  .pin.moved:not(.resolved) { scale: .64; }
+  .pin.moved:not(.resolved) { scale: calc(.64 * var(--lab-pk, 1)); }
   /* The same one bar as on computers, each segment 44 px tall to tap (iOS 44 pt); the menu opens above it. */
   .bar > button { padding: 12px 14px; min-height: 44px; min-width: 44px; }
   .more-menu { bottom: 72px; min-width: 200px; }

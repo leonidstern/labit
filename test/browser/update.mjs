@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, sleep, check, finish, stopLab } from './harness.mjs';
 
 const pw = playwright({ ciFails: true });
 
@@ -93,7 +93,7 @@ try {
     }
   }
 } finally {
-  server.kill();
+  await stopLab(server); // gone before its folder is: a board lab may still be writing a page's screenshot there
   fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 5 });
   fs.rmSync(HOME, { recursive: true, force: true, maxRetries: 5 });
 }

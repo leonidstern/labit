@@ -143,11 +143,12 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     if (src && 'close' in src) src.close();
     return hold(t, w, h);
   };
-  // A quarter of a million px a frame (1 MB): well under a ms of the page's time in Safari and Chrome.
+  // A million px a frame (4 MB): a big picture is on the GPU in a few frames, not 50 (Leo, 5 Dec: "see blur on zoom"), and
+  // Chrome still makes 120 Hz (0 to 1 frame missed panning and zooming the stress board).
   const pixels = ({ w, h, d }: { w: number; h: number; d: Uint8Array }) =>
     new Promise<Tex>((ok) => {
       const t = make(w, h);
-      const rows = Math.max(1, Math.floor(2.5e5 / w));
+      const rows = Math.max(1, Math.floor(1e6 / w));
       let y = 0;
       const strip = () => {
         if (gone) return;

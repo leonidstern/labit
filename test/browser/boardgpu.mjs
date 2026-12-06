@@ -21,6 +21,11 @@ try {
   for (const eng of engines()) {
     await L.up();
     await put([{ id: 'r', src: '/red', w: 400, h: 600, x: 0, y: 0 }, { id: 'b', src: '/blue', w: 400, h: 600, x: 480, y: 0 }]);
+    // 48 pins down the blue page's right edge (its middle is looked at below): enough for a zoom to have the board draw them (widget/pinghost.ts)
+    for (let i = 0; i < 48; i++) {
+      const anchor = { kind: 'board', board: 'gpu', frame: 'b', fx: 300 + (i % 4) * 25, fy: 20 + Math.floor(i / 4) * 45, selector: '', x: 0, y: 0, docX: 0, docY: 0, width: 1200, height: 800 };
+      await fetch(`${B}/_lab/api/comments`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ page: '/_board/gpu', name: 'tester', text: `pin ${i}`, anchor }) });
+    }
     // Chrome's engine has WebGPU in a headless run only when let (with a GPU: Chrome itself, where it is installed). On
     // SwiftShader, its WebGPU without a GPU, the canvas can't show a frame: the board loses the device and draws in 2D.
     const browser = await pw[eng].launch(eng === 'chromium' ? { args: ['--enable-unsafe-webgpu'], ...(process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app') && { channel: 'chrome' }) } : {});
@@ -28,7 +33,7 @@ try {
       for (const gpu of ['', '2d']) {
         const as = `${eng}${gpu ? ' 2d' : ''}`;
         const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
-        await ctx.addInitScript(() => localStorage.setItem('lab-name', 'tester'));
+        await ctx.addInitScript(() => { localStorage.setItem('lab-name', 'tester'); localStorage.setItem('lab-on', '1'); });
         const p = await ctx.newPage();
         const errors = [];
         p.on('pageerror', (e) => errors.push(e.message));
@@ -64,6 +69,47 @@ try {
         const near = (c, want) => c && c.every((v, i) => Math.abs(v - want[i]) < 40);
         check(as, 'the red page is drawn red', near(px.r, [220, 40, 40]), JSON.stringify(px.r));
         check(as, 'the blue page is drawn blue', near(px.b, [40, 40, 220]), JSON.stringify(px.b));
+        // A zoom with that many pins: the board draws them (the pins' layer see-through) till the camera rests, then the pins are back.
+        const layer = () => p.evaluate(() => { const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot; return [r?.querySelector('.layer')?.style.opacity, r?.querySelectorAll('.layer > *').length]; });
+        await p.mouse.move(600, 400);
+        await p.keyboard.down('Control');
+        for (let i = 0; i < 4; i++) {
+          await p.mouse.wheel(0, -3);
+          await sleep(16);
+        }
+        await p.keyboard.up('Control');
+        const [mid, n] = await layer();
+        await sleep(600);
+        const [rest] = await layer();
+        check(as, 'a zoom with many pins has the board draw them, then shows them again', mid === '0' && rest === '' && n >= 48, JSON.stringify({ mid, rest, n }));
+        // Far out the pins are smaller with the board (under 15 %), and gone once its frames are smaller than a pin (under 6 %):
+        // a frame far off makes the board big enough to zoom that far out.
+        const cur = await (await fetch(`${B}/_lab/api/board?name=gpu`)).json();
+        if (!cur.frames.some((f) => f.id === 'far')) await fetch(`${B}/_lab/api/board?name=gpu`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ ...cur, frames: [...cur.frames, { id: 'far', src: '/blue', w: 400, h: 600, x: 30000, y: 20000 }] }) });
+        await p.goto(`${B}/_lab/board/gpu?far${gpu ? '&gpu=2d' : ''}#4320,3033,0.12`); // the blue page in the middle, at 12 % (a query of its own: loaded anew)
+        await p.waitForFunction(() => window.__labBoard?.drawn()?.shown, null, { timeout: 15000 }).catch(() => {});
+        await sleep(800);
+        await p.mouse.move(600, 400);
+        const zoomOut = async (z) => {
+          await p.keyboard.down('Control');
+          for (let i = 0; i < 200 && (await p.evaluate(() => __labBoard.camera().z)) > z; i++) await p.mouse.wheel(0, 5);
+          await p.keyboard.up('Control');
+          await sleep(500);
+          return p.evaluate(() => { const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot; const pins = [...r.querySelectorAll('button.pin')]; return { z: __labBoard.camera().z, shown: pins.filter((q) => getComputedStyle(q).visibility !== 'hidden').length, w: Math.max(...pins.map((q) => q.getBoundingClientRect().width)) }; });
+        };
+        const small = await zoomOut(0.12);
+        check(as, 'far out, the pins are smaller with the board', small.shown >= 48 && small.w < 26, JSON.stringify(small));
+        const none = await zoomOut(0.055);
+        check(as, 'further out, past a pin\'s size, they are not shown', none.shown === 0, JSON.stringify(none));
+        // A pin clicked that far out: the board flies in to it, at a zoom its page can be read at (75 %), its comment open.
+        await p.goto(`${B}/_lab/board/gpu?fly${gpu ? '&gpu=2d' : ''}#4320,3033,0.12`);
+        await p.waitForFunction(() => window.__labBoard?.drawn()?.shown, null, { timeout: 15000 }).catch(() => {});
+        await sleep(800);
+        const at = await p.evaluate(() => { const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot.querySelector('button.pin').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+        await p.mouse.click(at[0], at[1]);
+        await sleep(900);
+        const flown = await p.evaluate(() => ({ z: __labBoard.camera().z, open: Boolean([...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot.querySelector('button.pin.open')) }));
+        check(as, 'a pin clicked far out: the board zooms in to it, readable, and it opens', Math.abs(flown.z - 0.75) < 0.01 && flown.open, JSON.stringify(flown));
         check(as, 'no page errors', !errors.length, errors.join(' | '));
         await ctx.close();
       }

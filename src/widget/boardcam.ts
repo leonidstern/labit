@@ -4,6 +4,7 @@
 // moving the pins with it, and the page's pins hiding under a board's view.
 import { heldPin } from './pinhold.ts';
 import { anchorAt, boxTo, position } from './anchoring.ts';
+import { ghostsOf } from './pinghost.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let W: any;
@@ -75,21 +76,89 @@ const dismiss = () => {
   W.render();
   return true;
 };
-// Many pins drop their soft shadow while the camera moves and take it back once it rests (styles.css): Safari's engine
-// draws 480 shadows too slowly to keep a pan smooth.
-let resting: ReturnType<typeof setTimeout>;
-const moving = () => {
-  W.layer.toggleAttribute('data-moving', true);
-  clearTimeout(resting);
-  resting = setTimeout(() => W.layer.removeAttribute('data-moving'), 200);
-};
 // The board's camera moved (a pinch, a pan) and nothing else: its pins go with it in the same frame, placed by the
 // board's own sums (no read of the page, no redraw of the widget: that took 70 ms a frame on a page with many pins,
 // and ran a frame late, so the pins swam behind the frames; Leo, 19 Nov: "zoom feels weird, slow"). An open card or a
 // new comment's box on the board moves by as much as its pin, as it is (what is typed in it stays). Pins the browser
 // holds move by themselves. False when it can't (a pin being dragged): the caller draws everything again.
-const followCamera = () => {
-  if (S.grabbing) return false;
+// A pan, the zoom the same (Leo, 5 Dec: "i think pins are most laggy element there"): each pin's own place written every
+// frame had its style worked out again against the widget's sheet, 10 to 20 µs a pin (180 pins: 2 ms of Chrome's frame,
+// 4 of Safari's), and the layer moved whole is 0.1 ms. So the pins are placed once as the pan starts (the ones near the
+// board's box shown, the box cutting them), the layer then slides with the camera, and each pin is placed again once
+// the zoom changes or the camera rests. Only on a board's own page (nothing scrolled: the layer's fixed pins, cards and
+// outlines all slide alike), no pin held by the browser, no sheet.
+type Cam3 = [number, number, number];
+type Box4 = [number, number, number, number];
+let placedAt: Cam3 | null = null; // the camera the pins were last placed for
+let loose = false; // placed for a slide: near ones shown, the box cutting them
+let settle: ReturnType<typeof setTimeout>;
+const unslide = () => {
+  const L = W.layer.style;
+  L.translate = L.clipPath = '';
+  loose = false;
+};
+const canSlide = () => !scrollX && !scrollY && !S.draft && ![...W.pinsById.values()].some(heldPin) && ![S.openCard, W.layer.querySelector('.float:not(.out)')].some((n: HTMLElement | null) => n && n.style.position !== 'fixed');
+const slide = (c: Cam3, box: Box4) => {
+  const [dx, dy] = [(c[0] - placedAt![0]) * c[2], (c[1] - placedAt![1]) * c[2]];
+  const [l, t, r, b] = [box[0] - dx, box[1] - dy, box[0] + box[2] - dx, box[1] + box[3] - dy];
+  Object.assign(W.layer.style, { translate: `${dx}px ${dy}px`, clipPath: `polygon(${l}px ${t}px,${r}px ${t}px,${r}px ${b}px,${l}px ${b}px)` });
+};
+// A zoom with many pins: the board draws them (pinghost.ts), the layer see-through, till the camera rests.
+let ghosting = false;
+const theBoard = () => (window as unknown as { __labBoard?: { ghost?: (g: unknown) => void; pinScale?: (z: number) => number; camera?: () => { z: number } } }).__labBoard;
+const unghost = () => {
+  if (!ghosting) return;
+  ghosting = false;
+  W.layer.style.opacity = '';
+  theBoard()?.ghost?.(null); // (drawn at once: the pins and the board change in one frame)
+};
+const ghost = () => {
+  if (W.pinsById.size < 40 || !theBoard()?.ghost) return false;
+  const pins: [HTMLElement, unknown][] = [];
+  for (const pin of W.pinsById.values()) {
+    const a = W.pinData.get(pin)?.c.anchor;
+    if (a?.kind === 'board' && pin.getClientRects().length) pins.push([pin, a]);
+  }
+  const list = ghostsOf(pins);
+  if (!list) return false;
+  ghosting = true;
+  W.layer.style.opacity = '0';
+  theBoard()!.ghost!(list);
+  return true;
+};
+// Far out a board's pins are smaller with it, and not shown once its frames are smaller than a pin (camera.ts pinScale: the
+// board's spot says they are cut then, so the open one alone stays). Written only when it changes: every pin's style is
+// worked out again for it.
+const sizePins = (c?: Cam3) => {
+  const pk = c ? (theBoard()?.pinScale?.(c[2]) ?? 1) : 1;
+  const size = pk && pk < 1 ? String(pk) : '';
+  if (W.layer.style.getPropertyValue('--lab-pk') !== size) {
+    if (size) W.layer.style.setProperty('--lab-pk', size);
+    else W.layer.style.removeProperty('--lab-pk');
+  }
+  return pk;
+};
+const followCamera = (c?: Cam3, box?: Box4) => {
+  if (S.grabbing) return (unghost(), false);
+  clearTimeout(settle);
+  if (c && box) {
+    settle = setTimeout(() => (unslide(), place(c, false, box), unghost()), 150);
+    if (ghosting) return true;
+    if (loose && placedAt && c[2] === placedAt[2]) {
+      return (slide(c, box), true);
+    }
+    unslide();
+    if (placedAt && c[2] !== placedAt[2] && canSlide() && ghost()) return true;
+    loose = c[2] === placedAt?.[2] && canSlide();
+    if (loose) slide((placedAt = c), box);
+  } else {
+    unslide();
+    unghost();
+  }
+  return place(c, loose, box);
+};
+const place = (c: Cam3 | undefined, near: boolean, box?: Box4) => {
+  placedAt = c || null;
   // Only what is held to the board (onBoard: fixed, placed by its pin). A phone's sheet is not: it sits on the screen's
   // bottom, and one sliding away has a top of its own for that, which the camera going back under it added 251 px to (it
   // jumped up the screen and slid down from there: iOS 27 simulator, 21 Nov).
@@ -105,8 +174,8 @@ const followCamera = () => {
     const a = W.pinData.get(pin)?.c.anchor;
     if (a?.kind === 'board' && !heldPin(pin)) moves.push([id, pin, position(a)]);
   }
-  if (moves.length > 100) moving();
   const [sx, sy] = [scrollX, scrollY];
+  const pk = sizePins(c);
   for (const [id, pin, at] of moves) {
     // A drawing is placed by its corner (its lines are laid from there), any other pin by its own spot: the corner where the
     // drag ended is a drawing's pin spot too, which put it beside what was circled, by its own size, after a zoom (21 Nov, Mac test).
@@ -122,7 +191,9 @@ const followCamera = () => {
     if (at.zone) boxTo(W.pinData.get(pin)?.shown, at.zone);
     const svg = at.zone && (pin.querySelector(':scope > svg.ink') as SVGElement | null);
     if (svg && at.zone) [svg.style.width, svg.style.height] = [`${at.zone.width}px`, `${at.zone.height}px`];
-    pin.style.visibility = at.clipped && S.openId !== id ? 'hidden' : '';
+    // (placed for a slide: a pin within a box's width or height of the box shows, the box cutting it)
+    const off = at.clipped && !(near && box && Math.abs(x - box[0] - box[2] / 2) < box[2] * 1.5 && Math.abs(y - box[1] - box[3] / 2) < box[3] * 1.5);
+    pin.style.visibility = (off || !pk) && S.openId !== id ? 'hidden' : '';
   }
   if (S.draft?.anchor?.kind === 'board') {
     const pin = W.layer.querySelector('.pin.draft') as HTMLElement | null;
@@ -153,9 +224,12 @@ export function bindBoardCam(w: unknown) {
   addEventListener('lab-board-moved', (e) => {
     const d = (e as CustomEvent).detail;
     if (!S.on) return;
+    sizePins(d?.camera || [0, 0, theBoard()?.camera?.().z ?? 1]); // (a whole redraw says no camera: the board's)
     // The camera alone: no redraw. (The page's own pins are hidden under the view all at once, by the host's
     // data-board: styles.css, .onp.)
-    if (d?.camera && followCamera()) return;
+    if (d?.camera && followCamera(d.camera, d.box)) return;
+    unslide();
+    unghost();
     S.moveFrame ||= requestAnimationFrame(() => ((S.moveFrame = 0), W.render()));
   });
 }

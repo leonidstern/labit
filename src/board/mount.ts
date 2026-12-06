@@ -7,15 +7,17 @@
 // Camera: cam = { x, y, z }, box = (world + cam) * z, the box's own px from its top left. What is seen is drawn on one canvas
 // (draw.ts: WebGPU, or 2D where there is none). The world is one element with one transform, a box per frame in it, empty
 // and never painted: what the widget ties a board's pins to (pinhold.ts), so the browser carries them with the camera.
-import { clamp, fitAll, fitFrame, panBy, zoomAt } from './camera.ts';
+import { clamp, fitAll, fitFrame, panBy, pinScale, zoomAt } from './camera.ts';
 import type { Cam, Box } from './camera.ts';
 import { renderer } from './draw.ts';
 import type { Item, Renderer, RGBA, Tex } from './draw.ts';
+import type { Ghost } from '../widget/pinghost.ts';
 
 type Shot = { key: string; v: number; w: number; h: number; iw: number; ih: number; spots?: Record<string, [number, number]> }; // a page's picture (lib/shots.ts): h, the page's height at its width
 type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot };
 type Board = { rev: number; frames: Frame[]; of?: string; shots?: boolean } & Record<string, unknown>;
-type Card = { s: Frame; f: Frame; box: HTMLElement; tex?: Tex; at?: number; job?: number; want?: number; near?: boolean; v?: string; wantV?: string; tall?: boolean }; // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
+type Pic = { tex?: Tex; at?: number; job?: number; want?: number; near?: boolean; v?: string; wantV?: string };
+type Card = Pic & { s: Frame; f: Frame; box: HTMLElement; tall?: boolean }; // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
 type Spot = { left: number; top: number; zone: { left: number; top: number; width: number; height: number } | null; clipped?: boolean };
 
 type MountOpts = {
@@ -30,9 +32,11 @@ const coarse = matchMedia('(pointer: coarse)').matches;
 
 // A picture for WebGPU, in a worker (its own source: String(job)): fetched, decoded at the width asked, no side over max, and
 // handed back as its pixels, premultiplied (the GPU takes them a strip a frame: draw.ts). Safari spent 8 to 27 ms of the
-// page's own time taking a decoded picture whole, a frame dropped each time (Leo, 5 Dec: "want 120fps experience").
-type Px = { w: number; h: number; d: Uint8Array };
-const job = async ({ data: { id, url, w, max } }: MessageEvent) => {
+// page's own time taking a decoded picture whole, a frame dropped each time (Leo, 5 Dec: "want 120fps experience"). For the
+// 2D canvas (bm) it comes back as the picture itself: Safari decoded on the page's own thread, 11 to 32 ms a picture, and a
+// zoom decodes many (Leo, 5 Dec: "steel lagging on zoom without pins").
+type Px = { w: number; h: number; d?: Uint8Array; b?: ImageBitmap };
+const job = async ({ data: { id, url, w, max, bm } }: MessageEvent) => {
   try {
     const b = await (await fetch(url)).blob();
     let bmp: ImageBitmap;
@@ -43,9 +47,15 @@ const job = async ({ data: { id, url, w, max } }: MessageEvent) => {
     }
     const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
     const [W, H] = [Math.max(1, Math.floor(bmp.width * k)), Math.max(1, Math.floor(bmp.height * k))];
-    const g = new OffscreenCanvas(W, H).getContext('2d')!;
+    if (bm && k === 1) return (self as unknown as Worker).postMessage({ id, w: W, h: H, b: bmp }, [bmp]);
+    const o = new OffscreenCanvas(W, H);
+    const g = o.getContext('2d')!;
     g.drawImage(bmp, 0, 0, W, H);
     bmp.close();
+    if (bm) {
+      const b = o.transferToImageBitmap();
+      return (self as unknown as Worker).postMessage({ id, w: W, h: H, b }, [b]);
+    }
     const d = g.getImageData(0, 0, W, H).data;
     for (let i = 3; i < d.length; i += 4) if (d[i] < 255) for (let j = i - 3; j < i; j++) d[j] = (d[j] * d[i]) / 255;
     (self as unknown as Worker).postMessage({ id, w: W, h: H, d }, [d.buffer]);
@@ -122,6 +132,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     gl?.destroy();
     gl = null;
     for (const c of cards) Object.assign(c, { tex: undefined, at: 0, job: 0 });
+    ghostTex.clear();
     sprites.clear();
     void start('2d');
   }).then((r) => {
@@ -198,8 +209,9 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     const s = f.shot;
     return s ? { url: `/_lab/shot/${s.key}?v=${s.v}`, iw: s.iw, ih: s.ih } : null;
   };
-  const widthFor = (c: Card, p: { iw: number; ih: number }) => {
-    const need = c.f.w * cam.z * devicePixelRatio;
+  let ahead = 1; // zooming in: a step ahead of the zoom, so the sharper one is there as it gets there
+  const widthFor = (fw: number, p: { iw: number; ih: number }, k = 1) => {
+    const need = fw * cam.z * devicePixelRatio * k;
     const s = STEPS.find((n) => n >= need) ?? STEPS[STEPS.length - 1];
     const tallest = gl && p.iw && p.ih ? Math.floor((gl.max * p.iw) / p.ih) : s; // (a long page: as wide as its height lets it be)
     return Math.max(1, Math.min(p.iw || s, s, tallest));
@@ -212,54 +224,62 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   const replies = new Map<number, (p: Px | null) => void>();
   let asks = 0;
   if (worker) {
-    worker.onmessage = ({ data }) => (replies.get(data.id)?.(data.d ? data : null), replies.delete(data.id));
+    worker.onmessage = ({ data }) => (replies.get(data.id)?.(data.d || data.b ? data : null), replies.delete(data.id));
     worker.onerror = () => {
       worker = null;
       for (const f of replies.values()) f(null);
       replies.clear();
     };
   }
-  const inWorker = (url: string, w: number, max: number) =>
+  const inWorker = (url: string, w: number, max: number, bm: boolean) =>
     new Promise<Px | null>((ok) => {
       if (!worker) return ok(null);
       replies.set(++asks, ok);
-      worker.postMessage({ id: asks, url: new URL(url, location.href).href, w, max });
+      worker.postMessage({ id: asks, url: new URL(url, location.href).href, w, max, bm });
     });
-  let decoding = 0; // pictures being fetched and decoded (three at a time)
+  let decoding = 0; // pictures being fetched and decoded (six at a time: over wifi, 60 pictures came in 0.7 s, not 1.3)
   const queued: (() => void)[] = [];
+  const later: (() => void)[] = []; // a far picture's small one: after every one near the view, in board order
   let jobs = 0;
-  const release = (c: Card) => {
+  const release = (c: Pic) => {
     gl?.drop(c.tex);
     c.tex = c.v = undefined;
     c.at = c.job = 0;
   };
-  const paintPicture = (c: Card, url: string, w: number) => {
+  const paintPicture = (c: Pic, url: string, w: number, far = false) => {
     const job = (c.job = ++jobs);
     c.want = w;
     c.wantV = url;
     const r = gl!;
     let held = true; // its turn among the three: given up as soon as it is decoded
-    const free = () => held && ((held = false), decoding--, queued.shift()?.());
+    const free = () => held && ((held = false), decoding--, (queued.pop() || later.shift())?.()); // (the newest first: what the view shows now)
+    // Still worth showing: the one asked for last, or an earlier one sharper than the one there (a fast zoom asks again at
+    // each step, and each was thrown away for the next: blurred till the zoom stopped, Leo 5 Dec "blur on fast zoom in").
+    const useful = () => gl === r && (far || Boolean(c.near)) && (c.job === job || (w > (c.at || 0) && c.wantV === url));
     const run = async () => {
       try {
         if (c.job !== job || signal.aborted || gl !== r) return;
-        const px = r.pixels ? await inWorker(url, w, r.max) : null;
+        const px = await inWorker(url, w, r.max, !r.pixels);
+        if (px?.b) {
+          if (!useful()) return void px.b.close();
+          return show(r.texture(px.b));
+        }
         if (px) {
           free(); // (the next one decodes while this one goes to the GPU)
-          const t = await r.pixels!(px);
-          if (c.job !== job || !c.near || gl !== r) return void r.drop(t);
+          const t = await r.pixels!(px as Px & { d: Uint8Array });
+          if (!useful()) return void r.drop(t);
           return show(t);
         }
         const res = await fetch(url, { signal });
         const blob = res.ok ? await res.blob() : null;
-        if (!blob || c.job !== job) return;
+        if (!blob || !useful()) return;
         let bmp: ImageBitmap;
         try {
           bmp = await createImageBitmap(blob, { resizeWidth: w, resizeQuality: 'high' }); // (its own shape, kept)
         } catch {
           bmp = await createImageBitmap(blob); // (no resize here: made smaller below if the renderer can't take it whole)
         }
-        if (c.job !== job || !c.near || gl !== r) return void bmp.close();
+        if (!useful()) return void bmp.close();
         let pic: ImageBitmap | HTMLCanvasElement = bmp;
         if (bmp.width > r.max || bmp.height > r.max) {
           const k = r.max / Math.max(bmp.width, bmp.height);
@@ -280,26 +300,42 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       c.tex = t;
       c.at = w;
       c.v = url;
-      c.job = 0;
+      if (c.job === job) c.job = 0;
       paint();
     };
     const go = () => (decoding++, void run());
-    if (decoding < 3) go();
-    else queued.push(go);
+    if (decoding < 6) go();
+    else (far ? later : queued).push(go);
+  };
+  // A page's picture far from the view is still there, small (small: its width, 256 px or less), so a pan never shows an
+  // empty frame, only one getting sharper (Leo, 5 Dec: "and loading/lazyloading"): asked for once the camera rests, after
+  // the near ones; a sharp one far off is made small again.
+  // ask: the width asked for when one is (zooming in, a step ahead: ahead); want, the one the screen needs now, says when.
+  const keep = (c: Pic, near: boolean | undefined, url: string, want: number, settled: boolean, small = 0, ask = want) => {
+    c.near = near;
+    if (!near) {
+      if (!settled) return;
+      if (!small) return void ((c.tex || c.job) && release(c));
+      const has = c.job ? c.want || 0 : c.at || 0;
+      if (has !== small || (c.job ? c.wantV : c.v) !== url) paintPicture(c, url, small, true);
+      return;
+    }
+    const have = c.job ? c.want || 0 : c.at || 0;
+    if (!have) return paintPicture(c, url, ask); // nothing there yet: at once, moving or not
+    // Written again since (a page saved, its screenshot taken anew): drawn again at any size, the old one on the screen till then.
+    // A sharper one is asked for mid-zoom, as soon as the one there is a step too small (Leo, 5 Dec: "zoom sometimes is
+    // blurry"); a smaller one only once the camera rests.
+    const old = (c.job ? c.wantV : c.v) !== url;
+    if (want > have) paintPicture(c, url, Math.max(want, ask));
+    else if (settled && (old || want * 2 <= have)) paintPicture(c, url, want);
   };
   const pictureOf = (c: Card, settled: boolean) => {
     const p = picOf(c.f);
     if (!p || !gl) return;
-    if (!c.near) return void (settled && (c.tex || c.job) && release(c));
-    const want = widthFor(c, p);
-    const have = c.job ? c.want || 0 : c.at || 0;
-    if (!have) return paintPicture(c, p.url, want); // nothing there yet: at once, moving or not
-    // Written again since (a page saved, its screenshot taken anew): drawn again at any size, the old one on the screen till then.
-    // A sharper one is asked for mid-zoom, as soon as the one there is a step too small (Leo, 5 Dec: "zoom sometimes is
-    // blurry"); a smaller one only once the camera rests.
-    const old = (c.job ? c.wantV : c.v) !== p.url;
-    if (want > have || (settled && (old || want * 2 <= have))) paintPicture(c, p.url, want);
+    keep(c, c.near, p.url, widthFor(c.f.w, p), settled, Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(c.f.w, p, ahead));
   };
+  let ghosts: Ghost[] | null = null;
+  const ghostTex = new Map<HTMLCanvasElement, Tex>();
 
   // Words are drawn once into a small canvas at the screen's size (the canvas's own text) and kept as a picture: a frame's
   // name over it, a title card's lines. Kept by their words, font and colour; once there are many, the ones the last paint
@@ -380,7 +416,9 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
         // whole and centred in its frame (onPicture, below, reads a point of it so)
         const k = Math.min(w / t.w, h / t.h);
         items.push({ x: x + (w - t.w * k) / 2, y: y + (h - t.h * k) / 2, w: t.w * k, h: t.h * k, tex: t, clip });
-      } else if (t) items.push({ x, y, w, h: (w * t.h) / t.w, tex: t, clip }); // a page from its top, as wide as its frame
+      } else if (t) {
+        items.push({ x, y, w, h: (w * t.h) / t.w, tex: t, clip }); // a page from its top, as wide as its frame
+      }
       else if (!img) {
         const s = cardSprite(c);
         if (s) items.push({ x: x + 20, y: y + 20, w: s.w, h: s.h, tex: s.tex, clip });
@@ -389,9 +427,24 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       // A page's name always (Leo, 26 Nov: "show frame names right away"), a picture's only once pressed or picked (Leo, 23 Nov:
       // "dont show picture names files always"); no size (Leo, 26 Nov: "their resolution no needed to show at all").
       if (!img || picks.has(f.id) || f.id === pressed) {
-        const s = sprite([{ t: label(c.s) || '', font: `13px ${FONT}`, lh: 18 }], ink);
-        if (s) names.push({ x, y: y - 4 - s.h, w: s.w, h: s.h, tex: s.tex, alpha: 0.75, clip: [x, -1e9, x + w, 1e9] });
+        // Below a third of the zoom it shrinks with the board, and under 7 px it goes (Leo, 5 Dec, a far-out board: names at
+        // full size over the row above, "fix that"): it always fits in the gap over its frame.
+        const k = Math.min(1, z / 0.35);
+        const s = 13 * k >= 7 ? sprite([{ t: label(c.s) || '', font: `13px ${FONT}`, lh: 18 }], ink) : null;
+        if (s) names.push({ x, y: y - (4 + s.h) * k, w: s.w * k, h: s.h * k, tex: s.tex, alpha: 0.75, clip: [x, -1e9, x + w, 1e9] });
       }
+    }
+    // The widget's pins, drawn here while a zoom goes (widget/pinghost.ts), over everything as the page has them: each at its spot, scaled from its own corner as the page scales it.
+    // (each its own size at this zoom: smaller far out, none when the frames are smaller than a pin)
+    const pk = pinScale(z);
+    for (const g of pk ? ghosts || [] : []) {
+      const p = boardApi.spot(g.a as FramePin);
+      if (p.clipped) continue;
+      const gk = g.k * pk;
+      const [bx, by] = [p.left - scrollX - ox + g.dx + g.ox * (1 - gk), p.top - scrollY - oy + g.dy + g.oy * (1 - gk)];
+      let t = ghostTex.get(g.s);
+      if (!t) ghostTex.set(g.s, (t = gl.texture(g.s)));
+      names.push({ x: bx - g.pad * gk, y: by - g.pad * gk, w: (g.w + g.pad * 2) * gk, h: (g.h + g.pad * 2) * gk, tex: t, alpha: g.alpha });
     }
     // The dots fade out below a third of the zoom, where they would run together: all there from 35 %, gone at 20 %.
     const fade = Math.max(0, Math.min(1, (z - 0.2) / 0.15));
@@ -430,16 +483,18 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     camMoved = false;
     world.style.transform = `scale(${cam.z}) translate(${cam.x}px,${cam.y}px)`;
     if (cam.z !== paintedZ) {
+      ahead = cam.z > paintedZ ? Math.min(2, Math.max(1.25, (cam.z / paintedZ) ** 8)) : 1; // (where the zoom will be some 8 frames on)
       paintedZ = cam.z;
       if (!layered || !shown) sizeGhost();
       for (const c of cards) pictureOf(c, false);
+      ahead = 1;
       const pc = `${Math.round(cam.z * 100)}%`;
       if (zoomBtn.textContent !== pc) zoomBtn.textContent = pc;
     }
     // The widget moves the board's pins with it, in this same frame (detail.camera: only the camera moved, so that is
     // all it does: a whole redraw of the widget on every frame of a pinch took 70 ms a frame; Leo, 19 Nov: "zoom feels
     // weird, slow").
-    dispatchEvent(whole ? new Event('lab-board-moved') : new CustomEvent('lab-board-moved', { detail: { camera: true } }));
+    dispatchEvent(whole ? new Event('lab-board-moved') : new CustomEvent('lab-board-moved', { detail: { camera: [cam.x, cam.y, cam.z], box: [ox, oy, view.w, view.h] } }));
     whole = false;
   };
   // Once the camera has rested (REST: a trackpad's short pauses between strokes are no rest) pictures are fetched at their
@@ -1193,6 +1248,13 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   };
   const boardApi = {
     name,
+    /** The widget's pins drawn by the board (a zoom: widget/pinghost.ts), or not (null); drawn now, in this frame. */
+    ghost: (list: Ghost[] | null) => {
+      ghosts = list;
+      paintNow();
+    },
+    /** A board pin's size at zoom z (1: as on a page, 0: not shown): camera.ts pinScale. */
+    pinScale,
     /** When the newest move or take-off ⌘Z would put back was made (0: none): one ⌘Z undoes only the newest thing, the board's or a pin's. */
     undoAt: () => taken.at(-1)?.at || 0,
     back,
@@ -1243,11 +1305,12 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       const zone = pic && a.zw && a.imgX2 !== undefined ? { left: sx + scrollX, top: sy + scrollY, width: (a.imgX2 - a.imgX!) * pic.w * cam.z, height: ((a.imgY2 ?? a.imgY ?? 0) - (a.imgY || 0)) * pic.h * cam.z }
         : f && p && a.zw ? { left: sx + scrollX, top: sy + scrollY, width: a.zw * f.w * cam.z, height: (a.zh || 0) * c!.s.h * cam.z }
         : !a.frame && a.zw && a.docW ? { left: sx + scrollX, top: sy + scrollY, width: a.docW * cam.z, height: (a.docH || 0) * cam.z } : null;
-      return { left: sx + scrollX + (zone && a.pinX ? zone.width : 0), top: sy + scrollY + (zone && a.pinY ? zone.height : 0), zone, ...((!inBox(sx, sy) || !shown) && { clipped: true }) };
+      return { left: sx + scrollX + (zone && a.pinX ? zone.width : 0), top: sy + scrollY + (zone && a.pinY ? zone.height : 0), zone, ...((!inBox(sx, sy) || !shown || !pinScale(cam.z)) && { clipped: true }) }; // (far out, where pins are not shown: camera.ts pinScale)
     },
     camera: () => ({ ...cam }),
-    /** A pin gone to (W, a pick in the list): the camera brings its spot into view, at the same zoom, when it is off the
-     *  screen. A frame is drawn whole now, so a spot far down it is far down the board, never inside a frame that scrolls. */
+    /** A pin opened (a click on it, W, a pick in the list): the camera brings its spot into view, at the same zoom, when it is
+     *  off the screen; zoomed out past where a page can be read, it flies in to its spot at READ (Leo, 6 Dec: "zoom in
+     *  comments after click in readable zoom %"). A frame is drawn whole now, so a spot far down it is far down the board. */
     look: (a: { frame?: string; fx?: number; fy?: number; bx?: number; by?: number }) => {
       measure();
       const c = find(a.frame || '');
@@ -1255,7 +1318,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       const p = inFrame(c, a as FramePin); // where its element is now, as spot draws it (an edit may have moved it far)
       const [wx, wy] = f && p ? [f.x + p[0] / kx(f), f.y + p[1] / ky(f)] : [a.bx || 0, a.by || 0];
       const [sx, sy] = [(wx + cam.x) * cam.z, (wy + cam.y) * cam.z];
-      if (sx < 40 || sy < 60 || sx > view.w - 40 || sy > view.h - 60) go({ ...cam, x: view.w / 2 / cam.z - wx, y: view.h / 3 / cam.z - wy });
+      if (cam.z < READ) fly(wx, wy, READ);
+      else if (sx < 40 || sy < 60 || sx > view.w - 40 || sy > view.h - 60) go({ ...cam, x: view.w / 2 / cam.z - wx, y: view.h / 3 / cam.z - wy });
     },
     /** The camera glides by dy screen px (the keyboard is up: a draft pin comes above its sheet), past the board's edges if it must. */
     nudge: (dy: number) => {
@@ -1282,6 +1346,30 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   // (eased in and out over 0.42 s it started after them and was still going when they had stopped). The camera alone: the
   // widget moves the pins and the open box with it and draws nothing again (drawn again on each step, the box was made
   // anew and took the cursor every frame of the glide).
+  // The camera's flight in to a pin opened far out (api.look): the zoom grows evenly (each step the same times bigger), and
+  // the pin's spot goes from where it is on the screen to the middle, a third down (room for its comment under it), eased
+  // out over ~0.4 s. A hand on the board (a wheel, a drag) stops it where it is.
+  const READ = 0.75; // a page's words readable: its 13 px text about 10 px on the screen
+  let flying = 0;
+  const fly = (wx: number, wy: number, z1: number) => {
+    cancelAnimationFrame(flying);
+    const z0 = cam.z;
+    const [s0x, s0y] = [(wx + cam.x) * z0, (wy + cam.y) * z0];
+    const [s1x, s1y] = [view.w / 2, view.h / 3];
+    const ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 420;
+    const t0 = performance.now();
+    let mine: Cam | null = null;
+    const step = (now: number) => {
+      if (signal.aborted || (mine && cam !== mine)) return; // (moved by something else since: that wins)
+      const t = ms ? Math.min(1, Math.max(0, (now - t0) / ms)) : 1;
+      const e = 1 - (1 - t) ** 3;
+      const z = z0 * (z1 / z0) ** e;
+      go({ z, x: (s0x + (s1x - s0x) * e) / z - wx, y: (s0y + (s1y - s0y) * e) / z - wy });
+      mine = cam;
+      if (t < 1) flying = requestAnimationFrame(step);
+    };
+    step(t0);
+  };
   const glide = (to: number, done?: () => void) => {
     const from = cam.y;
     cancelAnimationFrame(nudging);

@@ -1467,7 +1467,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
           if (pin.dataset.dragged) return;
           if (e.altKey && mayResolve(c)) return toggleResolved(c);
           // Phones: opening it goes through goTo, which moves the page so the pin sits above its sheet, not under it.
-          if (coarse && S.openId !== c.id) return goTo(c);
+          // A board's pin too: the board flies in to it when zoomed out past reading (board/mount.ts look).
+          if ((coarse || c.anchor?.kind === 'board') && S.openId !== c.id) return goTo(c);
           // A pin on a video: each click, the one that closes it too, takes the video back to its frame (Leo, 24 Nov).
           if (S.openId === c.id && c.anchor?.moment?.kind === 'video') void loadMotion().then((x) => x?.showMoment(c.anchor.moment));
           S.openId = S.openId === c.id ? null : c.id;
@@ -1535,6 +1536,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         if (coarse && S.cardFull) card.classList.add('full'); // stays pulled up while you step from comment to comment
         swipeDown(card, () => ((S.openId = null), (S.cardFull = false), render()), true);
         markSeen(unread(c)); // its own thread: the board's threads are read on the board, where they are seen
+        pin.classList.remove('new'); // read: its dot shrinks away now, not when the pin is next drawn (closing it)
         if (news.length) {
           drawList(); // opened is read: the "N new" pill and the tab title count it off at once
         }
