@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en" style="--logo:url(&quot;data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Cpath fill-rule=%27evenodd%27 d=%27M18.9 24.67L24.4 3h11.5L31.28 21.2A22.8 22.8 0 0 0 18.9 24.67ZM37.07 22.02L41.9 3h11.5L47.1 27.85A22.8 22.8 0 0 0 37.07 22.02ZM31 26a18 18 0 0 1 18 18 18 18 0 0 1-18 18H15.57a2.57 2.57 0 0 1-2.57-2.57V44A18 18 0 0 1 31 26ZM24.8 45a6.2 6.2 0 1 0 12.4 0a6.2 6.2 0 1 0-12.4 0Z%27/%3E%3C/svg%3E&quot;)"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>labit code map</title>
+<style>
+/* labit's look: page #f2f2f2 with board dots, white cards with a hairline and a soft shadow, ink #141414, green for what is picked,
+   two corner sizes (6 and 12, squircle 11 and 21.6), system font, 11 px capitals for headings. Dark follows the system. */
+:root{--page:#f2f2f2;--bg:#fff;--fg:#141414;--mute:rgba(0,0,0,.5);--soft:rgba(0,0,0,.05);--hover:rgba(0,0,0,.1);--line:rgba(0,0,0,.15);--dot:rgba(0,0,0,.13);
+--green:rgb(36,160,70);--green-soft:rgba(52,199,89,.15);--shadow:0 0 0 .5px rgba(20,20,20,.14),0 1px 2px rgba(0,0,0,.04),0 8px 28px rgba(0,0,0,.08);--r:12px;--rs:6px;
+--font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--page:#000;--bg:#1c1c1e;--fg:#f4f4f5;--mute:rgba(255,255,255,.5);--soft:rgba(255,255,255,.05);--hover:rgba(255,255,255,.1);--line:rgba(255,255,255,.15);--dot:rgba(255,255,255,.14);--green:#34c759;--green-soft:rgba(52,199,89,.18);--shadow:0 0 0 1px rgba(244,244,245,.16),0 10px 32px rgba(0,0,0,.5);color-scheme:dark}}
+@supports (corner-shape:squircle){:root{--r:21.6px;--rs:11px}*{corner-shape:squircle}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--page);color:var(--fg);font:13px/1.4 var(--font);-webkit-font-smoothing:antialiased;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+body{background-image:radial-gradient(circle,var(--dot) 1px,transparent 1.3px);background-size:24px 24px}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}#gpu{cursor:default}canvas.drag{cursor:grabbing}
+.bar{position:fixed;left:12px;right:12px;top:12px;display:flex;gap:8px;align-items:center;pointer-events:none}
+.crumbs,.search,.panel,.hint,.legend,.tb{pointer-events:auto;background:var(--bg);box-shadow:var(--shadow);border-radius:var(--r)}
+.crumbs{display:flex;align-items:center;padding:0 5px;height:37px;min-width:0;overflow:hidden;white-space:nowrap}
+.crumbs button{border:0;background:none;font:inherit;padding:5px 8px;border-radius:var(--rs);color:var(--mute);cursor:pointer;max-width:240px;overflow:hidden;text-overflow:ellipsis;display:inline-flex;align-items:center;gap:6px}
+.crumbs button:first-child{color:var(--fg);font-weight:600;letter-spacing:-.02em}
+.crumbs button:first-child:before{content:"";width:15px;height:15px;background:currentColor;-webkit-mask:var(--logo) center/contain no-repeat;mask:var(--logo) center/contain no-repeat;margin-top:-2px}
+.crumbs button:hover{background:var(--soft);color:var(--fg)}.crumbs button:last-child:not(:first-child){color:var(--fg);font-weight:500}
+.crumbs i{color:var(--line);font-style:normal}
+.lvl{padding:3px 8px;border-radius:var(--rs);background:var(--soft);color:var(--mute);font-size:11px;font-weight:600;white-space:nowrap;pointer-events:auto}
+#mode{border:0;cursor:pointer;font:inherit;font-size:11px;font-weight:600}
+.sp{flex:1}
+.tb{border:0;cursor:pointer;font:500 13px var(--font);height:37px;padding:0 14px;color:var(--fg);white-space:nowrap}
+.tb:hover{background:color-mix(in srgb,var(--bg) 92%,var(--fg))}.tb.on{background:var(--fg);color:var(--bg)}
+.search{position:relative;width:260px;height:37px}
+.search input{width:100%;height:100%;border:0;background:none;color:inherit;font:inherit;font-size:14px;padding:0 14px;outline:none;border-radius:var(--r);-webkit-user-select:text;user-select:text}
+.search input::placeholder{color:var(--mute)}
+.res{position:absolute;top:44px;right:0;width:380px;max-height:60vh;overflow:auto;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:6px;display:none}
+.res div{padding:7px 10px;border-radius:var(--rs);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.res div.on,.res div:hover{background:var(--soft)}
+.res small{color:var(--mute);margin-left:6px}
+.legend{position:fixed;left:12px;bottom:12px;padding:8px 14px;display:flex;gap:16px;font-size:12px;color:var(--mute)}
+.legend span:before{content:"";display:inline-block;width:16px;height:0;border-top:1.5px solid var(--c);margin-right:7px;vertical-align:3px}
+.legend span.d:before{border-top-style:dashed}
+.hint{position:fixed;right:12px;bottom:12px;padding:8px 14px;font-size:12px;color:var(--mute)}
+.hint b{color:var(--fg);font-weight:500}
+@media (max-width:1100px){.tb{padding:0 10px;font-size:12px}.legend{display:none}}
+@media (max-width:700px){.tb,.hint,.lvl{display:none}.search{width:150px}}
+/* ---------- the side panel (replaces the old .panel and .tag rules; the shared card rule
+   .crumbs,.search,.panel,.hint,.legend,.tb{...} stays as it is) ---------- */
+.panel{position:fixed;right:12px;top:61px;width:320px;max-height:calc(100% - 124px);overflow:auto;overscroll-behavior:contain;padding:0 16px 12px;display:none}
+.panel .sc{position:relative}
+.panel .ph{position:sticky;top:0;z-index:1;display:flex;align-items:flex-start;gap:8px;padding:14px 0 4px;background:var(--bg)}
+.panel .pt{flex:1;min-width:0}
+.panel h3{margin:0;font-size:15px;font-weight:600;line-height:1.3;letter-spacing:-.01em;overflow-wrap:anywhere}
+.panel .sub{margin-top:1px;font-size:12px;color:var(--mute);overflow-wrap:anywhere}
+.panel .lk{color:inherit;text-decoration:none;cursor:pointer;border-bottom:.5px solid var(--line)}
+.panel .x{flex:none;display:grid;place-items:center;width:26px;height:26px;margin:-3px -7px 0 0;padding:0;border:0;border-radius:var(--rs);background:none;color:var(--mute);cursor:pointer}
+.panel .pd{margin:6px 0 0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;cursor:pointer}
+.panel .pd.open{display:block}
+.panel .loc,.panel .cm{margin-top:4px;font-size:12px;color:var(--mute);overflow-wrap:anywhere}
+.panel .cm{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.panel .fls{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.panel .fl{font-size:11px;font-weight:600;line-height:1;padding:4px 7px;border-radius:var(--rs);color:var(--mute);background:var(--soft)}
+.panel .fl[style]{color:var(--c);background:color-mix(in srgb,var(--c) 13%,transparent)}
+.panel .st{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:8px;font-size:12px;color:var(--mute)}
+.panel .st b{color:var(--fg);font-weight:600;font-variant-numeric:tabular-nums}
+.panel h4{margin:16px 0 4px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
+.panel .gl{margin:6px 0 2px;font-size:11px;color:var(--mute)}
+.panel .gl i{font-style:normal;font-weight:600;margin-left:3px}
+.panel .r{display:flex;align-items:center;gap:8px;min-height:28px;padding:4px 8px;margin:0 -8px;border-radius:var(--rs);color:var(--fg);text-decoration:none;white-space:nowrap}
+.panel a.r{cursor:pointer}
+.panel .n{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.panel .q{flex:1 1 0;min-width:30%;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--mute);text-align:right}
+.panel .r2{flex-wrap:wrap;row-gap:0}
+.panel .r2 .q{flex-basis:100%;margin-left:15px;text-align:left;white-space:normal}
+.panel .dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--c)}
+.panel .dot.g{background:none;box-shadow:inset 0 0 0 1.5px var(--c)}
+.panel .i{flex:none;min-width:14px;font-size:12px;font-weight:600;color:var(--mute);text-align:center;font-variant-numeric:tabular-nums}
+.panel .more>summary{display:inline-block;list-style:none;margin:2px -8px 0;padding:4px 8px;border-radius:var(--rs);font-size:12px;font-weight:500;color:var(--mute);cursor:pointer}
+.panel .more>summary::-webkit-details-marker{display:none}
+.panel .more[open]>summary{display:none}
+.panel .e{padding:4px 0;font-size:12px;color:var(--mute)}
+.panel hr{margin:14px 0 0;border:0;border-top:.5px solid var(--line)}
+.panel a.r:active,.panel .more>summary:active,.panel .x:active{background:var(--hover)}
+.panel .x:focus-visible,.panel summary:focus-visible{outline:2px solid var(--green);outline-offset:-2px}
+@media (hover:hover){.panel a.r:hover,.panel .more>summary:hover,.panel .x:hover{background:var(--soft);color:var(--fg)}}
+.tag{display:inline-block;font-size:10px;font-weight:600;line-height:1;padding:3px 6px;border-radius:var(--rs);margin-left:4px;vertical-align:1px}.tag.r{background:var(--green-soft);color:var(--green)}.tag.g{background:var(--soft);color:var(--mute);box-shadow:inset 0 0 0 1px var(--line)}
+/* phones: a bottom sheet with a compact header, bigger tap targets, no hover needed */
+@media (max-width:700px){
+.panel{left:12px;width:auto;top:auto;bottom:max(12px,env(safe-area-inset-bottom));max-height:45%;padding:0 14px 8px}
+.panel .ph{padding:10px 0 2px}
+.panel h3{font-size:14px}
+.panel .pd{-webkit-line-clamp:2}
+.panel .cm{-webkit-line-clamp:1}
+.panel .x{width:32px;height:32px;margin:-6px -9px 0 0}
+.panel .r{min-height:36px}
+.panel h4{margin-top:12px}
+}
+
+#panel .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px;box-shadow:0 0 0 .5px rgba(0,0,0,.2)}
+
+/* ---------- labit's own widget on the map: pins, the comment box, thread cards, the bar (values from src/widget/styles.css) ---------- */
+:root{--l-bg:#fff;--l-fg:#141414;--l-mute:rgba(0,0,0,.5);--l-soft:rgba(0,0,0,.05);--l-hover:rgba(0,0,0,.1);--l-line:rgba(0,0,0,.15);--l-edge:#c7c7cc;--l-green:rgb(52,199,89);--l-green-fg:rgb(36,160,70);--l-amber:#e08a1a;--l-red:#e5484d;
+  --l-shadow:0 0 0 .5px rgba(20,20,20,.14),0 1px 2px rgba(0,0,0,.04),0 8px 28px rgba(0,0,0,.08);--l-float:0 0 0 1px var(--l-edge),0 1px 2px rgba(0,0,0,.06),0 8px 26px rgba(0,0,0,.14);--l-ease:cubic-bezier(.2,.8,.2,1)}
+@media (prefers-color-scheme:dark){:root{--l-bg:#1c1c1e;--l-fg:#f4f4f5;--l-mute:rgba(255,255,255,.5);--l-soft:rgba(255,255,255,.05);--l-hover:rgba(255,255,255,.1);--l-line:rgba(255,255,255,.15);--l-edge:#48484a;--l-green-fg:rgb(52,199,89);--l-shadow:0 0 0 1px rgba(244,244,245,.16),0 10px 32px rgba(0,0,0,.5);--l-float:0 0 0 1px var(--l-edge),0 10px 32px rgba(0,0,0,.5)}}
+#lp{position:fixed;inset:0;pointer-events:none;z-index:6;overflow:hidden}
+#lp *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,Inter,Arial,sans-serif;letter-spacing:-.006em}
+.lp-pin{position:absolute;left:0;top:0;width:28px;height:28px;margin:-28px 0 0;border-radius:14px 14px 14px 2px;border:0;padding:0;background:var(--l-bg);color:var(--l-fg);box-shadow:0 0 0 1px var(--l-edge),0 2px 8px rgba(0,0,0,.16);display:grid;place-items:center;pointer-events:auto;cursor:pointer;transition:box-shadow .12s}
+.lp-pin span{font:600 12px/1 -apple-system,system-ui,sans-serif;color:inherit}
+.lp-pin.open,.lp-pin.draft{box-shadow:0 0 0 1.5px var(--l-green-fg),0 2px 8px rgba(0,0,0,.16)}
+.lp-pin.done{background:rgba(214,240,220,.9);color:var(--l-green-fg);opacity:.5}.lp-pin.done span{font-size:0}.lp-pin.done span::after{content:'✓';font-size:14px;font-weight:700}
+.lp-pin.new::after{content:'';position:absolute;top:-4px;right:-4px;width:9px;height:9px;border-radius:50%;background:var(--l-green);box-shadow:0 0 0 1.5px var(--l-bg)}
+.lp-pin .ring{position:absolute;inset:-4px;border-radius:18px 18px 18px 6px;padding:2px;overflow:hidden;pointer-events:none;-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);opacity:0}
+.lp-pin .ring::before{content:'';position:absolute;inset:-50%;background:conic-gradient(var(--l-green) 0 28%,transparent 40%)}
+.lp-pin .ring.work{opacity:1}.lp-pin .ring.work::before{animation:lpturn 1.2s linear infinite}
+.lp-pin .ring.got{opacity:1}.lp-pin .ring.got::before{background:rgba(52,199,89,.35)}
+@keyframes lpturn{to{transform:rotate(1turn)}}
+.lp-float,.lp-card{position:absolute;left:0;top:0;width:320px;max-width:calc(100vw - 24px);pointer-events:auto;color:var(--l-fg);animation:lpin .2s var(--l-ease)}
+@keyframes lpin{from{opacity:0;translate:0 4px}}
+.lp-float{background:var(--l-bg);border-radius:12px;box-shadow:var(--l-float);padding:0}
+.lp-spot{padding:6px 12px 0;font-size:12px;color:var(--l-mute);letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lp-box{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"text who send";align-items:end;column-gap:8px;padding:7px 7px 7px 14px;border-radius:12px}
+.lp-box.open{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"text text" "who send";row-gap:8px}
+.lp-box textarea{grid-area:text;width:100%;border:0;background:none;padding:2px 0;line-height:20px;margin:0;resize:none;font-size:16px;color:var(--l-fg);outline:none;min-height:24px;overflow:auto}
+@media (min-width:701px){.lp-box textarea{font-size:14px}}
+.lp-box textarea::placeholder,.lp-who input::placeholder{color:var(--l-mute);opacity:1}
+.lp-who{grid-area:who;display:flex;align-items:baseline;gap:4px;font-size:13px;color:var(--l-mute);line-height:20px;padding-bottom:2px}
+.lp-who input{border:0;background:none;padding:0;margin:0;outline:none;color:var(--l-mute);font-size:13px;min-width:2ch;max-width:9em}
+.lp-who input:focus{color:var(--l-fg)}.lp-who input.need::placeholder{color:var(--l-red)}
+.lp-send{grid-area:send;width:24px;height:24px;border-radius:50%;border:0;padding:0;cursor:pointer;background:var(--l-soft);color:var(--l-mute);display:grid;place-items:center;transition:transform .12s}
+.lp-send.ready{background:var(--l-fg);color:var(--l-bg);animation:lppop .12s ease-out}.lp-send.ready:hover{transform:scale(1.03)}
+@keyframes lppop{50%{transform:scale(1.12)}}
+.lp-send .arr{display:block;position:relative;left:-1px;width:12px;height:11px;background:currentColor;clip-path:polygon(0 42%,100% 0,66% 100%,46% 60%)}
+.lp-card{background:var(--l-bg);border-radius:12px;box-shadow:var(--l-shadow);padding:6px 14px 14px;display:flex;flex-direction:column;max-height:min(460px,62vh)}
+.lp-card>.lp-spot{padding:4px 0 6px}
+.lp-body{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin-right:-14px;padding-right:14px}
+.lp-msgs{display:flex;flex-direction:column;gap:8px}
+.lp-msg{position:relative;max-width:85%;padding:7px 10px 18px;border-radius:12px;background:var(--l-soft);align-self:flex-start;font-size:14px;line-height:1.4}
+.lp-msg .p{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.lp-msg b{display:block;font-size:12px;font-weight:600;margin-bottom:1px;color:var(--brand)}
+.lp-msg[style*="--brand"]{background:color-mix(in srgb,var(--brand) 11%,var(--l-bg));max-width:100%}
+.lp-msg.mine{align-self:flex-end;background:color-mix(in srgb,var(--l-green) 15%,var(--l-bg))}
+.lp-msg .stamp{position:absolute;right:10px;bottom:5px;font-size:10px;opacity:.55;font-variant-numeric:tabular-nums}
+.lp-state{align-self:flex-end;font-size:10px;color:var(--l-mute);margin-top:-4px;text-align:right;max-width:85%}
+.lp-row{display:flex;justify-content:flex-end;gap:10px;margin:10px 0 0}
+.lp-btn{border:0;padding:2px 0;cursor:pointer;background:none;color:var(--l-mute);font-size:12px}.lp-btn:hover{color:var(--l-fg)}.lp-btn.del:hover{color:var(--l-red)}
+.lp-foot{flex:none;margin-top:6px}
+.lp-quick{display:flex;gap:4px;margin:0 0 6px;white-space:nowrap}
+.lp-quick button{border:0;border-radius:6px;padding:5px 8px;background:var(--l-soft);font-size:12px;letter-spacing:0;cursor:pointer;color:var(--l-fg)}
+.lp-quick button:hover{background:var(--l-hover)}.lp-quick button.on{background:var(--l-fg);color:var(--l-bg);font-weight:600}
+.lp-foot .lp-box{background:var(--l-soft);border-radius:6px;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"text send"}
+.lbar{position:fixed;right:16px;bottom:16px;z-index:7;display:flex;align-items:stretch;min-height:37px;background:var(--l-bg);border-radius:12px;box-shadow:var(--l-shadow);overflow:hidden;pointer-events:auto}
+.lbar button{border:0;cursor:pointer;color:var(--l-mute);font:500 13px -apple-system,system-ui,sans-serif;display:inline-flex;align-items:center;gap:6px;background:none;padding:8px 12px;box-shadow:inset .5px 0 0 var(--l-line)}
+.lbar>button:first-child,.lbar .mode button:first-child{box-shadow:none}.lbar .mode{display:contents}.lbar .mode button:first-child{box-shadow:inset .5px 0 0 var(--l-line)}
+.lbar button:hover{background:var(--l-soft)}
+.lbar .cnt{font-size:12px;font-weight:400;color:var(--l-fg);min-width:2ch;font-variant-numeric:tabular-nums}.lbar .cnt.zero{color:var(--l-mute)}.lbar .cnt.new,.lbar .cnt:not(.zero){color:var(--l-green-fg)}
+.lbar .mode svg{width:13px;height:13px;display:block;overflow:visible}.lbar .mode .body{fill:none;stroke:currentColor;stroke-width:1.2;stroke-linejoin:round}.lbar .mode .plus{fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round}
+.lbar .mode button.on{color:var(--l-green-fg)}.lbar .mode .on .body{fill:currentColor}.lbar .mode .on .plus{stroke:var(--l-bg)}.lbar .mode .on .ptr{fill:currentColor}
+.lbar .listener svg{width:16px;height:16px;fill:var(--l-green-fg)}.lbar .listener.idle svg{fill:var(--l-mute)}
+.lmenu,.llist{position:fixed;right:16px;bottom:60px;z-index:8;background:var(--l-bg);border-radius:12px;box-shadow:var(--l-shadow);padding:4px;display:grid;min-width:200px;pointer-events:auto;animation:lpin .2s var(--l-ease)}
+.lmenu[hidden],.llist[hidden],.lhint[hidden]{display:none}
+.lmenu button{border:0;background:none;text-align:left;font-size:13px;color:var(--l-fg);padding:7px 10px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;gap:16px}
+.lmenu button:hover,.llist .row:hover{background:var(--l-soft)}.lmenu kbd{font:12px -apple-system,system-ui,sans-serif;color:var(--l-mute)}
+.lmenu .held{margin:4px 10px;border-top:.5px solid var(--l-line)}
+.lmenu .ver{margin:4px 10px 2px;padding-top:6px;border-top:.5px solid var(--l-line);font-size:11px;color:var(--l-mute)}
+.llist{width:min(340px,calc(100vw - 32px));max-height:min(60vh,460px);overflow:auto;padding:12px 8px 8px}
+.llist .row{display:grid;grid-template-columns:22px minmax(0,1fr);column-gap:10px;row-gap:1px;align-items:center;border:0;background:none;text-align:left;padding:7px 8px;border-radius:6px;cursor:pointer;color:var(--l-fg)}
+.llist .mini{grid-row:span 2;width:22px;height:22px;border-radius:11px 11px 11px 2px;box-shadow:0 0 0 1px var(--l-edge);display:grid;place-items:center;font:600 10px/1 system-ui;font-style:normal;background:var(--l-bg)}
+.llist .t{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.llist .m{font-size:12px;color:var(--l-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.llist .none{padding:8px;color:var(--l-mute);font-size:13px}
+.lhint{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:8;background:var(--l-bg);color:var(--l-mute);font-size:13px;padding:8px 14px;border-radius:12px;box-shadow:var(--l-shadow);white-space:nowrap}
+#cv.commenting{cursor:crosshair}
+.panel i.ask{flex:none;width:16px;height:16px;margin-right:8px;border-radius:8px 8px 8px 2px;background:var(--c);opacity:.85;cursor:pointer;box-shadow:0 0 0 1.5px var(--bg)}.panel i.ask:hover{opacity:1;transform:scale(1.1)}
+.hint{bottom:62px!important}
+@media (max-width:700px){.lbar button{padding:12px 14px;min-height:44px;min-width:44px}.lmenu,.llist{bottom:72px}}
+
+/* ---------- labit's board look, nothing new around it (Leo, 10:00: "keep it labit board design until we agree to change") ---------- */
+:root{--page:#f7f7f7;--dot:rgba(0,0,0,.1)}
+@media (prefers-color-scheme:dark){:root{--page:#1b1b1a;--dot:rgba(255,255,255,.1)}}
+body{background-image:radial-gradient(circle,var(--dot) .5px,transparent 1px)}
+.bar,.legend,.hint{display:none!important}
+/* the board's zoom, quiet in the top-right corner; a tap offers fit · 50% · 100% */
+.zm{position:fixed;right:max(10px,env(safe-area-inset-right));top:10px;z-index:5;display:flex;flex-direction:row-reverse;align-items:center;gap:2px;font:500 12px/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;color:var(--fg)}
+.zm button{font:inherit;color:inherit;background:none;border:0;border-radius:12px;padding:6px 8px;cursor:pointer;opacity:.55}
+.zm button:hover,.zm.open button{opacity:1;background:rgba(0,0,0,.06)}
+@media (prefers-color-scheme:dark){.zm button:hover,.zm.open button{background:rgba(255,255,255,.08)}}
+.zm .zo{min-width:3.2em;text-align:right}.zm:not(.open) .zc{display:none}
+/* find = labit's ⌘K switcher box */
+.search{position:fixed;left:50%;top:12vh;transform:translateX(-50%);width:min(520px,calc(100vw - 32px));max-height:70vh;display:none;flex-direction:column;z-index:9;background:var(--l-bg);border-radius:12px;box-shadow:var(--l-shadow);overflow:hidden;pointer-events:auto;padding:0}
+.search.open{display:flex;animation:lpin .2s var(--l-ease)}
+.search input{all:unset;box-sizing:border-box;display:block;width:100%;padding:14px 16px 12px;font-size:16px;color:var(--l-fg);border-bottom:.5px solid var(--l-line)}
+.search input::placeholder{color:var(--l-mute)}
+.search .res{position:static;display:block!important;overflow-y:auto;padding:4px 6px 6px;box-shadow:none;border-radius:0;background:none;max-height:none;width:auto;margin:0}
+.search .res>div{display:flex;justify-content:space-between;gap:12px;padding:7px 10px;border-radius:6px;font-size:13px;color:var(--l-fg);cursor:default;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.search .res>div.on,.search .res>div:hover{background:var(--l-soft)}
+.search .res small{color:var(--l-mute);font-size:12px;margin:0;flex:none}
+.search .foot{font-size:11px;color:var(--l-mute);padding:7px 14px 9px;border-top:.5px solid var(--l-line)}
+/* what you picked, and what a lens finds: labit's list window, above the bar */
+.panel{top:auto!important;right:16px!important;bottom:66px!important;width:min(340px,calc(100vw - 32px))!important;max-height:min(60vh,460px)!important;border-radius:12px!important;box-shadow:var(--l-shadow)!important;background:var(--l-bg)!important;z-index:7}
+@media (max-width:700px){.panel{left:12px!important;right:12px!important;width:auto!important;bottom:72px!important}.search{top:auto;bottom:12px;transform:translateX(-50%)}}
+</style></head><body>
+<canvas id="gpu" style="display:none;pointer-events:none"></canvas>
+<canvas id="cv"></canvas>
+<div class="bar"><div class="crumbs" id="crumbs"></div><span class="lvl" id="lvl"></span><button class="lvl" id="mode"></button><button class="tb" id="bauto" title="A: switch between the written map and parts found by clustering the code"></button><button class="tb" id="bins" title="H: hubs, surprising links and import cycles"></button><button class="tb" id="bchg" title="C: last commit, last 24 h, last 7 days, off"></button><button class="tb" id="bwaste" title="W: redundant and slow parts, read with labit's own checks; pin one for the agent"></button><div class="sp"></div><div class="search"><input id="q" placeholder="Find…  or  A > B for a path   /" autocomplete="off" spellcheck="false"><div class="res" id="res"></div></div></div>
+<div class="panel" id="panel"></div>
+<div class="zm" id="zm"><button type="button" class="zo" aria-label="zoom">100%</button><button type="button" class="zc" data-z="1">100%</button><button type="button" class="zc" data-z=".5">50%</button><button type="button" class="zc" data-z="0">fit</button></div>
+<div id="lp"></div>
+<div id="lbar" class="lbar"><button class="list-btn" type="button">list <span class="cnt zero">0</span></button><span class="mode"><button type="button" data-m="comment" title="comment: a tap pins a comment (⌥ click always does)"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="body" d="M8 1.5a5 5 0 0 1 5 5c0 3.6-5 8-5 8s-5-4.4-5-8a5 5 0 0 1 5-5z"/><path class="plus" d="M8 4.5v4M6 6.5h4"/></svg></button><button type="button" data-m="use" title="use: a tap picks, a drag moves"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="ptr body" d="M4 2l8.5 7.2-4.1.4 2.3 4.6-1.6.8-2.3-4.6L4 13z"/></svg></button></span><button class="more" type="button" aria-label="more options">⋯</button><button class="listener idle" type="button"><svg viewBox="10 2 46 62" aria-hidden="true"><path fill-rule="evenodd" d="M18.9 24.67L24.4 3h11.5L31.28 21.2A22.8 22.8 0 0 0 18.9 24.67ZM37.07 22.02L41.9 3h11.5L47.1 27.85A22.8 22.8 0 0 0 37.07 22.02ZM31 26a18 18 0 0 1 18 18 18 18 0 0 1-18 18H15.57a2.57 2.57 0 0 1-2.57-2.57V44A18 18 0 0 1 31 26ZM24.8 45a6.2 6.2 0 1 0 12.4 0a6.2 6.2 0 1 0-12.4 0Z"/></svg></button></div>
+<div id="lmenu" class="lmenu" hidden></div><div id="llist" class="llist" hidden></div><div id="lhint" class="lhint" hidden></div>
+
+<div class="legend"><span style="--c:var(--fg)">read from code</span><span class="d" style="--c:var(--fg)">guessed</span><span style="--c:#0b6bcb">imports</span><span style="--c:#ff9500">used by</span><span style="--c:#28a745">tests</span><span style="--c:#8e44ad">over HTTP</span></div>
+<div class="hint"><b>Pinch / ⌘-scroll</b> zoom · <b>drag</b> pan · <b>double-click</b> go in · <b>Esc</b> out · <b>0</b> whole map · <b>G</b> WebGPU<br><b>Shift-click</b> path · <b>A</b> parts from code · <b>H</b> insights · <b>C</b> what changed · <b>W</b> find waste · <b>⌥ click</b> pin a comment</div>
+<script id="data" type="application/json">__DATA__</script>
+<script id="map" type="application/json">__MAP__</script>
