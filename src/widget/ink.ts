@@ -11,6 +11,17 @@ const path = (d: string) => {
 };
 const line = (pts: number[]) => pts.reduce((d, v, i) => d + (i % 2 ? ` ${v}` : `${i ? 'L' : 'M'}${v}`), '');
 
+// A board drawing well off the screen is not drawn: every frame of a zoom lays out and paints a drawing's lines again at
+// its new size, the ones out of sight too (49,900 strokes in 998 drawings: a second a frame in Chrome, 6 Dec). Shown and
+// sized again as soon as it comes near (x, y: its corner on the screen, w, h: its size there).
+export function fitInk(svg: SVGElement, w: number, h: number, x: number, y: number) {
+  const m = 200;
+  const off = x > innerWidth + m || y > innerHeight + m || x + w < -m || y + h < -m;
+  if (svg.style.display !== (off ? 'none' : '')) svg.style.display = off ? 'none' : '';
+  if (off) return;
+  svg.style.width = `${w}px`;
+  svg.style.height = `${h}px`;
+}
 // A drawing over its area: the lines, and a wider see-through copy of them to click (the drawing is the pin).
 export function inkSvg(ink: Ink, zone: { left: number; top: number; width: number; height: number }) {
   const svg = document.createElementNS(NS, 'svg');

@@ -5,6 +5,7 @@
 import { heldPin } from './pinhold.ts';
 import { anchorAt, boxTo, position } from './anchoring.ts';
 import { ghostsOf } from './pinghost.ts';
+import { fitInk } from './ink.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let W: any;
@@ -190,7 +191,7 @@ const place = (c: Cam3 | undefined, near: boolean, box?: Box4) => {
     // one open and another pointed at, the first outline on the page took the other's area (Leo, 4 Dec: "wrong selection").
     if (at.zone) boxTo(W.pinData.get(pin)?.shown, at.zone);
     const svg = at.zone && (pin.querySelector(':scope > svg.ink') as SVGElement | null);
-    if (svg && at.zone) [svg.style.width, svg.style.height] = [`${at.zone.width}px`, `${at.zone.height}px`];
+    if (svg && at.zone) fitInk(svg, at.zone.width, at.zone.height, x, y);
     // (placed for a slide: a pin within a box's width or height of the box shows, the box cutting it)
     const off = at.clipped && !(near && box && Math.abs(x - box[0] - box[2] / 2) < box[2] * 1.5 && Math.abs(y - box[1] - box[3] / 2) < box[3] * 1.5);
     pin.style.visibility = (off || !pk) && S.openId !== id ? 'hidden' : '';
