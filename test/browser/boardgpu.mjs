@@ -2,7 +2,6 @@
 // browsers: WebGPU where the engine has it, and the 2D canvas (?gpu=2d) everywhere. Not part of `npm test`; CI runs it in
 // the `browser` job. Run: node test/browser/boardgpu.mjs (needs playwright, and Chrome for the screenshots).
 import fs from 'node:fs';
-import zlib from 'node:zlib';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
 import { playwright, engines, freshLab, labEnv, sleep, check, finish } from './harness.mjs';
@@ -12,28 +11,16 @@ const PORT = claimPort(8330, 30);
 const B = `http://localhost:${PORT}`;
 // A page painted in one colour top to bottom, as tall as asked: its colour on the canvas says its picture is drawn there.
 const page = (title, bg, h) => `<!doctype html><meta charset="utf-8"><title>${title}</title><style>body{margin:0;background:${bg}}</style><h1 style="margin:0;padding:40px">${title}</h1><div style="height:${h}px"></div>`;
-// A flip-book (data-lab-flip): two frames side by side in one PNG, green then yellow, 400 ms each.
-const png = (w, h, px) => {
-  const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return ~c >>> 0; };
-  const chunk = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]); const o = Buffer.alloc(8 + d.length + 4); o.writeUInt32BE(d.length); b.copy(o, 4); o.writeUInt32BE(crc(b), 8 + d.length); return o; };
-  const raw = Buffer.alloc(h * (w * 3 + 1));
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) Buffer.from(px(x, y)).copy(raw, y * (w * 3 + 1) + 1 + x * 3);
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(w); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
-};
 const L = freshLab('labit-boardgpu-', (dir) => {
   fs.writeFileSync(path.join(dir, 'red.html'), page('Red', 'rgb(220,40,40)', 1600));
   fs.writeFileSync(path.join(dir, 'blue.html'), page('Blue', 'rgb(40,40,220)', 300));
-  fs.writeFileSync(path.join(dir, 'flip.png'), png(400, 200, (x) => (x < 200 ? [40, 200, 60] : [240, 210, 30])));
-  fs.writeFileSync(path.join(dir, 'flip.html'), `${page('Flip', 'rgb(255,255,255)', 300)}<div style="position:absolute;left:0;top:0;width:400px;height:400px;background:#000" data-lab-flip="flip.png" data-lab-cols="2" data-lab-ms="400,400"></div>`);
   fs.writeFileSync(path.join(dir, 'labit.json'), JSON.stringify({ port: PORT }));
 }, { base: B, env: () => labEnv({ LABIT_CHROME: undefined }) });
 const put = (frames) => fetch(`${B}/_lab/api/board?name=gpu`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ v: 1, rev: 0, frames }) }).then((r) => r.json());
 try {
   for (const eng of engines()) {
     await L.up();
-    await put([{ id: 'r', src: '/red', w: 400, h: 600, x: 0, y: 0 }, { id: 'b', src: '/blue', w: 400, h: 600, x: 480, y: 0 }, { id: 'g', src: '/flip', w: 400, h: 600, x: 960, y: 0 }]);
+    await put([{ id: 'r', src: '/red', w: 400, h: 600, x: 0, y: 0 }, { id: 'b', src: '/blue', w: 400, h: 600, x: 480, y: 0 }]);
     // 48 pins down the blue page's right edge (its middle is looked at below): enough for a zoom to have the board draw them (widget/pinghost.ts)
     for (let i = 0; i < 48; i++) {
       const anchor = { kind: 'board', board: 'gpu', frame: 'b', fx: 300 + (i % 4) * 25, fy: 20 + Math.floor(i / 4) * 45, selector: '', x: 0, y: 0, docX: 0, docY: 0, width: 1200, height: 800 };
@@ -82,21 +69,6 @@ try {
         const near = (c, want) => c && c.every((v, i) => Math.abs(v - want[i]) < 40);
         check(as, 'the red page is drawn red', near(px.r, [220, 40, 40]), JSON.stringify(px.r));
         check(as, 'the blue page is drawn blue', near(px.b, [40, 40, 220]), JSON.stringify(px.b));
-        // the flip-book: its frames in turn over its page's picture (the canvas looked at five times over a second and a half)
-        const seen = new Set();
-        for (let i = 0; i < 5; i++) {
-          const g = await p.evaluate(async ([b64]) => {
-            const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
-            const x = new OffscreenCanvas(img.width, img.height).getContext('2d');
-            x.drawImage(img, 0, 0);
-            const k = img.width / innerWidth;
-            const r = (document.querySelector('[data-lab-board-view]')?.shadowRoot || document).querySelector('#lab-board .f[data-id="g"]').getBoundingClientRect();
-            return [...x.getImageData(Math.round((r.x + r.width * 0.25) * k), Math.round((r.y + r.width * 0.25) * k), 1, 1).data].slice(0, 3);
-          }, [(await p.screenshot()).toString('base64')]);
-          seen.add(near(g, [40, 200, 60]) ? 'green' : near(g, [240, 210, 30]) ? 'yellow' : JSON.stringify(g));
-          await sleep(300);
-        }
-        check(as, 'a flip-book plays its frames in turn', seen.has('green') && seen.has('yellow'), [...seen].join());
         // A zoom with that many pins: the board draws them (the pins' layer see-through) till the camera rests, then the pins are back.
         const layer = () => p.evaluate(() => { const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot; return [r?.querySelector('.layer')?.style.opacity, r?.querySelectorAll('.layer > *').length]; });
         await p.mouse.move(600, 400);

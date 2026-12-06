@@ -13,12 +13,11 @@ import { renderer } from './draw.ts';
 import type { Item, Renderer, RGBA, Tex } from './draw.ts';
 import type { Ghost } from '../widget/pinghost.ts';
 
-type Flip = { src: string; ms: number[]; cols: number; x: number; y: number; w: number; h: number; iw: number; ih: number }; // a flip-book on a page (lib/shots.ts): in page px
-type Shot = { key: string; v: number; w: number; h: number; iw: number; ih: number; spots?: Record<string, [number, number]>; flips?: Flip[] }; // a page's picture (lib/shots.ts): h, the page's height at its width
+type Shot = { key: string; v: number; w: number; h: number; iw: number; ih: number; spots?: Record<string, [number, number]> }; // a page's picture (lib/shots.ts): h, the page's height at its width
 type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot };
 type Board = { rev: number; frames: Frame[]; of?: string; shots?: boolean } & Record<string, unknown>;
 type Pic = { tex?: Tex; at?: number; job?: number; want?: number; near?: boolean; v?: string; wantV?: string };
-type Card = Pic & { s: Frame; f: Frame; box: HTMLElement; tall?: boolean; l?: Pic[] }; // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
+type Card = Pic & { s: Frame; f: Frame; box: HTMLElement; tall?: boolean }; // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
 type Spot = { left: number; top: number; zone: { left: number; top: number; width: number; height: number } | null; clipped?: boolean };
 
 type MountOpts = {
@@ -132,7 +131,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     // The GPU went away while drawing (a driver reset): the board goes on in 2D, every picture made again there.
     gl?.destroy();
     gl = null;
-    for (const c of cards) Object.assign(c, { tex: undefined, at: 0, job: 0, l: undefined });
+    for (const c of cards) Object.assign(c, { tex: undefined, at: 0, job: 0 });
     ghostTex.clear();
     sprites.clear();
     void start('2d');
@@ -242,11 +241,10 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   const queued: (() => void)[] = [];
   const later: (() => void)[] = []; // a far picture's small one: after every one near the view, in board order
   let jobs = 0;
-  const release = (c: Pic & { l?: Pic[] }) => {
+  const release = (c: Pic) => {
     gl?.drop(c.tex);
     c.tex = c.v = undefined;
     c.at = c.job = 0;
-    c.l?.forEach(release);
   };
   const paintPicture = (c: Pic, url: string, w: number, far = false) => {
     const job = (c.job = ++jobs);
@@ -311,7 +309,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   };
   // A page's picture far from the view is still there, small (small: its width, 256 px or less), so a pan never shows an
   // empty frame, only one getting sharper (Leo, 5 Dec: "and loading/lazyloading"): asked for once the camera rests, after
-  // the near ones; a sharp one far off is made small again. A flip-book's far off goes.
+  // the near ones; a sharp one far off is made small again.
   // ask: the width asked for when one is (zooming in, a step ahead: ahead); want, the one the screen needs now, says when.
   const keep = (c: Pic, near: boolean | undefined, url: string, want: number, settled: boolean, small = 0, ask = want) => {
     c.near = near;
@@ -331,28 +329,11 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     if (want > have) paintPicture(c, url, Math.max(want, ask));
     else if (settled && (old || want * 2 <= have)) paintPicture(c, url, want);
   };
-  // A page's flip-books are pictures of their own (all frames in one, decoded at the size they are shown, like the page's).
   const pictureOf = (c: Card, settled: boolean) => {
     const p = picOf(c.f);
     if (!p || !gl) return;
     keep(c, c.near, p.url, widthFor(c.f.w, p), settled, Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(c.f.w, p, ahead));
-    const s = c.f.shot;
-    const fl = s?.flips || [];
-    c.l?.slice(fl.length).forEach(release);
-    c.l = fl.map((b, i) => {
-      const l = c.l?.[i] || {};
-      keep(l, c.near, `${b.src}?v=${s!.v}`, widthFor(((b.w * c.f.w) / s!.w) * b.cols, b), settled);
-      return l;
-    });
   };
-  // Which frame of a flip-book is on now (one clock for all), and how long till the next.
-  const frameAt = (ms: number[]) => {
-    let t = performance.now() % ms.reduce((a, b) => a + b);
-    let j = 0;
-    while (t >= ms[j]) t -= ms[j++];
-    return [j, ms[j] - t];
-  };
-  let tick: ReturnType<typeof setTimeout> | undefined;
   let ghosts: Ghost[] | null = null;
   const ghostTex = new Map<HTMLCanvasElement, Tex>();
 
@@ -421,7 +402,6 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     const [W, H] = [view.w, view.h];
     const items: Item[] = [];
     const names: Item[] = [];
-    let next = Infinity; // ms till a flip-book on the screen turns its page
     const ink = d ? '#e9e8e4' : '#1d1d1b';
     const ring = hovers && !root.classList.contains('alt') && !root.classList.contains('grab') ? hover : '';
     for (const c of cards) {
@@ -438,18 +418,6 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
         items.push({ x: x + (w - t.w * k) / 2, y: y + (h - t.h * k) / 2, w: t.w * k, h: t.h * k, tex: t, clip });
       } else if (t) {
         items.push({ x, y, w, h: (w * t.h) / t.w, tex: t, clip }); // a page from its top, as wide as its frame
-        // its flip-books over it, each at its frame of the clock: a part of its one picture (half a pixel in from the next frame)
-        const sh = f.shot!;
-        const k = w / sh.w;
-        sh.flips?.forEach((b, i) => {
-          const lt = c.l?.[i]?.tex;
-          if (!lt) return;
-          const [j, left] = frameAt(b.ms);
-          next = Math.min(next, left);
-          const rows = Math.ceil(b.ms.length / b.cols);
-          const [u, v, du, dv] = [(j % b.cols) / b.cols, Math.floor(j / b.cols) / rows, 0.5 / lt.w, 0.5 / lt.h];
-          items.push({ x: x + b.x * k, y: y + b.y * k, w: b.w * k, h: b.h * k, tex: lt, uv: [u + du, v + dv, u + 1 / b.cols - du, v + 1 / rows - dv], clip });
-        });
       }
       else if (!img) {
         const s = cardSprite(c);
@@ -481,8 +449,6 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     // The dots fade out below a third of the zoom, where they would run together: all there from 35 %, gone at 20 %.
     const fade = Math.max(0, Math.min(1, (z - 0.2) / 0.15));
     const dot = d ? C.dotDark : C.dot;
-    clearTimeout(tick);
-    if (next < Infinity) tick = setTimeout(paint, next);
     gl.draw({ w: W, h: H, dpr: devicePixelRatio || 1, bg: d ? C.bgDark : C.bg, ...(fade > 0 && { dots: { x: cam.x, y: cam.y, z, grid: GRID, color: [dot[0], dot[1], dot[2], dot[3] * fade] as const } }), items: [...items, ...names] });
     if (sprites.size > 300) {
       for (const [k, s] of sprites) {
@@ -1452,7 +1418,6 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     ac.abort();
     ro.disconnect();
     cancelAnimationFrame(drawFrame);
-    clearTimeout(tick);
     clearTimeout(still);
     clearTimeout(holdTimer);
     clearTimeout(late);
