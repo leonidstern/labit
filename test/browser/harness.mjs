@@ -32,6 +32,27 @@ export const engines = (fallback = 'webkit,chromium') => (process.env.ENGINES ||
 export const withAlt = async (p, fn) => { await p.keyboard.down('Alt'); try { return await fn(); } finally { await p.keyboard.up('Alt'); } };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** In place of a fixed sleep after an action: waits until the page has settled (no animation running and nothing in
+ *  the page or the widget's shadow root changing for `quiet` ms), `max` ms at most, so it is never slower than the sleep
+ *  it replaces. Not for waits that prove something does not happen, nor for a page timer that runs with nothing moving:
+ *  those keep their sleep. */
+export const settle = (p, max, quiet = 150) =>
+  p.evaluate(([max, quiet]) => new Promise((done) => {
+    const end = performance.now() + max;
+    let last = performance.now();
+    const seen = () => (last = performance.now());
+    const mo = new MutationObserver(seen);
+    const watch = (root) => mo.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+    watch(document);
+    for (const n of document.querySelectorAll('*')) if (n.shadowRoot) watch(n.shadowRoot);
+    (function tick() {
+      const now = performance.now();
+      if (document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity)) seen();
+      if (now >= end || now - last >= quiet) return mo.disconnect(), done();
+      requestAnimationFrame(tick);
+    })();
+  }), [max, quiet]).catch(() => sleep(max));
+
 /** A new temp folder whose name starts with `prefix`. */
 export const tmp = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
