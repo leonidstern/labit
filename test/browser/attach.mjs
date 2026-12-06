@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, freshLab, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, freshLab, sleep, settle, check, finish } from './harness.mjs';
 
 const pw = playwright({ ciFails: true });
 const PORT = claimPort(8420, 30);
@@ -34,7 +34,7 @@ try {
       p.on('pageerror', (e) => console.log('pageerror', e.message));
       await p.goto(B + '/');
       await p.waitForFunction(() => [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.scrim')), null, { timeout: 8000 });
-      await sleep(800);
+      await settle(p, 800);
       const until = async (fn, tries = 40) => { for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await sleep(150); } return false; };
       await p.mouse.click(300, 160);
       const area = p.locator('textarea').first();
@@ -83,12 +83,12 @@ try {
       check(eng, 'its file is in .lab/attachments under the comment id', Boolean(file) && fs.existsSync(file));
       check(eng, 'the agent reads its path', saved && (await (await fetch(`${B}/_lab/agent/index`)).text()).includes(`image: .lab/attachments/${saved.id}-1.${im.type} (${im.w}×${im.h})`));
       // the thread says the picture is there, in one line, no thumbnail and nothing that opens a tab (#424)
-      await sleep(500);
+      await settle(p, 500);
       await p.keyboard.press('Escape');
       const pinsN = await p.locator('button.pin').count();
       for (let i = 0; i < pinsN; i++) { // ours is the one whose thread has a picture
         await p.locator('button.pin').nth(i).click();
-        await sleep(700);
+        await settle(p, 700);
         if (await p.locator('.att').count()) break;
         await p.keyboard.press('Escape');
       }
@@ -138,7 +138,7 @@ try {
         if (r.request().method() !== 'POST') return r.continue();
         await fetch(`${B}/_lab/api/comments`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ page: '/index', name: 'Other', text: 'meanwhile', parent: saved?.id }) });
         redrew = await until(() => p.evaluate(() => Boolean([...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot.textContent.includes('meanwhile'))), 40);
-        await sleep(500);
+        await settle(p, 500);
         return r.continue();
       });
       await reply.focus();
@@ -191,7 +191,7 @@ try {
       await q.route('**/_lab/attach.js*', async (r) => { await sleep(1200); return r.continue(); }); // a part that takes a moment to come
       await q.goto(B + '/');
       await q.waitForFunction(() => [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.scrim')), null, { timeout: 8000 });
-      await sleep(800);
+      await settle(p, 800);
       await q.mouse.click(600, 120);
       const quick = q.locator('textarea').first();
       await until(async () => (await quick.count()) > 0);

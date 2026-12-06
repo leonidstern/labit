@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, stopLab, labUp, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, stopLab, labUp, sleep, settle, check, finish } from './harness.mjs';
 
 const pw = playwright({ ciFails: true });
 const DIR = fs.realpathSync(tmp('labit-dlgroutes-'));
@@ -60,13 +60,13 @@ try {
     const ready = () => p.waitForFunction(() => [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.scrim')) && document.readyState === 'complete', null, { timeout: 8000 }).then(() => sleep(500));
     const pin = async (sel, text) => {
       await p.keyboard.press('Escape');
-      await sleep(300);
+      await settle(p, 300);
       const b = await p.locator(sel).boundingBox();
       await p.mouse.click(b.x + 20, b.y + b.height / 2);
       await p.waitForFunction(() => [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot.querySelector('.float textarea'), null, { timeout: 5000 }).catch(() => {});
       await p.keyboard.insertText(text);
       await p.keyboard.press('Enter');
-      await sleep(800);
+      await settle(p, 800);
       await p.keyboard.press('Escape');
     };
     const page = `/${eng}`;
@@ -74,7 +74,7 @@ try {
     await p.goto(`${B}${page}?tab=team`);
     await ready();
     await p.evaluate(() => document.getElementById('open').click());
-    await sleep(800); // (the button that opened it is known 600 ms after the click)
+    await settle(p, 800); // (the button that opened it is known 600 ms after the click)
     // The new pin's box on an open modal shows and takes the click into it: its pin was hidden with the page's pins, and the
     // box tied to it went with it, so a click in it went to the dialog under it (Leo, 30 Nov, pin 37: "i cant put pin on
     // opened search").
@@ -90,7 +90,7 @@ try {
       const typed = await p.evaluate(() => [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot.querySelector('.float textarea')?.value);
       check(eng, 'words typed after clicking the box go in it, the dialog stays open', typed === 'typed' && (await p.evaluate(() => !!document.querySelector('[data-portal] [role=dialog]'))), String(typed));
       await p.keyboard.press('Escape');
-      await sleep(300);
+      await settle(p, 300);
       if (!(await p.evaluate(() => !!document.querySelector('[data-portal] [role=dialog]')))) await p.evaluate(() => document.getElementById('open').click()), await sleep(800);
     }
     await pin('#dp', `${eng} dialog pin`);
@@ -157,7 +157,7 @@ try {
     await ready();
     await p.evaluate(new Function(`${PANEL}
       return wait(() => [...r.querySelectorAll('.pinswin:not([hidden]) .choice')].find((b) => b.querySelector('.at')?.textContent.startsWith('in Invite member'))).then((b) => b.click());`));
-    await sleep(1200);
+    await settle(p, 1200);
     const open = await p.evaluate(() => {
       const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
       const pin = r.querySelector('.pin.open');
@@ -171,7 +171,7 @@ try {
     await sleep(300);
     await p.evaluate(new Function(`${PANEL}
       return wait(() => [...r.querySelectorAll('.pinswin:not([hidden]) .pr')].find((x) => x.textContent.includes('billing pin'))).then((row) => [...row.querySelectorAll('.btn')].find((b) => b.textContent === 'resolve').click());`));
-    await sleep(800);
+    await settle(p, 800);
     check(eng, 'the ✓ on a row resolves its pin', (await list(page)).find((c) => c.text === `${eng} billing pin`)?.resolved === true);
     // Done ones show with the panel's switch (the same as D): off, the resolved one leaves the list.
     const sw = await p.evaluate(new Function(`${PANEL}
@@ -210,10 +210,10 @@ try {
     const vis = () => p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
       return [...r.querySelectorAll('button.pin')].filter((b) => b.style.visibility !== 'hidden' && getComputedStyle(b).visibility !== 'hidden').length;`));
     await p.evaluate(() => document.querySelectorAll('[data-portal]').forEach((n) => n.remove())); // (the one step 4 opened)
-    await sleep(600);
+    await settle(p, 600);
     const before = await vis();
     await p.evaluate(() => document.getElementById('open').click());
-    await sleep(900);
+    await settle(p, 900);
     const open8 = await vis();
     await p.evaluate(() => document.getElementById('close').click());
     await sleep(900);
@@ -222,7 +222,7 @@ try {
     // A modal that fades out (data-closed while it fades): its pins go and the page's come back as it starts to fade, not
     // once it is gone (Leo, 28 Nov: "when modal disappears hiding pins are laggy", ~280 ms on Cooking).
     await p.evaluate(() => document.getElementById('open').click());
-    await sleep(900);
+    await settle(p, 900);
     await p.evaluate(() => { for (let i = 0; i < 20; i++) document.body.append(Object.assign(document.createElement('i'), { hidden: true })); }); // (a live page: changes just before)
     const fade = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
       const d = document.querySelector('[data-portal] [role=dialog]').getBoundingClientRect();
@@ -239,7 +239,7 @@ try {
     await p.goto(`${B}${mp}`);
     await ready();
     await p.evaluate(() => document.getElementById('ind').click());
-    await sleep(900);
+    await settle(p, 900);
     await pin('#ma', `${eng} menu pin`);
     await post({ page: mp, name: 'mia', text: `${eng} phone title pin`, anchor: { kind: 'element', selector: '#nope', x: 0.03, y: 0.5, width: 393, height: 852, element: '<h2 id="nope" class="title">', text: 'Indicators', dialog: 'Indicators', dlgText: 'On chart Moving Average EMA Bollinger Bands Volume MACD', opener: '#base-ui-_r_81_', openerText: 'Indicators', state: 'inside open dialog "Indicators"' } });
     // A phone pin on a row that is another element there: a <button role=menuitemcheckbox> on the phone, a <p> here.
@@ -247,7 +247,7 @@ try {
     await p.reload();
     await ready();
     await p.evaluate(() => document.getElementById('ind').click());
-    await sleep(1200);
+    await settle(p, 1200);
     const row = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
       const e = document.getElementById('macd').getBoundingClientRect();
       const k = [...r.querySelectorAll('button.pin')].map((b) => b.getBoundingClientRect()).find((k) => Math.abs(k.bottom - (e.top + e.height / 2)) < 30 && k.left > e.left - 30 && k.left < e.right);
@@ -258,7 +258,7 @@ try {
     await p.reload();
     await ready();
     await p.evaluate(() => document.getElementById('ind').click());
-    await sleep(1200);
+    await settle(p, 1200);
     const num = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
       const e = document.getElementById('pct').getBoundingClientRect();
       const k = [...r.querySelectorAll('button.pin')].map((b) => b.getBoundingClientRect()).find((k) => Math.abs(k.bottom - (e.top + e.height / 2)) < 20 && k.left > e.left - 30 && k.left < e.right);
@@ -276,13 +276,13 @@ try {
     await post({ page: mp, name: 'leo', text: `${eng} phone sheet pin`, anchor: { kind: 'element', selector: '#nope4', x: 0.5, y: 0.5, docX: 0.01, docY: 5, width: 393, height: 852, element: '<h2 class="title">', text: 'More', dialog: 'More', dlgText: 'Markers Bubblemaps', opener: '#phone-more', openerText: 'More', state: 'inside open dialog "More"' } });
     await p.reload();
     await ready();
-    await sleep(1500);
+    await settle(p, 1500);
     const onIt = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
       const near = (sel) => { const e = document.querySelector(sel).getBoundingClientRect(); return [...r.querySelectorAll('button.pin')].some((b) => { const k = b.getBoundingClientRect(); return getComputedStyle(b).visibility !== 'hidden' && Math.abs(k.bottom - (e.top + e.height / 2)) < 24 && k.left > e.left - 30 && k.left < e.right; }); };
       return { vol: near('#vol'), risk: near('#risk'), at: [...r.querySelectorAll('.pinswin .choice')].filter((b) => /phone (vol|risk) pin/.test(b.textContent)).map((b) => b.textContent.slice(0, 90)), pins: [...r.querySelectorAll('button.pin')].map((b) => { const k = b.getBoundingClientRect(); return Math.round(k.left) + ',' + Math.round(k.bottom) + getComputedStyle(b).visibility[0]; }), vr: (() => { const e = document.querySelector('#vol').getBoundingClientRect(); return [e.left, e.top, e.height]; })() };`));
     check(eng, 'a phone pin on a live value shows on the same label\'s value here, and one on a control on the control of that name', onIt.vol && onIt.risk, JSON.stringify(onIt));
     await p.evaluate(() => { document.querySelector('[data-menu]')?.remove(); document.getElementById('ind').click(); });
-    await sleep(1200);
+    await settle(p, 1200);
     const grp = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
       const e = [...document.querySelectorAll('[data-menu] p')].find((x) => x.textContent === 'On chart').getBoundingClientRect();
       return { on: [...r.querySelectorAll('button.pin')].some((b) => { const k = b.getBoundingClientRect(); return getComputedStyle(b).visibility !== 'hidden' && Math.abs(k.bottom - (e.top + e.height / 2)) < 24 && k.left > e.left - 30 && k.left < e.right; }) };`));
@@ -319,13 +319,13 @@ try {
       });`));
     check(eng, 'going through pins from the panel: the row picked is green at once and stays so, the panel stays usable', surf.length >= 2 && surf.every((x) => x.now === x.i && x.seen.length === 1 && x.seen[0] === x.i && x.usable), JSON.stringify(surf));
     await p.keyboard.press('Escape');
-    await sleep(300);
+    await settle(p, 300);
     await p.keyboard.press('Escape');
-    await sleep(300);
+    await settle(p, 300);
     await p.keyboard.press('Escape'); // (the panel)
-    await sleep(300);
+    await settle(p, 300);
     await p.evaluate(() => { document.querySelector('[data-menu]')?.remove(); document.getElementById('ind').click(); }); // (the menu again, for the checks below)
-    await sleep(1200);
+    await settle(p, 1200);
     const TOP = `const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot, host = r.host;
       const m = document.querySelector('[data-menu] [role=dialog]')?.getBoundingClientRect();
       const at = (who) => { const b = [...r.querySelectorAll('button.pin')].find((x) => x.getAttribute('aria-label')?.includes(who)); if (!b || getComputedStyle(b).visibility === 'hidden') return { shown: false }; const k = b.getBoundingClientRect(), x = k.left + k.width / 2, y = k.top + k.height / 2; return { shown: true, top: document.elementFromPoint(x, y) === host, inMenu: Boolean(m) && x >= m.left - 20 && x <= m.right + 20 && y >= m.top - 20 && y <= m.bottom + 20, x, y }; };`;
@@ -387,7 +387,7 @@ try {
     for (const [how, go] of [['click', () => p.mouse.click(pc[0], pc[1])], ['double', () => p.mouse.dblclick(pc[0], pc[1])], ['triple', () => p.mouse.click(pc[0], pc[1], { clickCount: 3 })], ['hold', async () => { await p.mouse.move(pc[0], pc[1]); await p.mouse.down(); await sleep(700); await p.mouse.up(); }]]) {
       await p.evaluate(() => getSelection().removeAllRanges());
       await go();
-      await sleep(300);
+      await settle(p, 300);
       sels[how] = await p.evaluate(() => String(getSelection()));
       await p.keyboard.press('Escape');
       await sleep(300);
@@ -398,10 +398,10 @@ try {
     await p.goto(`${B}${page}-fee`);
     await ready();
     await p.evaluate(() => document.getElementById('fee').click());
-    await sleep(900);
+    await settle(p, 900);
     await pin('#fee-p', `${eng} fee pin`);
     await p.evaluate(() => document.getElementById('fee').click()); // closed (kept in the page)
-    await sleep(600);
+    await settle(p, 600);
     const fee = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
       const shown = () => [...r.querySelectorAll('button.pin')].filter((b) => getComputedStyle(b).visibility !== 'hidden').map((b) => b.getBoundingClientRect()).map((k) => [Math.round(k.left + k.width / 2), Math.round(k.top + k.height / 2)]);
       const closedShown = shown().length;
@@ -417,7 +417,7 @@ try {
     // Closing, the popup is put back at the window's corner (real Safari, Leo's Mac, 28 Nov): its pin is never seen there,
     // not even fading out.
     await p.evaluate(() => document.getElementById('fee').click());
-    await sleep(900);
+    await settle(p, 900);
     const shut = await p.evaluate(new Function(`const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot;
       document.getElementById('fee').click();
       const seen = [], t0 = performance.now();

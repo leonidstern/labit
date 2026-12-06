@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, check, finish, stopLab } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, settle, check, finish, stopLab } from './harness.mjs';
 
 const pw = playwright({ ciFails: true });
 
@@ -36,7 +36,7 @@ try {
       const p = await ctx.newPage();
       await p.goto(B + '/');
       await p.waitForFunction(() => [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('button.pin')), null, { timeout: 8000 });
-      await sleep(900);
+      await settle(p, 900);
       const shadow = (fn, arg) => p.evaluate(([f, a]) => new Function('r', 'a', `return (${f})(r, a)`)([...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot, a), [fn.toString(), arg]);
       // Where the pin's tip and the card's top stand against the text they are on.
       const look = () => shadow((r) => {
@@ -49,16 +49,16 @@ try {
       const cardDy = (s) => +(s.card[1] - s.pin[1]).toFixed(1);
 
       await p.evaluate('scrollTo(0, 200)');
-      await sleep(300);
+      await settle(p, 300);
       const pin = await shadow((r) => { const q = r.querySelector('button.pin').getBoundingClientRect(); return [q.x + 14, q.y + 14]; });
       await p.mouse.click(pin[0], pin[1]);
-      await sleep(900);
+      await settle(p, 900);
       // The cursor is in the reply box, some words typed and the caret two letters from their end.
       await shadow((r) => { const t = r.querySelector('.card textarea'); t.focus(); t.__mine = 1; });
       await p.keyboard.type('half a reply');
       await p.keyboard.press('ArrowLeft');
       await p.keyboard.press('ArrowLeft');
-      await sleep(200);
+      await settle(p, 200);
       const before = await look();
       check(eng, 'the card is open with the cursor in its reply box', Boolean(before.card) && (await shadow((r) => r.activeElement?.localName)) === 'textarea');
 
@@ -88,11 +88,11 @@ try {
       fs.writeFileSync(file, plain);
       await sleep(2500);
       await p.mouse.click(...(await shadow((r) => { const q = r.querySelector('button.pin').getBoundingClientRect(); return [q.x + 14, q.y + 14]; })));
-      await sleep(900);
+      await settle(p, 900);
       await shadow((r) => { const t = r.querySelector('.card textarea'); t.focus(); });
       await p.keyboard.type('more words');
       await p.setViewportSize({ width: 500, height: 800 });
-      await sleep(600);
+      await settle(p, 600);
       s = await look();
       const [x] = [s.pin[0]];
       check(eng, 'a narrower window: the pin is on the screen with its words', x >= 0 && x < 500 && s.card && s.card[2] <= 500, JSON.stringify(s));
@@ -101,19 +101,19 @@ try {
       // On its words as a fresh drawing puts it (the paragraph wraps differently now, so the old offset is no yardstick).
       await shadow((r) => { r.querySelector('.card textarea').blur(); });
       await p.keyboard.press('Escape');
-      await sleep(500);
+      await settle(p, 500);
       const fresh = await look();
       check(eng, 'a narrower window: the pin is where a fresh drawing puts it', Math.abs(fresh.pin[1] - s.pin[1]) < 2 && Math.abs(fresh.pin[0] - s.pin[0]) < 2, `${s.pin.map(Math.round)} vs ${fresh.pin.map(Math.round)}`);
 
       // #467: the pin low in the window, its card open; a tall block put in above pushes the pin past the window's
       // bottom. The card goes with its pin (above or below it), not held mid-window beside a pin that is gone.
       await p.setViewportSize({ width: 1200, height: 800 });
-      await sleep(400);
+      await settle(p, 400);
       const pinTop = () => shadow((r) => r.querySelector('button.pin').getBoundingClientRect().top + scrollY);
       await p.evaluate((y) => scrollTo(0, y - 700), await pinTop());
-      await sleep(400);
+      await settle(p, 400);
       await p.mouse.click(...(await shadow((r) => { const q = r.querySelector('button.pin').getBoundingClientRect(); return [q.x + 14, q.y + 14]; })));
-      await sleep(900);
+      await settle(p, 900);
       fs.writeFileSync(file, page('<div id="new" style="height:600px"></div>'));
       await sleep(2500);
       const low = await shadow((r) => {
@@ -133,9 +133,9 @@ try {
       for (const sel of ['#p6', '#p8']) await fetch(B + '/_lab/api/comments', { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ page: '/index', name: 'Sam', text: long + sel, anchor: { selector: sel, x: 0.5, y: 0.5, docX: 300, docY: 900, width: 600 } }) });
       await p.reload();
       await p.waitForFunction(() => [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelectorAll('button.pin').length >= 3), null, { timeout: 8000 });
-      await sleep(900);
+      await settle(p, 900);
       await p.evaluate(() => scrollTo(0, document.querySelector('#p6').getBoundingClientRect().top + scrollY - 300));
-      await sleep(400);
+      await settle(p, 400);
       const pinOf = (sel) => shadow((r, s) => {
         const t = document.querySelector(s).getBoundingClientRect();
         const q = [...r.querySelectorAll('button.pin')].map((b) => b.getBoundingClientRect()).sort((a, b) => Math.abs(a.top - t.top) - Math.abs(b.top - t.top))[0];
@@ -157,7 +157,7 @@ try {
         tick();
       });
       await click8();
-      await sleep(1500);
+      await settle(p, 1500);
       const frames = await p.evaluate('window.__frames');
       const last = frames.at(-1);
       // From the first frame the new card shows: its height is its final one. Only #p8's card's frames: the one before stayed open a while.
