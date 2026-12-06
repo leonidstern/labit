@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, check, finish, withAlt } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, check, finish, withAlt, stopLab } from './harness.mjs';
 
 const pw = playwright({ ciFails: true });
 
@@ -147,11 +147,15 @@ try {
       await ready('/_lab/board/cp');
       const pins = await sh((r) => [...r.querySelectorAll('button.pin:not(.draft)')].map((b) => { const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; }));
       check(eng, 'three pins on the board', pins.length === 3, JSON.stringify(pins));
-      for (const [x, y] of pins) {
-        await p.mouse.click(x, y);
+      // Each opened from the board as it opens (a pin opened zoomed out flies the board in to it: board/mount.ts look), and
+      // looked at where it is then.
+      for (const [i, [, y]] of pins.entries()) {
+        await ready('/_lab/board/cp');
+        const [x1, y1] = (await sh((r) => [...r.querySelectorAll('button.pin:not(.draft)')].map((b) => { const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; })))[i];
+        await p.mouse.click(x1, y1);
         await sleep(900);
         const s = await look();
-        const q = s.pins.find((b) => Math.abs((b.l + b.r) / 2 - x) < 3 && Math.abs((b.t + b.b) / 2 - y) < 3);
+        const q = await sh((r) => { const b = r.querySelector('button.pin.open')?.getBoundingClientRect(); return b && { l: b.left, t: b.top, r: b.right, b: b.bottom }; });
         check(eng, `board pin at ${Math.round(y)}px: the whole card and its reply box are in the window`, inside(s.card, s) && inside(s.reply, s), JSON.stringify(s));
         check(eng, `board pin at ${Math.round(y)}px: the card is not over its pin`, Boolean(q) && apart(q, s.card), JSON.stringify([q, s.card]));
         await close();
@@ -162,7 +166,7 @@ try {
     }
   }
 } finally {
-  server.kill();
+  await stopLab(server); // gone before its folder is: a board lab may still be writing a page's screenshot there
   fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 5 });
 }
 finish();
