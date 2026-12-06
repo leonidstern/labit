@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, check, finish, stopLab } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, settle, check, finish, stopLab } from './harness.mjs';
 
 const pw = playwright();
 
@@ -60,7 +60,7 @@ try {
       await untilRoot(p, () => true, 1200);
       const start = await look(p);
       await p.keyboard.press('m');
-      await sleep(250);
+      await settle(p, 250);
       check(eng, 'the old toggle key (m) does nothing', (await look(p)).on === start.on);
       await p.keyboard.press('h');
       await until(p, ([_src, on]) => { const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot; return Boolean(r) && [...r.querySelectorAll('button')].some((b) => /hide comments/.test(b.textContent || '')) !== on; }, [0, start.on], 300);
@@ -72,7 +72,7 @@ try {
       }
       check(eng, 'the chat button shows the new key', /\(x\)/.test((await look(p)).chatWords), (await look(p)).chatWords);
       await p.keyboard.press('c');
-      await sleep(250);
+      await settle(p, 250);
       check(eng, 'the old chat key (c) does nothing', !(await look(p)).chat);
       await p.keyboard.press('x');
       await untilRoot(p, (r) => { const c = r.querySelector('.chatwin'); return Boolean(c && !c.hidden && c.offsetHeight); }, 600);
@@ -111,7 +111,7 @@ try {
       const q = (await send({ name: 'Claude', text: 'Which?', parent: asked.id, choices: ['one', 'two', 'three'], recommend: 1 }, true)).comment;
       const a = await ctx.newPage();
       await a.goto(B + '/ask');
-      await sleep(1200);
+      await settle(p, 1200);
       const sh = (fn) => a.evaluate((f) => new Function('r', f)([...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot), fn);
       const row = () => sh('return [...r.querySelectorAll(".choice")].findIndex((x) => x.classList.contains("on"))');
       const note = () => sh('return r.querySelector(".choices .note")?.textContent.trim()');
@@ -163,18 +163,18 @@ try {
       await a.keyboard.press('ArrowDown');
       await sh('r.activeElement?.blur?.()');
       await a.keyboard.press('Enter');
-      await sleep(400);
+      await settle(p, 400);
       let got = await picks();
       check(eng, 'Enter answers the row the arrows moved to (C), sent at once', got.length === 1 && got[0].picked.n === 2, JSON.stringify(got.map((c) => c.picked)));
       await a.keyboard.press('1'); // answered: a digit picks nothing more
-      await sleep(300);
+      await settle(p, 300);
       check(eng, 'a digit after the pick sends nothing more', (await picks()).length === 1);
       for (const c of got) await send({ action: 'delete', id: c.id }, true);
       await a.keyboard.press('Escape'); // the card closes (twice: the answered card put the cursor in its reply box)
       await a.keyboard.press('Escape');
-      await sleep(1200);
+      await settle(p, 1200);
       await sh('r.querySelector("button.pin").click()'); // opened again: the question is open
-      await sleep(600);
+      await settle(p, 600);
       await a.keyboard.press('1');
       await sleep(400);
       got = await picks();
@@ -182,12 +182,12 @@ try {
       check(eng, 'no Keep button', await sh('return !r.querySelector("button.keep")'));
       // A question in the page chat has no keys: 1 to 6 pick only the open thread card's question, so 1 keeps its pointer toggle.
       await a.keyboard.press('Escape'); // the thread card closes
-      await sleep(300);
+      await settle(p, 300);
       const chatRoot = (await send({ name: 'leo', text: 'and the footer?', anchor: { kind: 'page', width: 1000, height: 700, dpr: 1 } })).comment;
       await send({ name: 'Claude', text: 'Footer: which?', parent: chatRoot.id, choices: ['Dark', 'Light'], recommend: 1 }, true);
-      await sleep(1200);
+      await settle(p, 1200);
       await sh('r.querySelector(".chat-btn, button[aria-label^=chat]")?.click()'); // the chat
-      await sleep(700);
+      await settle(p, 700);
       const inChat = await sh('return r.querySelectorAll(".msgs .choices.live").length');
       await a.keyboard.press('1');
       await sleep(400);
@@ -206,7 +206,7 @@ try {
       await p.mouse.click(h2.left + 20, h2.top + h2.height / 2);
       await untilRoot(p, (r) => Boolean(r.querySelector('textarea')), 900);
       await p.keyboard.insertText(Array.from({ length: 14 }, (_, i) => `line ${i} of a long comment`).join('\n'));
-      await sleep(300);
+      await settle(p, 300);
       const sb = await p.evaluate(() => { const deep = (root) => { for (const n of root.querySelectorAll('*')) { if (n.localName === 'textarea') return n; const f = n.shadowRoot && deep(n.shadowRoot); if (f) return f; } return null; }; const t = deep(document); const b = t.closest('.box').getBoundingClientRect(); const x = t.getBoundingClientRect(); return { scrolls: t.scrollHeight > t.clientHeight, gap: Math.round(b.right - x.right), tall: t.closest('.box').classList.contains('tall') }; });
       check(eng, 'a long comment scrolls with its scrollbar at the box\'s right edge', sb.scrolls && sb.tall && sb.gap <= 16, JSON.stringify(sb));
       await p.keyboard.press('Escape');
@@ -238,7 +238,7 @@ try {
       const first = await menu();
       check(eng, 'nothing of labit on the page over a moving thing, and no menu before a right-click', !first.open && !first.onPage, JSON.stringify(first));
       await p.mouse.click(sx, sy, { button: 'right' });
-      await sleep(200);
+      await settle(p, 200);
       const opened = await menu();
       check(eng, 'a right-click on a moving thing opens the motion menu at the pointer, its moment first',
         opened.open && /^loop \d/.test(opened.head || '') && Math.abs(opened.at.x - sx) < 3 && Math.abs(opened.at.y - sy) < 3 && opened.speed === '1'
@@ -249,14 +249,14 @@ try {
       const noPin = await p.evaluate(`!${"[...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot"}.querySelector('textarea')`);
       check(eng, 'its pause stops only that one, closes the menu and drops no pin', one.anim === 'paused' && one.other === 'running' && !one.open && noPin, JSON.stringify({ one, noPin }));
       await p.mouse.click(sx, sy, { button: 'right' });
-      await sleep(200);
+      await settle(p, 200);
       check(eng, 'on a paused one the menu says play', (await menu()).items?.[1] === 'play', JSON.stringify((await menu()).items)); // after comment, first (Leo, 26 Nov)
       await pick('play');
       await until(p, () => document.getElementById('s').getAnimations()[0]?.playState === 'running', null, 600);
       await p.mouse.click(sx, sy, { button: 'right' });
-      await sleep(200);
+      await settle(p, 200);
       await p.evaluate(() => [...[...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot.querySelectorAll('.motion-speed button')].find((b) => b.textContent === '½').click());
-      await sleep(150);
+      await settle(p, 150);
       const half = await p.evaluate(() => ['s', 't'].map((id) => document.getElementById(id).getAnimations()[0]?.playbackRate));
       check(eng, '½ in its menu slows only that one', half[0] === 0.5 && half[1] === 1, JSON.stringify(half));
       await p.evaluate(() => [...[...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot.querySelectorAll('.motion-speed button')].find((b) => b.textContent === '1').click());
@@ -267,7 +267,7 @@ try {
       await p.evaluate(() => addEventListener('contextmenu', (e) => (window.__cm = e.defaultPrevented)));
       const h1 = await p.evaluate(() => document.querySelector('h1').getBoundingClientRect().toJSON());
       await p.mouse.click(h1.left + 20, h1.top + h1.height / 2, { button: 'right' });
-      await sleep(400);
+      await settle(p, 400);
       const plain = (await menu()).open;
       await p.keyboard.press('Escape');
       await p.keyboard.down('Shift');
@@ -302,7 +302,7 @@ try {
       check(eng, 'P again plays them', played.anim === 'running' && played.other === 'running', JSON.stringify(played));
       // Comment at this moment: the menu's moment goes with the new comment, shown as a quiet line above its box.
       await p.mouse.click(sx, sy, { button: 'right' });
-      await sleep(200);
+      await settle(p, 200);
       const at = (await menu()).items?.find((t) => t.startsWith('comment at'));
       await pick(at);
       await untilRoot(p, (r) => Boolean(r.querySelector('textarea')), 900);
@@ -310,25 +310,25 @@ try {
       check(eng, '"comment at" opens a comment that carries that moment', Boolean(at) && /^(at )?loop \d/.test(line || ''), JSON.stringify({ at, line }));
       await p.keyboard.press('Escape');
       await p.keyboard.press('h'); // hide comments (this lab's toggle key): a right-click is the browser's again
-      await sleep(200);
+      await settle(p, 200);
       await p.mouse.click(sx, sy, { button: 'right' });
-      await sleep(150);
+      await settle(p, 150);
       check(eng, 'with comments hidden a right-click on a moving thing is the browser\'s', (await p.evaluate(() => window.__cm)) === false && !(await menu()).open);
       await p.keyboard.press('Escape');
       await p.keyboard.press('h'); // comments back
       // On the moving thing, or on the word inside it: its menu.
       await p.goto(B + '/press');
       await until(p, () => performance.getEntriesByType('resource').some((e) => /\/_lab\/motion\.js/.test(e.name)), null, 2500);
-      await sleep(300);
+      await settle(p, 300);
       const spot = (id, dx, dy) => p.evaluate(([id, dx, dy]) => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left + r.width * dx, r.top + r.height * dy]; }, [id, dx, dy]);
       for (const [where, id, dx, dy] of [['on the moving thing', 'press', 0.08, 0.5], ['inside it', 'word', 0.5, 0.5]]) {
         const [x, y] = await spot(id, dx, dy);
         await p.mouse.click(x, y, { button: 'right' });
-        await sleep(200);
+        await settle(p, 200);
         const m = await p.evaluate(() => { const b = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot.querySelector('.motion-menu'); return b && !b.hidden && b.querySelector('.lab-head')?.textContent; });
         check(eng, `a right-click ${where} opens its menu`, /^loop /.test(m || ''), String(m));
         await p.keyboard.press('Escape');
-        await sleep(100);
+        await settle(p, 100);
       }
       for (const c of (await (await fetch(`${B}/_lab/api/comments?page=/anim`)).json()).comments.filter((c) => !c.parent)) await fetch(B + '/_lab/api/comments', { method: 'POST', headers: { 'content-type': 'application/json', origin: B, 'x-lab-admin': key, 'x-lab-agent': '1' }, body: JSON.stringify({ page: '/anim', action: 'delete', id: c.id }) });
       await p.goto('about:blank');

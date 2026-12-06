@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, check, finish, withAlt } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, settle, check, finish, withAlt } from './harness.mjs';
 import { png } from '../pictures.mjs';
 
 const pw = playwright();
@@ -28,7 +28,7 @@ try {
       p.on('pageerror', (e) => console.log('pageerror', e.message));
       await p.goto(`${B}/_lab/board/${name}`);
       await p.waitForFunction(() => document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .f[data-id="a"]'), null, { timeout: 8000 });
-      await sleep(1500);
+      await settle(p, 1500);
       const rect = (id) => p.evaluate((i) => { const r = document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector(`#lab-board .f[data-id="${i}"]`)?.getBoundingClientRect(); return r && { x: r.x, y: r.y, w: r.width, h: r.height }; }, id);
       // a frame as the board draws it (board/draw.ts): its picture's width as decoded (0: none yet), and whether its name shows
       const drawnOf = (id) => p.evaluate((i) => window.__labBoard.drawn().frames.find((f) => f.id === i), id);
@@ -43,7 +43,7 @@ try {
 
       // a paste with the pointer over the board: the picture, drawn at 3000 × 2000, is sent smaller and lands under the pointer
       await p.mouse.move(700, 500);
-      await sleep(200);
+      await settle(p, 200);
       const before = (await frames(name)).length;
       await p.evaluate(async () => {
         const cv = Object.assign(document.createElement('canvas'), { width: 3000, height: 2000 });
@@ -95,7 +95,7 @@ try {
       // ⌥⌘V: the picture goes at the pointer and its own comment box opens on it (the keys held before the paste event carry the ⌥)
       await p.keyboard.press('Escape');
       await p.mouse.move(420, 300);
-      await sleep(200);
+      await settle(p, 200);
       const pins0 = (await (await fetch(`${B}/_lab/api/comments?page=/_board/${name}`)).json()).comments?.length || 0;
       await p.keyboard.down('Alt');
       await p.evaluate(async () => {
@@ -118,7 +118,7 @@ try {
       // a plain ⌘V never opens a box
       await p.keyboard.press('Escape');
       await p.mouse.move(900, 600);
-      await sleep(200);
+      await settle(p, 200);
       await p.evaluate(async () => {
         const dt = new DataTransfer();
         const cv = Object.assign(document.createElement('canvas'), { width: 100, height: 100 });
@@ -163,7 +163,7 @@ try {
       check(eng, 'a banner picture is drawn again at 2400 px and held to a 200 px tall frame', Boolean(banner) && banner.h === 200, JSON.stringify(banner));
       await until(async () => (await shown(banner?.id)) > 0);
       await p.keyboard.press('Shift+Digit1'); // fit all
-      await sleep(600);
+      await settle(p, 600);
       const rbn = await rect(banner.id);
       await withAlt(p, () => p.mouse.click(rbn.x + rbn.w / 2, rbn.y + 3)); // on the bar above the picture
       await until(async () => (await p.locator('textarea').count()) > 0);
@@ -187,7 +187,7 @@ try {
       await p.mouse.down();
       check(eng, 'its file name shows as the press starts, not on the lift', await nameShown());
       await p.mouse.up();
-      await sleep(250);
+      await settle(p, 250);
       check(eng, 'a click picks the picture: its ring', await p.locator('.f[data-id="e"].pick').count() === 1);
       check(eng, 'and its file name shows', await nameShown());
       await p.keyboard.press('Backspace');
@@ -208,7 +208,7 @@ try {
         await p.mouse.move(r0.x + r0.w / 2 + 40, r0.y + r0.h / 2, { steps: 4 });
         await p.mouse.up();
         const movedTo = await until(async () => { const f = (await frames(name)).find((g) => g.id === 'e'); return f && f.x !== back.x ? f : null; });
-        await sleep(400);
+        await settle(p, 400);
         const r1 = await rect('e');
         await withAlt(p, () => p.mouse.click(r1.x + r1.w / 2, r1.y + r1.h / 3));
         await p.waitForFunction(() => [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.float textarea')), null, { timeout: 4000 }).catch(() => {});
@@ -233,25 +233,25 @@ try {
       {
         await p.keyboard.press('Escape');
         await p.keyboard.press('Shift+Digit1');
-        await sleep(500);
+        await settle(p, 500);
         for (let i = 0; i < 10; i++) await p.mouse.wheel(4000, 0);
-        await sleep(600);
+        await settle(p, 600);
         const cam0 = await p.evaluate(() => __labBoard.camera());
         const far = await p.evaluate(() => { const fs = [...document.querySelector('[data-lab-board-view]').shadowRoot.querySelectorAll('#lab-board .f')].map((f) => ({ id: f.dataset.id, r: f.getBoundingClientRect() })).filter((f) => f.r.right > 0 && f.r.left < innerWidth); const f = fs.sort((a, b) => b.r.right - a.r.right)[0]; return f && { id: f.id, x: f.r.x + f.r.width / 2, y: f.r.y + f.r.height / 2 }; });
         await p.mouse.move(far.x, far.y);
         await p.mouse.down();
         for (let i = 1; i <= 6; i++) await p.mouse.move(far.x - i * 50, far.y);
         await p.mouse.up();
-        await sleep(1500);
+        await settle(p, 1500);
         const cam1 = await p.evaluate(() => __labBoard.camera());
         check(eng, 'at the board\'s edge, moving the edge frame in leaves the camera where it was', Math.abs(cam1.x - cam0.x) < 0.5 && Math.abs(cam1.y - cam0.y) < 0.5 && cam1.z === cam0.z, JSON.stringify({ far, cam0, cam1 }));
       }
       // with nothing picked, Backspace takes nothing off
       await p.keyboard.press('Shift+Digit1');
-      await sleep(600);
+      await settle(p, 600);
       const rc2 = await rect('d');
       await p.mouse.click(rc2.x + rc2.w / 2, rc2.y - 200 > 0 ? rc2.y - 200 : 5); // the canvas: nothing picked
-      await sleep(250);
+      await settle(p, 250);
       await p.mouse.move(rc2.x + rc2.w / 2, rc2.y + rc2.h / 2);
       await p.keyboard.press('Backspace');
       await sleep(600);
@@ -260,7 +260,7 @@ try {
       if (c) {
         const n2 = (await frames(name)).length;
         await p.mouse.move(600, 400);
-        await sleep(150);
+        await settle(p, 150);
         await p.evaluate(async () => {
           const dt = new DataTransfer();
           for (const [i, col] of [['1', '#a37'], ['2', '#37a']]) {

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, check, finish, stopLab } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, settle, check, finish, stopLab } from './harness.mjs';
 
 const pw = playwright();
 
@@ -49,7 +49,7 @@ try {
       await p.goto(B + PG);
       await until(p, () => performance.getEntriesByType('resource').some((e) => /\/_lab\/motion\.js/.test(e.name)), null, 3000);
       await until(p, () => document.getElementById('vid').currentTime > 0.5, null, 4000);
-      await sleep(1200);
+      await settle(p, 1200);
       const videoOk = await p.evaluate(() => document.getElementById('vid').readyState >= 2);
       // A loop that has been going a long while (Leo's 835734 ms): the moment is inside one pass, and which pass.
       await p.evaluate(() => (document.getElementById('loop').getAnimations()[0].currentTime = 835734));
@@ -58,7 +58,7 @@ try {
       // A pin on the loop: the chip while writing, the moment in the payload.
       const pin = async (id, words, fx = 0, fy = 0.75) => {
         const r = await p.evaluate((i) => (document.getElementById(i).scrollIntoView({ block: 'center' }), document.getElementById(i).getBoundingClientRect().toJSON()), id);
-        await sleep(300);
+        await settle(p, 300);
         const open = async () => {
           for (let i = 0; i < 20 && !(await inRoot(p, "Boolean(r.querySelector('.float textarea'))")); i++) await sleep(100);
         };
@@ -68,7 +68,7 @@ try {
           if (await inRoot(p, "Boolean(r.querySelector('.card:not(.out)'))")) { // a card in the way: let it go first
             await inRoot(p, 'r.activeElement?.blur()');
             await p.keyboard.press('Escape');
-            await sleep(400);
+            await settle(p, 400);
           }
           await p.mouse.click(fx ? r.left + r.width * fx : r.left + Math.min(20, r.width / 2), r.top + r.height * fy);
           await open();
@@ -86,9 +86,9 @@ try {
         for (let i = 0; i < 3 && (await inRoot(p, "Boolean(r.querySelector('.card:not(.out)'))")); i++) {
           await inRoot(p, 'r.activeElement?.blur()'); // Escape closes it, once no box holds the keys
           await p.keyboard.press('Escape');
-          await sleep(300);
+          await settle(p, 300);
         }
-        await sleep(1000); // the card's way out and the undo's end settle before the next press
+        await settle(p, 1000); // the card's way out and the undo's end settle before the next press
         return { chip, c };
       };
       const before = await loopState(p);
@@ -123,7 +123,7 @@ try {
       // Play on, then the sent pin's moment takes the page back to it: a quiet line under its first message (Leo, 23 Nov).
       await p.keyboard.press('p');
       await until(p, () => document.getElementById('loop').getAnimations()[0]?.playState === 'running', null, 1000);
-      await sleep(900);
+      await settle(p, 900);
       await p.reload();
       await until(p, (src) => Boolean(new Function(`return ${src}`)()?.querySelectorAll('.pin').length >= 3), ROOT, 8000);
       await sleep(300);
@@ -138,7 +138,7 @@ try {
           await p.mouse.click(pinBox.left + pinBox.width / 2, pinBox.top + pinBox.height / 2);
           if (await until(p, (src) => Boolean(new Function(`return ${src}`)()?.querySelector('.card .body')), ROOT, 3000) && (!sel || (await inRoot(p, `Boolean(r.querySelector(${JSON.stringify(sel)}))`)))) return true;
           await p.keyboard.press('Escape');
-          await sleep(300);
+          await settle(p, 300);
         }
         return false;
       };
@@ -146,43 +146,43 @@ try {
       const loopLine = await inRoot(p, "r.querySelector('.card .msg .when button.moment')?.textContent || ''");
       check(eng, 'the sent pin on the loop shows its moment under the first message', /^loop [\d.]+ of 4 s · pass \d+$/.test(loopLine), loopLine);
       await inRoot(p, "r.querySelector('.card .msg .when button.moment')?.click()");
-      await sleep(300);
+      await settle(p, 300);
       const loopBack = await loopState(p);
       check(eng, 'clicked, the loop goes back to that moment, paused', loopBack.play === 'paused' && Math.abs(((loopBack.t % 4000) / 1000) - m?.at) < 0.11, JSON.stringify({ loopBack, at: m?.at }));
       await p.keyboard.press('p');
       await p.keyboard.press('Escape');
-      await sleep(300);
+      await settle(p, 300);
       if (videoOk) {
         const got = await openNear('vid', '.card .msg .when button.moment');
         const shown = await inRoot(p, "r.querySelector('.card .msg .when button.moment')?.textContent || ''");
         check(eng, 'the sent pin on the paused video shows its moment', got && /^video \d:\d\d\.\d of \d:\d\d$/.test(shown), shown);
         // Opened, the pin takes its video back to the frame it was placed on, held there (Leo, 24 Nov).
-        await sleep(300);
+        await settle(p, 300);
         const opened = await p.evaluate(() => { const v = document.getElementById('vid'); return { paused: v.paused, t: v.currentTime }; });
         check(eng, 'opening the pin takes its video back to the frame it was placed on', got && opened.paused && Math.abs(opened.t - vidPin.vm.at) < 0.11, JSON.stringify({ opened, at: vidPin.vm?.at }));
         // Played on, a second click on the open pin (closing it) takes it back and pauses it again.
         await p.evaluate(() => { const v = document.getElementById('vid'); v.currentTime = 5; v.play?.(); });
-        await sleep(400);
+        await settle(p, 400);
         const openPin = await inRoot(p, "r.querySelector('.pin.open')?.getBoundingClientRect().toJSON()");
         if (openPin) await p.mouse.click(openPin.left + openPin.width / 2, openPin.top + openPin.height / 2);
-        await sleep(400);
+        await settle(p, 400);
         const again = await p.evaluate(() => { const v = document.getElementById('vid'); return { paused: v.paused, t: v.currentTime }; });
         check(eng, 'a second click on the pin takes the video back and pauses it again', Boolean(openPin) && again.paused && Math.abs(again.t - vidPin.vm.at) < 0.11, JSON.stringify({ again, at: vidPin.vm?.at, openPin: Boolean(openPin) }));
         // A right-click on the pin does it too.
         await p.evaluate(() => { const v = document.getElementById('vid'); v.currentTime = 5; v.play?.(); });
-        await sleep(400);
+        await settle(p, 400);
         const vidPinBox = (await near('vid'))[0];
         await p.mouse.click(vidPinBox.left + vidPinBox.width / 2, vidPinBox.top + vidPinBox.height / 2, { button: 'right' });
-        await sleep(400);
+        await settle(p, 400);
         const right = await p.evaluate(() => { const v = document.getElementById('vid'); return { paused: v.paused, t: v.currentTime }; });
         check(eng, 'a right-click on the pin takes the video back and pauses it', right.paused && Math.abs(right.t - vidPin.vm.at) < 0.11, JSON.stringify({ right, at: vidPin.vm?.at }));
         await p.keyboard.press('Escape'); // its right-click menu opened too (Leo, 26 Nov): closed, so the next click is the page's
-        await sleep(150);
+        await settle(p, 150);
         await openNear('vid', '.card .msg .when button.moment');
         await p.evaluate(() => { const v = document.getElementById('vid'); v.play?.(); });
-        await sleep(500);
+        await settle(p, 500);
         await inRoot(p, "r.querySelector('.card button.moment').click()");
-        await sleep(300);
+        await settle(p, 300);
         const back = await p.evaluate(() => { const v = document.getElementById('vid'); return { paused: v.paused, t: v.currentTime }; });
         check(eng, 'its chip pauses the page at that moment', back.paused && Math.abs(back.t - vidPin.vm.at) < 0.11, JSON.stringify({ back, at: vidPin.vm?.at }));
       }
@@ -208,13 +208,13 @@ try {
       PG = `/${eng}-b`;
       await p.goto(B + PG);
       await until(p, () => performance.getEntriesByType('resource').some((e) => /\/_lab\/motion\.js/.test(e.name)), null, 3000);
-      await sleep(800);
+      await settle(p, 800);
       const lr2 = await p.evaluate(() => document.getElementById('loop').getBoundingClientRect().toJSON());
       await p.mouse.click(lr2.left + 10, lr2.bottom - 10, { button: 'right' });
-      await sleep(200);
+      await settle(p, 200);
       await inRoot(p, "[...r.querySelectorAll('.motion-menu button')].find((b) => b.textContent === 'pause')?.click()");
       await until(p, () => document.getElementById('loop').getAnimations()[0]?.playState === 'paused', null, 1000);
-      await sleep(400);
+      await settle(p, 400);
       const bLoop = await pin('loop', 'one paused loop', 0, 0.85);
       const blm = bLoop.c?.anchor?.moment;
       check(eng, 'one paused: a pin on it has its paused moment', blm?.sel === '#loop' && !blm.playing && /^loop /.test(bLoop.chip), JSON.stringify({ blm, chip: bLoop.chip }));

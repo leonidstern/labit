@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, settle, check, finish } from './harness.mjs';
 
 const pw = playwright({ ciFails: true });
 
@@ -34,7 +34,7 @@ try {
       });
       const p = await ctx.newPage();
       await p.goto(`${B}/${eng}.html`);
-      await sleep(1500);
+      await settle(p, 1500);
       const pins = () => p.evaluate(() => {
         const root = [...document.querySelectorAll('*')].find((n) => n.shadowRoot).shadowRoot;
         return [...root.querySelectorAll('button.pin')].map((b) => ({ ...b.getBoundingClientRect().toJSON(), moved: b.classList.contains('moved'), hidden: getComputedStyle(b).display === 'none' || b.hidden }));
@@ -42,12 +42,12 @@ try {
       const line = async (id) => p.locator(`#${id}`).boundingBox();
       const say = async (x, y, text) => {
         await p.mouse.click(x, y, { modifiers: ['Alt'] });
-        await sleep(500);
+        await settle(p, 500);
         await p.keyboard.type(text);
         await p.keyboard.press('Enter');
-        await sleep(900);
+        await settle(p, 900);
         await p.keyboard.press('Escape');
-        await sleep(300);
+        await settle(p, 300);
       };
 
       // Option-click in the left margin and in the right one, level with the third paragraph.
@@ -69,7 +69,7 @@ try {
 
       // After a reload.
       await p.reload();
-      await sleep(1800);
+      await settle(p, 1800);
       [a, b] = await tips();
       const dist = async () => { const m = await p.locator('main').boundingBox(); return [m.x - (await tips())[0].left, (await tips())[1].left - (m.x + m.width)]; };
       const before = await dist();
@@ -86,7 +86,7 @@ try {
 
       // A pin put on a line of code sits where it was put (it used to move to the letters' own box, a few px up or down).
       await p.evaluate(() => document.querySelector('#code').scrollIntoView({ block: 'center' }));
-      await sleep(400);
+      await settle(p, 400);
       const code = await line('code');
       const spots = [8, 26, 30].map((d) => [Math.round(code.x + 40), Math.round(code.y + d)]);
       for (const [i, [x, cy]] of spots.entries()) await say(x, cy, `code ${i}`);
@@ -94,24 +94,24 @@ try {
       const tipsOn = async (at) => { const all = await pins(); return at.every(([x, y]) => all.some((q) => Math.abs(q.left - x) <= 1 && Math.abs(q.bottom - y) <= 1)); };
       check(eng, 'a pin on a line of code is where it was put', await tipsOn(spots), JSON.stringify([spots, (await pins()).map((q) => [Math.round(q.left), Math.round(q.bottom)])]));
       await p.reload();
-      await sleep(1800);
+      await settle(p, 1800);
       await p.evaluate(() => document.querySelector('#code').scrollIntoView({ block: 'center' }));
-      await sleep(500);
+      await settle(p, 500);
       const code2 = await line('code');
       const shift = Math.round(code2.y - code.y);
       check(eng, 'and after a reload', await tipsOn(spots.map(([x, y]) => [x, y + shift])), JSON.stringify([shift, (await pins()).map((q) => [Math.round(q.left), Math.round(q.bottom)])]));
       await p.evaluate(() => scrollTo(0, 0));
-      await sleep(400);
+      await settle(p, 400);
 
       // The page grows above them (the agent adds a block): they go down with their line.
       await p.setViewportSize({ width: 1400, height: 800 });
-      await sleep(600);
+      await settle(p, 600);
       await p.evaluate(() => {
         const d = document.createElement('div');
         d.style.height = '150px';
         document.querySelector('main').prepend(d);
       });
-      await sleep(700);
+      await settle(p, 700);
       const moved = await line('p2');
       const t2 = await tips();
       check(eng, 'they go with their line when the page changes', Math.abs(t2[0].tip - (moved.y + moved.height / 2)) <= 3 && Math.abs(t2[1].tip - (moved.y + moved.height / 2)) <= 3, JSON.stringify({ moved, t2 }));
