@@ -39,7 +39,7 @@ import { isTrying, pauseTry, relight } from './widget/trial.ts';
 import { bindLive, startLive, MARK_PATHS } from './widget/live.ts';
 import { holdWhileOpen } from './widget/hold.ts';
 import { stickToEnd } from './widget/stick.ts';
-import { inkSvg } from './widget/ink.ts';
+import { fitInk, inkSvg } from './widget/ink.ts';
 import { bindActions } from './widget/actions.ts';
 import { bindDrag, draftHasText, drawOnce, endDrag, inkSaid, offerSelection, startDrag } from './widget/drag.ts';
 import { bindBoardCam, newBoard, pressBoard, showBoard } from './widget/boardcam.ts';
@@ -1410,10 +1410,14 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       else pin.append(el('span', { class: 'tip', 'aria-hidden': 'true' }, tip));
       if (coarse && !pin.querySelector(':scope > .hit')) pin.append(el('i', { class: 'hit', 'aria-hidden': 'true' })); // a 44 pt place to tap (styles.css)
       pin.classList.toggle('ink', Boolean(ink));
-      if (ink) {
+      // Its lines are made again only when the drawing changed: every render made all of them anew (49,900 strokes: half a
+      // second before a pen press drew, 6 Dec). An arrow kept as its shaft only (before 23 Nov) has its head worked out at
+      // the size shown, so it is made again each time, as before.
+      if (ink && (info.ink !== ink || (ink.mark.startsWith('arrow') && !ink.whole) || !pin.querySelector(':scope > svg.ink'))) {
         pin.querySelector(':scope > svg')?.remove();
         pin.append(inkSvg(ink, { left: 0, top: 0, width: zone.width, height: zone.height }));
       }
+      info.ink = ink || null;
       const held = placePin(pin, c, ink && zone, left, top, moved);
       // Cut off by a box it's inside (see position; a held pin: the browser). Under a board's view: styles.css, .onp.
       pin.style.visibility = clipped && !held && S.openId !== c.id ? 'hidden' : '';
@@ -2372,6 +2376,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     if (!held) inkAt(pin, zone, left, top);
     else if (zone) inkAt(pin, zone, zone.left, zone.top);
     onBoard(pin, a); // a board's pin the browser doesn't hold: held to the screen
+    const svg = zone && a.kind === 'board' && !held && pin.querySelector(':scope > svg.ink');
+    if (svg) fitInk(svg, zone.width, zone.height, parseFloat(pin.style.left), parseFloat(pin.style.top)); // off the screen: not drawn (ink.ts)
     return held;
   };
   // A pin off its spot is looked for again as the page changes (pins.ts watchLost, once loaded).
