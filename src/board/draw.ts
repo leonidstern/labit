@@ -178,7 +178,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     canvas,
     max,
     texture: upload,
-    pixels,
+    // pixels: (AAE 004) pictures come as ImageBitmaps and go to the GPU with copyExternalImageToTexture
     drop: (t) => {
       const h = t && held.get(t.id);
       if (!h || t!.id === white.id) return;
