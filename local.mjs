@@ -620,7 +620,13 @@ let saved = {};
 // had when handed over, the session it went to, when it was last brought up again] }. In the comments (before 17 Nov)
 // every wait rewrote its pages' files, sent each mark to every open page, and each comment carried ~100 bytes of them.
 // Only handedAt stays on a thread: from it the page shows that the agent has the thread.
-const handoff = Object.create(null);
+// handVer counts the marks set or taken away (not a mark's other parts changed in place, which no "fresh" depends on):
+// freshOf, below, keeps a page's fresh comments while it is the same.
+let handVer = 0;
+const handoff = new Proxy(Object.create(null), {
+  set: (o, k, v) => ((o[k] = v), handVer++, true),
+  deleteProperty: (o, k) => (delete o[k], handVer++, true),
+});
 const outdated = []; // pages whose file is in an older shape: written again in today's once the lab is up
 // Each page's own file, and what the disk knows that file by (see rehome): kept in its comments file as file and fid.
 const homes = new Map();
@@ -677,11 +683,13 @@ const deepFreeze = (o) => {
   return o;
 };
 const commentLists = new Map(); // page -> { h: the page's store Map, raw: its strings in order, list }
-const commentsOf = (page) => {
+const NONE = Object.freeze([]);
+// The kept list itself (never to be changed): the same array for as long as the page's comments are the same.
+const keptOf = (page) => {
   const h = db.get(`lab:comments:${page}`);
   if (!h?.size) {
     commentLists.delete(page);
-    return [];
+    return NONE;
   }
   const kept = commentLists.get(page);
   if (kept && kept.h === h && kept.raw.length === h.size) {
@@ -691,14 +699,15 @@ const commentsOf = (page) => {
       same = false;
       break;
     }
-    if (same) return kept.list.slice();
+    if (same) return kept.list;
   }
   const raw = [...h.values()];
   const list = raw.map((v) => JSON.parse(v)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   if (FREEZE_KEPT) list.forEach(deepFreeze);
   commentLists.set(page, { h, raw, list });
-  return list.slice();
+  return list;
 };
+const commentsOf = (page) => keptOf(page).slice();
 const pages = () => [...db.keys()].filter((k) => k.startsWith('lab:comments:') && db.get(k).size).map((k) => k.slice('lab:comments:'.length));
 
 // Done threads leave the live store when nothing has been said or done in them for a month (the last message, or the
@@ -2021,7 +2030,21 @@ const stamp = (c) => [c.createdAt, c.movedAt, c.spotChange?.at].filter(Boolean).
 // (handoff[id][1]), so a reply goes in the short thread form only to the session that already has its thread.
 const whoOf = (s) => s?.id || s?.name || '';
 // What people wrote that no wait has been handed yet.
-const freshIn = (scope) => scope.flatMap((page) => commentsOf(page).filter((c) => !c.session && !(c.resolved && !c.parent) && stamp(c) > (handoff[c.id]?.[0] || seen)).map((c) => ({ page, c })));
+// Kept per page while its comments and the hand-off marks are the same: /_lab/pending (every few seconds, from each
+// session's hook) went through every comment of every page each time (6,400 comments: 1,057 answers a second, 6 Dec).
+// The entries are shared between callers, so they are read, never changed.
+const freshKept = new Map(); // page -> { list: its kept comments, hv: handVer then, out }
+const freshOf = (page) => {
+  const list = keptOf(page);
+  const k = freshKept.get(page);
+  if (k && k.list === list && k.hv === handVer) return k.out;
+  const out = list.filter((c) => !c.session && !(c.resolved && !c.parent) && stamp(c) > (handoff[c.id]?.[0] || seen)).map((c) => ({ page, c }));
+  if (list === NONE) freshKept.delete(page);
+  else freshKept.set(page, { list, hv: handVer, out });
+  return out;
+};
+const freshIn = (scope) => scope.flatMap((page) => freshOf(page));
+let idsKept = null; // /_lab/pending's last fresh ones, their ids sorted and their key
 async function unseen(scope = pages(), who = '') {
   const fresh = freshIn(scope);
   // A safety net: threads handed over more than 3 minutes ago that still have no answer after the person's last
@@ -2904,7 +2927,10 @@ const handler = async (req, res) => {
       const held = asker ? [...unacked.values()].filter((d) => d.who === asker).flatMap((d) => d.pins || []) : [];
       const mine = asker ? unheard.filter(({ page }) => ownerOf(page) === asker) : unheard;
       const fresh = [...mine, ...held.filter((h) => !mine.some((f) => f.c.id === h.id)).map(({ page, id }) => ({ page, c: { id } }))];
-      const ids = fresh.map(({ c }) => c.id).sort();
+      // (sorted and summed again only when the fresh ones are not the very same as last time)
+      const same = idsKept && idsKept.fresh.length === fresh.length && fresh.every((f, i) => f === idsKept.fresh[i]);
+      if (!same) idsKept = { fresh, ids: fresh.map(({ c }) => c.id).sort(), key: '' };
+      const ids = idsKept.ids;
       // The threads someone claimed (a status line from --progress, or an "on it" reply, since the person's last words):
       // the plugin's hook renews that line while its own session runs tools. A pin nobody claimed gets none, and neither
       // does one the agent itself said nothing on for CLAIM_LIFE_MS: its line then lapses and the page says "no update"
@@ -2930,7 +2956,7 @@ const handler = async (req, res) => {
         quiet,
         fresh: ids.length,
         pages: [...new Set(fresh.map(({ page }) => page))],
-        key: sum12(ids.join(',')),
+        key: (idsKept.key ||= sum12(ids.join(','))),
         // Asked for a session: whether that session has a wait open (another session's wait on other pages hears none of its pins).
         listening: asker ? waiters.some((w) => w.sid === asker) : waiters.length > 0,
         last: session?.id || '',
