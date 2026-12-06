@@ -101,10 +101,15 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
   const format = (navigator as unknown as { gpu: { getPreferredCanvasFormat: () => string } }).gpu.getPreferredCanvasFormat();
   ctx.configure({ device, format, alphaMode: 'opaque' });
   let gone = false;
-  device.lost.then((info: { reason?: string }) => {
+  // A driver reset, the GPU process gone, or a GPU that takes no picture (SwiftShader: Chrome with no GPU): the board
+  // draws with 2D from then on. Once, and after the current call, so the board is not torn down under it.
+  const fail = (why: unknown) => {
+    if (gone) return;
     gone = true;
-    if (info.reason !== 'destroyed') lost(); // (a driver reset, the GPU process gone: the board draws with 2D from then on)
-  });
+    console.warn('[lab] board: WebGPU stopped, drawing in 2D', why);
+    queueMicrotask(lost);
+  };
+  device.lost.then((info: { reason?: string }) => (info.reason === 'destroyed' ? (gone = true) : fail(info.reason)));
   const module = device.createShaderModule({ code: WGSL });
   const blend = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } };
   const pipeline = device.createRenderPipeline({
@@ -139,7 +144,13 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     const [w, h] = src ? [Math.max(1, src.width), Math.max(1, src.height)] : [1, 1];
     const t = make(w, h);
     if (!src) device.queue.writeTexture({ texture: t }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4 }, [1, 1]);
-    else device.queue.copyExternalImageToTexture({ source: src }, { texture: t, premultipliedAlpha: true }, [w, h]);
+    else {
+      try {
+        device.queue.copyExternalImageToTexture({ source: src }, { texture: t, premultipliedAlpha: true }, [w, h]);
+      } catch (e) {
+        fail(e);
+      }
+    }
     if (src && 'close' in src) src.close();
     return hold(t, w, h);
   };

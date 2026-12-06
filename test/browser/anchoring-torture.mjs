@@ -1055,7 +1055,10 @@ async function runEngine(eng) {
 try {
   await Promise.all(ENG.map(runEngine));
 } finally {
+  // the lab writes its state and its stop line as it goes: the folder is removed once it has gone (ENOTEMPTY otherwise)
+  const gone = new Promise((ok) => (server.exitCode !== null ? ok() : (server.once('exit', ok), setTimeout(ok, 5000))));
   server.kill();
+  await gone;
   if (!process.env.TORTURE_KEEP) fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 5 });
   else console.log(`pages kept in ${DIR}`);
 }
