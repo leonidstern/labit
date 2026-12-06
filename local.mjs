@@ -1201,6 +1201,8 @@ const SAVE_RETRY_MS = Number(process.env.LAB_SAVE_RETRY_MS || 5000);
 let saveRetry = null;
 let saveFailing = false;
 let mdFailing = false;
+const MD_GAP = 1000;
+let mdAt = 0; // when comments.md was last put together
 function flush() {
   if (writing) {
     again = true;
@@ -1235,6 +1237,11 @@ function flush() {
         texts.set(p, await agentText(p));
       }
       for (const p of texts.keys()) if (!all.includes(p)) texts.delete(p);
+      // A change landed while this round ran, so another round follows at once: comments.md (every page's text, 3 MB with
+      // 6,400 pins) waits for that one, unless it was last written over a second ago. One change alone, or the last of a
+      // burst, writes it as before; a burst of them no longer writes it whole once per change (6 Dec).
+      if ((again || dirty.size) && Date.now() - mdAt < MD_GAP) continue;
+      mdAt = Date.now();
       // Pins nobody is listening for. A wait that names pages covers those and no others, so comments elsewhere can
       // sit for hours with nothing to say so: the next session to open this file is told, with the command to fix it.
       const deaf = all.map((p) => ({ page: p, waiting: waitingOn(p) })).filter((p) => p.waiting && !listenerOf(p.page));
