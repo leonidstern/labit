@@ -4,7 +4,7 @@
 // Run: node bench/labserver.mjs
 //   CLIENTS=8 (requests in flight at once)   DURATION=3 (seconds, each endpoint's timed run)   WARM=0.5 (untimed run before it)
 //   REPS=3 (timed runs per endpoint, pooled)   LABS=small,big   ONLY=pending,agent (endpoints whose name has one of these)
-//   LABEL=after (the results file's suffix)
+//   LABEL=after (the results file's suffix)   KEEP=<folder> (the seeded labs copied there)
 //
 // The endpoints, each run on its own (one at a time, the lab left to settle for a second between runs), every client
 // going round the lab's pages in turn:
@@ -188,6 +188,12 @@ for (const name of LABS) {
     const keys = JSON.parse(fs.readFileSync(path.join(DIR, '.lab/server.json'), 'utf8'));
     const t0 = performance.now();
     const held = await seed(keys, size);
+    // KEEP=<folder>: the seeded lab's pages and comments copied there (<folder>/<lab>), for checking two builds' answers on the same lab
+    if (process.env.KEEP) {
+      const to = path.join(process.env.KEEP, name);
+      fs.rmSync(to, { recursive: true, force: true });
+      fs.cpSync(DIR, to, { recursive: true, filter: (f) => !/\.lab\/(?!comments|state\.json)[^/]+$/.test(f) });
+    }
     const plain = { headers: { 'accept-encoding': 'identity' } };
     const listKB = (await ask('GET', '/_lab/api/comments?page=/p0', plain)).body.length / 1024;
     const textKB = (await ask('GET', '/_lab/agent/p0', plain)).body.length / 1024;
