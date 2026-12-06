@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
 import { claimPort } from '../test/browser/port.mjs';
@@ -84,7 +85,7 @@ const ask = (method, url, { headers = {}, body } = {}) =>
     const req = http.request(`${B}${url}`, { method, agent, headers: { ...BROWSER, ...(data ? { 'content-type': 'application/json', 'content-length': data.length, origin: B } : {}), ...headers } }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
-      res.on('end', () => done({ status: res.statusCode, ms: Number(process.hrtime.bigint() - t0) / 1e6, body: Buffer.concat(chunks) }));
+      res.on('end', () => done({ status: res.statusCode, ms: Number(process.hrtime.bigint() - t0) / 1e6, body: Buffer.concat(chunks), enc: res.headers['content-encoding'] || '' }));
       res.on('error', () => done({ status: 0, ms: Number(process.hrtime.bigint() - t0) / 1e6, body: Buffer.alloc(0) }));
     });
     req.on('error', () => done({ status: 0, ms: Number(process.hrtime.bigint() - t0) / 1e6, body: Buffer.alloc(0) }));
@@ -93,7 +94,9 @@ const ask = (method, url, { headers = {}, body } = {}) =>
   });
 const json = (r) => {
   try {
-    return JSON.parse(r.body.toString());
+    // (bodies come compressed, as a browser asks for them)
+    const b = r.enc === 'br' ? zlib.brotliDecompressSync(r.body) : r.enc === 'gzip' ? zlib.gunzipSync(r.body) : r.enc === 'deflate' ? zlib.inflateSync(r.body) : r.body;
+    return JSON.parse(b.toString());
   } catch {
     return {};
   }
@@ -199,7 +202,7 @@ for (const name of LABS) {
         secs += got.secs;
         for (const [row, x] of got.rows) {
           const p = pooled.get(row) || pooled.set(row, { ms: [], errors: 0 }).get(row);
-          p.ms.push(...x.ms);
+          for (const m of x.ms) p.ms.push(m); // (hundreds of thousands: too many to spread)
           p.errors += x.errors;
         }
         await sleep(1000); // the lab's background writes after a change done before the next run
