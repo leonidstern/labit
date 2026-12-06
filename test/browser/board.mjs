@@ -1,5 +1,5 @@
-// The board page in real browsers (WebKit and Chrome's engine): frames on one canvas, panned and zoomed, live pages in
-// them, selecting and entering one, the board file followed, phones too. Not part of `npm test`; CI runs it in the `browser` job.
+// The board page in real browsers (WebKit and Chrome's engine): frames on one canvas, panned and zoomed, the lab's
+// pictures of their pages in them (no page is live in a board), opening one, the board file followed, phones too. Not part of `npm test`; CI runs it in the `browser` job.
 // Run: node test/browser/board.mjs (needs playwright; NODE_PATH can point at a node_modules that has it).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,19 +33,23 @@ try {
       const p = await ctx.newPage();
       const cam = () => p.evaluate(() => __labBoard.camera());
       const bw = (ms = 2500) => sleep(ms);
-      // ----- ten frames: the cap, and the widget in them draws nothing
+      // ----- ten frames: each a picture of its page, no page live in the board
+      const pics = async (n, ms = 15000) => {
+        for (let t = 0; t < ms; t += 150) {
+          const d = await p.evaluate(() => __labBoard.drawn());
+          if (d.frames.filter((f) => f.pic).length >= n) return d;
+          await sleep(150);
+        }
+        return p.evaluate(() => __labBoard.drawn());
+      };
       await p.goto(B + '/_lab/board/ten');
-      await bw(4000);
-      const ten = await p.evaluate(() => ({ live: __labBoard.live().length, cards: document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelectorAll('#lab-board .f').length, scroll: [scrollX, scrollY], hosts: document.querySelectorAll('[data-lab-comments]').length, bodyOverflow: getComputedStyle(document.body).overflow }));
-      check(eng, 'ten frames: all ten are on the board, at most 8 are alive', ten.cards === 10 && ten.live === 8, JSON.stringify(ten));
-      check(eng, 'the board page has one widget (its own), none in the frames', ten.hosts === 1, String(ten.hosts));
-      const inner = await p.evaluate(() => [...document.querySelector('[data-lab-board-view]').shadowRoot.querySelectorAll('iframe')].map((f) => f.contentDocument?.querySelectorAll('[data-lab-comments]').length));
-      check(eng, 'no frame has a widget in it', inner.every((n) => n === 0), JSON.stringify(inner));
-      const titleCard = await p.evaluate(() => [...document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelectorAll('#lab-board .f')].map((f) => f.querySelector('.c')?.textContent).filter(Boolean));
-      check(eng, 'a frame not alive is a title card: its name, no size, no count', titleCard.length === 2 && titleCard.every((t) => /\/pricing/.test(t) && !/×/.test(t) && !/comment|pin|\d+ open/i.test(t)), JSON.stringify(titleCard));
+      const d10 = await pics(10);
+      const ten = await p.evaluate(() => { const v = document.querySelector('[data-lab-board-view]')?.shadowRoot; return { cards: v?.querySelectorAll('#lab-board .f').length, frames: document.querySelectorAll('iframe').length + (v?.querySelectorAll('iframe').length || 0), hosts: document.querySelectorAll('[data-lab-comments]').length }; });
+      check(eng, 'ten frames: all ten are on the board, each drawn from the lab\'s picture of its page, no iframe', ten.cards === 10 && ten.frames === 0 && d10.frames.every((f) => f.pic.startsWith('/_lab/shot/')), JSON.stringify({ ...ten, d10 }));
+      check(eng, 'the board page has one widget (its own)', ten.hosts === 1, String(ten.hosts));
       // A page frame's name shows right away, with no size (Leo, 26 Nov: "show frame names right away, their resolution no needed to show at all").
-      const names = await p.evaluate(() => [...document.querySelector('[data-lab-board-view]').shadowRoot.querySelectorAll('#lab-board .f .t')].map((t) => [t.textContent, getComputedStyle(t).visibility]));
-      check(eng, 'every page frame shows its name, no size', names.length === 10 && names.every(([t, v]) => t === '/pricing' && v === 'visible'), JSON.stringify(names.slice(0, 3)));
+      const names = await p.evaluate(() => [...document.querySelector('[data-lab-board-view]').shadowRoot.querySelectorAll('#lab-board .f')].map((t) => t.getAttribute('aria-label')));
+      check(eng, 'every page frame is named, no size', names.length === 10 && names.every((t) => t === '/pricing'), JSON.stringify(names.slice(0, 3)));
       // ----- inputs
       const c0 = await cam();
       await p.mouse.move(600, 400);
@@ -73,52 +77,27 @@ try {
       const after = under(z1, 700, 300);
       check(eng, 'Ctrl + wheel zooms about the cursor', z1.z > fit.z && Math.abs(before[0] - after[0]) < 0.5 && Math.abs(before[1] - after[1]) < 0.5, JSON.stringify([fit.z, z1.z, before, after]));
       check(eng, 'a pinch never zooms the page (no gesture reached it)', (await p.evaluate(() => visualViewport.scale)) === 1);
-      // ----- Tab, enter with Enter, leave (focus goes back to the board); frames are never selected
+      // ----- Tab moves to a frame; Enter, or a double-click, opens its page in the tab, and back is the board where it was
       await p.keyboard.press('Shift+Digit1');
       await sleep(200);
       await p.keyboard.press('Tab');
       await sleep(400);
-      const tabbed = await p.evaluate(() => ({ at: __labBoard.selected(), ring: document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelectorAll('#lab-board .f.sel').length }));
-      check(eng, 'Tab moves the camera to a frame and draws no selection ring', Boolean(tabbed.at) && tabbed.ring === 0, JSON.stringify(tabbed));
-      const lab = await p.locator('#lab-board .f[data-id="f0"] .t').boundingBox();
-      await p.mouse.click(lab.x + 8, lab.y + lab.height / 2);
-      await sleep(400);
-      const clicked = await p.evaluate(() => ({ entered: __labBoard.entered(), ring: document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelectorAll('#lab-board .f.sel').length, chips: document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelectorAll('#lab-board .t u').length }));
-      check(eng, 'a click on the frame\'s label opens nothing: no ring, no size list', clicked.entered === '' && clicked.ring === 0 && clicked.chips === 0, JSON.stringify(clicked));
-      await p.keyboard.press('Enter');
-      await sleep(400);
-      const inFrame = await p.evaluate(() => ({ entered: __labBoard.entered(), pe: getComputedStyle(__labBoard.frame('f0')).pointerEvents, focus: document.querySelector('[data-lab-board-view]').shadowRoot.activeElement === __labBoard.frame('f0') }));
-      check(eng, 'Enter on the frame Tab moved to gives the page in the frame the pointer and the focus', inFrame.entered === 'f0' && inFrame.pe === 'auto' && inFrame.focus, JSON.stringify(inFrame));
-      await p.keyboard.press('Escape');
-      await sleep(250);
-      const out = await p.evaluate(() => ({ entered: __labBoard.entered(), pe: getComputedStyle(__labBoard.frame('f0')).pointerEvents, body: document.activeElement === document.body, sel: __labBoard.selected() }));
-      check(eng, 'Esc in a frame leaves it: the board has the focus again', out.entered === '' && out.pe === 'none' && out.body, JSON.stringify(out));
-      await p.keyboard.press('Shift+Digit2'); // the board hears keys after leaving: this would go to the frame otherwise
-      await sleep(150);
-      check(eng, 'after leaving, board keys work again (Shift+2)', (await cam()).z === 1);
-      // ----- a click on the empty canvas leaves an open frame too (Leo, 23 Nov: a double-click opened one and the board took nothing until a reload)
+      const tabbed = await p.evaluate(() => __labBoard.selected());
+      check(eng, 'Tab moves the camera to a frame', Boolean(tabbed), JSON.stringify(tabbed));
+      const atTab = await cam();
+      await Promise.all([p.waitForURL(B + '/pricing', { timeout: 5000 }).catch(() => {}), p.keyboard.press('Enter')]);
+      check(eng, 'Enter on the frame Tab moved to opens its page', new URL(p.url()).pathname === '/pricing', p.url());
+      await p.goBack();
+      await p.waitForFunction(() => window.__labBoard?.drawn().shown, null, { timeout: 8000 }).catch(() => {});
+      const backCam = await cam();
+      check(eng, '… and back is the board where it was', Math.abs(backCam.x - atTab.x) <= 1 && Math.abs(backCam.y - atTab.y) <= 1 && Math.abs(backCam.z - atTab.z) < 0.01, JSON.stringify([atTab, backCam]));
       await p.keyboard.press('Shift+Digit1');
-      await sleep(200);
-      const ff = await p.locator('#lab-board .f[data-id="f0"]').boundingBox();
-      await p.mouse.dblclick(ff.x + ff.width / 2, ff.y + ff.height / 2);
-      await sleep(400);
-      const opened = await p.evaluate(() => __labBoard.entered());
-      const bare = await p.evaluate(() => {
-        const sr = document.querySelector('[data-lab-board-view]').shadowRoot;
-        const r = sr.querySelector('#lab-board').getBoundingClientRect();
-        for (let y = r.top + 60; y < r.bottom - 60; y += 20) for (let x = r.left + 20; x < r.right - 20; x += 20) {
-          const t = sr.elementFromPoint(x, y);
-          if (t && !t.closest('.f, button, .zm') && sr.querySelector('#lab-board').contains(t)) return { x, y };
-        }
-        return null;
-      });
-      if (bare) await p.mouse.click(bare.x, bare.y);
       await sleep(300);
-      const left = await p.evaluate(() => ({ entered: __labBoard.entered(), pe: getComputedStyle(__labBoard.frame('f0')).pointerEvents }));
-      check(eng, 'a double-click opens a frame, and a click on the empty board leaves it', opened === 'f0' && Boolean(bare) && left.entered === '' && left.pe === 'none', JSON.stringify([opened, bare, left]));
-      await p.keyboard.press('Shift+Digit2');
-      await sleep(150);
-      check(eng, 'then board keys work again (Shift+2)', (await cam()).z === 1);
+      const ff = await p.locator('#lab-board .f[data-id="f0"]').boundingBox();
+      await Promise.all([p.waitForURL(B + '/pricing', { timeout: 5000 }).catch(() => {}), p.mouse.dblclick(ff.x + ff.width / 2, ff.y + ff.height / 2)]);
+      check(eng, 'a double-click on a frame opens its page', new URL(p.url()).pathname === '/pricing', p.url());
+      await p.goBack();
+      await p.waitForFunction(() => window.__labBoard?.drawn().shown, null, { timeout: 8000 }).catch(() => {});
       // ----- finite edges
       await p.keyboard.press('Shift+Digit1');
       for (let i = 0; i < 10; i++) await p.mouse.wheel(-4000, -4000);
@@ -128,18 +107,19 @@ try {
       // ----- two boards, one with frames far apart
       await p.goto(B + '/_lab/board/wide');
       await bw(2500);
-      const w = await p.evaluate(() => ({ cam: __labBoard.camera(), live: __labBoard.live() }));
-      check(eng, 'frames far apart: fit shows both, the small ones are still readable titles or live', w.cam.z < 0.3 && w.live.length <= 2, JSON.stringify(w));
-      // ----- save a frame's page: the board does not reload, the frame follows
+      const w = await p.evaluate(() => __labBoard.camera());
+      check(eng, 'frames far apart: fit shows both', w.z < 0.3, JSON.stringify(w));
+      // ----- save a frame's page: the board does not reload, the frames of that page get a new picture, the others keep theirs
       await p.goto(B + '/_lab/board/three');
-      await bw(2500);
+      const d3 = await pics(3);
       await p.evaluate(() => (window.__same = 1));
-      const h1s = () => p.evaluate(() => [...document.querySelector('[data-lab-board-view]').shadowRoot.querySelectorAll('iframe')].map((f) => f.contentDocument?.querySelector('h1')?.textContent));
-      const was = await h1s();
+      const picOf = (d, id) => d.frames.find((f) => f.id === id)?.pic;
       fs.writeFileSync(path.join(L.dir, 'pricing.html'), fs.readFileSync(path.join(L.dir, 'pricing.html'), 'utf8').replace('Pricing one', 'Pricing two'));
-      await sleep(2500);
-      const saved = await p.evaluate(() => ({ same: window.__same === 1, text: [...document.querySelector('[data-lab-board-view]').shadowRoot.querySelectorAll('iframe')].map((f) => f.contentDocument?.querySelector('h1')?.textContent) }));
-      check(eng, 'a save does not reload the board; frames of that page follow', was.includes('Pricing one') && !was.includes('Pricing two') && saved.same && saved.text.some((t) => t === 'Pricing two'), JSON.stringify([was, saved]));
+      let d3b = d3;
+      for (let t = 0; t < 15000 && (picOf(d3b, 'a') === picOf(d3, 'a') || picOf(d3b, 'b') === picOf(d3, 'b')); t += 200) { await sleep(200); d3b = await p.evaluate(() => __labBoard.drawn()); }
+      await sleep(500);
+      d3b = await p.evaluate(() => __labBoard.drawn());
+      check(eng, 'a save does not reload the board; frames of that page show its new picture, the others keep theirs', (await p.evaluate(() => window.__same === 1)) && picOf(d3b, 'a') !== picOf(d3, 'a') && picOf(d3b, 'b') !== picOf(d3, 'b') && picOf(d3b, 'c') === picOf(d3, 'c'), JSON.stringify([d3.frames, d3b.frames]));
       // ----- the board file changes: the board follows
       const ids = () => p.evaluate(() => [...(document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelectorAll('#lab-board .f') || [])].map((f) => f.dataset.id).join());
       const ids0 = await ids();
@@ -201,7 +181,7 @@ try {
       check(eng, '⌥ held: the drawn pin shows on the board', (await drawn()) === true);
       await p.keyboard.up('Alt');
       const label = await curAt(f0.x + 10, f0.y - 8);
-      check(eng, 'the frame label is plain text: no hand', label.cursor !== 'pointer', JSON.stringify(label));
+      check(eng, 'over the frame\'s name (drawn on the canvas): no hand', label.cursor !== 'pointer', JSON.stringify(label));
       await p.mouse.move(600, 760);
       await p.keyboard.down('Space');
       await sleep(200);
@@ -217,9 +197,9 @@ try {
       const q = await ph.newPage();
       await q.goto(B + '/_lab/board/three');
       await sleep(2500);
-      const first = await q.evaluate(() => ({ cam: __labBoard.camera(), live: __labBoard.live(), vv: visualViewport.scale }));
+      const first = await q.evaluate(() => ({ cam: __labBoard.camera(), pics: __labBoard.drawn().frames.filter((f) => f.pic).length, vv: visualViewport.scale }));
       const widths = await q.evaluate(() => [...document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelectorAll('#lab-board .f')].map((f) => f.offsetWidth));
-      check(eng, 'phone: the first view is every frame, 390 wide, the ones in view alive', widths.length > 1 && widths.every((w) => w === 390) && first.live.length >= 1 && first.cam.z < 0.9 && first.vv === 1, JSON.stringify({ ...first, widths }));
+      check(eng, 'phone: the first view is every frame, 390 wide, the ones in view drawn', widths.length > 1 && widths.every((w) => w === 390) && first.pics >= 1 && first.cam.z < 0.9 && first.vv === 1, JSON.stringify({ ...first, widths }));
       await ph.close();
     } finally {
       await browser.close();

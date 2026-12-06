@@ -190,16 +190,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   bindThread(W);
   bindSheets(W);
   const script = /** @type {HTMLScriptElement | null} */ (document.currentScript);
-  // In a board's frame the widget draws nothing and binds nothing (src/widget/frame.ts, its own file beside this script).
-  // A board's frame: the name the board gave it, and a board on top (the name alone could be anyone's frame).
-  const inFrame = () => {
-    try {
-      return window.name.startsWith('lab:') && Boolean(/** @type {any} */ (top).__labBoard);
-    } catch {
-      return false;
-    }
-  };
-  if (!globalThis.__LAB_CO__ && inFrame()) return void import(new URL('frame.js', script?.src || location.href).href).then((m) => m.startFrame(script, { bindLive, startLive, anchorAt, bindAnchoring, position })); // colabit has no boards
+  // In a page the lab takes a board's picture of (lib/shots.ts), the widget draws nothing and binds nothing (src/widget/frame.ts, its own file beside this script).
+  if (!globalThis.__LAB_CO__ && /** @type {any} */ (window).__labShot === 1) return void import(new URL('frame.js', script?.src || location.href).href).then((m) => m.startFrame({ anchorAt, bindAnchoring, position })); // colabit has no boards
   // colabit (npm run build:co, co/README.md): this widget on a site of your own, with no lab and no
   // agent: anyone on the page comments under a name they type. The owner's link (#lab-admin=<token>) leaves the
   // admin key in this browser: resolve, move and delete anyone's.
@@ -699,6 +691,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     const moment = payload.anchor && !payload.action && !payload.anchor.moment ? mo?.momentFor(payload.anchor) : undefined;
     if (moment) payload = { ...payload, anchor: { ...payload.anchor, moment } };
     if ((S.slow || mo?.anySlow()) && payload.anchor && !payload.action) payload = { ...payload, anchor: { ...payload.anchor, slow: true } }; // at ¼ speed
+    if (payload.anchor?.kind === 'board' && !payload.action && /** @type {any} */ (window).__labBoard?.settled) payload = { ...payload, anchor: await /** @type {any} */ (window).__labBoard.settled(payload.anchor) }; // on a page's frame: what it is on in the page (board/mount.ts)
     if (payload.anchor && !payload.action) payload = { ...payload, anchor: lookedUp(payload.anchor) }; // looks left for now (anchorAt)
     if (!payload.action && !payload.nonce) payload = { ...payload, nonce: Math.random().toString(36).slice(2) + Date.now().toString(36) };
     // The page it was written on, for every try: the app may move to another page while it waits to try again.

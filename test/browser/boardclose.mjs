@@ -1,7 +1,7 @@
 // A click outside closes what is open on a board, as it does on a page (Leo, 19 Nov: "clicking outside comment should
 // work here same as on page", "same with chat"): an open thread, a new comment's box and the chat close on a click on
 // the empty canvas or on a frame (a board is always in comment mode, like a page); that click only closes (it starts no
-// comment); a pan or a drag is no click and closes nothing; a press inside an entered frame closes too.
+// comment); a pan or a drag is no click and closes nothing.
 // On the board page and in a page's board view. Not part of `npm test`.
 // Run: node test/browser/boardclose.mjs (needs playwright; NODE_PATH can point at a node_modules that has it).
 import fs from 'node:fs';
@@ -105,19 +105,8 @@ try {
         const d0 = await look();
         await p.mouse.click(empty.x, empty.y);
         await sleep(400);
-        let s = await look();
+        const s = await look();
         check(eng, `${where}: a click outside a new comment's box closes it and starts no other`, d0.draft && !s.draft && !s.card, JSON.stringify([d0, s]));
-        // ----- an entered frame: a press inside its page closes the open thread
-        await p.evaluate((i) => { for (let n = 0; n < 9 && __labBoard.selected() !== i; n++) __labBoard.key({ key: 'Tab', code: 'Tab' }); __labBoard.key({ key: 'Enter', code: 'Enter' }); }, 'b'); // Tab to it, Enter opens it (a click on its label does not)
-        await p.evaluate(() => __labBoard.key({ key: '!', code: 'Digit1', shiftKey: true })); // Tab moved the camera to it: all in view again
-        await sleep(900);
-        const bNow = await rect('b');
-        await open();
-        const e0 = await look();
-        await p.mouse.click(bNow.x + bNow.w / 2, bNow.y + bNow.h / 2 + 40);
-        await sleep(450);
-        s = await look();
-        check(eng, `${where}: a press inside an entered frame closes the open thread`, e0.card && !s.card && (await p.evaluate(() => window.__labBoard.entered())) === 'b', JSON.stringify([e0, s]));
         await ctx.close();
       }
     } finally {

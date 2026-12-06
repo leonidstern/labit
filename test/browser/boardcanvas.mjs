@@ -1,6 +1,6 @@
 // A page's board view (src/board/overlay.ts), and the board's canvas. It fills the window over its page, with no half
 // size and no edge to drag (Leo, 23 Nov, #422). A pan takes the board's pins along with their frames, in the same frame.
-// Past the board's edge a pan just stops ("remove weird bounce"). The canvas is a grid of dots that goes with the camera.
+// Past the board's edge a pan just stops ("remove weird bounce"). The board is drawn on one canvas (board/draw.ts).
 // Not part of `npm test`.
 // Run: node test/browser/boardcanvas.mjs (needs playwright; NODE_PATH can point at a node_modules that has it).
 import fs from 'node:fs';
@@ -81,21 +81,10 @@ try {
       };
       const spread = (rows, i) => Math.max(...rows.map((r) => r[i])) - Math.min(...rows.map((r) => r[i]));
 
-      // ----- the canvas: dots that go with the camera
-      const dots = () => p.evaluate(() => { const d = document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .dots'); const s = d && getComputedStyle(d); return d ? { img: s.backgroundImage, size: parseFloat(s.backgroundSize), pos: s.backgroundPosition, z: window.__labBoard.camera().z, kids: d.children.length } : null; });
-      const d0 = await dots();
-      check(eng, 'the canvas is a grid of dots: one background, sized by the zoom', Boolean(d0) && /radial-gradient/.test(d0.img) && d0.kids === 0 && Math.abs(d0.size - 32 * d0.z) < 0.5, JSON.stringify(d0));
-      // A pan moves the dots' layer and paints nothing anew; the dots stay one every 32 px of the board, one on its 0,0.
-      const grid = () => p.evaluate(() => { const d = document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('#lab-board .dots'); const c = window.__labBoard.camera(); const m = new DOMMatrix(getComputedStyle(d).transform); const step = 32 * c.z; const off = (t, at) => { const r = (((t - at * c.z) % step) + step) % step; return Math.min(r, step - r); }; return { off: Math.max(off(m.e, c.x), off(m.f, c.y)), paint: d.style.backgroundSize + d.style.backgroundPosition + d.style.width, at: d.style.transform }; });
-      const g0 = await grid();
-      await p.mouse.move(600, 600);
-      await p.mouse.wheel(13, 7);
-      await sleep(80);
-      const g1 = await grid();
-      check(eng, 'a pan only moves the dots, and they stay on the board\'s grid', g1.paint === g0.paint && g1.at !== g0.at && g0.off < 0.01 && g1.off < 0.01, JSON.stringify([g0, g1]));
-      await p.mouse.wheel(-13, -7);
-      await sleep(300);
-
+      // ----- the canvas: one, under the frames' boxes (empty, never painted), as big as the board's box at the screen's px
+      const canvas = () => p.evaluate(() => { const r = document.querySelector('[data-lab-board-view]')?.shadowRoot; const c = r?.querySelector('#lab-board canvas.gl'); const box = r?.querySelector('#lab-board').getBoundingClientRect(); return c && { n: r.querySelectorAll('canvas').length, w: c.width, h: c.height, bw: Math.round(box.width * devicePixelRatio), bh: Math.round(box.height * devicePixelRatio), empty: [...r.querySelectorAll('#lab-board .f')].every((f) => !f.children.length), gpu: window.__labBoard.drawn().gpu }; });
+      const k0 = await canvas();
+      check(eng, 'the board is drawn on one canvas the size of its box; the frames\' boxes are empty', Boolean(k0) && k0.n === 1 && Math.abs(k0.w - k0.bw) <= 1 && Math.abs(k0.h - k0.bh) <= 1 && k0.empty && Boolean(k0.gpu), JSON.stringify(k0));
       // ----- the board fills the window over its page (Leo, 23 Nov, #422): no half, no edge to drag
       const v0 = await rect('[data-lab-board-view]');
       const bar = await p.evaluate(() => { const r = document.querySelector('[data-lab-board-view]').shadowRoot; return { grip: Boolean(r.querySelector('.bv-grip, .bv-size')), back: r.querySelector('.bv-close')?.textContent }; });

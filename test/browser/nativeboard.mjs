@@ -1,6 +1,7 @@
 // Board pins the browser holds: a pin on a frame is tied to the frame's box by its share of it (pinhold.ts),
 // so the board's camera carries it. Through a pan and a zoom it stays on its spot of the frame and the same size, with no
-// redraw by the widget; it follows its frame when the frame is moved, and is placed again when a frame is resized. In a
+// redraw by the widget; it follows its frame when the frame is moved, and is placed again on its element when a frame is
+// resized (the lab's new picture of the page at that size says where the element is). In a
 // browser without anchor positioning board pins are the script's, as before, and must still be on their spot.
 // Run: node test/browser/nativeboard.mjs (needs playwright; NODE_PATH can point at a node_modules that has it).
 import fs from 'node:fs';
@@ -88,17 +89,24 @@ try {
       const p4 = await pinAt();
       check(eng, 'the frame is moved: the pin goes with it', a4.x > a3.x + 10 && on(p4, a4) && p4.held === hides, JSON.stringify({ moved: [a3.x, a4.x], p4, want: spot(a4) }));
       // The frame is resized in the board file: the page in it is laid out again, and the pin is placed again on its element.
+      const pic5 = await p.evaluate(() => __labBoard.drawn().frames.find((f) => f.id === 'a')?.pic);
       const now5 = await (await fetch(`${B}/_lab/api/board?name=pins`)).json();
       await fetch(`${B}/_lab/api/board?name=pins`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ ...now5, frames: now5.frames.map((f) => (f.id === 'a' ? { ...f, w: 820, h: 1180, auto: false } : f)) }) });
       // The board reads its file again on the lab's word that it changed (the live stream); said here directly, so this
       // checks what follows: the board draws the frame anew and tells the widget the layout changed.
       await p.evaluate(() => dispatchEvent(new CustomEvent('lab-state', { detail: { boards: 1e6, boardNames: ['pins'] } })));
       await p.waitForFunction((w) => Math.abs(document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .f[data-id="a"]').getBoundingClientRect().width - w) > 20, a4.w, { timeout: 8000 }).catch(() => {});
-      await sleep(400);
+      // the lab's picture of the page at the new size, with where the pin's element is in it
+      await p.waitForFunction((was) => { const f = __labBoard.drawn().frames.find((x) => x.id === 'a'); return f?.pic && f.pic !== was; }, pic5, { timeout: 15000 }).catch(() => {});
+      await sleep(600);
       const a5 = await p.evaluate(() => { const r = document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .f[data-id="a"]').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width }; });
       const p5 = await pinAt();
       // On its element in the frame's page, laid out at the new width (boardanchor.mjs): its share of the element, as a page's pin.
-      const e5 = await p.evaluate((sel) => document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('iframe[name="lab:a"]').contentDocument.querySelector(sel).getBoundingClientRect().toJSON(), an.selector);
+      const q = await ctx.newPage();
+      await q.setViewportSize({ width: 820, height: 1180 });
+      await q.goto(B + '/pricing');
+      const e5 = await q.evaluate((sel) => document.querySelector(sel).getBoundingClientRect().toJSON(), an.selector);
+      await q.close();
       const want5 = { x: a5.x + (e5.x + an.x * e5.width) * (a5.w / 820), y: a5.y + (e5.y + an.y * e5.height) * (a5.w / 820) };
       check(eng, 'the frame is resized: the pin is placed again on its element', Math.abs(p5.x - want5.x) < 3 && Math.abs(p5.y - want5.y) < 3, JSON.stringify({ p5, want5, w: a5.w }));
       await ctx.close();

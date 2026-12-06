@@ -22,9 +22,8 @@ const span = (t: string, className = '') => Object.assign(document.createElement
 // comments refresh when someone else, like an agent, changes them. A label says which Claude session listens.
 export function startLive() {
   if (W.script?.dataset.live) {
-    // sessionStorage is shared by every frame of a tab: a board's frames of one page each keep their own (the board names them).
     // The address now, not at load: an app behind --proxy moves between its pages without loading one.
-    const keyNow = () => 'lab-scroll:' + (window.name.startsWith('lab:') ? window.name + ':' : '') + location.pathname;
+    const keyNow = () => 'lab-scroll:' + location.pathname;
     const key = keyNow();
     // The page's own state that a reload would lose, each with its element (by id, or its place among its kind): a
     // scrolled box, an opened <details>, words typed in a field, a tick, a choice, the field with the cursor.
@@ -79,8 +78,8 @@ export function startLive() {
       } catch {}
     };
     // A reload the lab didn't start (a dev server's own, behind --proxy, or the browser's): the page goes, and what you had
-    // open comes back with it, as it does after the lab's. A board's frames are swapped by the board, never reloaded.
-    if (!W.S.frame) addEventListener('pagehide', () => keep(Date.now()));
+    // open comes back with it, as it does after the lab's.
+    addEventListener('pagehide', () => keep(Date.now()));
     let touchedAt = 0;
     try {
       // The scroll position and the open thread come back after a reload, so an answer shows where you left it. So does
@@ -112,13 +111,12 @@ export function startLive() {
     // until they're closed, so nothing moves under you), type, have words in a box, place a new comment, have a phone's
     // keyboard up, are drawing (until the drawing is sent, issue 428) or have just touched the page.
     for (const t of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(t, () => (touchedAt = performance.now()), { capture: true, passive: true });
-    const frame = Boolean(W.S.frame); // a board's frame (frame.ts): the board holds the stream and says when it is busy
     // A board page (its key is /_board/<name>) holds its frames, which name the files it "uses": a save of a page, a .json
     // or anything else is the frames' to follow (they patch or reload themselves), never the board's. It still reloads
     // for a new widget script or comments schema, and follows the lab's comments and the board file.
     const board = Boolean(W.S.board); // exactly /_board/<name>: a variant opened by itself is a page like any other
     const busy = () =>
-      frame ? W.S.busy() || performance.now() - touchedAt < 1500 : W.S.draft || W.S.grabbing || W.S.openId || W.S.chatOpen || W.S.inking || W.S.sendingInk || W.S.drag?.active || (W.coarse && /^(textarea|input)$/.test(W.root.activeElement?.localName || '')) ||
+      W.S.draft || W.S.grabbing || W.S.openId || W.S.chatOpen || W.S.inking || W.S.sendingInk || W.S.drag?.active || (W.coarse && /^(textarea|input)$/.test(W.root.activeElement?.localName || '')) ||
       [...W.root.querySelectorAll('textarea')].some((t) => t.value.trim()) || performance.now() - touchedAt < 1500;
     let reloadWhenShown = false;
     let reloadTimer: any = 0;
@@ -184,8 +182,7 @@ export function startLive() {
           // A thread, the chat or a drawing opened while the page was asked for: the reload waits for it again.
           if (!taken && (document.hidden || busy())) return void reload();
           keep();
-          // A board's frame: the board loads it anew behind this one and swaps them (board/mount.ts again), no blank frame.
-          if (!frame || !(top as unknown as { __labBoard?: { again?: (n: string) => boolean } }).__labBoard?.again?.(window.name)) location.reload();
+          location.reload();
         });
     const reload = () => {
       // A tab in the background doesn't reload on every save: it reloads once, when you come back to it.
@@ -231,7 +228,7 @@ export function startLive() {
     };
     // A page with no tab icon of its own gets labit's: only in a local lab (this block), only when the page names
     // none and the project serves no /favicon.ico (a dev server may answer any path with its HTML, so the type counts).
-    if (!frame && !board && !document.querySelector('link[rel~="icon"]')) {
+    if (!board && !document.querySelector('link[rel~="icon"]')) {
       fetch('/favicon.ico', { method: 'HEAD' })
         .then((r) => r.ok && (r.headers.get('content-type') || '').startsWith('image/'))
         .catch(() => false)
@@ -454,8 +451,8 @@ export function startLive() {
         // The page's list of comments isn't in yet (the page just loaded): a comment made between that list being read
         // and this state is in this state's version but not in the list, and no later state would name it again. Once
         // the list is in, whatever is newer than it is fetched.
-        // One wait at a time, for the newest version named; never in a board's frame, whose list is the board's and never loads.
-        if (!W.S.loaded && !frame) {
+        // One wait at a time, for the newest version named.
+        if (!W.S.loaded) {
           const first = catchWant === null;
           catchWant = Math.max(catchWant ?? 0, v.comments);
           const after = () => {
@@ -475,7 +472,7 @@ export function startLive() {
         if (commentsRev !== null && v.comments !== commentsRev && !elsewhere) {
           const to = v.comments;
           const era = W.script.dataset.lab;
-          Promise.resolve(W.loadChanges(commentsRev)).then((ok) => { // (a board's frame loads none: no answer)
+          Promise.resolve(W.loadChanges(commentsRev)).then((ok) => {
             if (ok && era === W.script.dataset.lab) commentsRev = Math.max(commentsRev, to); // (a restarted lab counts again from its own)
           });
         } else commentsRev = v.comments;
@@ -484,7 +481,7 @@ export function startLive() {
           readsAt = v.reads;
           W.syncReads();
         }
-        // Experiments switched on or off (the ⋯ menu here or in another tab). (A board's frame has none.)
+        // Experiments switched on or off (the ⋯ menu here or in another tab).
         W.S.syncFlags?.(v.flags);
         // listening: a wait is open · working: Claude got comments and is on them · away: nobody will hear a comment now.
         const s = v.session;
@@ -526,7 +523,7 @@ export function startLive() {
       release?.(); // the next tab takes over the stream
       release = null;
       leading = !shared;
-      if (!frame) fetch(W.script.dataset.live.replace(/live$/, 'bye'), { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tab }) }).catch(() => {});
+      fetch(W.script.dataset.live.replace(/live$/, 'bye'), { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tab }) }).catch(() => {});
     });
     addEventListener('pageshow', (e) => e.persisted && start()); // back from the back-forward cache
     // Back from sleep, or the stream went quiet: catch up (the first message after it says what changed). A clock that
@@ -542,7 +539,7 @@ export function startLive() {
     const check = (slept = false) => {
       const stale = Date.now() - beat > 40000;
       if (stream && (slept || stale)) freshStream();
-      else if (!stream && stale && !(frame && bc)) connect();
+      else if (!stream && stale) connect();
       else if (!stream && (slept || stale)) bc?.postMessage({ t: 'hello' });
     };
     // Hidden tabs' timers are slowed to about once a minute, which would look like sleep: only a tab in front checks.
@@ -554,7 +551,6 @@ export function startLive() {
     }, 5000);
     addEventListener('online', () => !document.hidden && check(true));
     const start = () => {
-      if (frame && bc) return bc.postMessage({ t: 'hello' }); // a frame only listens: the board's stream is the one
       if (!shared) return connect();
       beat = Date.now(); // a joining tab waits up to 40 s for the shared stream before opening its own
       lead();

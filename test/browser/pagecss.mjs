@@ -146,7 +146,7 @@ try {
         const view = async (name) => {
           const p = await ctx.newPage();
           await p.goto(`${B}/${name}.html#board=b${name}`);
-          await p.waitForFunction(() => document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .f iframe'), null, { timeout: 8000 }).catch(() => {});
+          await p.waitForFunction(() => document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .f') && window.__labBoard?.drawn().shown, null, { timeout: 8000 }).catch(() => {});
           await sleep(600);
           const out = await p.evaluate((props) => {
             const host = document.querySelector('[data-lab-board-view]');
@@ -167,7 +167,7 @@ try {
           return out;
         };
         const calm = await view('calm');
-        check(eng, 'board: the calm page has its board to compare', Boolean(calm.parts && calm.parts['iframe.#1'] && Object.keys(calm.parts).length > 10), `${Object.keys(calm.parts || {}).length} parts`);
+        check(eng, 'board: the calm page has its board to compare', Boolean(calm.parts && calm.parts['canvas.gl#1'] && calm.parts['div.f#1'] && Object.keys(calm.parts).length > 8), `${Object.keys(calm.parts || {}).length} parts`);
         // (A page that gives <body> a transform, a filter or contain makes it the box a fixed one counts from: the view is
         // drawn in that box, as any fixed element of the page is, so those pages aren't asked of it.)
         for (const [name, r] of await inTurns(Object.keys(PAGES).filter((n) => n !== 'calm' && !/^body(transform|filter|contain)$/.test(n)), view)) {

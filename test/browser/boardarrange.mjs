@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, stopLab, labUp, sleep, check, finish } from './harness.mjs';
 
 const pw = playwright();
 
@@ -31,8 +31,8 @@ try {
       const p = await ctx.newPage();
       const kids = () => p.evaluate(() => [...document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelectorAll('#lab-board .f')].map((f) => f.dataset.id));
       const centre = (id) => p.evaluate((i) => { const r = document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector(`#lab-board .f[data-id="${i}"]`).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, id);
-      // A frame is opened with Tab to it and Enter (a click on its label or on the frame pins, as anywhere on the board); Escape leaves it.
-      const open = async (id) => { await p.evaluate((i) => { for (let n = 0; n < 9 && __labBoard.selected() !== i; n++) __labBoard.key({ key: 'Tab', code: 'Tab' }); __labBoard.key({ key: 'Enter', code: 'Enter' }); }, id); await sleep(400); };
+      // Tab moves the camera to a frame (Enter would open its page, in this tab).
+      const tabTo = async (id) => { await p.evaluate((i) => { for (let n = 0; n < 9 && __labBoard.selected() !== i; n++) __labBoard.key({ key: 'Tab', code: 'Tab' }); }, id); await sleep(400); };
       const wait = async (fn, ms = 4000) => { for (let i = 0; i < ms / 100; i++) { if (await fn()) return true; await sleep(100); } return false; };
       await put('arr', three(), { of: '/pricing' });
       await p.goto(B + '/_lab/board/arr');
@@ -52,15 +52,14 @@ try {
       await sleep(800);
       const sx = (await centre('a'))[0] - at0[0];
       check(eng, 'arrow keys and a drag move no frame (a Space drag pans the board)', JSON.stringify(file('arr').frames.map((f) => [f.x, f.y])) === was, JSON.stringify([was, sx]));
-      const lb = await p.locator('#lab-board .f[data-id="a"] .t').boundingBox();
-      await p.mouse.click(lb.x + 8, lb.y + lb.height / 2);
+      const fa = await p.evaluate(() => { const r = document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .f[data-id="a"]').getBoundingClientRect(); return { x: r.x, y: r.y }; });
+      const was0 = new URL(p.url()).pathname;
+      await p.mouse.click(fa.x + 8, fa.y - 10); // on its name, drawn over it
       await sleep(400);
-      check(eng, 'a click on a frame\'s label opens nothing: no ring, no size list', await p.evaluate(() => __labBoard.entered() === '' && document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelectorAll('#lab-board .f.sel').length === 0 && document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelectorAll('#lab-board .t u').length === 0));
-      await open('a');
-      check(eng, 'Tab and Enter open a frame: the ring shows on it only, and no size list', await p.evaluate(() => __labBoard.entered() === 'a' && document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelectorAll('#lab-board .f.sel').length === 1 && document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelectorAll('#lab-board .t u').length === 0));
+      check(eng, 'a click on a frame\'s name opens nothing', new URL(p.url()).pathname === was0, `${was0} -> ${p.url()}`);
+      await tabTo('a');
+      check(eng, 'Tab moves to a frame', await p.evaluate(() => __labBoard.selected() === 'a'));
       // ----- no Delete / ⌘D / ⌘Z on frames: nothing on the board changes the board file
-      await p.keyboard.press('Escape');
-      await sleep(300);
       const n0 = file('arr').frames.length;
       const f0 = JSON.stringify(file('arr').frames);
       await p.keyboard.press('Control+KeyD');
@@ -73,8 +72,7 @@ try {
       await fetch(`${B}/_lab/api/board?name=arr`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ ...cur, title: 'other', rev: cur.rev }) });
       await p.evaluate(() => { /* the board has not heard of it yet */ });
       await wait(async () => (await kids()).includes('b'));
-      await open('b');
-      await p.keyboard.press('Escape');
+      await tabTo('b');
       await sleep(1500);
       check(eng, 'the board keeps working after another writer got in first', (await kids()).length >= 3 && file('arr').title === 'other');
       // ----- the edge: past it the board just stops, no give and no settling back (Leo, 19 Nov: "remove weird bounce")
@@ -132,7 +130,7 @@ try {
     }
   }
 } finally {
-  server.kill();
+  await stopLab(server); // (gone before its folder is: a board lab may still be writing a page's screenshot there)
   fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 5 });
 }
 finish();

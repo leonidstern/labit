@@ -1,0 +1,295 @@
+// What a board draws, on one canvas under its frames' boxes: the dots, each frame's white page and picture, the title cards,
+// the outlines and the frames' names. WebGPU where the browser has it (Safari 26 and up, Chrome, Firefox), else the canvas's
+// own 2D drawing (an older iPhone): the same items either way. Pins and comment cards stay elements on top (the widget's).
+// Everything is in the screen's px (CSS px of the board's box): mount.ts works out where each frame is from the camera, and
+// one frame of the camera is one write of the items and one draw (Leo, 5 Dec: boards drawn by the GPU, at 120 fps).
+
+/** A picture the renderer holds: a page's, a pasted one's, or a name's. */
+export type Tex = { w: number; h: number; id: number };
+export type RGBA = readonly [number, number, number, number]; // 0..1, not premultiplied
+/** One rectangle: filled, a picture (uv: the part of it, 0..1), and a line inside its edge, lw px wide; clip: l, t, r, b. */
+export type Item = { x: number; y: number; w: number; h: number; clip?: readonly [number, number, number, number]; fill?: RGBA; tex?: Tex; uv?: readonly [number, number, number, number]; alpha?: number; line?: RGBA; lw?: number };
+/** A frame drawn: the box's size and px ratio, its background, the dots (where the board's 0,0 is and its zoom) and the items, back to front. */
+type Scene = { w: number; h: number; dpr: number; bg: RGBA; dots?: { x: number; y: number; z: number; grid: number; color: RGBA }; items: Item[] };
+export type Renderer = {
+  kind: 'webgpu' | '2d';
+  canvas: HTMLCanvasElement;
+  /** The longest side a picture may have here. */
+  max: number;
+  /** Takes the picture (an ImageBitmap is closed once it is on the GPU). */
+  texture: (src: ImageBitmap | HTMLCanvasElement) => Tex;
+  drop: (t: Tex | undefined) => void;
+  draw: (s: Scene) => void;
+  destroy: () => void;
+};
+
+const newCanvas = () => {
+  const c = document.createElement('canvas');
+  c.className = 'gl';
+  c.setAttribute('aria-hidden', 'true');
+  return c;
+};
+const css = (c: RGBA) => `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${c[3]})`;
+const size = (cv: HTMLCanvasElement, s: Scene) => {
+  const [w, h] = [Math.max(1, Math.round(s.w * s.dpr)), Math.max(1, Math.round(s.h * s.dpr))];
+  if (cv.width !== w) cv.width = w;
+  if (cv.height !== h) cv.height = h;
+};
+let ids = 0;
+
+// ---------- WebGPU ----------
+// One pipeline, one draw per item (a few hundred at most): the item's place comes from a storage buffer by its instance, its
+// picture from its own bind group. The fragment is the item's fill, its picture over that, its line over both, cut to its clip.
+// The dots are an item of their own (misc.y = 2): each pixel finds the nearest point of the grid, so they cost one pass.
+const WGSL = `struct U { view: vec2f, dpr: f32, z: f32, cam: vec2f, grid: f32, pad: f32 };
+struct It { rect: vec4f, clip: vec4f, uv: vec4f, fill: vec4f, line: vec4f, misc: vec4f };
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var<storage, read> items: array<It>;
+@group(1) @binding(0) var tex: texture_2d<f32>;
+@group(1) @binding(1) var smp: sampler;
+struct V { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) uv: vec2f, @location(2) @interpolate(flat) i: u32 };
+@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> V {
+let c = vec2f(f32(v & 1u), f32(v >> 1u));
+let it = items[i];
+let p = it.rect.xy + c * it.rect.zw;
+var o: V;
+o.pos = vec4f(p / u.view * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
+o.p = p;
+o.uv = mix(it.uv.xy, it.uv.zw, c);
+o.i = i;
+return o;
+}
+@fragment fn fs(v: V) -> @location(0) vec4f {
+let it = items[v.i];
+let t = textureSampleLevel(tex, smp, v.uv, 0.0);
+if (v.p.x < it.clip.x || v.p.y < it.clip.y || v.p.x > it.clip.z || v.p.y > it.clip.w) { discard; }
+var c = vec4f(it.fill.rgb * it.fill.a, it.fill.a);
+if (it.misc.y == 2.0) {
+let g = round((v.p / u.z - u.cam) / u.grid) * u.grid;
+let d = length(v.p - (g + u.cam) * u.z);
+let a = clamp((0.75 - d) * u.dpr + 0.5, 0.0, 1.0) * it.line.a;
+return vec4f(it.line.rgb * a, a);
+}
+if (it.misc.y == 1.0) {
+let s = t * it.misc.z;
+c = s + c * (1.0 - s.a);
+}
+if (it.misc.x > 0.0) {
+let e = min(min(v.p.x - it.rect.x, it.rect.x + it.rect.z - v.p.x), min(v.p.y - it.rect.y, it.rect.y + it.rect.w - v.p.y));
+let k = clamp((it.misc.x - e) * u.dpr + 0.5, 0.0, 1.0) * it.line.a;
+c = vec4f(it.line.rgb * k, k) + c * (1.0 - k);
+}
+return c;
+}`;
+const FLOATS = 24; // an item: six vec4f
+
+type GPU = { requestAdapter: (o?: object) => Promise<any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+// (the WebGPU constants, by value: the names are not in every browser's type list)
+const USAGE = { uniform: 0x40, storage: 0x80, copyDst: 0x8, texBind: 0x4, texCopyDst: 0x2, attach: 0x10 };
+
+async function webgpu(lost: () => void): Promise<Renderer | null> {
+  const gpu = (navigator as unknown as { gpu?: GPU }).gpu;
+  if (!gpu) return null;
+  const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) return null;
+  const device = await adapter.requestDevice();
+  const canvas = newCanvas();
+  const ctx = canvas.getContext('webgpu') as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (!ctx) return (device.destroy(), null);
+  const format = (navigator as unknown as { gpu: { getPreferredCanvasFormat: () => string } }).gpu.getPreferredCanvasFormat();
+  ctx.configure({ device, format, alphaMode: 'opaque' });
+  let gone = false;
+  device.lost.then((info: { reason?: string }) => {
+    gone = true;
+    if (info.reason !== 'destroyed') lost(); // (a driver reset, the GPU process gone: the board draws with 2D from then on)
+  });
+  const module = device.createShaderModule({ code: WGSL });
+  const blend = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } };
+  const pipeline = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: { module, entryPoint: 'vs' },
+    fragment: { module, entryPoint: 'fs', targets: [{ format, blend }] },
+    primitive: { topology: 'triangle-strip' },
+  });
+  const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+  const uniform = device.createBuffer({ size: 32, usage: USAGE.uniform | USAGE.copyDst });
+  let cap = 0;
+  let store: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  let shared: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  let data = new Float32Array(0);
+  const room = (n: number) => {
+    if (n <= cap) return;
+    cap = Math.max(64, 2 ** Math.ceil(Math.log2(n)));
+    store?.destroy();
+    store = device.createBuffer({ size: cap * FLOATS * 4, usage: USAGE.storage | USAGE.copyDst });
+    data = new Float32Array(cap * FLOATS);
+    shared = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: { buffer: store } }] });
+  };
+  const held = new Map<number, { t: any; group: any }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const upload = (src: ImageBitmap | HTMLCanvasElement | null) => {
+    const [w, h] = src ? [Math.max(1, src.width), Math.max(1, src.height)] : [1, 1];
+    const t = device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: USAGE.texBind | USAGE.texCopyDst | USAGE.attach });
+    if (!src) device.queue.writeTexture({ texture: t }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4 }, [1, 1]);
+    else device.queue.copyExternalImageToTexture({ source: src }, { texture: t, premultipliedAlpha: true }, [w, h]);
+    if (src && 'close' in src) src.close();
+    const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(1), entries: [{ binding: 0, resource: t.createView() }, { binding: 1, resource: sampler }] });
+    const id = ++ids;
+    held.set(id, { t, group });
+    return { w, h, id };
+  };
+  const white = upload(null); // (an item with no picture samples this)
+  const max = Math.min(8192, adapter.limits?.maxTextureDimension2D || 8192);
+  return {
+    kind: 'webgpu',
+    canvas,
+    max,
+    texture: upload,
+    drop: (t) => {
+      const h = t && held.get(t.id);
+      if (!h || t!.id === white.id) return;
+      held.delete(t!.id);
+      h.t.destroy();
+    },
+    draw: (s) => {
+      if (gone) return;
+      size(canvas, s);
+      const list = s.dots ? [{ x: 0, y: 0, w: s.w, h: s.h, line: s.dots.color, dot: true } as Item & { dot?: boolean }, ...s.items] : s.items;
+      room(list.length);
+      list.forEach((it, i) => {
+        const o = i * FLOATS;
+        const c = it.clip || [-1e9, -1e9, 1e9, 1e9];
+        const uv = it.uv || [0, 0, 1, 1];
+        const f = it.fill || [0, 0, 0, 0];
+        const l = it.line || [0, 0, 0, 0];
+        data.set([it.x, it.y, it.w, it.h, c[0], c[1], c[2], c[3], uv[0], uv[1], uv[2], uv[3], f[0], f[1], f[2], f[3], l[0], l[1], l[2], l[3], it.line && !(it as { dot?: boolean }).dot ? it.lw || 1 : 0, (it as { dot?: boolean }).dot ? 2 : it.tex ? 1 : 0, it.alpha ?? 1, 0], o);
+      });
+      const d = s.dots;
+      device.queue.writeBuffer(uniform, 0, new Float32Array([s.w, s.h, s.dpr, d?.z || 1, d?.x || 0, d?.y || 0, d?.grid || 1, 0]));
+      device.queue.writeBuffer(store, 0, data, 0, list.length * FLOATS);
+      const enc = device.createCommandEncoder();
+      const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), clearValue: { r: s.bg[0], g: s.bg[1], b: s.bg[2], a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, shared);
+      let bound = -1;
+      list.forEach((it, i) => {
+        const id = it.tex && held.has(it.tex.id) ? it.tex.id : white.id;
+        if (it.tex && id === white.id) return; // (a picture dropped meanwhile)
+        if (id !== bound) pass.setBindGroup(1, held.get((bound = id))!.group);
+        pass.draw(4, 1, 0, i);
+      });
+      pass.end();
+      device.queue.submit([enc.finish()]);
+    },
+    destroy: () => {
+      gone = true;
+      for (const h of held.values()) h.t.destroy();
+      held.clear();
+      device.destroy();
+      canvas.remove();
+    },
+  };
+}
+
+// ---------- the 2D canvas ----------
+// The same items with the canvas's own calls. The dots are one fill of a pattern whose tile is drawn again when the zoom
+// changes (a 64 px tile, scaled: a dot stays its own size on the screen).
+function plain(): Renderer {
+  const canvas = newCanvas();
+  const x = canvas.getContext('2d', { alpha: false })!;
+  const held = new Map<number, ImageBitmap | HTMLCanvasElement>();
+  const tile = Object.assign(document.createElement('canvas'), { width: 64, height: 64 });
+  const tx = tile.getContext('2d')!;
+  let tileFor = '';
+  let pattern: CanvasPattern | null = null;
+  return {
+    kind: '2d',
+    canvas,
+    max: 16384,
+    texture: (src) => {
+      const id = ++ids;
+      held.set(id, src);
+      return { w: src.width, h: src.height, id };
+    },
+    drop: (t) => {
+      const src = t && held.get(t.id);
+      if (!src) return;
+      held.delete(t!.id);
+      if ('close' in src) src.close();
+      else Object.assign(src, { width: 0, height: 0 });
+    },
+    draw: (s) => {
+      size(canvas, s);
+      x.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
+      x.globalAlpha = 1;
+      x.fillStyle = css(s.bg);
+      x.fillRect(0, 0, s.w, s.h);
+      const d = s.dots;
+      if (d && d.color[3] > 0) {
+        const step = d.grid * d.z;
+        const key = `${step.toFixed(3)} ${d.color.join()}`;
+        if (key !== tileFor) {
+          tileFor = key;
+          tx.clearRect(0, 0, 64, 64);
+          tx.fillStyle = css(d.color);
+          tx.beginPath();
+          tx.arc(32, 32, (0.75 * 64) / step, 0, Math.PI * 2);
+          tx.fill();
+          pattern = x.createPattern(tile, 'repeat');
+        }
+        const k = step / 64;
+        const at = (c: number) => ((((c * d.z) % step) + step) % step) - step / 2;
+        pattern?.setTransform(new DOMMatrix([k, 0, 0, k, at(d.x), at(d.y)]));
+        x.fillStyle = pattern || 'transparent';
+        x.fillRect(0, 0, s.w, s.h);
+      }
+      for (const it of s.items) {
+        const src = it.tex && held.get(it.tex.id);
+        if (it.tex && !src) continue;
+        x.save();
+        if (it.clip) {
+          x.beginPath();
+          x.rect(it.clip[0], it.clip[1], it.clip[2] - it.clip[0], it.clip[3] - it.clip[1]);
+          x.clip();
+        }
+        if (it.fill) {
+          x.fillStyle = css(it.fill);
+          x.fillRect(it.x, it.y, it.w, it.h);
+        }
+        if (src) {
+          const uv = it.uv || [0, 0, 1, 1];
+          x.globalAlpha = it.alpha ?? 1;
+          x.drawImage(src, uv[0] * src.width, uv[1] * src.height, (uv[2] - uv[0]) * src.width, (uv[3] - uv[1]) * src.height, it.x, it.y, it.w, it.h);
+          x.globalAlpha = 1;
+        }
+        if (it.line) {
+          const lw = it.lw || 1;
+          x.strokeStyle = css(it.line);
+          x.lineWidth = lw;
+          x.strokeRect(it.x + lw / 2, it.y + lw / 2, it.w - lw, it.h - lw);
+        }
+        x.restore();
+      }
+    },
+    destroy: () => {
+      for (const src of held.values()) if ('close' in src) src.close();
+      held.clear();
+      canvas.remove();
+    },
+  };
+}
+
+/** The board's renderer: WebGPU unless asked for 2D (want) or the browser has none, or it fails to start within 1.5 s.
+ *  lost: the GPU went away while drawing; the caller makes a new one (2D). */
+export async function renderer(want: string | null, lost: () => void): Promise<Renderer> {
+  if (want !== '2d') {
+    try {
+      const starting = webgpu(lost);
+      const r = await Promise.race([starting, new Promise<null>((ok) => setTimeout(() => ok(null), 1500))]);
+      if (r) return r;
+      void starting.then((late) => late?.destroy(), () => {}); // (one that comes after all is let go)
+    } catch (e) {
+      console.warn('[lab] board: no WebGPU, drawing in 2D', e);
+    }
+  }
+  return plain();
+}
