@@ -129,6 +129,15 @@ try {
         check(as, 'far out, the pins are smaller with the board', small.shown >= 48 && small.w < 26, JSON.stringify(small));
         const none = await zoomOut(0.055);
         check(as, 'further out, past a pin\'s size, they are not shown', none.shown === 0, JSON.stringify(none));
+        // A pin clicked that far out: the board flies in to it, at a zoom its page can be read at (75 %), its comment open.
+        await p.goto(`${B}/_lab/board/gpu?fly${gpu ? '&gpu=2d' : ''}#4320,3033,0.12`);
+        await p.waitForFunction(() => window.__labBoard?.drawn()?.shown, null, { timeout: 15000 }).catch(() => {});
+        await sleep(800);
+        const at = await p.evaluate(() => { const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot.querySelector('button.pin').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+        await p.mouse.click(at[0], at[1]);
+        await sleep(900);
+        const flown = await p.evaluate(() => ({ z: __labBoard.camera().z, open: Boolean([...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim')).shadowRoot.querySelector('button.pin.open')) }));
+        check(as, 'a pin clicked far out: the board zooms in to it, readable, and it opens', Math.abs(flown.z - 0.75) < 0.01 && flown.open, JSON.stringify(flown));
         check(as, 'no page errors', !errors.length, errors.join(' | '));
         await ctx.close();
       }

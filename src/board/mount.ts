@@ -1342,8 +1342,9 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       return { left: sx + scrollX + (zone && a.pinX ? zone.width : 0), top: sy + scrollY + (zone && a.pinY ? zone.height : 0), zone, ...((!inBox(sx, sy) || !shown || !pinScale(cam.z)) && { clipped: true }) }; // (far out, where pins are not shown: camera.ts pinScale)
     },
     camera: () => ({ ...cam }),
-    /** A pin gone to (W, a pick in the list): the camera brings its spot into view, at the same zoom, when it is off the
-     *  screen. A frame is drawn whole now, so a spot far down it is far down the board, never inside a frame that scrolls. */
+    /** A pin opened (a click on it, W, a pick in the list): the camera brings its spot into view, at the same zoom, when it is
+     *  off the screen; zoomed out past where a page can be read, it flies in to its spot at READ (Leo, 6 Dec: "zoom in
+     *  comments after click in readable zoom %"). A frame is drawn whole now, so a spot far down it is far down the board. */
     look: (a: { frame?: string; fx?: number; fy?: number; bx?: number; by?: number }) => {
       measure();
       const c = find(a.frame || '');
@@ -1351,7 +1352,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
       const p = inFrame(c, a as FramePin); // where its element is now, as spot draws it (an edit may have moved it far)
       const [wx, wy] = f && p ? [f.x + p[0] / kx(f), f.y + p[1] / ky(f)] : [a.bx || 0, a.by || 0];
       const [sx, sy] = [(wx + cam.x) * cam.z, (wy + cam.y) * cam.z];
-      if (sx < 40 || sy < 60 || sx > view.w - 40 || sy > view.h - 60) go({ ...cam, x: view.w / 2 / cam.z - wx, y: view.h / 3 / cam.z - wy });
+      if (cam.z < READ) fly(wx, wy, READ);
+      else if (sx < 40 || sy < 60 || sx > view.w - 40 || sy > view.h - 60) go({ ...cam, x: view.w / 2 / cam.z - wx, y: view.h / 3 / cam.z - wy });
     },
     /** The camera glides by dy screen px (the keyboard is up: a draft pin comes above its sheet), past the board's edges if it must. */
     nudge: (dy: number) => {
@@ -1378,6 +1380,30 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   // (eased in and out over 0.42 s it started after them and was still going when they had stopped). The camera alone: the
   // widget moves the pins and the open box with it and draws nothing again (drawn again on each step, the box was made
   // anew and took the cursor every frame of the glide).
+  // The camera's flight in to a pin opened far out (api.look): the zoom grows evenly (each step the same times bigger), and
+  // the pin's spot goes from where it is on the screen to the middle, a third down (room for its comment under it), eased
+  // out over ~0.4 s. A hand on the board (a wheel, a drag) stops it where it is.
+  const READ = 0.75; // a page's words readable: its 13 px text about 10 px on the screen
+  let flying = 0;
+  const fly = (wx: number, wy: number, z1: number) => {
+    cancelAnimationFrame(flying);
+    const z0 = cam.z;
+    const [s0x, s0y] = [(wx + cam.x) * z0, (wy + cam.y) * z0];
+    const [s1x, s1y] = [view.w / 2, view.h / 3];
+    const ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 420;
+    const t0 = performance.now();
+    let mine: Cam | null = null;
+    const step = (now: number) => {
+      if (signal.aborted || (mine && cam !== mine)) return; // (moved by something else since: that wins)
+      const t = ms ? Math.min(1, Math.max(0, (now - t0) / ms)) : 1;
+      const e = 1 - (1 - t) ** 3;
+      const z = z0 * (z1 / z0) ** e;
+      go({ z, x: (s0x + (s1x - s0x) * e) / z - wx, y: (s0y + (s1y - s0y) * e) / z - wy });
+      mine = cam;
+      if (t < 1) flying = requestAnimationFrame(step);
+    };
+    step(t0);
+  };
   const glide = (to: number, done?: () => void) => {
     const from = cam.y;
     cancelAnimationFrame(nudging);

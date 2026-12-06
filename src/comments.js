@@ -1467,7 +1467,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
           if (pin.dataset.dragged) return;
           if (e.altKey && mayResolve(c)) return toggleResolved(c);
           // Phones: opening it goes through goTo, which moves the page so the pin sits above its sheet, not under it.
-          if (coarse && S.openId !== c.id) return goTo(c);
+          // A board's pin too: the board flies in to it when zoomed out past reading (board/mount.ts look).
+          if ((coarse || c.anchor?.kind === 'board') && S.openId !== c.id) return goTo(c);
           // A pin on a video: each click, the one that closes it too, takes the video back to its frame (Leo, 24 Nov).
           if (S.openId === c.id && c.anchor?.moment?.kind === 'video') void loadMotion().then((x) => x?.showMoment(c.anchor.moment));
           S.openId = S.openId === c.id ? null : c.id;
