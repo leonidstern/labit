@@ -950,6 +950,36 @@ const agentText = async (page, thread = '') => {
 // A plain HTML page: each comment's element is found in the file by its words, and its line said next to it
 // (`in file: pricing.html:30`), so an agent opens the file there instead of searching (sims, 20 Nov: a drawing's
 // action took 4-5 tool calls, most of them looking for the spot).
+// A file's lines as their words (flatText), joined with line breaks, and each line's start in that string. once(w): the
+// line (from 1) when exactly one line holds w; 0 when none does, -1 when more than one.
+const lineIndexes = new Map(); // file -> { src, once }
+const lineIndex = (file, src) => {
+  const had = lineIndexes.get(file);
+  if (had && had.src === src) return had;
+  const rows = src.split('\n').map(flatText);
+  const all = rows.join('\n');
+  const starts = new Array(rows.length);
+  for (let i = 0, at = 0; i < rows.length; i++) (starts[i] = at), (at += rows[i].length + 1);
+  const lineAt = (pos) => {
+    let [lo, hi] = [0, starts.length - 1];
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= pos) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+  const once = (w) => {
+    const i = all.indexOf(w);
+    if (i < 0) return 0;
+    const n = lineAt(i);
+    return all.indexOf(w, starts[n] + rows[n].length) < 0 ? n + 1 : -1;
+  };
+  const made = { src, once };
+  lineIndexes.set(file, made);
+  if (lineIndexes.size > 50) lineIndexes.delete(lineIndexes.keys().next().value);
+  return made;
+};
 const lineHints = (text, file) => {
   if (!/\.html?$/i.test(file)) return text;
   let src;
@@ -958,16 +988,18 @@ const lineHints = (text, file) => {
   } catch {
     return text;
   }
-  const rows = src.split('\n').map(flatText);
+  // The file's words as one string, line after line, with where each line starts: a pin's words are found with indexOf
+  // over it instead of a pass over every line for each pin (6,400 pins on 40 pages: 17 s of a busy lab's time, 6 Dec).
+  // Kept while the file reads the same. No line holds a line break, nor do the words: a match never spans two lines.
+  const idx = lineIndex(file, src);
   const lineOf = (words) => {
     const w = words.replace(/\s+/g, ' ').trim().slice(0, 40).trim();
     if (w.length < 4) return 0;
-    const hits = rows.flatMap((r, i) => (r.includes(w) ? [i + 1] : []));
-    if (hits.length === 1) return hits[0];
+    const hit = idx.once(w);
+    if (hit > 0) return hit;
     // Words that run over several lines: the first line holding their first few words.
     const head = w.split(' ').slice(0, 4).join(' ');
-    const more = rows.flatMap((r, i) => (head.length >= 8 && r.includes(head) ? [i + 1] : []));
-    return more.length === 1 ? more[0] : 0;
+    return head.length >= 8 ? Math.max(0, idx.once(head)) : 0;
   };
   return text.replace(/^(element text|text in area): "([^"\n]*)"$/gm, (all, k, words) => {
     const n = lineOf(words);
