@@ -4,10 +4,17 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
-- **Boards full of big pictures pan and zoom smoothly in Safari.** A board draws each picture near the view at the size it is shown, resized in the browser (no preview files), and lets go of the ones far off; a picture written again in place is fetched again. A board of 32 screenshots at 2880 px held 149 megapixels in WebKit before, 4.7 now when it is fitted. The middle and side mouse buttons pan a board again with the pin tool picked.
-- **`labit publish` updates the open pages of what it publishes.** It builds the page beside it and swaps it in with a rename, which the lab's file watcher saw as a folder only, so pages open on the computer or a phone stayed as they were. A folder swapped in whole now counts as every file in it saved (each still checked, so only what changed updates).
-- **`labit invite` makes sure someone hears the pins before you hand over a link.** Asked again later, it starts the lab again if it stopped, and says whether an agent is listening on the page; the skill tells the agent to listen again first when nobody is.
-- **A lab an agent starts outlives the agent.** Started with no terminal, the lab runs on in the background, says where its output goes (`.lab/lab.log`) and keeps running when the agent's command or session ends. It no longer stops on SIGHUP when it has no terminal, and every stop now leaves a line with the time and the reason.
+## 0.8.10 · 2026-12-06
+
+- **Boards are drawn with WebGPU from pictures of their pages, with no iframes.** The lab takes a screenshot of each page a board shows in a headless Chrome of the computer (Chrome, Chromium or Edge where they usually are, or `LABIT_CHROME`), keeps it in `.lab/shots/` and takes it again when the page is saved. The board draws them on one canvas with WebGPU, or a 2D canvas where WebGPU is missing (Safari over plain http). Pictures are decoded in a worker and handed to the GPU a strip a frame, so a zoom no longer stalls: Chrome's worst zoom frame went from 15 ms to 4.6 ms (#705, #706).
+- **Boards pan and zoom smoothly with many pins and big pictures.** Pins slide as one layer while the board pans; with 40 or more pins a zoom draws them on the canvas (480 pins: 2 ms a frame). Pictures are sharp as a zoom stops, far ones stay small instead of going blank, and the dot grid moves as a layer. Far out, pins and page names shrink and then hide; a pin opened while zoomed far out flies the board in to it (#695, #697, #707).
+- **Boards with thousands of drawings stay quick.** A drawing is redrawn only when its ink changes, and drawings far off the screen are not drawn (#708).
+- **A board picture written again in place shows without a reload,** whole and in its own shape. The middle and side mouse buttons pan a board again with the pin tool picked. A selection pin's zone stays on its area through pan and zoom (#697, #698, #699).
+- **On a phone, sheets and pin cards fit the screen on a page wider than it** instead of running off the right side (#709).
+- **`labit publish` updates the open pages of what it publishes.** It builds the page beside it and swaps it in with a rename, which the lab's file watcher saw as a folder only, so pages open on the computer or a phone stayed as they were. A folder swapped in whole now counts as every file in it saved (each still checked, so only what changed updates) (#693).
+- **`labit invite` makes sure someone hears the pins before you hand over a link.** Asked again later, it starts the lab again if it stopped, and says whether an agent is listening on the page; the skill tells the agent to listen again first when nobody is (#693).
+- **A lab an agent starts outlives the agent.** Started with no terminal, the lab runs on in the background, says where its output goes (`.lab/lab.log`) and keeps running when the agent's command or session ends. It no longer stops on SIGHUP when it has no terminal, and every stop now leaves a line with the time and the reason (#691, #694).
+- **The lab's server does less work.** Comments are parsed once per page instead of on every hook check, and a pin is found without reading every page (#700).
 
 ## 0.8.9 · 2026-12-01
 
