@@ -1536,6 +1536,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         if (coarse && S.cardFull) card.classList.add('full'); // stays pulled up while you step from comment to comment
         swipeDown(card, () => ((S.openId = null), (S.cardFull = false), render()), true);
         markSeen(unread(c)); // its own thread: the board's threads are read on the board, where they are seen
+        pin.classList.remove('new'); // read: its dot shrinks away now, not when the pin is next drawn (closing it)
         if (news.length) {
           drawList(); // opened is read: the "N new" pill and the tab title count it off at once
         }

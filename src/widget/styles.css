@@ -190,8 +190,12 @@ button.pin.ink, button.pin.ink:is(:hover, :active, .open) { margin: 0; backgroun
 .ptr.draw span { opacity: 0; transition: none; } /* the pin and the pen dot morph into each other: size, corners and colour together, not a red pin for a moment (Leo, 23 Nov: "morphing from dot to pin blinking") */
 .ptr.still { opacity: 0; transition: none; } /* a pin was just placed under it: gone at once, not a fade over the new pin */
 .ptr span { grid-area: 1 / 1; font-size: 12px; letter-spacing: 0; font-weight: 600; line-height: 1; transition: opacity var(--_t-quick) var(--_ease-out), transform var(--_t-quick) var(--_ease-out); }
-.pin.new::after { content: ''; position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%;
-                  background: var(--_fg); box-shadow: 0 0 0 2px var(--_bg); }
+/* The new dot is on every pin, shown on a new one: read (the pin opened), it shrinks away instead of going at once (Leo, 6 Dec:
+   "can new dot be removed seamless"); one that gets news grows in. */
+.pin::after { content: ''; position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%;
+              background: var(--_fg); box-shadow: 0 0 0 2px var(--_bg); pointer-events: none; scale: 0; opacity: 0;
+              transition: scale var(--_t-base) var(--_ease), opacity var(--_t-base) var(--_ease-out); }
+.pin.new::after { scale: 1; opacity: 1; }
 .card { position: absolute; width: 320px; max-width: calc(100vw - 24px); background: var(--_bg); border-radius: var(--_radius);
         box-shadow: var(--_shadow); padding: 12px 14px 14px; transform-origin: 14px 0; z-index: 1;
         display: flex; flex-direction: column; max-height: min(460px, 62vh); }
@@ -568,7 +572,7 @@ kbd::before { content: '('; } kbd::after { content: ')'; } /* read as a hint: ch
 @supports (corner-shape: squircle) {
   :host { --_radius: calc(var(--lab-radius, 12px) * 1.8); --_r-s: 11px; }
   *, *::before, *::after { corner-shape: squircle; }
-  .pin, .pin .ring, .pin.new::after, .send, .bar .toggle:not(.secondary)::before,
+  .pin, .pin .ring, .pin::after, .send, .bar .toggle:not(.secondary)::before,
   .msg :is(.stamp, .stamp-room) .ring { corner-shape: round; } /* circles stay circles */
 }
 @keyframes lab-pin { from { transform: scale(1.1); } }
