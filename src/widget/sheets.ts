@@ -588,7 +588,12 @@ export function startSheets() {
       // Safari 26 doesn't count as "keyboard up" here (its fixed layer ends above the keyboard by itself): the sheet stays
       // a half sheet resting on that layer, which sits right, and the strip below it is covered.
       const sheet = W.host.hasAttribute('data-sheet');
-      const key = `${kb} ${vh} ${gap} ${sheet} ${scrollY} ${Math.round(top)}`;
+      // How wide the screen shows the page, and how far it is scrolled sideways, in the layout's px: a page wider than the
+      // phone (Leo, 6 Dec: a box too wide for the screen) widens the layout fixed things are placed in, and a sheet as
+      // wide as that ran off the screen's right side. Sheets take this width instead (--lab-vw, --lab-vx in the CSS).
+      const vw = zoomed ? 0 : Math.round(W.vv.width);
+      const vx = zoomed ? 0 : Math.round(W.vv.offsetLeft);
+      const key = `${kb} ${vh} ${gap} ${sheet} ${scrollY} ${Math.round(top)} ${vw} ${vx}`;
       if (key === fitted) {
         // Nothing to lay out again, but where the open sheet sits now is where the next keyboard slide starts from (it
         // was last read when the chat opened, hidden, at 0: the slide jumped to the screen's top first).
@@ -601,6 +606,9 @@ export function startSheets() {
       W.host.style.setProperty('--lab-top', `${Math.round(top)}px`);
       if (vh) W.host.style.setProperty('--lab-vh', `${vh}px`);
       else W.host.style.removeProperty('--lab-vh');
+      if (vw) W.host.style.setProperty('--lab-vw', `${vw}px`);
+      else W.host.style.removeProperty('--lab-vw');
+      W.host.style.setProperty('--lab-vx', `${vx}px`);
       W.host.toggleAttribute('data-kb', kb > 60);
       strip.style.display = sheet && gap ? 'block' : 'none';
       strip.style.top = `${Math.round(scrollY + r.bottom)}px`;

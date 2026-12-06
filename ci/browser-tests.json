@@ -107,5 +107,6 @@
   "redteam-views": 60,
   "redteam-panel": 90,
   "tuck": 8,
-  "boardgpu": 30
+  "boardgpu": 30,
+  "sheetwide": 4
 }

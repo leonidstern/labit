@@ -747,7 +747,9 @@ kbd::before { content: '('; } kbd::after { content: ')'; } /* read as a hint: ch
    closes it). A tapped sheet rises in from the bottom (--lab-from still sets where its small scale pivots). */
 @media (pointer: coarse) and (max-width: 560px), (pointer: coarse) and (max-height: 500px) {
   :host { --_gap: 8px; --_card-r: 30px; }
-  .card, .float, .list, .sw-box, .motion-sheet { left: var(--_gap) !important; right: var(--_gap); bottom: var(--_gap) !important; border-radius: var(--_card-r) !important;
+  /* As wide as the screen shows (--lab-vw, --lab-vx from visualViewport, sheets.ts), not as the layout: on a page wider
+     than the phone the layout is, and a sheet ran off the screen's right side (Leo, 6 Dec). */
+  .card, .float, .list, .sw-box, .motion-sheet { left: calc(var(--lab-vx, 0px) + var(--_gap)) !important; right: auto; width: calc(var(--lab-vw, 100vw) - 2 * var(--_gap)) !important; box-sizing: border-box; bottom: var(--_gap) !important; border-radius: var(--_card-r) !important;
     background: var(--_bg);
     box-shadow: 0 0 0 .5px color-mix(in srgb, var(--_fg) 10%, transparent), 0 0 8px rgba(0, 0, 0, .14); transform-origin: var(--lab-from, 50% 100%); }
   :host([data-kb]) :is(.card, .list:not([hidden]), .sw-box) { top: calc(var(--lab-top, 0px) + var(--_gap)) !important; height: calc(var(--lab-vh, 100dvh) - 2 * var(--_gap)) !important; }
