@@ -14,7 +14,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 - **`labit publish` updates the open pages of what it publishes.** It builds the page beside it and swaps it in with a rename, which the lab's file watcher saw as a folder only, so pages open on the computer or a phone stayed as they were. A folder swapped in whole now counts as every file in it saved (each still checked, so only what changed updates) (#693).
 - **`labit invite` makes sure someone hears the pins before you hand over a link.** Asked again later, it starts the lab again if it stopped, and says whether an agent is listening on the page; the skill tells the agent to listen again first when nobody is (#693).
 - **A lab an agent starts outlives the agent.** Started with no terminal, the lab runs on in the background, says where its output goes (`.lab/lab.log`) and keeps running when the agent's command or session ends. It no longer stops on SIGHUP when it has no terminal, and every stop now leaves a line with the time and the reason (#691, #694).
-- **The lab's server does less work.** Comments are parsed once per page instead of on every hook check, and a pin is found without reading every page (#700).
+- **The lab's server does less work.** Comments are parsed once per page instead of on every hook check, and a pin is found without reading every page (#700). The widget no longer builds a hidden edge tab on every redraw or walks the whole page on every pointer move in a walk (#702).
 
 ## 0.8.9 · 2026-12-01
 
