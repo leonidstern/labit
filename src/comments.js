@@ -202,6 +202,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       if (linked) localStorage.setItem('lab-admin', linked);
       coAdmin = localStorage.getItem('lab-admin') || '';
     } catch {}
+    coAdmin = script?.dataset.admin || coAdmin; // co.vc.cv: the share's owner, signed in there (co/cf/worker.mjs)
     if (linked) history.replaceState(history.state, '', location.pathname + location.search + location.hash.replace(/([#&])lab-admin=[^&]*&?/, '$1').replace(/[#&]$/, ''));
   }
   // Parts loaded only when they are used: each is its own file beside this script (scripts/build-widget.mjs), its

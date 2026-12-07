@@ -31,7 +31,13 @@ import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, uns
 // data-me: the commenter's name to start from, the visitor's GitHub login when they are signed in here.
 // data-labs: where ⌘K reads what they shared (a signed-in visitor only; the page's own fetches carry no cookie, so the
 // address carries who they are, signed, for 12 hours).
-const TAG = (me, labs) => `<script src="/_lab/co.js" data-site="lab"${me ? ` data-me="${esc(me)}"` : ''}${labs ? ` data-labs="${esc(labs)}"` : ''} defer></script>`;
+const TAG = (me, labs, admin) => `<script src="/_lab/co.js" data-site="lab"${me ? ` data-me="${esc(me)}"` : ''}${labs ? ` data-labs="${esc(labs)}"` : ''}${admin ? ` data-admin="${esc(admin)}"` : ''} defer></script>`;
+// data-admin: on a share of the signed-in visitor's own, their owner's key for it (signed, 12 hours): resolve, move and
+// delete anyone's pins there, as the lab's own browser does. The page's fetches send it as x-lab-admin; comments() checks it.
+const ownerOf = async (env, request, proj) => {
+  const s = await unsign(env.SESSION_SECRET, request.headers.get('x-lab-admin') || '').catch(() => null);
+  return Boolean(proj && s?.owner && s.owner === `${proj.login}/${proj.project}`);
+};
 // First in a shared page: the sandbox takes localStorage away (reading it throws; Safari gives one that is gone on the
 // next load), which broke the page's own scripts and the widget's memory: its comment tool, its name, which pins were
 // read (Leo, 7 Dec: "after update all new"). This puts one in its place that co.vc.cv keeps for this browser and this
@@ -153,8 +159,9 @@ async function comments(request, env, redis, url) {
   if (request.method === 'OPTIONS') return OPTIONS();
   const ip = request.headers.get('cf-connecting-ip');
   if (request.method === 'GET') {
-    if (!(await projectOf(redis, url.searchParams.get('page') || ''))) return Response.json({ error: 'no such page' }, { status: 404 });
-    return api('GET', url, undefined, ip, false, env);
+    const proj = await projectOf(redis, url.searchParams.get('page') || '');
+    if (!proj) return Response.json({ error: 'no such page' }, { status: 404 });
+    return api('GET', url, undefined, ip, await ownerOf(env, request, proj), env);
   }
   if (request.method !== 'POST') return new Response('method', { status: 405 });
   const text = await request.text();
@@ -180,7 +187,7 @@ async function comments(request, env, redis, url) {
     else stamp = { images: staged.map((o) => ({ type: o.customMetadata.ext, w: +o.customMetadata.w, h: +o.customMetadata.h, size: o.size })) };
   }
   const going = body.action === 'delete' ? await picturesOf(env, url, ip, body.page, body.id) : [];
-  const res = await api('POST', url, text, ip, false, env, stamp);
+  const res = await api('POST', url, text, ip, await ownerOf(env, request, proj), env, stamp);
   if (res.status === 201 && staged.length) {
     const { comment } = await res.clone().json();
     await Promise.all(staged.map(async (o, i) => {
@@ -330,6 +337,7 @@ async function served(request, env, proj, redis) {
   if (!type.startsWith('text/html')) return shown;
   const me = await signedIn(request, env);
   if (me) shown.headers.set('cache-control', 'private, no-cache');
+  const admin = me === proj.login ? await sign(env.SESSION_SECRET, { login: me, owner: `${proj.login}/${proj.project}` }, 12 * 3600) : '';
   const labs = me && `${env.SCHEME || 'https'}://${env.CO_HOST}/_lab/co/shares?${new URLSearchParams({ t: await sign(env.SESSION_SECRET, { login: me, shares: 1 }, 12 * 3600) })}`;
   const fix = (attr) => ({ element: (e) => e.setAttribute(attr, under(e.getAttribute(attr), proj.prefix)) });
   let first = false;
@@ -353,7 +361,7 @@ async function served(request, env, proj, redis) {
     .on('a[href], link[href]', fix('href'))
     .on('script[src], img[src], source[src], video[src], audio[src], iframe[src]', fix('src'))
     .on('form[action]', fix('action'))
-    .on('body', { element: (e) => (before.element(e), e.append(TAG(me, labs), { html: true })) })
+    .on('body', { element: (e) => (before.element(e), e.append(TAG(me, labs, admin), { html: true })) })
     .transform(shown);
 }
 
