@@ -83,6 +83,31 @@ export async function runCommands(storage, commands, now = Date.now) {
     } else if (cmd === 'HDEL') {
       for (const f of rest) await storage.delete(`${key}\0${f}`);
       out.push(rest.length);
+    } else if (cmd === 'ACCT') {
+      // A person's account changed in one step (worker.mjs): read, changed and written inside this object, so two changes
+      // at the same moment (two shares, a share and a sign-in) both land. Answers { acct, removed }, removed being the
+      // computer keys it let go (their key:<hash> entries are deleted beside it).
+      const was = await storage.get(key);
+      let acct;
+      try {
+        acct = typeof was === 'string' ? JSON.parse(was) : null;
+      } catch {}
+      acct = acct?.projects ? { keys: [], ...acct } : { projects: {}, keys: [] };
+      const removed = [];
+      for (const o of JSON.parse(rest[0])) {
+        if (o.op === 'project') acct.projects[o.name] = { ...(acct.projects[o.name] ? {} : o.init), ...acct.projects[o.name], ...o.set };
+        else if (o.op === 'unproject') delete acct.projects[o.name];
+        else if (o.op === 'key') {
+          acct.keys.push(o.hash);
+          removed.push(...acct.keys.splice(0, Math.max(0, acct.keys.length - o.max)));
+        } else if (o.op === 'nokeys') removed.push(...acct.keys.splice(0));
+        else if (o.op === 'gid') acct.gid ??= o.gid;
+        else if (o.op === 'signout') acct.sv = (acct.sv || 0) + 1;
+        else throw new Error(`unknown account change ${o.op}`);
+      }
+      await storage.put(key, JSON.stringify(acct));
+      for (const h of removed) await storage.delete(`key:${h}`);
+      out.push(JSON.stringify({ acct, removed }));
     } else throw new Error(`unknown command ${cmd}`);
   }
   return out;

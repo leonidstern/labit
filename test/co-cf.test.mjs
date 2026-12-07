@@ -107,3 +107,20 @@ test("a signed cookie can't be changed, forged or kept past its time", async () 
   assert.equal(await unsign('s', payload), null);
   assert.equal(await unsign('s', await sign('s', { login: 'anna' }, -1)), null);
 });
+
+test('an account changes in one step inside its object: shares, keys let go past the limit, sign-outs', async () => {
+  const s = storage();
+  const run = async (...ops) => JSON.parse((await runCommands(s, [['ACCT', 'acct:leo', JSON.stringify(ops)]]))[0]);
+  await s.put('key:k1', 'leo');
+  await run({ op: 'key', hash: 'k1', max: 2 }, { op: 'key', hash: 'k2', max: 2 });
+  const { acct, removed } = await run({ op: 'key', hash: 'k3', max: 2 });
+  assert.deepEqual(acct.keys, ['k2', 'k3']);
+  assert.deepEqual(removed, ['k1']);
+  assert.equal(await s.get('key:k1'), undefined);
+  const first = (await run({ op: 'project', name: 'p', init: { secret: 'aaaaaaaaaa', at: 't0' }, set: { files: 1 } })).acct.projects.p;
+  const again = (await run({ op: 'project', name: 'p', init: { secret: 'bbbbbbbbbb', at: 't1' }, set: { files: 2 } })).acct.projects.p;
+  assert.deepEqual([first.secret, again.secret, again.at, again.files], ['aaaaaaaaaa', 'aaaaaaaaaa', 't0', 2]);
+  assert.equal((await run({ op: 'gid', gid: 7 }, { op: 'gid', gid: 8 })).acct.gid, 7);
+  assert.equal((await run({ op: 'signout' }, { op: 'signout' })).acct.sv, 2);
+  assert.deepEqual((await run({ op: 'unproject', name: 'p' }, { op: 'nokeys' })).acct, { projects: {}, keys: [], gid: 7, sv: 2 });
+});

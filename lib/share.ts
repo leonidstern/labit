@@ -13,7 +13,7 @@ import { imageInfo } from './images.mjs';
 import { findLab } from './labcall.ts';
 
 const HOST = process.env.LABIT_CO_HOST || 'co.vc.cv';
-const BASE = `${/^(localhost|127\.|[\w.-]+\.localhost)(:|$)/.test(HOST) ? 'http' : 'https'}://${HOST}`;
+const BASE = `${/^(localhost|127\.[\d.]+|[\w.-]+\.localhost)(:|$)/.test(HOST) ? 'http' : 'https'}://${HOST}`; // (http on this computer only)
 const KEYS = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'labit', 'co.json');
 const SKIP = new Set(['node_modules', '.git', '.lab', '.DS_Store']);
 
@@ -41,13 +41,20 @@ async function signIn(die: (m: string) => never): Promise<string> {
   return new Promise((done) => {
     const server = http.createServer((req, res) => {
       const u = new URL(req.url || '/', 'http://127.0.0.1');
-      const key = u.searchParams.get('key') || '';
-      if (u.pathname !== '/done' || u.searchParams.get('state') !== state || !key.startsWith('co_')) return void res.writeHead(404).end();
-      res.writeHead(302, { location: `${BASE}/auth/done` }).end(); // co.vc.cv's own page says so, in its look
-      clearTimeout(timer);
-      server.close();
-      saveKey(key);
-      done(key);
+      const code = u.searchParams.get('code') || '';
+      if (u.pathname !== '/done' || u.searchParams.get('state') !== state || !/^[a-f0-9]{32}$/.test(code)) return void res.writeHead(404).end();
+      // The browser brought a one-time code; the key itself comes straight from co.vc.cv, never through an address.
+      void fetch(`${BASE}/api/key`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, state }) })
+        .then((r) => r.json() as Promise<{ key?: string; error?: string }>)
+        .then((got) => {
+          if (!got.key?.startsWith('co_')) throw new Error(got.error || 'no key');
+          res.writeHead(302, { location: `${BASE}/auth/done` }).end(); // co.vc.cv's own page says so, in its look
+          clearTimeout(timer);
+          server.close();
+          saveKey(got.key);
+          done(got.key);
+        })
+        .catch((e) => res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' }).end(`Sign-in didn't finish: ${e.message}. Run labit share again.`));
     });
     const timer = setTimeout(() => (server.close(), die('Sign-in timed out. Run labit share again.')), 10 * 60e3);
     server.listen(0, '127.0.0.1', () => {
@@ -94,7 +101,9 @@ async function boardFiles(root: string, name: string, die: (m: string) => never)
   out.push(['board.json', Buffer.from(JSON.stringify({ ...rest, exists: true, shots: false }))]);
   // The view asks the lab's addresses (/_lab/api/board, /_lab/shot/<key>, /_lab/pages): here they are this share's files.
   // A picture's address is made in a worker from the key, so the key itself walks back up to this share's folder.
-  const shim = `(()=>{const P=location.pathname.replace(/[^/]*$/,''),F=window.fetch.bind(window),I=${JSON.stringify(pics)};
+  // The board and its pasted pictures are asked for at once, as the page starts, not after the board view has loaded.
+  const shim = `(()=>{const P=location.pathname.replace(/[^/]*$/,''),F=window.fetch.bind(window),I=${JSON.stringify(pics)},V=()=>F('/_lab/co/frame?page='+encodeURIComponent(P),{cache:'no-store'}).then(r=>r.ok?r.json():null,()=>null);
+let pre=[F(P+'board.json',{cache:'no-cache'}),V()];
 window.fetch=async(u,o)=>{const p=new URL(typeof u==='string'?u:u.url||String(u),location.href),m=((o&&o.method)||(u&&u.method)||'GET').toUpperCase();
 if(p.pathname==='/_lab/pages')return new Response('{"pages":[]}',{headers:{'content-type':'application/json'}});
 if(p.pathname==='/_lab/api/shot')return new Response('{}',{status:403});
@@ -105,8 +114,8 @@ for(const f of n.frames){const w=was.get(f.id);if(!w)continue;const ch=w.state==
 if(moves.length||gone.length){const r=await F('/_lab/co/frame?page='+encodeURIComponent(P),{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({moves,gone})});if(!r.ok)return r}
 return theirs?new Response('{}',{status:403}):new Response('{}',{headers:{'content-type':'application/json'}})}
 if(m!=='GET')return new Response('{}',{status:403});
-const r=await F(P+'board.json',{cache:'no-cache'});if(!r.ok)return r;const b=await r.json();
-const v=await F('/_lab/co/frame?page='+encodeURIComponent(P),{cache:'no-store'}).then(r=>r.ok?r.json():null,()=>null);if(v)b.frames.push(...v.frames.map(f=>({...f,v:0,guestHere:1,label:'pasted here'})));
+const[q,w]=pre||[F(P+'board.json',{cache:'no-cache'}),V()];pre=null;const r=await q;if(!r.ok)return r;const b=await r.json();
+const v=await w;if(v)b.frames.push(...v.frames.map(f=>({...f,v:0,guestHere:1,label:'pasted here'})));
 for(const f of b.frames){f.label=f.label||f.src;if(I[f.id])f.src=P+'f/'+I[f.id];if(f.shot){const at=P+'shots/'+f.shot.key+'.webp';f.shot.key='../..'+at;if(f.kind!=='image')f.src=at}}
 window.__coWas=b.frames.map(f=>({id:f.id,x:f.x,y:f.y,state:f.state,guestHere:f.guestHere}));return new Response(JSON.stringify(b),{headers:{'content-type':'application/json'}})}})()`;
   out.unshift(['index.html', Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><title>${escHtml(b!.title || name)}</title><style>html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#f7f7f7}@media (prefers-color-scheme:dark){html,body{background:#1b1b1a}}</style></head><body><script>${shim}</script><script type="module">import{own}from"/_lab/boardview.js";own(${JSON.stringify(name)},{view:true})</script></body></html>`)]);

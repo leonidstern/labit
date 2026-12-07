@@ -455,7 +455,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   async function load() {
     const mine = ++loads;
     try {
-      const res = await fetch(`${API}?page=${encodeURIComponent(S.page)}`, { headers: headers(), cache: 'no-store' });
+      // colabit asks with its last answer's tag (co.vc.cv answers 304 when nothing changed: a poll every 15 s costs bytes, not the list).
+      const res = await fetch(`${API}?page=${encodeURIComponent(S.page)}`, { headers: headers(), cache: globalThis.__LAB_CO__ ? 'no-cache' : 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
       if (mine !== loads) return true; // the newer load brings the list
