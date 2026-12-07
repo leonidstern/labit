@@ -1521,9 +1521,28 @@ const archivePage = (page, on) => {
 // went) is dropped, not posted, so the pin stays deleted (Leo, 27 Nov: "if i delete pin and answer not came yet pls
 // ignore it and keep deleted"). In state.json, so `labit reply` knows it too once the pin is gone from the files.
 const deletedPins = new Map(Object.entries(isObj(labState.deleted) ? labState.deleted : {}));
+// Saved on every state write, so not walked each time: the oldest time is kept, and the list is only gone through (and
+// the saved object made again) once that one is a day old or a pin was added. A time that doesn't read counts as oldest.
+let deletedOldest = -Infinity;
+let deletedSaved;
+const markDeleted = (id) => {
+  if (!deletedPins.size) deletedOldest = Date.now();
+  deletedPins.set(id, new Date().toISOString());
+  deletedSaved = undefined;
+};
 stateParts.deleted = () => {
-  for (const [id, at] of deletedPins) if (!(Date.now() - Date.parse(at) < 864e5)) deletedPins.delete(id);
-  return deletedPins.size ? Object.fromEntries(deletedPins) : undefined;
+  if (!(Date.now() - deletedOldest < 864e5)) {
+    let oldest = Infinity;
+    for (const [id, at] of deletedPins) {
+      const t = Date.parse(at);
+      if (!(Date.now() - t < 864e5)) deletedPins.delete(id);
+      else if (t < oldest) oldest = t;
+    }
+    deletedOldest = deletedPins.size ? oldest : -Infinity;
+    deletedSaved = undefined;
+  }
+  if (deletedSaved === undefined) deletedSaved = deletedPins.size ? Object.fromEntries(deletedPins) : null;
+  return deletedSaved || undefined;
 };
 // Kept in objects with no prototype: a name or page like "__proto__" is just a key (it once could poison every object).
 const bare = (o) => Object.assign(Object.create(null), o);
@@ -3382,7 +3401,7 @@ const onComments = async (req, res, url, _pathname) => {
     for (const name of doomed) fs.rmSync(path.join(ATTACH, name), { force: true });
     // At once: the files lose the pin now, and labit reply looks here next.
     if (goneIds.length) {
-      for (const id of goneIds) deletedPins.set(id, new Date().toISOString());
+      for (const id of goneIds) markDeleted(id);
       writeState();
     }
     // A done said over words the agent was never handed (a correction sent while it worked) doesn't close the pin:
