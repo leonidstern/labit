@@ -70,8 +70,7 @@ const STYLE = `.lab form{margin:0}.lab input{font:inherit;color:inherit;border:0
 .lab input:focus-visible,.lab-button:focus-visible{outline:2px solid var(--lab-fg);outline-offset:2px}.lab-button{text-decoration:none;display:inline-block}
 .lab-button.go{background:var(--lab-fg);color:var(--lab-bg);box-shadow:none}.lab-button.quiet{box-shadow:none;background:var(--lab-soft);padding:6px 10px}
 .lab main:has(.co-signin){min-height:calc(100svh - 80px);align-content:center;justify-items:center}.lab main:has(.co-signin) .lab-brand{justify-self:center}
-.co-top{display:flex;justify-content:space-between;align-items:center}.co-menu{position:relative}.co-menu summary{list-style:none;cursor:pointer}.co-menu summary::-webkit-details-marker{display:none}
-.co-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:1;display:grid;gap:4px;min-width:12rem;padding:6px}.co-pop a,.co-pop button{display:block;text-align:left;width:100%;padding:8px 10px;border-radius:var(--lab-corner);color:inherit;text-decoration:none;font:inherit;background:none;border:0;cursor:pointer}.co-pop a:hover,.co-pop button:hover{background:var(--lab-soft)}`;
+.co-top{display:flex;justify-content:space-between;align-items:center}`;
 const page = (title, body, status = 200, headers = {}, menu = '') =>
   new Response(
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>${esc(title)}</title>
@@ -390,7 +389,6 @@ async function shares(env, redis, url) {
   return Response.json({ labs, parked: [], guest: true }, { headers });
 }
 
-const MAC_K = '⌘K';
 const newSecret = () => [...crypto.getRandomValues(new Uint8Array(5))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 // The owner pages: projects, their pins, resolve and delete.
@@ -445,13 +443,7 @@ async function owner(request, env, url, redis) {
     return go('/');
   }
 
-  const acct = await accountOf(redis, login);
   const csrf = esc(await sign(env.SESSION_SECRET, { login, csrf: 1 }, 12 * 3600));
-  const linkOf = (name) => `${coBase}/${login}/${name}/${acct.projects[name].secret}/`;
-  // Who is signed in, and signing out, only in this menu.
-  const menu = `<details class="co-menu"><summary class="lab-button quiet">${esc(login)}</summary><div class="lab-box co-pop">${
-    acct.keys.length ? `<form method="post" action="/keys/delete"><input type="hidden" name="csrf" value="${csrf}"><button>Sign out ${acct.keys.length === 1 ? 'the computer' : `the ${acct.keys.length} computers`} that share</button></form>` : ''
-  }<a href="/auth/logout">Sign out</a></div></details>`;
   if (cli)
     return page(
       'Sign in labit · colabit',
@@ -460,12 +452,9 @@ async function owner(request, env, url, redis) {
       NO_FRAME,
     );
   if (url.pathname !== '/') return /^\/(p|projects)(\/|$)/.test(url.pathname) ? go('/') : notHere();
-  const names = Object.keys(acct.projects).sort();
-  // Nothing shared yet: the mark and signing out, as the sign-in page (sharing starts from the agent). Once there is: what
-  // was shared is ⌘K on any of its pages (Leo, 7 Dec: "can this be only as cmd+k"), so this stays the mark.
-  if (!names.length) return page('colabit', `<a class="lab-button go co-signin" href="/auth/logout">Sign out</a>`, 200, NO_FRAME);
-  const newest = names.sort((a, b) => String(acct.projects[b].updated || '').localeCompare(String(acct.projects[a].updated || '')))[0];
-  return page('colabit', `<p class="lab-muted">${MAC_K} on <a href="${esc(linkOf(newest))}">a page you shared</a> lists them all.</p>`, 200, NO_FRAME, menu);
+  // Signed in: the mark and one button, as the sign-in page (Leo, 7 Dec: "signout same as signin just signout"). What was
+  // shared is ⌘K on any of its pages; sharing starts from the agent.
+  return page('colabit', `<a class="lab-button go co-signin" href="/auth/logout">Sign out</a>`, 200, NO_FRAME);
 }
 
 /** labit share's sign-in asks: the port its command listens on (this computer) and the state it checks. */
