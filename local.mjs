@@ -2808,6 +2808,686 @@ const stopListening = () => {
   console.log('[lab] listening stopped from the page');
   setMode('away');
 };
+const onLive = async (req, res, url, _pathname) => {
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+  const client = { res, local: isLoopback(req) };
+  res.write(`retry: 500\n\ndata: ${state(client.local)}\n\n`); // a restarted lab is found again in half a second, not the browser's 3
+  clients.add(client);
+  const id = String(url.searchParams.get('tab') || '').slice(0, 40) || randomBytes(8).toString('hex');
+  const tab = tabs.get(id) || { streams: 0, seen: 0, anonymous: !url.searchParams.get('tab') };
+  tab.streams++;
+  tabs.set(id, tab);
+  pagesChanged();
+  req.on('close', () => {
+    clients.delete(client);
+    tab.streams--;
+    tab.seen = Date.now();
+    if (tab.anonymous || tab.gone) tabs.delete(id); // a stream without a tab id is the whole page
+    pagesChanged();
+  });
+  return;
+};
+// `labit invite`: a link for a phone on the same wifi. Only the agent on this computer may ask for one.
+// `labit invite` / `labit --wifi` / `--no-wifi`: this lab starts again in its own place with the wifi on or off
+// (handOver, as for a newer build: same folder, port and name; waits and open pages carry on). 200 when it already is.
+const onWifi = async (req, res, _url, _pathname) => {
+  if (!isAgent(req)) return res.writeHead(403).end('forbidden');
+  const on = (await sent(req)).on === true;
+  if (on === WIFI) return answer(res, { changed: false });
+  if (process.env.LAB_DEV || process.platform === 'win32') return res.writeHead(409).end(`this lab can't restart itself: stop it and start it again with ${on ? '--wifi' : '--no-wifi'}`);
+  if (Date.now() - switchedAt > 30000) {
+    switchedAt = Date.now();
+    console.log(`[lab] turning the wifi ${on ? 'on' : 'off'}: starting this lab again in its place`);
+    handOver(process.execPath, [...process.execArgv, ENTRY], [on ? '--wifi' : '--no-wifi']);
+  }
+  return res.writeHead(202).end('switching');
+};
+const onInvite = async (req, res, _url, _pathname) => {
+  if (!isAgent(req)) return res.writeHead(403).end('forbidden');
+  if (!WIFI) return res.writeHead(404).end('this lab is open to this computer only');
+  const code = newPass();
+  const hosts = [`${hostName}.local`, ...wifiAddrs()];
+  // `labit invite <name>`, or your own name by default: the guest's browser knows nobody, so the link says who
+  // is coming and their phone starts out named.
+  const body = await sent(req);
+  const asked = body.name;
+  const who = NAME_OK(asked) ? asked.trim() : myName;
+  // `labit invite --page /x`: the link opens that page.
+  const q = new URLSearchParams();
+  if (who) q.set('me', who);
+  if (body.page) q.set('to', landing('/' + String(body.page).replace(/^\/+/, '')));
+  const tail = q.size ? `?${q}` : '';
+  // Whether an agent hears pins on the invited page (or on any page, with no --page) right now: a link handed over
+  // while nobody listens gets pins nobody answers, so the command says so and the agent listens again first.
+  const now = heard();
+  const to = q.get('to');
+  const listening = to ? now.all || covers(now.pages, to) : now.all || now.pages.length > 0;
+  return answer(res, { name: who, listening, links: hosts.map((h) => `http://${h}:${PORT}/_lab/j/${code}${tail}`) });
+};
+// The ⋯ menu's experiments: a flag turned on or off by the person at this computer (with the lab's key), saved in
+// their own settings so it holds in every lab they run. Every open page hears it on the live stream.
+const onFlags = async (req, res, _url, _pathname) => {
+  if (!isLoopback(req) || !keyOk(req)) return res.writeHead(403).end('forbidden');
+  const { flag, on } = await sent(req);
+  if (!FLAGS.includes(flag) || typeof on !== 'boolean') return res.writeHead(400).end(`flag: ${FLAGS}; on: true or false`);
+  const flags = { ...SET.flags };
+  if (on) flags[flag] = true;
+  else delete flags[flag];
+  try {
+    savePersonal('flags', flags);
+  } catch (e) {
+    return res.writeHead(500).end(`could not save it: ${e.message}`);
+  }
+  SET.flags = flags;
+  broadcast();
+  return answer(res, { flags: Object.keys(flags) });
+};
+// The widget says who you are now, so the next lab on this computer starts out knowing. From this computer only:
+// a guest names themself in their own browser, and never renames this computer.
+const onMe = async (req, res, _url, _pathname) => {
+  if (!isLoopback(req)) return res.writeHead(403).end('forbidden');
+  const { name } = await sent(req);
+  if (!NAME_OK(name)) return res.writeHead(400).end('name: 1 to 60 characters');
+  const was = myName;
+  myName = writeMe(name);
+  if (myName && myName !== was) console.log(`[lab] you are ${myName} here and in your next lab (name in ${SETTINGS.files.personal.replace(os.homedir(), '~')})`);
+  return res.writeHead(204).end();
+};
+const onErrors = async (req, res, _url, _pathname) => {
+  const { page, list, tab } = await sent(req);
+  if (typeof page !== 'string' || page.length > 300 || !Array.isArray(list)) return res.writeHead(400).end('page and list');
+  // A page that says which tab it is (the id its live stream and its bye use) has its own list, gone when the tab
+  // says bye (a new page load in it, or it is closed); the others are told apart by browser (deviceOf).
+  setErrors(page, typeof tab === 'string' && tab ? `tab ${tab.slice(0, 40)}` : deviceOf(req), list.slice(-8).map((e) => oneLine(e, 200)));
+  return res.writeHead(204).end();
+};
+const onBye = async (req, res, _url, _pathname) => {
+  const { tab } = await sent(req);
+  // A bye lets the tab go even if its stream hasn't closed yet: the page closes the stream and says bye at once,
+  // and the bye can come first (CI, 17 Nov: the tab then stayed, as a silent one, until the 90 s timeout). A page
+  // back from the back-forward cache opens a new stream and counts again.
+  const gone = tabs.get(tab);
+  if (gone) gone.gone = true;
+  tabs.delete(tab);
+  for (const page of pageErrors.keys()) setErrors(page, `tab ${String(tab).slice(0, 40)}`, []); // what that page load reported goes with it
+  pagesChanged();
+  return res.writeHead(204).end();
+};
+// A look without taking anything (the labit plugin, hooks/wake.ts, asks every few seconds while its Claude Code
+// session is idle): pins nobody has been handed, whether a wait is open for them, and which session listened last,
+// so only that session is woken, with a new turn, once it stopped listening.
+const onPending = async (req, res, url, _pathname) => {
+  if (!isAgent(req)) return res.writeHead(403).end('forbidden');
+  // Left out: only the pages an open wait hears (their pins reach it). Not the pages a wait named and then left
+  // (claimed for half an hour so an all-pages wait doesn't take them): those are the very pages the session that
+  // listened last is woken for, and leaving them out kept every `wait --pages` session from ever being woken.
+  const heard = new Set(waiters.flatMap((w) => scopeOf(w)));
+  const unheard = freshIn(pages().filter((p) => !heard.has(p)));
+  // A hook that names its session (?for=<id>, #420) is told only that session's pins: a page a session claimed
+  // (its wait named it, half an hour) is that session's; any other page is the one that listened last's, whose
+  // `wait` for every page hears it. Two sessions on two pages each get woken for their own (before, only the one
+  // that listened last was, and its wait couldn't take the other's pins). No session said: every pin, as before.
+  const asker = (url.searchParams.get('for') || '').slice(0, 80);
+  const owners = [...claims].filter(([p, at]) => Date.now() - at < CLAIM_MS && claimOwner.get(p)).map(([p]) => [p, claimOwner.get(p)]);
+  const ownerOf = (page) => owners.find(([p]) => covers([p], page))?.[1] || session?.id || '';
+  // Pins handed to this session's wait that it hasn't confirmed yet count as not handed: a background wait in Codex
+  // hands them to output nobody reads (and doesn't confirm), so its Stop hook must still see them (#420).
+  const held = asker ? [...unacked.values()].filter((d) => d.who === asker).flatMap((d) => d.pins || []) : [];
+  const mine = asker ? unheard.filter(({ page }) => ownerOf(page) === asker) : unheard;
+  const fresh = [...mine, ...held.filter((h) => !mine.some((f) => f.c.id === h.id)).map(({ page, id }) => ({ page, c: { id } }))];
+  // (sorted and summed again only when the fresh ones are not the very same as last time)
+  const same = idsKept && idsKept.fresh.length === fresh.length && fresh.every((f, i) => f === idsKept.fresh[i]);
+  if (!same) idsKept = { fresh, ids: fresh.map(({ c }) => c.id).sort(), key: '' };
+  const ids = idsKept.ids;
+  // The threads someone claimed (a status line from --progress, or an "on it" reply, since the person's last words):
+  // the plugin's hook renews that line while its own session runs tools. A pin nobody claimed gets none, and neither
+  // does one the agent itself said nothing on for CLAIM_LIFE_MS: its line then lapses and the page says "no update"
+  // (#425: the hook's renewals alone kept a pin the agent had left looking worked on).
+  const now = Date.now();
+  const recent = (at) => Boolean(at) && now - Date.parse(at) < CLAIM_LIFE;
+  // When the agent itself last wrote the line: said, or for a line from before said, its time unless it was a renewal.
+  const ownLine = (p) => p?.said || (p && p.text !== RENEWAL ? p.at : '');
+  // Handed and not a word back since the person's last (no answer, no status line): `quiet`, for the hook to tell a
+  // session busy with other work mid-turn, so it says it has them instead of leaving the person looking at "picked up".
+  const quiet = [];
+  const working = pages().flatMap((page) => commentsOf(page).filter((c) => !c.parent && !c.resolved && c.handedAt && !(asker && (handoff[c.id]?.[1] || ownerOf(page)) !== asker)).flatMap((c) => {
+    const msgs = commentsOf(page).filter((r) => r.parent === c.id);
+    const lastAt = (mine) => [c, ...msgs].filter((m) => Boolean(m.session) === mine).map((m) => m.createdAt).sort().pop() || '';
+    const reply = msgs.filter((m) => m.session).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).pop();
+    const answered = reply && reply.createdAt > lastAt(false);
+    const claimed = answered ? reply.intent === 'working' && (recent(reply.createdAt) || recent(ownLine(c.progress))) : Boolean(c.progress) && recent(ownLine(c.progress));
+    if (!answered && !claimed && !(c.progress && c.progress.at > lastAt(false)) && c.handedAt >= lastAt(false)) quiet.push({ id: c.id, at: c.handedAt });
+    return claimed ? [{ page, id: c.id }] : [];
+  }));
+  return answer(res, {
+    working,
+    quiet,
+    fresh: ids.length,
+    pages: [...new Set(fresh.map(({ page }) => page))],
+    key: (idsKept.key ||= sum12(ids.join(','))),
+    // Asked for a session: whether that session has a wait open (another session's wait on other pages hears none of its pins).
+    listening: asker ? waiters.some((w) => w.sid === asker) : waiters.length > 0,
+    last: session?.id || '',
+    ...(asker ? { for: asker } : {}),
+    dir: ROOT,
+    cmd: CMD,
+    url: `http://localhost:${PORT}`,
+  });
+};
+// The agent's wait printed a hand-off (see unacked): it is the agent's now.
+const onAck = async (req, res, _url, _pathname) => {
+  if (!isAgent(req)) return res.writeHead(403).end('forbidden');
+  const { id } = await sent(req);
+  return res.writeHead(confirmed(String(id || '')) ? 204 : 404).end();
+};
+const onWait = async (req, res, _url, _pathname) => {
+  if (!isAgent(req)) return res.writeHead(403).end('forbidden');
+  const { timeout, pages: only, ack } = await sent(req);
+  const want = Array.isArray(only) && only.length ? only.map(String).sort() : null;
+  // A new wait for the same pages replaces the old one (the same session listening again, or another taking over);
+  // waits for other pages stay.
+  const key = want ? want.join(',') : '*';
+  const by = whoOf(sessionFrom(req));
+  // Another session listened on these same pages a moment ago: say so to both (Leo, 18 Nov: two sessions on /design
+  // took turns ending each other's wait; a pin went to the one about to stop and waited 8 minutes).
+  const before = lastWait.get(key);
+  const other = before && before.who !== by && Date.now() - before.at < OTHER_MS ? before : null;
+  if (other) console.log(`[lab] two sessions listen on ${want ? want.join(' ') : 'every page'}: ${other.label} and a new one. Pins go to whichever wait is open.`);
+  // A session that isn't answering doesn't end an answering session's wait (a loop left running re-arms every few
+  // seconds): the two stay open, and pins go to the answering one first.
+  const quietOne = silent.has(by);
+  // One session listens on every page; another names its own (Leo, 26 Nov: two plain waits on one lab split the
+  // person's pins between two sessions, each ending the other's wait). While one session's wait on every page is
+  // open, another session's is turned away, not the open one. A wait that ended (its session gone, or working
+  // between two waits) holds nothing, and a session that stopped answering (silent) is taken over as before.
+  const holder = !want && waiters.find((w) => w.key === '*' && w.who !== by && !silent.has(w.who));
+  if (holder) {
+    console.log(`[lab] a second session asked for every page while ${holder.label} listens on them: told to name its pages`);
+    const mine = pages().filter((p) => !p.startsWith('/_') && commentsOf(p).some((c) => c.session && whoOf(c.session) === by));
+    return res.writeHead(412, { 'content-type': 'text/plain; charset=utf-8' }).end(
+      `${holder.label} already listens on every page of this lab, so this wait did not start: two sessions on every page take turns at the person's pins.\n` +
+        `Listen on the pages you work on instead: wait --bg --pages ${mine.length ? mine.join(',') : '<your pages, e.g. /my-page>'}. Pins on those pages then come to you; the rest stay with ${holder.label}.`,
+    );
+  }
+  if (quietOne) silent.get(by).at = Date.now();
+  for (const old of waiters.filter((w) => w.key === key && !(quietOne && w.who !== by && !silent.has(w.who)))) {
+    waiters = waiters.filter((w) => w !== old); // before its close handler runs, so it doesn't mark Claude as away
+    clearTimeout(old.timer);
+    old.res.writeHead(409).end('another session is listening now');
+  }
+  session = sessionFrom(req);
+  if (session.id && session.id !== registeredListener) register(); // the registry says who listens, for the wake hook
+  // "Claude", not "session 87f84735": a session with no name of its own is said by what it is.
+  const me = sessionFrom(req);
+  const named = me?.name && !/^session [0-9a-f]+$/i.test(me.name) && me.name !== me.agent;
+  const w = { res, pages: want, key, who: whoOf(session), sid: session?.id || '', ack: ack === true, label: named ? `${me.agent || 'Claude'} (${me.name})` : me?.agent || 'Claude' };
+  lastWait.set(key, { who: w.who, label: w.label, at: Date.now() });
+  const heads = other
+    ? `Heads up: ${other.label} also listened on ${want ? want.join(', ') : 'every page'} ${Date.now() - other.at < 60000 ? 'just now' : `${Math.round((Date.now() - other.at) / 60000)} min ago`}. Two sessions on one page take turns at its pins (each wait ends the other's). Leave the page to one of you.\n\n`
+    : '';
+  // The same session waiting again before it said it got the last hand-off never saw it: those pins go out again.
+  for (const [id, d] of unacked) if (d.who === w.who && d.key === key) takeBack(id);
+  claim(want, w.sid);
+  const got = await unseen(scopeOf(w), w.who);
+  // Cancelled while that was read: its close has come and gone, so nothing below would ever take it off the list.
+  if (res.destroyed) return;
+  recent = recent.filter((r) => r.key !== key); // listening again: it's an open wait now
+  if (got?.text && !(quietOne && waiters.some((x) => x.key === key && !silent.has(x.who)))) {
+    remember(w);
+    return deliver(res, heads ? { ...got, text: heads + got.text } : got, w.who, w.ack, key, w.label);
+  }
+  w.heads = heads; // said with its first hand-off
+  w.timer = setTimeout(() => {
+    if (!waiters.includes(w)) return;
+    waiters = waiters.filter((x) => x !== w);
+    persist().catch(() => {});
+    waitEnded = Date.now();
+    res.writeHead(204).end();
+    if (waiters.length) return broadcast();
+    remember(w);
+    clearTimeout(betweenTimer);
+    betweenTimer = setTimeout(() => !waiters.length && mode === 'listening' && setMode('away'), BETWEEN_MS);
+    broadcast();
+  }, Math.min(Number(timeout) || 1500, 7000) * 1000);
+  if (!openTabs() && Date.now() - waitEnded > 120000) closedSince = Date.now(); // a new listen: a new hour
+  waiters.push(w);
+  claim(want, w.sid);
+  setMode('listening');
+  pagesChanged();
+  persist().catch(() => {}); // comments.md's note about unheard pins follows who is listening
+  // Claude stopped listening (the wait was cancelled): the page says so.
+  res.on('close', () => {
+    if (!waiters.includes(w)) return;
+    waiters = waiters.filter((x) => x !== w);
+    persist().catch(() => {});
+    waitEnded = Date.now();
+    clearTimeout(w.timer);
+    if (!waiters.length) setMode('away');
+    else broadcast();
+  });
+  return;
+};
+// ---------- the switcher (⌘K): every lab on this computer, its pages, who listens; archive (which stops listening) and start ----------
+// This computer: every running lab (each asked for its own pages) and the parked ones. A guest: this lab's pages
+// alone, no folders, no other labs (their pass is for this lab).
+const onLabs = async (req, res, url, _pathname) => {
+  const here = isLoopback(req);
+  const mine = { ...labInfo(), here: true };
+  const others = await Promise.all(
+    runningLabs()
+      .filter((l) => l.port !== PORT)
+      .map(async (l) => {
+        try {
+          return { ...(await (await askPages(l.port, 1500)).json()), port: l.port, here: false };
+        } catch {
+          return { name: l.name, root: l.root, port: l.port, here: false, pages: [], mode: 'away', unreachable: true };
+        }
+      }),
+  );
+  others.sort((a, b) => a.name.localeCompare(b.name));
+  if (here) return answer(res, { labs: [mine, ...others], parked: parkedLabs().filter((p) => !runningLabs().some((l) => l.port === p.port)), guest: false });
+  // A guest (a phone this lab let in): this lab's pages, and the other labs open to the wifi, whose pages go
+  // through /_lab/hop: this lab vouches for the phone there (Leo, 18 Nov). No folders, no labs only this computer sees.
+  const forGuest = (lab, hop) => ({
+    name: lab.name, port: lab.port, here: lab.here, mode: lab.mode, listening: lab.listening,
+    pages: lab.pages.map(({ url, root: _root, file: _file, ...p }) => ({ ...p, url: hop ? `/_lab/hop?port=${lab.port}&to=${encodeURIComponent(p.path)}` : new URL(url).pathname })),
+  });
+  // Labs not open to the wifi (or on an older labit that doesn't say): named, so the phone knows they're there, but
+  // their pages stay on this computer.
+  const local = others.filter((l) => !l.wifi || l.unreachable).map((l) => ({ name: l.name, port: l.port }));
+  // This computer itself, come in through its wifi address: still a guest (only localhost is trusted), but it's told
+  // where it gets every lab and the keys (Leo's Mac on 192.168.1.78, 18 Nov).
+  const self = wifiAddrs().includes(String(req.socket.remoteAddress || '').replace(/^::ffff:/, '')) ? `http://localhost:${PORT}${url.searchParams.get('page') || '/'}` : null;
+  return answer(res, { labs: [forGuest(mine, false), ...others.filter((l) => l.wifi && !l.unreachable).map((l) => forGuest(l, true))], parked: [], guest: true, local, self });
+};
+// A phone this lab let in goes to another lab on this computer: this lab asks that one for a one-time link (with
+// that lab's agent key, from its folder) for the same name and page, and sends the phone there. Only labs open to
+// the wifi; the phone gets that lab's own pass, as if it had been invited.
+const onHop = async (req, res, url, _pathname) => {
+  const n = Number(url.searchParams.get('port'));
+  const lab = runningLabs().find((l) => l.port === n && n !== PORT);
+  if (!lab) return plain(res, 404, 'no such lab running');
+  try {
+    const srv = await serverOf(lab);
+    const r = await fetch(`http://localhost:${n}/_lab/invite`, {
+      method: 'POST', signal: AbortSignal.timeout(3000), redirect: 'manual',
+      headers: { 'content-type': 'application/json', 'x-lab-admin': srv.agent || srv.token, 'x-lab-agent': '1', origin: `http://localhost:${n}` },
+      body: JSON.stringify({ name: nameFor(req) || '', page: url.searchParams.get('to') || '/' }),
+    });
+    if (!r.ok) return res.writeHead(r.status >= 400 ? r.status : 502, { 'content-type': 'text/plain' }).end(await r.text());
+    const { links } = await r.json();
+    // The same address the phone used here (the Mac's .local name or its wifi address), on the other lab's port.
+    const host = String(req.headers.host || '').replace(/:\d+$/, '');
+    const go = links.find((l) => new URL(l).hostname === host) || links[0];
+    return res.writeHead(302, { location: go, 'cache-control': 'no-store' }).end();
+  } catch {
+    return plain(res, 502, 'that lab did not answer');
+  }
+};
+// stop (listening), park, start: this computer only, with the lab's key (a web page elsewhere can't post here).
+const onLabsPost = async (req, res, _url, _pathname) => {
+  if (!isLoopback(req) || !keyOk(req)) return res.writeHead(403).end('forbidden');
+  const { action, port, page, entry, sid, anyway } = await sent(req);
+  const n = Number(port);
+  // A page of a lab, archived or brought back: that lab keeps the list (another lab is asked, with its key).
+  if (action === 'archive-page' || action === 'unarchive-page') {
+    if (typeof page !== 'string' || !page.startsWith('/')) return res.writeHead(400).end('page: /path');
+    if (n === PORT) {
+      archivePage(page, action === 'archive-page');
+      return answer(res, { ok: true });
+    }
+  }
+  if (action === 'start') {
+    const p = parkedLabs().find((x) => x.port === n);
+    if (!p) return res.writeHead(404).end('not parked');
+    if (runningLabs().some((l) => l.port === n)) return res.writeHead(409).end('already running');
+    const env = { ...process.env, LABIT_EXIT_WITH_PARENT: '', ...(p.edge ? { LABIT_EDGE: p.edge } : {}) }; // a lab started again outlives the one that started it
+    const args = [...p.argv.filter((a) => a !== '--no-open'), '--no-open'];
+    // From npm: its own version through npx (npx's cache folder may be gone); a newer one is the person's choice, from
+    // the ⋯ menu. Otherwise the path it was started by: through the edge script's link, that is the newest build.
+    const asParked = () => spawn(process.execPath, [...p.execArgv, ...args], { cwd: p.root, env, detached: true, stdio: 'ignore' }).unref();
+    // Offline, or npm can't be reached: the lab starts on the version it parked on.
+    if (p.npx) fromNpm(p.version || 'latest').then((file) => (file ? spawn(process.execPath, [file, ...args.slice(1)], { cwd: p.root, env, detached: true, stdio: 'ignore' }).unref() : asParked()));
+    else asParked();
+    // The lab takes its parked record itself once it runs (and with it the session that listened last).
+    console.log(`[lab] started ${p.name} again on ${n}`);
+    return answer(res, { ok: true });
+  }
+  // Archive: a parked lab moves out of the way, under "archived" (folded), to start or bring back later. A running
+  // one is parked first, as archived. Unarchive brings it back to "parked".
+  // The ⋯ menu's update: this lab moves onto the newer release from npm, the way a lab follows a newer build.
+  if (action === 'update') {
+    if (!UPDATE) return res.writeHead(409).end('no newer labit');
+    console.log(`[lab] updating to labit ${UPDATE.version}`);
+    fromNpm(UPDATE.version).then((file) => (file ? handOver(process.execPath, [file]) : console.log(`[lab] npm did not give labit ${UPDATE.version}: this lab keeps running`)));
+    return answer(res, { ok: true, ...UPDATE });
+  }
+  // `labit use`: this lab moves onto the build the command ran from (a branch's clone, or the edge build again), on
+  // its port with its comments and listener: a branch needs no lab of its own.
+  if (action === 'use') {
+    if (path.basename(String(entry)) !== 'local.mjs' || !fs.existsSync(entry) || process.env.LAB_DEV) return res.writeHead(400).end('no');
+    // Every session's pages would move with it: not while another session listens here, unless the person said so.
+    if (!anyway && waiters.some((w) => w.sid !== sid)) return res.writeHead(409).end('another session listens on this lab: ask the person, then --new');
+    handOver(process.execPath, [entry]);
+    return answer(res, { ok: true });
+  }
+  if (!['archive', 'archive-page', 'unarchive-page'].includes(action)) return res.writeHead(400).end('action: archive, start, update, archive-page or unarchive-page');
+  if (n !== PORT) {
+    // Another lab: it does it itself, asked with its own key (from its folder, on this same computer).
+    const lab = runningLabs().find((l) => l.port === n);
+    if (!lab) return res.writeHead(404).end('no lab on that port');
+    try {
+      const key = (await serverOf(lab)).token;
+      const r = await fetch(`http://localhost:${n}/_lab/labs`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', 'x-lab-admin': key }, body: JSON.stringify({ action, port: n, page }), signal: AbortSignal.timeout(3000) });
+      return res.writeHead(r.status, { 'content-type': 'application/json' }).end(await r.text());
+    } catch {
+      return res.writeHead(502).end('that lab did not answer');
+    }
+  }
+  stopListening();
+  park();
+  console.log('[lab] parked from the page: start it again from the switcher (⌘K) in another lab, or run labit here');
+  answer(res, { ok: true });
+  setTimeout(() => bye('parked from the page'), 200); // after the answer is out
+  return;
+};
+// What the Lab panel lists: this lab's pages with their open comments. This computer only.
+const onPages = async (req, res, _url, _pathname) => {
+  if (!isLoopback(req)) return plain(res, 403, 'forbidden');
+  return answer(res, labInfo());
+};
+// ---------- boards: a variant's page, and the board's data (lib/board.ts) ----------
+// /_lab/board/<name> is the board page, /_lab/board/<name>/<frame> a variant's own page.
+const FRAME_PATH = /^\/_lab\/board\/([a-z0-9][a-z0-9_-]{0,79})\/([a-z][a-z0-9]*)$/;
+const onFrame = async (req, res, url, pathname) => {
+  const m = FRAME_PATH.exec(pathname);
+  const pic = boardGet(m[1])?.frames.find((f) => f.id === m[2] && f.kind === 'image');
+  const file = pic ? B.imageFile(ROOT, m[1], pic.file) : B.frameFile(ROOT, m[1], m[2]);
+  if (!fs.existsSync(file)) return notFound(req, res, pathname);
+  if (pic) return sendFile(req, res, file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': 'inline' });
+  return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+    inject(dressed(fs.readFileSync(file, 'utf8')), widget(`/_board/${m[1]}/${m[2]}`, isLoopback(req), nameFor(req), inFrame(req), req)));
+};
+// The board page itself: an empty page with the board's view over all of it, the same one a page that links a board
+// shows (public/_lab/boardview.js, own() in src/board/overlay.ts), filled from /_lab/api/board. The widget rides on it
+// under the board's key, like any page; it is a page of its own, never one of the lab's pages.
+const BOARD_PATH = /^\/_lab\/board\/([a-z0-9][a-z0-9_-]{0,79})$/;
+const onBoard = async (req, res, url, pathname) => {
+  const bp = BOARD_PATH.exec(pathname);
+  const bd = boardGet(bp[1]);
+  if (boardHome(bd)) {
+    if (gather(bd)) {
+      broadcast();
+      wake();
+    }
+    res.writeHead(302, { location: `${bd.of.split('#')[0]}#board=${bd.name}`, 'cache-control': 'no-store' });
+    return res.end();
+  }
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><title>board ${bp[1]}</title><style>html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#f7f7f7}@media (prefers-color-scheme:dark){html,body{background:#1b1b1a}}</style></head><body><script type="module">import{own}from"/_lab/boardview.js";own("${bp[1]}")</script></body></html>`;
+  return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, inject(withIcon(html), widget(`/_board/${bp[1]}`, isLoopback(req), nameFor(req), true, req)));
+};
+// A board's picture of a page (lib/shots.ts), by its key; and what a point on such a picture is on in the page itself
+// (a pin put on it keeps its element, as one on the page does).
+const onShot = async (req, res, url, pathname) => {
+  const file = shots.file(pathname.slice('/_lab/shot/'.length));
+  if (!file || !fs.existsSync(file)) return notFound(req, res, pathname);
+  return sendFile(req, res, file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=31536000, immutable' }); // (?v= when it is taken again)
+};
+const onShotPost = async (req, res, _url, _pathname) => {
+  if (!isLoopback(req) && !isDevice(req)) return plain(res, 403, 'forbidden');
+  const b = await sent(req);
+  const [w, h, x, y] = [b.w, b.h, b.x, b.y].map(Number);
+  if (typeof b.src !== 'string' || !B.labPath(b.src.split(/[?#]/)[0]) || ![w, h, x, y].every(Number.isFinite) || w < 1 || h < 1) return plain(res, 400, 'src, w, h, x and y');
+  return answer(res, { anchor: await shots.anchor({ src: b.src, w, h }, x, y) });
+};
+// A comment's pictures: only the names the lab gives (<comment id>-<n>.<type>), only to whoever may read the comments.
+const onAttachment = async (req, res, url, pathname) => {
+  const file = /^\/_lab\/attachments\/([a-f0-9]{12}-[1-4]\.(png|jpg|webp|gif))$/.exec(pathname)?.[1];
+  if (!file || !fs.existsSync(path.join(ATTACH, file))) return notFound(req, res, pathname);
+  return sendFile(req, res, path.join(ATTACH, file), { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cross-origin-resource-policy': 'same-origin', 'cache-control': 'private, no-cache' });
+};
+const onAgentText = async (req, res, url, pathname) => {
+  res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+  const said = await agentText(pathname.slice('/_lab/agent'.length), url.searchParams.get('thread') || ''); // ?thread=<id>: that thread whole, resolved too
+  return res.end(isLoopback(req) || isAgent(req) ? said : forGuestText(said));
+};
+const onChanges = async (req, res, url, _pathname) => {
+  const out = commentChangesSince(url.searchParams.get('page') || '', Number(url.searchParams.get('since')));
+  if (out && !isLoopback(req)) out.set = out.set.map(forGuests);
+  return answer(res, out || { full: true });
+};
+// Read marks, shared by name: GET ?name=&page= gives the ids read there; POST { name, page, ids } adds to them.
+const onReads = async (req, res, url, _pathname) => {
+  if (req.method === 'POST') {
+    const b = await sent(req);
+    const name = plainName(b.name);
+    const page = String(b.page || '').slice(0, 500);
+    if (!name || !page || !db.has(`lab:comments:${page}`)) return plain(res, 400, 'name and a page with comments needed');
+    // Any device may mark under any name: your phone and this Mac share "new" by name. (--wifi only lets in the local
+    // network, so the worst a stranger there can do is clear someone's new marks.)
+    if (!(name in reads) && Object.keys(reads).length >= 200) return plain(res, 429, 'too many names');
+    const onPage = db.get(`lab:comments:${page}`);
+    // Only ids of comments that are on that page count, so the marks can't grow past the comments themselves.
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(String))].filter((id) => onPage.has(id)).slice(0, 2000);
+    const mine = (reads[name] ||= Object.create(null));
+    if (!(page in mine) && Object.keys(mine).length >= 500) return plain(res, 429, 'too many pages');
+    const had = new Set((mine[page] ||= []));
+    const added = ids.filter((id) => !had.has(id));
+    if (added.length) {
+      mine[page].push(...added);
+      readsRev++;
+      saveReads();
+      // One broadcast per moment, however many marks arrive (each makes every open tab sync its reads).
+      if (!readsBroadcast) readsBroadcast = setTimeout(() => ((readsBroadcast = 0), broadcast()), 300);
+    }
+    return res.writeHead(204).end();
+  }
+  const name = plainName(url.searchParams.get('name'));
+  const ids = (name && reads[name]?.[url.searchParams.get('page') || '']) || [];
+  return answer(res, { ids });
+};
+const onComments = async (req, res, url, _pathname) => {
+  const agent = isAgent(req);
+  // The widget's list (GET ?page=/x and nothing else) is sent as kept while that page hasn't changed. Kept apart for
+  // this computer and guests (who see less of the agent's session), each compression and each admin key sent.
+  const listPage = req.method === 'GET' && [...url.searchParams.keys()].join() === 'page' ? url.searchParams.get('page') : '';
+  const listing = listPage.length > 1 && !listPage.endsWith('/'); // as the store spells the page (/a, not /a/)
+  const listRev = pageRev.get(listPage) || 0;
+  const kind = `${isLoopback(req) ? 'here' : 'device'} ${encodingFor(req)} ${req.headers['x-lab-admin'] || ''}`;
+  const kept = listing && cachedList(listPage, kind);
+  // The list says which comments version it is as of (x-lab-rev), so a page that opened it can ask what came after
+  // (/changes) when the live stream's first message says the lab is further on. A kept list is as of now: its page hasn't changed.
+  if (kept) return res.writeHead(kept.status, { ...kept.headers, 'x-lab-rev': String(version.comments) }).end(kept.out);
+  const listAt = String(version.comments); // before the list is read: a change made while it is built is replayed, not missed
+  const fn = api[req.method] || (() => new Response('', { status: 405 }));
+  // The agent's key stands for the owner's in the API (it resolves and deletes as the browser here does), and the
+  // API hears from the lab alone who speaks, the agent or a person: a page can't say it is the agent.
+  // Who wrote it (the agent's session, or this computer / a wifi guest) goes in with it, under the lab's own key.
+  const stamp = agent ? { session: slim(sessionFrom(req)) } : { from: isLoopback(req) ? 'this computer' : 'wifi guest' };
+  // A comment may carry pictures (attachments: tokens from POST /_lab/api/image); a delete takes its pictures with it.
+  // The body is read here once, then handed on.
+  let raw;
+  let staged = [];
+  let doomed = [];
+  let goneIds = []; // and the ids that go with it (its replies too)
+  if (req.method === 'POST') {
+    raw = await sentWithin(req, BODY_MAX);
+    if (raw === null) return plain(res, 413, 'too big');
+    // An agent's answer, progress line or resolve on a pin deleted while it worked: dropped (410), the pin stays gone.
+    if (agent && deletedPins.size) {
+      let b = null;
+      try {
+        b = JSON.parse(raw.toString());
+      } catch {}
+      const on = b && b.action !== 'delete' && (b.parent || b.id);
+      if (typeof on === 'string' && deletedPins.has(on)) return answer(res, { error: 'deleted', dropped: true }, 410);
+    }
+    if (raw.includes('"attachments"') || raw.includes('"delete"')) {
+      let b = null;
+      try {
+        b = JSON.parse(raw.toString());
+      } catch {}
+      if (b?.attachments !== undefined) {
+        const tokens = b.attachments;
+        if (agent || !Array.isArray(tokens) || tokens.length > MAX_IMAGES || tokens.some((t) => !/^[a-f0-9]{24}$/.test(t))) return answer(res, { error: 'bad attachments' }, 400);
+        const replay = typeof b.nonce === 'string' && db.has(`lab:nonce:${pagePath(b.page) || b.page}:${b.nonce}`); // a retry of a comment already saved: its pictures are in place
+        if (!replay) {
+          staged = tokens.map(stagedFile);
+          const lost = tokens.filter((t, i) => !staged[i]);
+          if (lost.length) return answer(res, { error: 'pictures expired', tokens: lost }, 409);
+          stamp.images = staged.map((f) => ({ ...f, file: undefined }));
+        }
+      }
+      if (b?.action === 'delete' && typeof b.id === 'string') {
+        // The page as the store keys it (a trailing slash taken off), so '/d/' can't slip past the check.
+        const page = pagePath(b.page) || '';
+        const going = commentsOf(page).filter((c) => c.id === b.id || c.parent === b.id);
+        goneIds = going.map((c) => c.id);
+        doomed = going.flatMap((c) => imagesOf(c).map((i) => imageName(c, i)));
+      }
+    }
+  }
+  const out = await callApi(fn, req, `http://localhost/api${url.search}`, {
+    host: 'localhost', 'x-lab-agent': agent ? '1' : '0', ...(agent || isDevice(req) ? { 'x-lab-admin': TOKEN } : {}), // an owner's device resolves, reopens, moves and deletes as this computer does (the key itself never reaches its page)
+    'x-lab-stamp-key': process.env.LAB_STAMP_KEY, 'x-lab-stamp': encodeURIComponent(JSON.stringify(stamp)),
+  }, raw);
+  const text = await out.text();
+  if (req.method === 'POST' && out.ok) {
+    // An answer or a resolve from a session is proof it has what it was handed.
+    if (agent) for (const [id, d] of unacked) if (d.who === whoOf(sessionFrom(req))) confirmed(id);
+    if (agent) silent.delete(whoOf(sessionFrom(req))); // any word from it: it is answering again
+    const { comment } = JSON.parse(text);
+    // The pictures of the comment just made move to their names before anyone is told of it, so no device asks for one
+    // that is not there yet; a delete takes its pictures away (an archived comment's stay where they are).
+    // All of them or none: when one can't be moved, the comment is taken back and the moved ones go back where they were
+    // sent, so the person is told and their send can be tried again whole.
+    if (out.status === 201 && staged.length) {
+      const moved = [];
+      try {
+        staged.forEach((f, i) => {
+          const to = path.join(ATTACH, `${comment.id}-${i + 1}.${f.type}`);
+          fs.renameSync(f.file, to);
+          moved.push([to, f.file]);
+        });
+      } catch (e) {
+        console.error('[lab] could not keep a picture, the comment is not saved:', e.message);
+        for (const [to, from] of moved) try { fs.renameSync(to, from); } catch {}
+        for (const [k, m] of db) {
+          if (k.startsWith('lab:comments:') && m instanceof Map && m.delete(comment.id)) pageChanged(k.slice('lab:comments:'.length));
+          else if (k.startsWith('lab:nonce:') && m === comment.id) db.delete(k);
+        }
+        return answer(res, { error: 'could not keep the pictures: try again' }, 500);
+      }
+    }
+    for (const name of doomed) fs.rmSync(path.join(ATTACH, name), { force: true });
+    // At once: the files lose the pin now, and labit reply looks here next.
+    if (goneIds.length) {
+      for (const id of goneIds) deletedPins.set(id, new Date().toISOString());
+      writeState();
+    }
+    // A done said over words the agent was never handed (a correction sent while it worked) doesn't close the pin:
+    // the thread stays open, so the page doesn't show it finished and the safety net still brings it back.
+    if (agent && out.status === 201 && comment.intent === 'done' && comment.parent) {
+      const page = [...db].find(([k, m]) => k.startsWith('lab:comments:') && m.has(comment.id))?.[0].slice('lab:comments:'.length);
+      const t = page && commentsOf(page).find((c) => c.id === comment.parent);
+      if (t?.resolvedBy === 'agent' && t.handedAt && freshIn([page]).some((f) => f.c.parent === t.id)) setComment(page, t.id, { resolved: false, resolvedBy: undefined, resolvedAt: undefined });
+    }
+    // Who wrote it, its intent and an agent's done closing the thread are saved by the API, in its own write.
+    if (out.status === 201 && !agent) {
+      const [key] = [...db].find(([k, m]) => k.startsWith('lab:comments:') && m.has(comment.id));
+      announce(key.slice('lab:comments:'.length), comment);
+    }
+    // The page that changed (a delete leaves no comment to find it by: then all pages are rebuilt).
+    const changed = (() => {
+      const c = (() => { try { return JSON.parse(text).comment; } catch { return null; } })();
+      const hit = c && [...db].find(([k, m]) => k.startsWith('lab:comments:') && m.has(c.id));
+      return hit ? hit[0].slice('lab:comments:'.length) : undefined;
+    })();
+    persist(changed).catch((e) => console.error('[lab] could not save comments:', e.message));
+    if (agent && mode === 'working') setMode('working'); // still at it: restart the ten minutes
+    broadcast();
+    wake();
+  }
+  const head = { 'content-type': out.headers.get('content-type') || 'application/json', 'cache-control': 'no-store', ...(listing ? { 'x-lab-rev': listAt } : {}) };
+  let body = text;
+  // Another device sees comments without the agent's session details.
+  if (req.method === 'GET' && out.ok && !isLoopback(req) && /json/.test(out.headers.get('content-type') || '')) {
+    try {
+      const data = JSON.parse(text);
+      if (Array.isArray(data.comments)) data.comments = data.comments.map(forGuests);
+      body = JSON.stringify(data);
+    } catch {}
+  }
+  if (req.method === 'GET' && out.ok && !isLoopback(req) && !agent && url.searchParams.get('format') === 'text') body = forGuestText(text);
+  if (!listing || !out.ok) return sendBody(req, res, out.status, head, body);
+  const packed = packBody(req, head, body);
+  keepList(listPage, listRev, kind, { status: out.status, ...packed });
+  return res.writeHead(out.status, packed.headers).end(packed.out);
+};
+// The widget comes from this repo; everything else from the folder, never from outside it.
+const serveFile = async (req, res, url, pathname) => {
+  const lab = pathname.startsWith('/_lab/');
+  const base = lab ? path.join(REPO, 'public') : ROOT;
+  let file = path.join(base, pathname);
+  if (file !== base && !file.startsWith(base + path.sep)) return res.writeHead(403).end();
+  if (!fs.existsSync(file) && fs.existsSync(file + '.html')) file += '.html';
+  // A browser asks for /favicon.ico on its own (for a tab, a bookmark, history): a folder without one gets labit's.
+  if (!fs.existsSync(file) && pathname === '/favicon.ico') return res.writeHead(302, { location: '/_lab/favicon.svg' }).end();
+  if (lab && /\.(js|css)$/.test(file) && !fs.existsSync(file) && fs.existsSync(`${file}.br`)) return sendPacked(req, res, file); // the npm package's page scripts and lab.css
+  if (!fs.existsSync(file)) return notFound(req, res, pathname);
+  file = fs.realpathSync(file);
+  if (file !== base && !file.startsWith(base + path.sep)) return res.writeHead(403).end();
+  // A link in the folder that points at a dot file or into a dot folder (.lab holds the lab's keys) is one too.
+  if (!lab && path.relative(base, file).split(path.sep).some((s) => s.startsWith('.'))) return plain(res, 404, 'not found');
+  if (fs.statSync(file).isDirectory() && !pathname.endsWith('/') && fs.existsSync(file + '.html')) file += '.html'; // /a is a.html, /a/ is a/index.html
+  if (fs.statSync(file).isDirectory()) {
+    if (!pathname.endsWith('/')) return res.writeHead(302, { location: url.pathname + '/' + url.search }).end();
+    if (!fs.existsSync(path.join(file, 'index.html'))) return listing(res, file, url.pathname);
+    file = path.join(file, 'index.html');
+  }
+  // The file picked last (a.html, a/index.html) may itself be a link out of the folder: checked again.
+  file = fs.realpathSync(file);
+  if (file !== base && !file.startsWith(base + path.sep)) return res.writeHead(403).end();
+  if (!lab && path.relative(base, file).split(path.sep).some((s) => s.startsWith('.'))) return plain(res, 404, 'not found');
+  if (!lab && /\.html?$/i.test(file)) {
+    return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+      inject(dressed(htmlOf(file), file), widget(keyFor(path.relative(ROOT, file)), isLoopback(req), nameFor(req), inFrame(req), req)));
+  }
+  sendFile(req, res, file);
+};
+// ---------- the lab's own addresses: one function each ----------
+// The first route that fits answers: method (one, or a list; none for any), and the whole path, what it starts with
+// (start) or a pattern (test). Order counts where two could fit. A request no route fits is a file (serveFile).
+const ROUTES = [
+  { path: '/_lab/live', run: onLive },
+  { method: 'POST', path: '/_lab/wifi', run: onWifi },
+  { path: '/_lab/invite', run: onInvite },
+  { method: 'POST', path: '/_lab/flags', run: onFlags },
+  { path: '/_lab/me', run: onMe },
+  { path: '/_lab/errors', run: onErrors },
+  { path: '/_lab/bye', run: onBye },
+  { method: 'GET', path: '/_lab/pending', run: onPending },
+  { method: 'POST', path: '/_lab/ack', run: onAck },
+  { path: '/_lab/wait', run: onWait },
+  { method: 'GET', path: '/_lab/labs', run: onLabs },
+  { method: 'GET', path: '/_lab/hop', run: onHop },
+  { method: 'POST', path: '/_lab/labs', run: onLabsPost },
+  { path: '/_lab/pages', run: onPages },
+  { method: ['GET', 'HEAD'], test: FRAME_PATH, run: onFrame },
+  { path: '/_lab/api/board', run: boardApi },
+  { path: '/_lab/api/image', run: imageApi },
+  { method: ['GET', 'HEAD'], test: BOARD_PATH, run: onBoard },
+  { method: ['GET', 'HEAD'], start: '/_lab/shot/', run: onShot },
+  { method: 'POST', path: '/_lab/api/shot', run: onShotPost },
+  { method: ['GET', 'HEAD'], start: '/_lab/attachments/', run: onAttachment },
+  { start: '/_lab/agent/', run: onAgentText },
+  { method: 'GET', path: '/_lab/api/changes', run: onChanges },
+  { path: '/_lab/api/reads', run: onReads },
+  { path: '/_lab/api/comments', run: onComments },
+];
+/** @param {{ method?: string | string[], path?: string, start?: string, test?: RegExp }} r */
+const fits = (r, method, pathname) =>
+  (!r.method || [r.method].flat().includes(method)) && (r.path ? pathname === r.path : r.start ? pathname.startsWith(r.start) : r.test.test(pathname));
 const handler = async (req, res) => {
   try {
     const url = new URL(req.url, origin);
@@ -2842,655 +3522,9 @@ const handler = async (req, res) => {
     // .lab (comments, admin key), .git, .env and other dot files are never served.
     if (pathname.split('/').some((s) => s.startsWith('.'))) return plain(res, 404, 'not found');
 
-    if (pathname === '/_lab/live') {
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-      const client = { res, local: isLoopback(req) };
-      res.write(`retry: 500\n\ndata: ${state(client.local)}\n\n`); // a restarted lab is found again in half a second, not the browser's 3
-      clients.add(client);
-      const id = String(url.searchParams.get('tab') || '').slice(0, 40) || randomBytes(8).toString('hex');
-      const tab = tabs.get(id) || { streams: 0, seen: 0, anonymous: !url.searchParams.get('tab') };
-      tab.streams++;
-      tabs.set(id, tab);
-      pagesChanged();
-      req.on('close', () => {
-        clients.delete(client);
-        tab.streams--;
-        tab.seen = Date.now();
-        if (tab.anonymous || tab.gone) tabs.delete(id); // a stream without a tab id is the whole page
-        pagesChanged();
-      });
-      return;
-    }
-    // `labit invite`: a link for a phone on the same wifi. Only the agent on this computer may ask for one.
-    // `labit invite` / `labit --wifi` / `--no-wifi`: this lab starts again in its own place with the wifi on or off
-    // (handOver, as for a newer build: same folder, port and name; waits and open pages carry on). 200 when it already is.
-    if (pathname === '/_lab/wifi' && req.method === 'POST') {
-      if (!isAgent(req)) return res.writeHead(403).end('forbidden');
-      const on = (await sent(req)).on === true;
-      if (on === WIFI) return answer(res, { changed: false });
-      if (process.env.LAB_DEV || process.platform === 'win32') return res.writeHead(409).end(`this lab can't restart itself: stop it and start it again with ${on ? '--wifi' : '--no-wifi'}`);
-      if (Date.now() - switchedAt > 30000) {
-        switchedAt = Date.now();
-        console.log(`[lab] turning the wifi ${on ? 'on' : 'off'}: starting this lab again in its place`);
-        handOver(process.execPath, [...process.execArgv, ENTRY], [on ? '--wifi' : '--no-wifi']);
-      }
-      return res.writeHead(202).end('switching');
-    }
-    if (pathname === '/_lab/invite') {
-      if (!isAgent(req)) return res.writeHead(403).end('forbidden');
-      if (!WIFI) return res.writeHead(404).end('this lab is open to this computer only');
-      const code = newPass();
-      const hosts = [`${hostName}.local`, ...wifiAddrs()];
-      // `labit invite <name>`, or your own name by default: the guest's browser knows nobody, so the link says who
-      // is coming and their phone starts out named.
-      const body = await sent(req);
-      const asked = body.name;
-      const who = NAME_OK(asked) ? asked.trim() : myName;
-      // `labit invite --page /x`: the link opens that page.
-      const q = new URLSearchParams();
-      if (who) q.set('me', who);
-      if (body.page) q.set('to', landing('/' + String(body.page).replace(/^\/+/, '')));
-      const tail = q.size ? `?${q}` : '';
-      // Whether an agent hears pins on the invited page (or on any page, with no --page) right now: a link handed over
-      // while nobody listens gets pins nobody answers, so the command says so and the agent listens again first.
-      const now = heard();
-      const to = q.get('to');
-      const listening = to ? now.all || covers(now.pages, to) : now.all || now.pages.length > 0;
-      return answer(res, { name: who, listening, links: hosts.map((h) => `http://${h}:${PORT}/_lab/j/${code}${tail}`) });
-    }
-    // The ⋯ menu's experiments: a flag turned on or off by the person at this computer (with the lab's key), saved in
-    // their own settings so it holds in every lab they run. Every open page hears it on the live stream.
-    if (pathname === '/_lab/flags' && req.method === 'POST') {
-      if (!isLoopback(req) || !keyOk(req)) return res.writeHead(403).end('forbidden');
-      const { flag, on } = await sent(req);
-      if (!FLAGS.includes(flag) || typeof on !== 'boolean') return res.writeHead(400).end(`flag: ${FLAGS}; on: true or false`);
-      const flags = { ...SET.flags };
-      if (on) flags[flag] = true;
-      else delete flags[flag];
-      try {
-        savePersonal('flags', flags);
-      } catch (e) {
-        return res.writeHead(500).end(`could not save it: ${e.message}`);
-      }
-      SET.flags = flags;
-      broadcast();
-      return answer(res, { flags: Object.keys(flags) });
-    }
-    // The widget says who you are now, so the next lab on this computer starts out knowing. From this computer only:
-    // a guest names themself in their own browser, and never renames this computer.
-    if (pathname === '/_lab/me') {
-      if (!isLoopback(req)) return res.writeHead(403).end('forbidden');
-      const { name } = await sent(req);
-      if (!NAME_OK(name)) return res.writeHead(400).end('name: 1 to 60 characters');
-      const was = myName;
-      myName = writeMe(name);
-      if (myName && myName !== was) console.log(`[lab] you are ${myName} here and in your next lab (name in ${SETTINGS.files.personal.replace(os.homedir(), '~')})`);
-      return res.writeHead(204).end();
-    }
-    if (pathname === '/_lab/errors') {
-      const { page, list, tab } = await sent(req);
-      if (typeof page !== 'string' || page.length > 300 || !Array.isArray(list)) return res.writeHead(400).end('page and list');
-      // A page that says which tab it is (the id its live stream and its bye use) has its own list, gone when the tab
-      // says bye (a new page load in it, or it is closed); the others are told apart by browser (deviceOf).
-      setErrors(page, typeof tab === 'string' && tab ? `tab ${tab.slice(0, 40)}` : deviceOf(req), list.slice(-8).map((e) => oneLine(e, 200)));
-      return res.writeHead(204).end();
-    }
-    if (pathname === '/_lab/bye') {
-      const { tab } = await sent(req);
-      // A bye lets the tab go even if its stream hasn't closed yet: the page closes the stream and says bye at once,
-      // and the bye can come first (CI, 17 Nov: the tab then stayed, as a silent one, until the 90 s timeout). A page
-      // back from the back-forward cache opens a new stream and counts again.
-      const gone = tabs.get(tab);
-      if (gone) gone.gone = true;
-      tabs.delete(tab);
-      for (const page of pageErrors.keys()) setErrors(page, `tab ${String(tab).slice(0, 40)}`, []); // what that page load reported goes with it
-      pagesChanged();
-      return res.writeHead(204).end();
-    }
-    // A look without taking anything (the labit plugin, hooks/wake.ts, asks every few seconds while its Claude Code
-    // session is idle): pins nobody has been handed, whether a wait is open for them, and which session listened last,
-    // so only that session is woken, with a new turn, once it stopped listening.
-    if (pathname === '/_lab/pending' && req.method === 'GET') {
-      if (!isAgent(req)) return res.writeHead(403).end('forbidden');
-      // Left out: only the pages an open wait hears (their pins reach it). Not the pages a wait named and then left
-      // (claimed for half an hour so an all-pages wait doesn't take them): those are the very pages the session that
-      // listened last is woken for, and leaving them out kept every `wait --pages` session from ever being woken.
-      const heard = new Set(waiters.flatMap((w) => scopeOf(w)));
-      const unheard = freshIn(pages().filter((p) => !heard.has(p)));
-      // A hook that names its session (?for=<id>, #420) is told only that session's pins: a page a session claimed
-      // (its wait named it, half an hour) is that session's; any other page is the one that listened last's, whose
-      // `wait` for every page hears it. Two sessions on two pages each get woken for their own (before, only the one
-      // that listened last was, and its wait couldn't take the other's pins). No session said: every pin, as before.
-      const asker = (url.searchParams.get('for') || '').slice(0, 80);
-      const owners = [...claims].filter(([p, at]) => Date.now() - at < CLAIM_MS && claimOwner.get(p)).map(([p]) => [p, claimOwner.get(p)]);
-      const ownerOf = (page) => owners.find(([p]) => covers([p], page))?.[1] || session?.id || '';
-      // Pins handed to this session's wait that it hasn't confirmed yet count as not handed: a background wait in Codex
-      // hands them to output nobody reads (and doesn't confirm), so its Stop hook must still see them (#420).
-      const held = asker ? [...unacked.values()].filter((d) => d.who === asker).flatMap((d) => d.pins || []) : [];
-      const mine = asker ? unheard.filter(({ page }) => ownerOf(page) === asker) : unheard;
-      const fresh = [...mine, ...held.filter((h) => !mine.some((f) => f.c.id === h.id)).map(({ page, id }) => ({ page, c: { id } }))];
-      // (sorted and summed again only when the fresh ones are not the very same as last time)
-      const same = idsKept && idsKept.fresh.length === fresh.length && fresh.every((f, i) => f === idsKept.fresh[i]);
-      if (!same) idsKept = { fresh, ids: fresh.map(({ c }) => c.id).sort(), key: '' };
-      const ids = idsKept.ids;
-      // The threads someone claimed (a status line from --progress, or an "on it" reply, since the person's last words):
-      // the plugin's hook renews that line while its own session runs tools. A pin nobody claimed gets none, and neither
-      // does one the agent itself said nothing on for CLAIM_LIFE_MS: its line then lapses and the page says "no update"
-      // (#425: the hook's renewals alone kept a pin the agent had left looking worked on).
-      const now = Date.now();
-      const recent = (at) => Boolean(at) && now - Date.parse(at) < CLAIM_LIFE;
-      // When the agent itself last wrote the line: said, or for a line from before said, its time unless it was a renewal.
-      const ownLine = (p) => p?.said || (p && p.text !== RENEWAL ? p.at : '');
-      // Handed and not a word back since the person's last (no answer, no status line): `quiet`, for the hook to tell a
-      // session busy with other work mid-turn, so it says it has them instead of leaving the person looking at "picked up".
-      const quiet = [];
-      const working = pages().flatMap((page) => commentsOf(page).filter((c) => !c.parent && !c.resolved && c.handedAt && !(asker && (handoff[c.id]?.[1] || ownerOf(page)) !== asker)).flatMap((c) => {
-        const msgs = commentsOf(page).filter((r) => r.parent === c.id);
-        const lastAt = (mine) => [c, ...msgs].filter((m) => Boolean(m.session) === mine).map((m) => m.createdAt).sort().pop() || '';
-        const reply = msgs.filter((m) => m.session).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).pop();
-        const answered = reply && reply.createdAt > lastAt(false);
-        const claimed = answered ? reply.intent === 'working' && (recent(reply.createdAt) || recent(ownLine(c.progress))) : Boolean(c.progress) && recent(ownLine(c.progress));
-        if (!answered && !claimed && !(c.progress && c.progress.at > lastAt(false)) && c.handedAt >= lastAt(false)) quiet.push({ id: c.id, at: c.handedAt });
-        return claimed ? [{ page, id: c.id }] : [];
-      }));
-      return answer(res, {
-        working,
-        quiet,
-        fresh: ids.length,
-        pages: [...new Set(fresh.map(({ page }) => page))],
-        key: (idsKept.key ||= sum12(ids.join(','))),
-        // Asked for a session: whether that session has a wait open (another session's wait on other pages hears none of its pins).
-        listening: asker ? waiters.some((w) => w.sid === asker) : waiters.length > 0,
-        last: session?.id || '',
-        ...(asker ? { for: asker } : {}),
-        dir: ROOT,
-        cmd: CMD,
-        url: `http://localhost:${PORT}`,
-      });
-    }
-    // The agent's wait printed a hand-off (see unacked): it is the agent's now.
-    if (pathname === '/_lab/ack' && req.method === 'POST') {
-      if (!isAgent(req)) return res.writeHead(403).end('forbidden');
-      const { id } = await sent(req);
-      return res.writeHead(confirmed(String(id || '')) ? 204 : 404).end();
-    }
-    if (pathname === '/_lab/wait') {
-      if (!isAgent(req)) return res.writeHead(403).end('forbidden');
-      const { timeout, pages: only, ack } = await sent(req);
-      const want = Array.isArray(only) && only.length ? only.map(String).sort() : null;
-      // A new wait for the same pages replaces the old one (the same session listening again, or another taking over);
-      // waits for other pages stay.
-      const key = want ? want.join(',') : '*';
-      const by = whoOf(sessionFrom(req));
-      // Another session listened on these same pages a moment ago: say so to both (Leo, 18 Nov: two sessions on /design
-      // took turns ending each other's wait; a pin went to the one about to stop and waited 8 minutes).
-      const before = lastWait.get(key);
-      const other = before && before.who !== by && Date.now() - before.at < OTHER_MS ? before : null;
-      if (other) console.log(`[lab] two sessions listen on ${want ? want.join(' ') : 'every page'}: ${other.label} and a new one. Pins go to whichever wait is open.`);
-      // A session that isn't answering doesn't end an answering session's wait (a loop left running re-arms every few
-      // seconds): the two stay open, and pins go to the answering one first.
-      const quietOne = silent.has(by);
-      // One session listens on every page; another names its own (Leo, 26 Nov: two plain waits on one lab split the
-      // person's pins between two sessions, each ending the other's wait). While one session's wait on every page is
-      // open, another session's is turned away, not the open one. A wait that ended (its session gone, or working
-      // between two waits) holds nothing, and a session that stopped answering (silent) is taken over as before.
-      const holder = !want && waiters.find((w) => w.key === '*' && w.who !== by && !silent.has(w.who));
-      if (holder) {
-        console.log(`[lab] a second session asked for every page while ${holder.label} listens on them: told to name its pages`);
-        const mine = pages().filter((p) => !p.startsWith('/_') && commentsOf(p).some((c) => c.session && whoOf(c.session) === by));
-        return res.writeHead(412, { 'content-type': 'text/plain; charset=utf-8' }).end(
-          `${holder.label} already listens on every page of this lab, so this wait did not start: two sessions on every page take turns at the person's pins.\n` +
-            `Listen on the pages you work on instead: wait --bg --pages ${mine.length ? mine.join(',') : '<your pages, e.g. /my-page>'}. Pins on those pages then come to you; the rest stay with ${holder.label}.`,
-        );
-      }
-      if (quietOne) silent.get(by).at = Date.now();
-      for (const old of waiters.filter((w) => w.key === key && !(quietOne && w.who !== by && !silent.has(w.who)))) {
-        waiters = waiters.filter((w) => w !== old); // before its close handler runs, so it doesn't mark Claude as away
-        clearTimeout(old.timer);
-        old.res.writeHead(409).end('another session is listening now');
-      }
-      session = sessionFrom(req);
-      if (session.id && session.id !== registeredListener) register(); // the registry says who listens, for the wake hook
-      // "Claude", not "session 87f84735": a session with no name of its own is said by what it is.
-      const me = sessionFrom(req);
-      const named = me?.name && !/^session [0-9a-f]+$/i.test(me.name) && me.name !== me.agent;
-      const w = { res, pages: want, key, who: whoOf(session), sid: session?.id || '', ack: ack === true, label: named ? `${me.agent || 'Claude'} (${me.name})` : me?.agent || 'Claude' };
-      lastWait.set(key, { who: w.who, label: w.label, at: Date.now() });
-      const heads = other
-        ? `Heads up: ${other.label} also listened on ${want ? want.join(', ') : 'every page'} ${Date.now() - other.at < 60000 ? 'just now' : `${Math.round((Date.now() - other.at) / 60000)} min ago`}. Two sessions on one page take turns at its pins (each wait ends the other's). Leave the page to one of you.\n\n`
-        : '';
-      // The same session waiting again before it said it got the last hand-off never saw it: those pins go out again.
-      for (const [id, d] of unacked) if (d.who === w.who && d.key === key) takeBack(id);
-      claim(want, w.sid);
-      const got = await unseen(scopeOf(w), w.who);
-      // Cancelled while that was read: its close has come and gone, so nothing below would ever take it off the list.
-      if (res.destroyed) return;
-      recent = recent.filter((r) => r.key !== key); // listening again: it's an open wait now
-      if (got?.text && !(quietOne && waiters.some((x) => x.key === key && !silent.has(x.who)))) {
-        remember(w);
-        return deliver(res, heads ? { ...got, text: heads + got.text } : got, w.who, w.ack, key, w.label);
-      }
-      w.heads = heads; // said with its first hand-off
-      w.timer = setTimeout(() => {
-        if (!waiters.includes(w)) return;
-        waiters = waiters.filter((x) => x !== w);
-        persist().catch(() => {});
-        waitEnded = Date.now();
-        res.writeHead(204).end();
-        if (waiters.length) return broadcast();
-        remember(w);
-        clearTimeout(betweenTimer);
-        betweenTimer = setTimeout(() => !waiters.length && mode === 'listening' && setMode('away'), BETWEEN_MS);
-        broadcast();
-      }, Math.min(Number(timeout) || 1500, 7000) * 1000);
-      if (!openTabs() && Date.now() - waitEnded > 120000) closedSince = Date.now(); // a new listen: a new hour
-      waiters.push(w);
-      claim(want, w.sid);
-      setMode('listening');
-      pagesChanged();
-      persist().catch(() => {}); // comments.md's note about unheard pins follows who is listening
-      // Claude stopped listening (the wait was cancelled): the page says so.
-      res.on('close', () => {
-        if (!waiters.includes(w)) return;
-        waiters = waiters.filter((x) => x !== w);
-        persist().catch(() => {});
-        waitEnded = Date.now();
-        clearTimeout(w.timer);
-        if (!waiters.length) setMode('away');
-        else broadcast();
-      });
-      return;
-    }
-    // ---------- the switcher (⌘K): every lab on this computer, its pages, who listens; archive (which stops listening) and start ----------
-    // This computer: every running lab (each asked for its own pages) and the parked ones. A guest: this lab's pages
-    // alone, no folders, no other labs (their pass is for this lab).
-    if (pathname === '/_lab/labs' && req.method === 'GET') {
-      const here = isLoopback(req);
-      const mine = { ...labInfo(), here: true };
-      const others = await Promise.all(
-        runningLabs()
-          .filter((l) => l.port !== PORT)
-          .map(async (l) => {
-            try {
-              return { ...(await (await askPages(l.port, 1500)).json()), port: l.port, here: false };
-            } catch {
-              return { name: l.name, root: l.root, port: l.port, here: false, pages: [], mode: 'away', unreachable: true };
-            }
-          }),
-      );
-      others.sort((a, b) => a.name.localeCompare(b.name));
-      if (here) return answer(res, { labs: [mine, ...others], parked: parkedLabs().filter((p) => !runningLabs().some((l) => l.port === p.port)), guest: false });
-      // A guest (a phone this lab let in): this lab's pages, and the other labs open to the wifi, whose pages go
-      // through /_lab/hop: this lab vouches for the phone there (Leo, 18 Nov). No folders, no labs only this computer sees.
-      const forGuest = (lab, hop) => ({
-        name: lab.name, port: lab.port, here: lab.here, mode: lab.mode, listening: lab.listening,
-        pages: lab.pages.map(({ url, root: _root, file: _file, ...p }) => ({ ...p, url: hop ? `/_lab/hop?port=${lab.port}&to=${encodeURIComponent(p.path)}` : new URL(url).pathname })),
-      });
-      // Labs not open to the wifi (or on an older labit that doesn't say): named, so the phone knows they're there, but
-      // their pages stay on this computer.
-      const local = others.filter((l) => !l.wifi || l.unreachable).map((l) => ({ name: l.name, port: l.port }));
-      // This computer itself, come in through its wifi address: still a guest (only localhost is trusted), but it's told
-      // where it gets every lab and the keys (Leo's Mac on 192.168.1.78, 18 Nov).
-      const self = wifiAddrs().includes(String(req.socket.remoteAddress || '').replace(/^::ffff:/, '')) ? `http://localhost:${PORT}${url.searchParams.get('page') || '/'}` : null;
-      return answer(res, { labs: [forGuest(mine, false), ...others.filter((l) => l.wifi && !l.unreachable).map((l) => forGuest(l, true))], parked: [], guest: true, local, self });
-    }
-    // A phone this lab let in goes to another lab on this computer: this lab asks that one for a one-time link (with
-    // that lab's agent key, from its folder) for the same name and page, and sends the phone there. Only labs open to
-    // the wifi; the phone gets that lab's own pass, as if it had been invited.
-    if (pathname === '/_lab/hop' && req.method === 'GET') {
-      const n = Number(url.searchParams.get('port'));
-      const lab = runningLabs().find((l) => l.port === n && n !== PORT);
-      if (!lab) return plain(res, 404, 'no such lab running');
-      try {
-        const srv = await serverOf(lab);
-        const r = await fetch(`http://localhost:${n}/_lab/invite`, {
-          method: 'POST', signal: AbortSignal.timeout(3000), redirect: 'manual',
-          headers: { 'content-type': 'application/json', 'x-lab-admin': srv.agent || srv.token, 'x-lab-agent': '1', origin: `http://localhost:${n}` },
-          body: JSON.stringify({ name: nameFor(req) || '', page: url.searchParams.get('to') || '/' }),
-        });
-        if (!r.ok) return res.writeHead(r.status >= 400 ? r.status : 502, { 'content-type': 'text/plain' }).end(await r.text());
-        const { links } = await r.json();
-        // The same address the phone used here (the Mac's .local name or its wifi address), on the other lab's port.
-        const host = String(req.headers.host || '').replace(/:\d+$/, '');
-        const go = links.find((l) => new URL(l).hostname === host) || links[0];
-        return res.writeHead(302, { location: go, 'cache-control': 'no-store' }).end();
-      } catch {
-        return plain(res, 502, 'that lab did not answer');
-      }
-    }
-    // stop (listening), park, start: this computer only, with the lab's key (a web page elsewhere can't post here).
-    if (pathname === '/_lab/labs' && req.method === 'POST') {
-      if (!isLoopback(req) || !keyOk(req)) return res.writeHead(403).end('forbidden');
-      const { action, port, page, entry, sid, anyway } = await sent(req);
-      const n = Number(port);
-      // A page of a lab, archived or brought back: that lab keeps the list (another lab is asked, with its key).
-      if (action === 'archive-page' || action === 'unarchive-page') {
-        if (typeof page !== 'string' || !page.startsWith('/')) return res.writeHead(400).end('page: /path');
-        if (n === PORT) {
-          archivePage(page, action === 'archive-page');
-          return answer(res, { ok: true });
-        }
-      }
-      if (action === 'start') {
-        const p = parkedLabs().find((x) => x.port === n);
-        if (!p) return res.writeHead(404).end('not parked');
-        if (runningLabs().some((l) => l.port === n)) return res.writeHead(409).end('already running');
-        const env = { ...process.env, LABIT_EXIT_WITH_PARENT: '', ...(p.edge ? { LABIT_EDGE: p.edge } : {}) }; // a lab started again outlives the one that started it
-        const args = [...p.argv.filter((a) => a !== '--no-open'), '--no-open'];
-        // From npm: its own version through npx (npx's cache folder may be gone); a newer one is the person's choice, from
-        // the ⋯ menu. Otherwise the path it was started by: through the edge script's link, that is the newest build.
-        const asParked = () => spawn(process.execPath, [...p.execArgv, ...args], { cwd: p.root, env, detached: true, stdio: 'ignore' }).unref();
-        // Offline, or npm can't be reached: the lab starts on the version it parked on.
-        if (p.npx) fromNpm(p.version || 'latest').then((file) => (file ? spawn(process.execPath, [file, ...args.slice(1)], { cwd: p.root, env, detached: true, stdio: 'ignore' }).unref() : asParked()));
-        else asParked();
-        // The lab takes its parked record itself once it runs (and with it the session that listened last).
-        console.log(`[lab] started ${p.name} again on ${n}`);
-        return answer(res, { ok: true });
-      }
-      // Archive: a parked lab moves out of the way, under "archived" (folded), to start or bring back later. A running
-      // one is parked first, as archived. Unarchive brings it back to "parked".
-      // The ⋯ menu's update: this lab moves onto the newer release from npm, the way a lab follows a newer build.
-      if (action === 'update') {
-        if (!UPDATE) return res.writeHead(409).end('no newer labit');
-        console.log(`[lab] updating to labit ${UPDATE.version}`);
-        fromNpm(UPDATE.version).then((file) => (file ? handOver(process.execPath, [file]) : console.log(`[lab] npm did not give labit ${UPDATE.version}: this lab keeps running`)));
-        return answer(res, { ok: true, ...UPDATE });
-      }
-      // `labit use`: this lab moves onto the build the command ran from (a branch's clone, or the edge build again), on
-      // its port with its comments and listener: a branch needs no lab of its own.
-      if (action === 'use') {
-        if (path.basename(String(entry)) !== 'local.mjs' || !fs.existsSync(entry) || process.env.LAB_DEV) return res.writeHead(400).end('no');
-        // Every session's pages would move with it: not while another session listens here, unless the person said so.
-        if (!anyway && waiters.some((w) => w.sid !== sid)) return res.writeHead(409).end('another session listens on this lab: ask the person, then --new');
-        handOver(process.execPath, [entry]);
-        return answer(res, { ok: true });
-      }
-      if (!['archive', 'archive-page', 'unarchive-page'].includes(action)) return res.writeHead(400).end('action: archive, start, update, archive-page or unarchive-page');
-      if (n !== PORT) {
-        // Another lab: it does it itself, asked with its own key (from its folder, on this same computer).
-        const lab = runningLabs().find((l) => l.port === n);
-        if (!lab) return res.writeHead(404).end('no lab on that port');
-        try {
-          const key = (await serverOf(lab)).token;
-          const r = await fetch(`http://localhost:${n}/_lab/labs`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', 'x-lab-admin': key }, body: JSON.stringify({ action, port: n, page }), signal: AbortSignal.timeout(3000) });
-          return res.writeHead(r.status, { 'content-type': 'application/json' }).end(await r.text());
-        } catch {
-          return res.writeHead(502).end('that lab did not answer');
-        }
-      }
-      stopListening();
-      park();
-      console.log('[lab] parked from the page: start it again from the switcher (⌘K) in another lab, or run labit here');
-      answer(res, { ok: true });
-      setTimeout(() => bye('parked from the page'), 200); // after the answer is out
-      return;
-    }
-    // What the Lab panel lists: this lab's pages with their open comments. This computer only.
-    if (pathname === '/_lab/pages') {
-      if (!isLoopback(req)) return plain(res, 403, 'forbidden');
-      return answer(res, labInfo());
-    }
-    // ---------- boards: a variant's page, and the board's data (lib/board.ts) ----------
-    // /_lab/board/<name> is the board page, /_lab/board/<name>/<frame> a variant's own page.
-    if (pathname.startsWith('/_lab/board/') || pathname === '/_lab/api/board' || pathname === '/_lab/api/image') {
-      const m = /^\/_lab\/board\/([a-z0-9][a-z0-9_-]{0,79})\/([a-z][a-z0-9]*)$/.exec(pathname);
-      if (m && (req.method === 'GET' || req.method === 'HEAD')) {
-        const pic = boardGet(m[1])?.frames.find((f) => f.id === m[2] && f.kind === 'image');
-        const file = pic ? B.imageFile(ROOT, m[1], pic.file) : B.frameFile(ROOT, m[1], m[2]);
-        if (!fs.existsSync(file)) return notFound(req, res, pathname);
-        if (pic) return sendFile(req, res, file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': 'inline' });
-        return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
-          inject(dressed(fs.readFileSync(file, 'utf8')), widget(`/_board/${m[1]}/${m[2]}`, isLoopback(req), nameFor(req), inFrame(req), req)));
-      }
-      // Awaited: what it throws (a body that is not JSON, or too long) is answered below. Not awaited, it ended the lab.
-      if (pathname === '/_lab/api/board') return await boardApi(req, res, url);
-      if (pathname === '/_lab/api/image') return await imageApi(req, res, url);
-      // The board page itself: an empty page with the board's view over all of it, the same one a page that links a board
-      // shows (public/_lab/boardview.js, own() in src/board/overlay.ts), filled from /_lab/api/board. The widget rides on it
-      // under the board's key, like any page; it is a page of its own, never one of the lab's pages.
-      const bp = /^\/_lab\/board\/([a-z0-9][a-z0-9_-]{0,79})$/.exec(pathname);
-      if (bp && (req.method === 'GET' || req.method === 'HEAD')) {
-        const bd = boardGet(bp[1]);
-        if (boardHome(bd)) {
-          if (gather(bd)) {
-            broadcast();
-            wake();
-          }
-          res.writeHead(302, { location: `${bd.of.split('#')[0]}#board=${bd.name}`, 'cache-control': 'no-store' });
-          return res.end();
-        }
-        const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><title>board ${bp[1]}</title><style>html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#f7f7f7}@media (prefers-color-scheme:dark){html,body{background:#1b1b1a}}</style></head><body><script type="module">import{own}from"/_lab/boardview.js";own("${bp[1]}")</script></body></html>`;
-        return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, inject(withIcon(html), widget(`/_board/${bp[1]}`, isLoopback(req), nameFor(req), true, req)));
-      }
-    }
-    // A board's picture of a page (lib/shots.ts), by its key; and what a point on such a picture is on in the page itself
-    // (a pin put on it keeps its element, as one on the page does).
-    if (pathname.startsWith('/_lab/shot/') && (req.method === 'GET' || req.method === 'HEAD')) {
-      const file = shots.file(pathname.slice('/_lab/shot/'.length));
-      if (!file || !fs.existsSync(file)) return notFound(req, res, pathname);
-      return sendFile(req, res, file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=31536000, immutable' }); // (?v= when it is taken again)
-    }
-    if (pathname === '/_lab/api/shot' && req.method === 'POST') {
-      if (!isLoopback(req) && !isDevice(req)) return plain(res, 403, 'forbidden');
-      const b = await sent(req);
-      const [w, h, x, y] = [b.w, b.h, b.x, b.y].map(Number);
-      if (typeof b.src !== 'string' || !B.labPath(b.src.split(/[?#]/)[0]) || ![w, h, x, y].every(Number.isFinite) || w < 1 || h < 1) return plain(res, 400, 'src, w, h, x and y');
-      return answer(res, { anchor: await shots.anchor({ src: b.src, w, h }, x, y) });
-    }
-    // A comment's pictures: only the names the lab gives (<comment id>-<n>.<type>), only to whoever may read the comments.
-    if (pathname.startsWith('/_lab/attachments/') && (req.method === 'GET' || req.method === 'HEAD')) {
-      const file = /^\/_lab\/attachments\/([a-f0-9]{12}-[1-4]\.(png|jpg|webp|gif))$/.exec(pathname)?.[1];
-      if (!file || !fs.existsSync(path.join(ATTACH, file))) return notFound(req, res, pathname);
-      return sendFile(req, res, path.join(ATTACH, file), { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cross-origin-resource-policy': 'same-origin', 'cache-control': 'private, no-cache' });
-    }
-    if (pathname.startsWith('/_lab/agent/')) {
-      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-      const said = await agentText(pathname.slice('/_lab/agent'.length), url.searchParams.get('thread') || ''); // ?thread=<id>: that thread whole, resolved too
-      return res.end(isLoopback(req) || isAgent(req) ? said : forGuestText(said));
-    }
-    // Read marks, shared by name: GET ?name=&page= gives the ids read there; POST { name, page, ids } adds to them.
-    if (pathname === '/_lab/api/changes' && req.method === 'GET') {
-      const out = commentChangesSince(url.searchParams.get('page') || '', Number(url.searchParams.get('since')));
-      if (out && !isLoopback(req)) out.set = out.set.map(forGuests);
-      return answer(res, out || { full: true });
-    }
-    if (pathname === '/_lab/api/reads') {
-      if (req.method === 'POST') {
-        const b = await sent(req);
-        const name = plainName(b.name);
-        const page = String(b.page || '').slice(0, 500);
-        if (!name || !page || !db.has(`lab:comments:${page}`)) return plain(res, 400, 'name and a page with comments needed');
-        // Any device may mark under any name: your phone and this Mac share "new" by name. (--wifi only lets in the local
-        // network, so the worst a stranger there can do is clear someone's new marks.)
-        if (!(name in reads) && Object.keys(reads).length >= 200) return plain(res, 429, 'too many names');
-        const onPage = db.get(`lab:comments:${page}`);
-        // Only ids of comments that are on that page count, so the marks can't grow past the comments themselves.
-        const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(String))].filter((id) => onPage.has(id)).slice(0, 2000);
-        const mine = (reads[name] ||= Object.create(null));
-        if (!(page in mine) && Object.keys(mine).length >= 500) return plain(res, 429, 'too many pages');
-        const had = new Set((mine[page] ||= []));
-        const added = ids.filter((id) => !had.has(id));
-        if (added.length) {
-          mine[page].push(...added);
-          readsRev++;
-          saveReads();
-          // One broadcast per moment, however many marks arrive (each makes every open tab sync its reads).
-          if (!readsBroadcast) readsBroadcast = setTimeout(() => ((readsBroadcast = 0), broadcast()), 300);
-        }
-        return res.writeHead(204).end();
-      }
-      const name = plainName(url.searchParams.get('name'));
-      const ids = (name && reads[name]?.[url.searchParams.get('page') || '']) || [];
-      return answer(res, { ids });
-    }
-    if (pathname === '/_lab/api/comments') {
-      const agent = isAgent(req);
-      // The widget's list (GET ?page=/x and nothing else) is sent as kept while that page hasn't changed. Kept apart for
-      // this computer and guests (who see less of the agent's session), each compression and each admin key sent.
-      const listPage = req.method === 'GET' && [...url.searchParams.keys()].join() === 'page' ? url.searchParams.get('page') : '';
-      const listing = listPage.length > 1 && !listPage.endsWith('/'); // as the store spells the page (/a, not /a/)
-      const listRev = pageRev.get(listPage) || 0;
-      const kind = `${isLoopback(req) ? 'here' : 'device'} ${encodingFor(req)} ${req.headers['x-lab-admin'] || ''}`;
-      const kept = listing && cachedList(listPage, kind);
-      // The list says which comments version it is as of (x-lab-rev), so a page that opened it can ask what came after
-      // (/changes) when the live stream's first message says the lab is further on. A kept list is as of now: its page hasn't changed.
-      if (kept) return res.writeHead(kept.status, { ...kept.headers, 'x-lab-rev': String(version.comments) }).end(kept.out);
-      const listAt = String(version.comments); // before the list is read: a change made while it is built is replayed, not missed
-      const fn = api[req.method] || (() => new Response('', { status: 405 }));
-      // The agent's key stands for the owner's in the API (it resolves and deletes as the browser here does), and the
-      // API hears from the lab alone who speaks, the agent or a person: a page can't say it is the agent.
-      // Who wrote it (the agent's session, or this computer / a wifi guest) goes in with it, under the lab's own key.
-      const stamp = agent ? { session: slim(sessionFrom(req)) } : { from: isLoopback(req) ? 'this computer' : 'wifi guest' };
-      // A comment may carry pictures (attachments: tokens from POST /_lab/api/image); a delete takes its pictures with it.
-      // The body is read here once, then handed on.
-      let raw;
-      let staged = [];
-      let doomed = [];
-      let goneIds = []; // and the ids that go with it (its replies too)
-      if (req.method === 'POST') {
-        raw = await sentWithin(req, BODY_MAX);
-        if (raw === null) return plain(res, 413, 'too big');
-        // An agent's answer, progress line or resolve on a pin deleted while it worked: dropped (410), the pin stays gone.
-        if (agent && deletedPins.size) {
-          let b = null;
-          try {
-            b = JSON.parse(raw.toString());
-          } catch {}
-          const on = b && b.action !== 'delete' && (b.parent || b.id);
-          if (typeof on === 'string' && deletedPins.has(on)) return answer(res, { error: 'deleted', dropped: true }, 410);
-        }
-        if (raw.includes('"attachments"') || raw.includes('"delete"')) {
-          let b = null;
-          try {
-            b = JSON.parse(raw.toString());
-          } catch {}
-          if (b?.attachments !== undefined) {
-            const tokens = b.attachments;
-            if (agent || !Array.isArray(tokens) || tokens.length > MAX_IMAGES || tokens.some((t) => !/^[a-f0-9]{24}$/.test(t))) return answer(res, { error: 'bad attachments' }, 400);
-            const replay = typeof b.nonce === 'string' && db.has(`lab:nonce:${pagePath(b.page) || b.page}:${b.nonce}`); // a retry of a comment already saved: its pictures are in place
-            if (!replay) {
-              staged = tokens.map(stagedFile);
-              const lost = tokens.filter((t, i) => !staged[i]);
-              if (lost.length) return answer(res, { error: 'pictures expired', tokens: lost }, 409);
-              stamp.images = staged.map((f) => ({ ...f, file: undefined }));
-            }
-          }
-          if (b?.action === 'delete' && typeof b.id === 'string') {
-            // The page as the store keys it (a trailing slash taken off), so '/d/' can't slip past the check.
-            const page = pagePath(b.page) || '';
-            const going = commentsOf(page).filter((c) => c.id === b.id || c.parent === b.id);
-            goneIds = going.map((c) => c.id);
-            doomed = going.flatMap((c) => imagesOf(c).map((i) => imageName(c, i)));
-          }
-        }
-      }
-      const out = await callApi(fn, req, `http://localhost/api${url.search}`, {
-        host: 'localhost', 'x-lab-agent': agent ? '1' : '0', ...(agent || isDevice(req) ? { 'x-lab-admin': TOKEN } : {}), // an owner's device resolves, reopens, moves and deletes as this computer does (the key itself never reaches its page)
-        'x-lab-stamp-key': process.env.LAB_STAMP_KEY, 'x-lab-stamp': encodeURIComponent(JSON.stringify(stamp)),
-      }, raw);
-      const text = await out.text();
-      if (req.method === 'POST' && out.ok) {
-        // An answer or a resolve from a session is proof it has what it was handed.
-        if (agent) for (const [id, d] of unacked) if (d.who === whoOf(sessionFrom(req))) confirmed(id);
-        if (agent) silent.delete(whoOf(sessionFrom(req))); // any word from it: it is answering again
-        const { comment } = JSON.parse(text);
-        // The pictures of the comment just made move to their names before anyone is told of it, so no device asks for one
-        // that is not there yet; a delete takes its pictures away (an archived comment's stay where they are).
-        // All of them or none: when one can't be moved, the comment is taken back and the moved ones go back where they were
-        // sent, so the person is told and their send can be tried again whole.
-        if (out.status === 201 && staged.length) {
-          const moved = [];
-          try {
-            staged.forEach((f, i) => {
-              const to = path.join(ATTACH, `${comment.id}-${i + 1}.${f.type}`);
-              fs.renameSync(f.file, to);
-              moved.push([to, f.file]);
-            });
-          } catch (e) {
-            console.error('[lab] could not keep a picture, the comment is not saved:', e.message);
-            for (const [to, from] of moved) try { fs.renameSync(to, from); } catch {}
-            for (const [k, m] of db) {
-              if (k.startsWith('lab:comments:') && m instanceof Map && m.delete(comment.id)) pageChanged(k.slice('lab:comments:'.length));
-              else if (k.startsWith('lab:nonce:') && m === comment.id) db.delete(k);
-            }
-            return answer(res, { error: 'could not keep the pictures: try again' }, 500);
-          }
-        }
-        for (const name of doomed) fs.rmSync(path.join(ATTACH, name), { force: true });
-        // At once: the files lose the pin now, and labit reply looks here next.
-        if (goneIds.length) {
-          for (const id of goneIds) deletedPins.set(id, new Date().toISOString());
-          writeState();
-        }
-        // A done said over words the agent was never handed (a correction sent while it worked) doesn't close the pin:
-        // the thread stays open, so the page doesn't show it finished and the safety net still brings it back.
-        if (agent && out.status === 201 && comment.intent === 'done' && comment.parent) {
-          const page = [...db].find(([k, m]) => k.startsWith('lab:comments:') && m.has(comment.id))?.[0].slice('lab:comments:'.length);
-          const t = page && commentsOf(page).find((c) => c.id === comment.parent);
-          if (t?.resolvedBy === 'agent' && t.handedAt && freshIn([page]).some((f) => f.c.parent === t.id)) setComment(page, t.id, { resolved: false, resolvedBy: undefined, resolvedAt: undefined });
-        }
-        // Who wrote it, its intent and an agent's done closing the thread are saved by the API, in its own write.
-        if (out.status === 201 && !agent) {
-          const [key] = [...db].find(([k, m]) => k.startsWith('lab:comments:') && m.has(comment.id));
-          announce(key.slice('lab:comments:'.length), comment);
-        }
-        // The page that changed (a delete leaves no comment to find it by: then all pages are rebuilt).
-        const changed = (() => {
-          const c = (() => { try { return JSON.parse(text).comment; } catch { return null; } })();
-          const hit = c && [...db].find(([k, m]) => k.startsWith('lab:comments:') && m.has(c.id));
-          return hit ? hit[0].slice('lab:comments:'.length) : undefined;
-        })();
-        persist(changed).catch((e) => console.error('[lab] could not save comments:', e.message));
-        if (agent && mode === 'working') setMode('working'); // still at it: restart the ten minutes
-        broadcast();
-        wake();
-      }
-      const head = { 'content-type': out.headers.get('content-type') || 'application/json', 'cache-control': 'no-store', ...(listing ? { 'x-lab-rev': listAt } : {}) };
-      let body = text;
-      // Another device sees comments without the agent's session details.
-      if (req.method === 'GET' && out.ok && !isLoopback(req) && /json/.test(out.headers.get('content-type') || '')) {
-        try {
-          const data = JSON.parse(text);
-          if (Array.isArray(data.comments)) data.comments = data.comments.map(forGuests);
-          body = JSON.stringify(data);
-        } catch {}
-      }
-      if (req.method === 'GET' && out.ok && !isLoopback(req) && !agent && url.searchParams.get('format') === 'text') body = forGuestText(text);
-      if (!listing || !out.ok) return sendBody(req, res, out.status, head, body);
-      const packed = packBody(req, head, body);
-      keepList(listPage, listRev, kind, { status: out.status, ...packed });
-      return res.writeHead(out.status, packed.headers).end(packed.out);
-    }
-
-    // The widget comes from this repo; everything else from the folder, never from outside it.
-    const lab = pathname.startsWith('/_lab/');
-    const base = lab ? path.join(REPO, 'public') : ROOT;
-    let file = path.join(base, pathname);
-    if (file !== base && !file.startsWith(base + path.sep)) return res.writeHead(403).end();
-    if (!fs.existsSync(file) && fs.existsSync(file + '.html')) file += '.html';
-    // A browser asks for /favicon.ico on its own (for a tab, a bookmark, history): a folder without one gets labit's.
-    if (!fs.existsSync(file) && pathname === '/favicon.ico') return res.writeHead(302, { location: '/_lab/favicon.svg' }).end();
-    if (lab && /\.(js|css)$/.test(file) && !fs.existsSync(file) && fs.existsSync(`${file}.br`)) return sendPacked(req, res, file); // the npm package's page scripts and lab.css
-    if (!fs.existsSync(file)) return notFound(req, res, pathname);
-    file = fs.realpathSync(file);
-    if (file !== base && !file.startsWith(base + path.sep)) return res.writeHead(403).end();
-    // A link in the folder that points at a dot file or into a dot folder (.lab holds the lab's keys) is one too.
-    if (!lab && path.relative(base, file).split(path.sep).some((s) => s.startsWith('.'))) return plain(res, 404, 'not found');
-    if (fs.statSync(file).isDirectory() && !pathname.endsWith('/') && fs.existsSync(file + '.html')) file += '.html'; // /a is a.html, /a/ is a/index.html
-    if (fs.statSync(file).isDirectory()) {
-      if (!pathname.endsWith('/')) return res.writeHead(302, { location: url.pathname + '/' + url.search }).end();
-      if (!fs.existsSync(path.join(file, 'index.html'))) return listing(res, file, url.pathname);
-      file = path.join(file, 'index.html');
-    }
-    // The file picked last (a.html, a/index.html) may itself be a link out of the folder: checked again.
-    file = fs.realpathSync(file);
-    if (file !== base && !file.startsWith(base + path.sep)) return res.writeHead(403).end();
-    if (!lab && path.relative(base, file).split(path.sep).some((s) => s.startsWith('.'))) return plain(res, 404, 'not found');
-    if (!lab && /\.html?$/i.test(file)) {
-      return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
-        inject(dressed(htmlOf(file), file), widget(keyFor(path.relative(ROOT, file)), isLoopback(req), nameFor(req), inFrame(req), req)));
-    }
-    sendFile(req, res, file);
+    const route = ROUTES.find((r) => fits(r, req.method, pathname));
+    // Awaited: what a route throws (a body that is not JSON, or too long) is answered below. Not awaited, it ended the lab.
+    return await (route ? route.run : serveFile)(req, res, url, pathname);
   } catch (e) {
     const status = /** @type {{ status?: number }} */ (e).status;
     if (status && !res.headersSent) return plain(res, status, /** @type {Error} */ (e).message, status === 413 ? { connection: 'close' } : {});
