@@ -300,7 +300,7 @@ async function owner(request, env, url, redis) {
 ${names.length ? `<div class="lab-box">${names.map(project).join('')}</div>` : ''}
 <div><h2>Add a project</h2><form method="post" action="/projects" class="lab-box co-add"><input type="hidden" name="csrf" value="${csrf}">
 <div class="co-line"><input name="name" required placeholder="name" pattern="[a-z0-9][a-z0-9\\-]*" style="flex:0 1 9rem"><input name="site" type="url" required placeholder="https://my-site.vercel.app"></div>
-<p class="lab-muted lab-small">Its link shows the site as it is, with the comment widget on every page. Nothing to install. A site built under its link's path works best.</p><div><button class="lab-button go">Add</button></div></form></div>`,
+<div><button class="lab-button go">Add</button></div></form></div>`,
     200,
     NO_FRAME,
   );
