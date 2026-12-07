@@ -212,7 +212,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   const part = (name) => (parts[name] ??= globalThis.__LAB_CO__ ? (name === 'draw' ? import('./widget/draw.ts') : name === 'motion' ? import('./widget/motion.ts') : name === 'goto' ? import('./widget/goto.ts') : name === 'chat' ? import('./widget/chat.ts') : Promise.reject(new Error('not in colabit'))) : import(new URL(`${name}.js`, script?.src || location.href).href));
   // Shortcuts, action → key: these defaults, with what a project or you changed (labit.json or your settings.json
   // `shortcuts`, passed by the lab as data-keys; docs/settings.md).
-  const KEYS = { toggle: 'm', chat: 't', next: 'w', pause: 'p', slow: 's', draw: 'd', done: 'e', reply: 'r', walkie: 'k', pinTool: 'c', arrowTool: 'v', fold: 'h' };
+  const KEYS = { toggle: 'm', chat: 't', next: 'w', pause: 'p', slow: 's', draw: 'd', done: 'e', reply: 'r', pinTool: 'c', arrowTool: 'v', fold: 'h' };
   try {
     Object.assign(KEYS, JSON.parse(script?.dataset.keys || '{}'));
   } catch {}
@@ -345,7 +345,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
 <div class="bar" hidden>\
 <button class="secondary fold" type="button" hidden aria-expanded="true"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3"/></svg></button>\
 <button class="secondary chat-btn" type="button" hidden>chat</button>\
-<button class="secondary walkie-btn" type="button" hidden></button>\
 <button class="secondary list-btn" type="button" hidden>list</button>\
 <button class="secondary boards-btn" type="button" hidden aria-expanded="false" aria-controls="lab-more" title="this page's boards"></button>\
 <button class="secondary done-btn" type="button" hidden title="show or hide done pins on the page"></button>\
@@ -394,10 +393,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   const pinsEl = $('.pinswin');
   const chatBtn = /** @type {HTMLElement} */ (root.querySelector('.chat-btn'));
   chatBtn.title = `chat (${KEYS.chat.toUpperCase()})`;
-  // Walkie-talkie (src/widget/walkie.ts, its own file): talk while you point, with the computer's own dictation (no
-  // microphone here); the bar turns into its pill and the walk goes to the chat. Computers only, and not in colabit (no agent).
-  const walkieBtn = /** @type {HTMLElement} */ (root.querySelector('.walkie-btn'));
-  walkieBtn.title = "Talk while you point. Uses your computer's own dictation, no microphone here. The agent gets what you said and where.";
   S.refit = () => {}; // phones: fit the sheets to the keyboard again (below)
   S.chatOpen = false;
   S.pinsOpen = false;
@@ -913,37 +908,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       void switcher().then((m) => m?.openSwitcher());
     });
   }
-  // Experiments (FLAGS in lib/settings.ts; Leo, 26 Nov): what you are trying, flag -> on, under a hairline in the ⋯
-  // menu, one row a flag that switches it, on or off in grey at the row's end. Saved in your own settings through the
-  // lab (POST /_lab/flags), so it holds in every lab you run; a guest's page switches nothing. Computers only: talk,
-  // the one there now, is.
-  const FLAGS = JSON.parse(script?.dataset.flags || '{}');
-  const flag = (name) => FLAGS[name] === true;
-  const expRows = coarse ? [] : Object.keys(FLAGS).map((name) => {
-    const b = el('button', { type: 'button', role: 'switch', 'data-flag': name });
-    b.disabled = !adminToken;
-    b.addEventListener('click', (e) => {
-      e.stopPropagation(); // the menu stays open
-      fetch(script.dataset.live.replace(/live$/, 'flags'), { method: 'POST', headers: headers(), body: JSON.stringify({ flag: name, on: !flag(name) }) })
-        .then((r) => r.json())
-        .then((r) => S.syncFlags(r.flags), () => say("couldn't switch it: is the lab running?"));
-    });
-    return b;
-  });
-  const expBox = expRows.length ? el('div', { class: 'held' }) : null;
-  expBox?.append(el('div', { class: 'hint-row' }, 'experiments'), ...expRows);
-  // The lab's word on which flags are on (the live stream, or the answer to a switch here). Only a change redraws:
-  // the live stream says which are on with every message.
-  S.syncFlags = (/** @type {string[]} */ on, first = false) => {
-    if (!first && Object.keys(FLAGS).every((n) => FLAGS[n] === on.includes(n))) return;
-    for (const n in FLAGS) FLAGS[n] = on.includes(n);
-    for (const b of expRows) {
-      b.setAttribute('aria-checked', String(flag(b.dataset.flag)));
-      b.replaceChildren(b.dataset.flag, el('kbd', { 'aria-hidden': 'true' }, flag(b.dataset.flag) ? 'on' : 'off'));
-    }
-    if (!first) render();
-  };
-  S.syncFlags(Object.keys(FLAGS).filter(flag), true);
   // The motion part (src/widget/motion.ts, loaded below), once it is: declared here, as the bar reads it.
   /** @type {any} */
   let mo = null;
@@ -985,7 +949,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   function placeBar() {
     if (S.penTool && !boardShown()) S.penTool = S.dKey = false;
     drawBtn.textContent = S.penTool ? 'stop drawing' : 'draw';
-    const inMenu = !S.on ? [] : S.menuBoards ? (S.menuRows ??= boardRows()) : [...(labHead ? [labHead, labsBtn] : []), ...(boardShown() ? [drawBtn] : []), doneBtn, movedBtn, ...(!globalThis.__LAB_CO__ && !S.board && self === top ? [newBoardBtn] : []), ...(globalThis.__LAB_CO__ ? [] : [copyBtn]), ...(coarse && mo ? [motionBtn] : []), toggleBtn, ...(expBox ? [expBox] : []), ...(coarse ? [] : [pageHeld]), ...(versionLine ? [versionLine] : [])];
+    const inMenu = !S.on ? [] : S.menuBoards ? (S.menuRows ??= boardRows()) : [...(labHead ? [labHead, labsBtn] : []), ...(boardShown() ? [drawBtn] : []), doneBtn, movedBtn, ...(!globalThis.__LAB_CO__ && !S.board && self === top ? [newBoardBtn] : []), ...(globalThis.__LAB_CO__ ? [] : [copyBtn]), ...(coarse && mo ? [motionBtn] : []), toggleBtn, ...(coarse ? [] : [pageHeld]), ...(versionLine ? [versionLine] : [])];
     // In this order every time: a part that came back (hide comments, after showing them again) went to the end, below
     // the version line.
     if (S.on && (inMenu.some((b, i) => moreMenu.children[i] !== b) || moreMenu.children.length !== inMenu.length)) moreMenu.replaceChildren(...inMenu);
@@ -1292,9 +1256,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     toggleBtn.classList.toggle('secondary', S.on);
     modeBox.hidden = !S.on || coarse;
     sayFold();
-    walkieBtn.hidden = !S.on || coarse || Boolean(globalThis.__LAB_CO__) || !flag('talk'); // an experiment: off unless turned on (⋯ → experiments)
-    // "talk", its key marked in it: tal(k) (Leo, 25 Nov: shorter than walkie-talkie).
-    if (!walkieBtn.firstChild) walkieBtn.append(keyLabel('talk', KEYS.walkie));
     host.toggleAttribute('data-labs', Boolean(!coarse && S.labsOpen)); // the page dims behind labs & pages (the widget's .scrim)
     host.toggleAttribute('data-sheet', Boolean((coarse && (S.labsOpen || S.motionOpen)) || (S.on && (S.draft || S.openId || S.chatOpen || S.pinsOpen)))); // phones: the sheet has the screen's bottom
     // The first sheet after the page loads slides in once its first frame is drawn (see data-opening in styles.css): laying
@@ -1862,11 +1823,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     setTimeout(() => void part('goto').then((m) => m.goToBlock(target, host, ms('hold', 2)), () => {}), coarse ? 60 : 0); // after the sheet has started closing
   });
   listBtn.addEventListener('click', () => stepNew());
-  walkieBtn.addEventListener('click', () => {
-    closeOthers();
-    render();
-    void part('walkie').then((m) => m.toggle(W));
-  });
   chatBtn.addEventListener('click', () => {
     S.chatOpen = !S.chatOpen;
     if (S.chatOpen) {
@@ -1961,13 +1917,12 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       e.preventDefault();
       return act === 'fold' ? setFolded(!host.hasAttribute('data-folded')) : setMode(act === 'arrowTool' ? 'use' : 'comment');
     }
-    if (S.on && !typing(e) && !inOtherWidget && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && ['pause', 'slow', 'chat', 'next', 'draw', 'done', 'reply', 'walkie'].includes(act) && (act === 'draw' || !e.shiftKey)) { // ⇧D draws too: Shift straightens (below)
+    if (S.on && !typing(e) && !inOtherWidget && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && ['pause', 'slow', 'chat', 'next', 'draw', 'done', 'reply'].includes(act) && (act === 'draw' || !e.shiftKey)) { // ⇧D draws too: Shift straightens (below)
       const k = act;
       e.preventDefault();
       if (k === 'pause') return void loadMotion().then((m) => m?.setPause(!S.paused));
       if (k === 'slow') return void loadMotion().then((m) => m?.setSlow(!S.slow));
       if (k === 'chat') return chatBtn.click();
-      if (k === 'walkie') return walkieBtn.hidden || S.openId || S.draft || walkieBtn.click(); // not over an open card: its keys stay its own
       if (k === 'next') return stepNew();
       if (k === 'draw') return void ((S.dKey = true), (S.drew = false), part('draw')); // held, D draws (draw.ts); ⇧D tapped alone stays the board's
       // E (Leo, 21 Nov: "another key its clashing now with draw, move to E"): done threads show or hide; with a thread open it is its resolve (the same key, the thread open first).

@@ -255,7 +255,7 @@ test('--port in hex is no port either', async () => {
   assert.deepEqual(await noPort(['0x50']), []);
 });
 
-const BROKEN_TYPES = { port: 'abc', open: 'yes', batchSeconds: -1, stopListeningAfterMinutes: 'x', remindAfterMinutes: null, archiveAfterDays: 0, updateCheck: 'no', name: 5, model: {}, pagesFolder: [], shortcuts: ['m'], flags: 'on', actions: { name: 'x' }, wifi: 'yes', nope: 1, proxy: '3000', folder: 'x' };
+const BROKEN_TYPES = { port: 'abc', open: 'yes', batchSeconds: -1, stopListeningAfterMinutes: 'x', remindAfterMinutes: null, archiveAfterDays: 0, updateCheck: 'no', name: 5, model: {}, pagesFolder: [], shortcuts: ['m'], actions: { name: 'x' }, wifi: 'yes', nope: 1, proxy: '3000', folder: 'x' };
 test('a settings.json of broken types: each one is said and skipped, and the lab runs on the defaults', async () => {
   const cfg = tmp('cfg');
   dirs.push(cfg);
@@ -280,7 +280,7 @@ test('a settings.json of broken types: each one is said and skipped, and the lab
   // The name the page gives is still saved beside the broken ones, which stay as they are for the person to fix.
   assert.equal((await raw(port, '/_lab/me', { method: 'POST', body: '{"name":"Leo"}', headers: { 'content-type': 'application/json', origin: `http://localhost:${port}` } })).status, 204);
   const now = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.deepEqual([now.name, now.port, now.flags, now.shortcuts], ['Leo', 'abc', 'on', ['m']]);
+  assert.deepEqual([now.name, now.port, now.shortcuts], ['Leo', 'abc', ['m']]);
   await lab.stop();
   // With no flag or variable in the way, `labit settings` names every one of them, and shows the defaults in force.
   const shown = await run(dir, ['settings'], { XDG_CONFIG_HOME: cfg, LAB_SETTLE_MS: '', LABIT_NO_UPDATE_CHECK: '' });
@@ -332,13 +332,13 @@ test('a labit.json with unknown settings, wrong types and settings that are not 
   assert.equal(trace(lab.out()), '');
   const said = lab.out().split('\n').filter((l) => l.startsWith('[labit] '));
   for (const key of ['zoom', 'nope', 'proxy']) assert.ok(said.some((l) => l.includes(`labit.json: ${key} `) && /ignored/.test(l)), `${key}:\n${said.join('\n')}`);
-  for (const key of ['wifi', 'name', 'model', 'pagesFolder', 'flags']) assert.ok(said.some((l) => l.includes(`labit.json: ${key} can only be set in your own settings`)), `${key} is yours alone:\n${said.join('\n')}`);
+  for (const key of ['wifi', 'name', 'model', 'pagesFolder']) assert.ok(said.some((l) => l.includes(`labit.json: ${key} can only be set in your own settings`)), `${key} is yours alone:\n${said.join('\n')}`);
   for (const part of ['shortcuts .toggle must be one letter or digit', 'shortcuts .nope is not an action', 'shortcuts .next must be one letter or digit']) assert.ok(said.some((l) => l.includes(part)), `${part}:\n${said.join('\n')}`);
   const info = (await raw(port, '/_lab/pages')).json;
   assert.deepEqual([info.wifi, info.port, info.proxy], [false, port, null]);
   const html = (await raw(port, '/')).text;
   assert.doesNotMatch(html, /Mallory|evil/);
-  assert.match(html, /data-flags='\{"talk":false\}'/, "the project can't turn on your experiments");
+  assert.ok(!said.some((l) => /\bflags\b/.test(l)), 'flags (the experiments, parked 7 Dec) left in a file: skipped without a word');
   await lab.stop();
   // A labit.json that is not an object of settings, or not JSON, or a folder: said, and the lab runs.
   for (const [what, content] of [['cut short', '{"port": 44'], ['a list', '[]'], ['null', 'null'], ['empty', ''], ['a folder', null]]) {

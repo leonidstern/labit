@@ -66,6 +66,14 @@ test('boards are always on: an old `boards` key in a file is skipped without a w
   assert.deepEqual(s.problems, []);
 });
 
+test('the walkie-talkie is parked (7 Dec): an old `flags` setting or a `walkie` shortcut is skipped without a word', () => {
+  const s = setup({ flags: { talk: true } }, { flags: { talk: true }, shortcuts: { walkie: 'k', chat: 'y' } }).load();
+  assert.equal('flags' in s.values, false);
+  assert.equal('walkie' in s.values.shortcuts, false);
+  assert.equal(s.values.shortcuts.chat, 'y', 'the rest of the shortcuts still count');
+  assert.deepEqual(s.problems, []);
+});
+
 test('a project file can\'t name you or open your lab to the wifi; your file can\'t pick a project\'s folder', () => {
   const { load } = setup({ name: 'mallory', wifi: true, model: 'X' }, { folder: 'dist', proxy: '3000' });
   const s = load();

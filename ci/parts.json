@@ -37,14 +37,11 @@
     "trial.ts": "a question's choices tried in the sentence: which row is tried, kept over a redraw and put back; the swap itself is tryout.ts",
     "tryout.ts": "the swap of trial.ts: the differing words swapped in place, the block's height held, the page put back exactly; its own file (public/_lab/tryout.js), loaded as a card with rows to try in place is drawn",
     "goto.ts": "a block named in a message (#id): scrolled into view and marked for a moment; its own file (public/_lab/goto.js), loaded on the first such link followed",
-    "types.d.ts": "types shared by the modules",
-    "walkie.ts": "Walkie-talkie: talk while you point, with the computer's own dictation (no microphone); the pointer, clicks, circles, shakes and selected words are matched to the words and sent to the chat as one message; its own file (public/_lab/walkie.js), loaded on the bar's walkie-talkie or K",
-    "walkie.css": "the styles of walkie.ts, which brings them with it"
+    "types.d.ts": "types shared by the modules"
   },
   "classes": {
     "at": "where a pins-panel row's pin is (in a dialog, on another view, lost): a span in the row's grey line, styled as its other spans; tests read it",
     "copy-all": "the copy-link button: a row of the ⋯ menu (its rules), or hidden in the corner when comments are off; comments.js looks it up",
-    "walkie-btn": "the bar's walkie-talkie part (comments.js looks it up, walkie.ts takes over); a bar segment like the others, no rule of its own",
     "boards-btn": "the page's \"boards · N\" part of the bar (comments.js looks it up, list.ts fills it); a bar segment like the others, no rule of its own",
     "pv": "a board picture's preview, over the picture (mount.ts sets its src and shows it); styled by the board's img rules",
     "moved-btn": "the 'moved' button in the bar; comments.js looks it up and the browser tests click it",
