@@ -56,7 +56,7 @@ The same comments for anyone, with nothing to deploy, as the OOZE lab: your agen
 npx @leonidstern/labit share page.html --name "pricing"
 ```
 
-The first time on a computer it opens GitHub sign-in in the browser, then uploads and prints `co.vc.cv/<you>/<name>/<secret>/` (the secret keeps it to people who have the link). Sharing again under the same name replaces the files; the link and its pins stay. `labit unshare <name>` deletes it. Anyone with the link pins, replies and edits their own pins. On [co.vc.cv](https://co.vc.cv) you see what you shared, every pin, resolve and delete, and sign computers out.
+The first time on a computer it opens GitHub sign-in in the browser, then uploads and prints `co.vc.cv/<you>/<name>/<secret>/` (the secret keeps it to people who have the link). Sharing again under the same name replaces the files; the link and its pins stay. `labit share --board <name>` shares a lab board as one page. `labit unshare <name>` deletes it. Anyone with the link pins, replies and edits their own pins. On [co.vc.cv](https://co.vc.cv) you see what you shared, every pin, resolve and delete, and sign computers out.
 
 Shared pages are served in a browser sandbox (`Content-Security-Policy: sandbox`, without `allow-same-origin`): each runs as an opaque origin, so its scripts can't read co.vc.cv's cookies or reach your pages there. Inside a shared page `localStorage` and cookies don't work, and a commenter's name is kept for the visit. Links that start with `/` are moved under the share's address.
 

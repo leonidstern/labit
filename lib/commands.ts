@@ -96,7 +96,8 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     const src = path.resolve(pos[1] || '.');
     const file = path.basename(src).replace(/\.html?$/i, '');
     const topic = typeof opts.name === 'string' ? opts.name : file === 'index' ? path.basename(path.dirname(src)) : file; // a folder's index.html: the folder's name
-    await (await import('./share.ts')).share(pos[1], dashed(topic).slice(0, 40) || 'page', die);
+    const board = typeof opts.board === 'string' ? { root: HERE, name: opts.board } : undefined;
+    await (await import('./share.ts')).share(pos[1], dashed(board && typeof opts.name !== 'string' ? board.name : topic).slice(0, 40) || 'page', die, board);
     process.exit(0);
   }
 
