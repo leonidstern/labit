@@ -153,6 +153,20 @@ export async function unshare(name: string, die: (m: string) => never): Promise<
   console.log(`Deleted "${name}" from ${HOST}: its link opens on nothing now.`);
 }
 
+// `labit pins <name>`: the pins on a share, as text an agent reads (every page with open pins). With `resolve <id>`,
+// `reopen <id>` or `reply <id> "…"`, answers one as the share's owner.
+export async function pins(name: string, act: string[], die: (m: string) => never): Promise<void> {
+  const key = readKey();
+  if (!key) die(`This computer hasn't shared anything on ${HOST} (no key): share from the computer that shared "${name}".`);
+  const [what, id, ...words] = act;
+  const send = what ? { id, ...(what === 'reply' ? { reply: words.join(' ') } : { action: what }) } : null;
+  if (send && (!['resolve', 'reopen', 'reply'].includes(what) || !id || (what === 'reply' && !words.length))) die(`Usage: labit pins ${name} [resolve <id> | reopen <id> | reply <id> "text"]`);
+  const res = await fetch(`${BASE}/api/share/${encodeURIComponent(name)}/pins`, { method: send ? 'POST' : 'GET', headers: { authorization: `Bearer ${key}`, ...(send && { 'content-type': 'application/json' }) }, ...(send && { body: JSON.stringify(send) }) }).catch((e) => die(`Could not reach ${HOST}: ${(e as Error).message}`));
+  const text = await res.text();
+  if (!res.ok) die((() => { try { return JSON.parse(text).error; } catch { return text; } })() || `${HOST} answered ${res.status}`);
+  console.log(send ? `${what === 'reply' ? 'Replied to' : what === 'resolve' ? 'Resolved' : 'Reopened'} ${id} on "${name}".` : text);
+}
+
 // The pictures visitors put on the shared board (co.vc.cv keeps them beside the share): each becomes a frame of the board
 // here, where it was put, marked as a guest's, and goes from co.vc.cv once it is in. Before the board goes up, so the
 // share has them as its own. Nothing to do on a computer that never shared.

@@ -344,16 +344,23 @@ const playwright = (() => {
   }
   return null;
 })();
+const FIRST_PIN_MS = 2500;
 test('in a browser: the page runs sandboxed, shows its pins, and keeps its storage over a reload', { skip: !playwright && 'no Playwright here' }, async () => {
   const browser = await playwright.chromium.launch();
   try {
     const p = await (await browser.newContext()).newPage();
+    // Time to the first pin, from the address typed: kept under a budget, so a change that makes shared pages slow fails
+    // here (on this computer's Worker; co.vc.cv adds the network: ~280 ms for a board, 7 Dec).
+    const t0 = Date.now();
     await p.goto(link);
     assert.equal(await p.evaluate(() => window.origin), 'null');
     const pins = () => p.evaluate(() => document.querySelector('[data-lab-comments]')?.shadowRoot?.querySelectorAll('button.pin').length || 0);
     let n = 0;
-    for (let i = 0; i < 50 && !n; i++) (n = await pins()) || (await p.waitForTimeout(200));
+    for (let i = 0; i < 200 && !n; i++) (n = await pins()) || (await p.waitForTimeout(25));
+    const firstPin = Date.now() - t0;
     assert.ok(n >= 1, 'the comments show as pins');
+    console.log(`time to first pin: ${firstPin} ms`);
+    assert.ok(firstPin < FIRST_PIN_MS, `first pin after ${firstPin} ms, over the ${FIRST_PIN_MS} ms budget`);
     // Nothing leaves for another site: a fetch, a picture's address or a form.
     const out = await p.evaluate(async () => {
       const fetched = await fetch('https://example.com/?typed=secret').then(() => 'sent', () => 'blocked');
@@ -373,4 +380,31 @@ test('in a browser: the page runs sandboxed, shows its pins, and keeps its stora
   } finally {
     await browser.close();
   }
+});
+
+test('labit pins: the agent that shared reads the open pins as text, replies and resolves as the owner', async () => {
+  const url = (await (await share(leoKey, 'review', { 'index.html': PAGE, 'about.html': '<p>about</p>' })).json()).url;
+  const prefix = new URL(url).pathname.slice(0, -1);
+  const { comment: c } = await (await comment({ page: `${prefix}/about`, name: 'Anna', text: 'make the title bigger', anchor: pin }, { 'cf-connecting-ip': '5.5.5.5' })).json();
+  const pinsOf = (key = leoKey, body) => ask('/api/share/review/pins', { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, ...(body && { body: JSON.stringify(body) }) });
+  assert.equal((await pinsOf('co_' + '1'.repeat(48))).status, 401);
+  const said = await (await pinsOf()).text();
+  assert.match(said, /make the title bigger/);
+  assert.ok(said.includes(c.id));
+  assert.equal((await pinsOf(leoKey, { id: 'nope00000000', action: 'resolve' })).status, 404);
+  assert.equal((await pinsOf(leoKey, { id: c.id, reply: 'done, bigger now' })).status, 201);
+  assert.equal((await pinsOf(leoKey, { id: c.id, action: 'resolve' })).status, 200);
+  const after = await comments(`${prefix}/about`);
+  assert.deepEqual(after.map((x) => [x.text, x.name, Boolean(x.resolved)]), [['make the title bigger', 'Anna', true], ['done, bigger now', 'agent', false]]);
+  assert.match(await (await pinsOf()).text(), /No open pins/);
+});
+
+test('the hourly schedule clears comment pictures sent and never used, an hour on', async () => {
+  const { token } = await (await ask('/_lab/api/image', { method: 'POST', headers: { 'content-type': 'image/png', 'cf-connecting-ip': '4.4.4.4' }, body: PNG })).json();
+  const bucket = await mf.getR2Bucket('FILES');
+  const worker = await mf.getWorker();
+  await worker.scheduled({ cron: '17 * * * *', scheduledTime: new Date(Date.now() + 30 * 60e3) });
+  assert.ok(await bucket.head(`att/.staged/${token}`), 'kept within the hour');
+  await worker.scheduled({ cron: '17 * * * *', scheduledTime: new Date(Date.now() + 2 * 3600e3) });
+  assert.equal(await bucket.head(`att/.staged/${token}`), null);
 });
