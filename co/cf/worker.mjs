@@ -541,6 +541,10 @@ export default {
     if (url.pathname === '/_lab/favicon.svg') return new Response(FAVICON, { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
     if (url.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain' } });
     if (url.host.toLowerCase() !== env.CO_HOST) return page('Not here', '<p>Nothing at this address.</p>', 404);
+    // Cloudflare's rate limit (the POSTS binding, wrangler.jsonc): a burst of writes from one address is turned away here,
+    // before any store or R2 work; the hourly counts (comments, pictures) stay behind it.
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && env.POSTS && !(await env.POSTS.limit({ key: request.headers.get('cf-connecting-ip') || 'unknown' })).success)
+      return Response.json({ error: 'Too many at once. Wait a minute and try again.' }, { status: 429, headers: { 'access-control-allow-origin': '*', 'retry-after': '60' } });
     if (url.pathname === '/_lab/boardview.js') return script(BOARDVIEW_JS);
     if (url.pathname === '/_lab/api/image') return picture(request, env, redis);
     if (url.pathname === '/_lab/co/frame') return visitorFrame(request, env, redis, url);
