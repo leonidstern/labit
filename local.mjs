@@ -2138,26 +2138,49 @@ const owedIn = (page, rootId) => {
 };
 // A message from the chat (about the page as a whole), not a pin on a spot.
 const isChat = (c) => !c.parent && c.anchor?.kind === 'page' && !c.anchor.board;
-// The chat before the chat messages of a hand-off: its last CHAT_BEFORE threads on the page (the person's message and
-// what was said under it), the ones still owed an answer marked. A chat message came alone, and "same as above" pointed
-// at a message the agent wasn't shown (Leo, 7 Dec). Pins stay out: they are threads of their own.
-const CHAT_BEFORE = 4;
+// The chat before the chat messages of a hand-off, measured rather than a fixed count (Leo, 7 Dec): every chat thread
+// on the page still owed an answer comes along whatever its age, then the answered threads, newest first, while they
+// fit CHAT_BUDGET characters (the nearest CHAT_FLOOR always); in an answered thread the person's long words are cut to
+// CHAT_CUT and the agent's to CHAT_CUT_AGENT (what was done; the person's words are what a "not fixed" points at), with
+// a marker saying how much was left out. A chat message used to come alone, and "same as above" pointed at a message
+// the agent wasn't shown. On the Studio's labs (442 chat messages) a fixed last 4 left out an older unanswered message
+// 26 times, and the message a "not fixed" / "still" pointed at 3 times in 9; this rule, once in 9. Pins stay out: they
+// are threads of their own.
+const CHAT_BUDGET = 2000;
+const CHAT_FLOOR = 4;
+const CHAT_CUT = 300;
+const CHAT_CUT_AGENT = 120;
 function chatBefore(page, newIds, when) {
   const all = keptOf(page);
   const firstNew = all.filter((c) => newIds.has(c.id)).map((c) => c.createdAt).sort()[0];
   if (!firstNew) return '';
-  const roots = all.filter((c) => isChat(c) && c.createdAt < firstNew && !newIds.has(c.id)).slice(-CHAT_BEFORE);
+  const roots = all.filter((c) => isChat(c) && c.createdAt < firstNew && !newIds.has(c.id));
   if (!roots.length) return '';
   const body = (t) => String(t).replace(/\r\n?|\n/g, '\n    | ');
-  const out = [];
+  const cut = (t, n) => (t.length > n ? `${t.slice(0, n).trimEnd()} …(${t.length - n} more characters)` : t);
+  const lines = (r, owed) => [r, ...all.filter((c) => c.parent === r.id)].map((m) => {
+    const state = m.session ? STATE[m.intent] : '';
+    const words = String(wordsOf(m));
+    return `${m === r ? '-' : '  -'} ${m.name} · ${when(m)}${state ? ` · ${state}` : ''} · id ${m.id}: ${body(owed.has(m.id) ? words : cut(words, m.session ? CHAT_CUT_AGENT : CHAT_CUT))}${owed.has(m.id) ? `  ${OWED}` : ''}`;
+  });
+  const picked = new Map();
   for (const r of roots) {
     const owed = owedIn(page, r.id);
-    for (const m of [r, ...all.filter((c) => c.parent === r.id)]) {
-      const state = m.session ? STATE[m.intent] : '';
-      out.push(`${m === r ? '-' : '  -'} ${m.name} · ${when(m)}${state ? ` · ${state}` : ''} · id ${m.id}: ${body(wordsOf(m))}${owed.has(m.id) ? `  ${OWED}` : ''}`);
-    }
+    if (owed.size) picked.set(r.id, lines(r, owed));
   }
-  return `# Earlier in this chat on ${page} (what came before; answer what is marked ← new or ${OWED})\n\n${out.join('\n')}`;
+  let used = 0;
+  let answered = 0;
+  for (const r of roots.slice().reverse()) {
+    if (picked.has(r.id)) continue;
+    const l = lines(r, new Set());
+    const size = l.join('\n').length + 1;
+    if (used + size > CHAT_BUDGET && answered >= CHAT_FLOOR) break;
+    used += size;
+    answered++;
+    picked.set(r.id, l);
+  }
+  const out = roots.filter((r) => picked.has(r.id)).flatMap((r) => picked.get(r.id));
+  return out.length ? `# Earlier in this chat on ${page} (what came before; answer what is marked ← new or ${OWED})\n\n${out.join('\n')}` : '';
 }
 // A thread's block from the agent text, its messages marked as threadText marks them: the new ones (handed now) and
 // the ones still owed an answer. The mark goes at the end of the message's words, as in threadText.

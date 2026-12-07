@@ -84,3 +84,35 @@ test('a chat message and a pin reply together: not one job on the file', async (
   assert.doesNotMatch(t, /^Same file:/m, 'a chat message is about the page, not one job with the pin');
   assert.match(lineOf(t, 'also bold'), /← new$/);
 });
+
+// The chat before is measured, not a fixed count (Leo, 7 Dec: "and context before is measured/weighted?"): every
+// message of the person's still not answered comes along whatever its age, then the answered chat newest first up to a
+// budget, long words shortened with a marker.
+test('an unanswered chat message older than the recent ones still comes along', async () => {
+  const old = await chat('old ask: swap the logo');
+  await wait('s1'); // handed, never answered
+  for (let i = 1; i <= 5; i++) {
+    const c = await chat(`answered ${i}: tweak ${i}`);
+    await wait('s1');
+    await answer(c.id, `Did tweak ${i}.`, 's1');
+  }
+  await chat('new one: and the header');
+  const t = await wait('s1');
+  const before = t.split(/^# Earlier in this chat/m)[1] || '';
+  assert.match(lineOf(before, 'old ask: swap the logo'), /← not answered yet$/, before);
+  assert.ok(before.includes('answered 5: tweak 5') && before.includes('Did tweak 5.'), 'the newest answered ones too');
+  assert.ok(old.id && before.indexOf('old ask') < before.indexOf('answered 5'), 'in the order they were said');
+});
+
+test('long answered words are shortened with a marker and the chat before stays within its budget', async () => {
+  const c = await chat('answered 6: explain the layout');
+  await wait('s1');
+  await answer(c.id, 'Long answer. ' + 'The layout is a grid of cards. '.repeat(80), 's1');
+  await chat('new two: thanks, now the footer');
+  const t = await wait('s1');
+  const before = t.split(/^# Earlier in this chat/m)[1] || '';
+  assert.ok(before.includes('Long answer.'), before);
+  assert.match(lineOf(before, 'Long answer.'), /…\(\d+ more characters\)/, 'shortened, and says so');
+  const owed = before.split('\n').filter((l) => l.includes('← not answered yet')).join('\n').length;
+  assert.ok(before.length - owed < 2600, `answered context within the budget: ${before.length - owed} characters`);
+});
