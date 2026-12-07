@@ -2153,33 +2153,27 @@ const CHAT_CUT_AGENT = 120;
 function chatBefore(page, newIds, when) {
   const all = keptOf(page);
   const firstNew = all.filter((c) => newIds.has(c.id)).map((c) => c.createdAt).sort()[0];
-  if (!firstNew) return '';
-  const roots = all.filter((c) => isChat(c) && c.createdAt < firstNew && !newIds.has(c.id));
-  if (!roots.length) return '';
-  const body = (t) => String(t).replace(/\r\n?|\n/g, '\n    | ');
-  const cut = (t, n) => (t.length > n ? `${t.slice(0, n).trimEnd()} …(${t.length - n} more characters)` : t);
-  const lines = (r, owed) => [r, ...all.filter((c) => c.parent === r.id)].map((m) => {
-    const state = m.session ? STATE[m.intent] : '';
-    const words = String(wordsOf(m));
-    return `${m === r ? '-' : '  -'} ${m.name} · ${when(m)}${state ? ` · ${state}` : ''} · id ${m.id}: ${body(owed.has(m.id) ? words : cut(words, m.session ? CHAT_CUT_AGENT : CHAT_CUT))}${owed.has(m.id) ? `  ${OWED}` : ''}`;
-  });
-  const picked = new Map();
-  for (const r of roots) {
-    const owed = owedIn(page, r.id);
-    if (owed.size) picked.set(r.id, lines(r, owed));
-  }
+  const out = [];
   let used = 0;
-  let answered = 0;
-  for (const r of roots.slice().reverse()) {
-    if (picked.has(r.id)) continue;
-    const l = lines(r, new Set());
-    const size = l.join('\n').length + 1;
-    if (used + size > CHAT_BUDGET && answered >= CHAT_FLOOR) break;
-    used += size;
-    answered++;
-    picked.set(r.id, l);
+  let n = 0;
+  let full = false;
+  for (const r of all.filter((c) => isChat(c) && c.createdAt < firstNew && !newIds.has(c.id)).reverse()) {
+    const owed = owedIn(page, r.id);
+    const l = [r, ...all.filter((c) => c.parent === r.id)].map((m) => {
+      const state = m.session ? STATE[m.intent] : '';
+      let w = String(wordsOf(m));
+      const k = m.session ? CHAT_CUT_AGENT : CHAT_CUT;
+      if (!owed.has(m.id) && w.length > k) w = `${w.slice(0, k).trimEnd()} …(${w.length - k} more)`;
+      return `${m === r ? '-' : '  -'} ${m.name} · ${when(m)}${state ? ` · ${state}` : ''} · id ${m.id}: ${w.replace(/\r\n?|\n/g, '\n    | ')}${owed.has(m.id) ? `  ${OWED}` : ''}`;
+    });
+    if (!owed.size) {
+      const size = l.join('\n').length + 1;
+      if ((full ||= used + size > CHAT_BUDGET && n >= CHAT_FLOOR)) continue;
+      used += size;
+      n++;
+    }
+    out.unshift(...l);
   }
-  const out = roots.filter((r) => picked.has(r.id)).flatMap((r) => picked.get(r.id));
   return out.length ? `# Earlier in this chat on ${page} (what came before; answer what is marked ← new or ${OWED})\n\n${out.join('\n')}` : '';
 }
 // A thread's block from the agent text, its messages marked as threadText marks them: the new ones (handed now) and

@@ -112,7 +112,7 @@ test('long answered words are shortened with a marker and the chat before stays 
   const t = await wait('s1');
   const before = t.split(/^# Earlier in this chat/m)[1] || '';
   assert.ok(before.includes('Long answer.'), before);
-  assert.match(lineOf(before, 'Long answer.'), /…\(\d+ more characters\)/, 'shortened, and says so');
+  assert.match(lineOf(before, 'Long answer.'), /…\(\d+ more\)/, 'shortened, and says so');
   const owed = before.split('\n').filter((l) => l.includes('← not answered yet')).join('\n').length;
   assert.ok(before.length - owed < 2600, `answered context within the budget: ${before.length - owed} characters`);
 });
