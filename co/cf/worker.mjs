@@ -86,9 +86,29 @@ const MAX_FILES = 500;
 const MAX_BYTES = 50e6; // one share, all its files
 const KEYS = 10; // computers that can share, per person
 const MAX_LISTED = 50; // pages of a share listed in ⌘K
-// A project page's sandbox: its scripts, forms, popups and dialogs work; its origin is nobody's.
 const VISITOR_COOKIE = 'co_visitor';
-const SANDBOX = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
+// A shared page's policy, as Claude's artifacts have it (Leo, 7 Dec: "do similar to artifacts"): it runs in a sandbox
+// whose origin is nobody's, and nothing it holds can leave for another site. Scripts, styles and fonts load from this
+// address and a few public CDNs; pictures and media only from here (no picture address can carry data out); its fetches
+// only here and to those CDNs; no forms at all. So a page made to look like a sign-in can't collect anything, and
+// co.vc.cv is no use for phishing. Its scripts, popups, dialogs and downloads work; links open other sites.
+const CDNS = ['https://cdnjs.cloudflare.com', 'https://cdn.jsdelivr.net', 'https://unpkg.com', 'https://esm.sh', 'https://cdn.tailwindcss.com', 'https://code.jquery.com', 'https://cdn.plot.ly'];
+const FONTS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
+const SHARED_POLICY = (here) =>
+  [
+    'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads',
+    `default-src ${here}`,
+    `script-src ${here} 'unsafe-inline' 'unsafe-eval' blob: ${CDNS.join(' ')}`,
+    `style-src ${here} 'unsafe-inline' ${CDNS.join(' ')} ${FONTS[0]}`,
+    `font-src ${here} data: ${CDNS.join(' ')} ${FONTS[1]}`,
+    `img-src ${here} data: blob:`,
+    `media-src ${here} data: blob:`,
+    `connect-src ${here} ${CDNS.join(' ')}`,
+    `worker-src ${here} blob:`,
+    `frame-src ${here}`,
+    "form-action 'none'",
+    "base-uri 'none'",
+  ].join('; ');
 
 export class Store extends DurableObject {
   async fetch(request) {
@@ -361,7 +381,7 @@ async function served(request, env, proj, redis) {
   if (request.method === 'OPTIONS')
     return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, HEAD, OPTIONS', 'access-control-allow-headers': request.headers.get('access-control-request-headers') || '*', 'access-control-max-age': '86400' } });
   if (!['GET', 'HEAD'].includes(request.method)) return new Response('Only reading here.', { status: 405 });
-  const headers = { 'x-robots-tag': 'noindex', 'content-security-policy': SANDBOX, 'access-control-allow-origin': '*', 'cache-control': 'no-cache' };
+  const headers = { 'x-robots-tag': 'noindex', 'content-security-policy': SHARED_POLICY(`${env.SCHEME || 'https'}://${env.CO_HOST}`), 'access-control-allow-origin': '*', 'cache-control': 'no-cache' };
   const tries = filesFor(proj.rest);
   // Every name the address may mean, asked at once (about.html and about/index.html), and for a page, who is asking: a
   // page waited on these one after another (~500 ms on co.vc.cv, 7 Dec).
