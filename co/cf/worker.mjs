@@ -32,16 +32,44 @@ import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, uns
 // data-labs: where ⌘K reads what they shared (a signed-in visitor only; the page's own fetches carry no cookie, so the
 // address carries who they are, signed, for 12 hours).
 const TAG = (me, labs) => `<script src="/_lab/co.js" data-site="lab"${me ? ` data-me="${esc(me)}"` : ''}${labs ? ` data-labs="${esc(labs)}"` : ''} defer></script>`;
-// First in a shared page: the sandbox takes localStorage away (reading it throws), which broke the page's own scripts
-// and the widget's settings (its comment tool, its name). This keeps both for the visit instead, and opens the page
-// with comments shown and the comment tool on: it is there to be commented on.
-const STORAGE = `<script>(()=>{const D=[['lab-on','1'],['lab-mode','comment'],['lab-mode-board','comment']];try{for(const[k,v]of D)if(localStorage.getItem(k)===null)localStorage.setItem(k,v);return}catch{}const mk=()=>{const m=new Map();return{getItem:(k)=>(m.has(String(k))?m.get(String(k)):null),setItem:(k,v)=>void m.set(String(k),String(v)),removeItem:(k)=>void m.delete(String(k)),clear:()=>m.clear(),key:(i)=>[...m.keys()][i]??null,get length(){return m.size}}};const l=mk();for(const[k,v]of D)l.setItem(k,v);for(const[n,v]of[['localStorage',l],['sessionStorage',mk()]])try{Object.defineProperty(window,n,{value:v,configurable:true})}catch{}})()</script>`;
+// First in a shared page: the sandbox takes localStorage away (reading it throws; Safari gives one that is gone on the
+// next load), which broke the page's own scripts and the widget's memory: its comment tool, its name, which pins were
+// read (Leo, 7 Dec: "after update all new"). This puts one in its place that co.vc.cv keeps for this browser and this
+// share: what it held comes with the page (the visitor's cookie names it, kept/<visitor>/<share>), and what changes goes
+// back a moment later and as the page closes (not counted in the rate limit below: a busy page writes often). It opens with comments shown and the comment tool on.
+const STORAGE = (kept, v, page) => `<script>(()=>{const D=[['lab-on','1'],['lab-mode','comment'],['lab-mode-board','comment']],K=${JSON.stringify(kept || {}).replace(/</g, '\\u003c')},V=${JSON.stringify(v)},P=${JSON.stringify(page)};
+const m=new Map(D);for(const k in K)m.set(k,String(K[k]));let t=0;const save=()=>{clearTimeout(t);t=0;try{fetch('/_lab/co/kept',{method:'POST',keepalive:true,headers:{'content-type':'application/json'},body:JSON.stringify({v:V,page:P,data:Object.fromEntries(m)})}).catch(()=>{})}catch{}};
+const changed=()=>{if(!t)t=setTimeout(save,1200)};addEventListener('pagehide',()=>t&&save());
+const mk=(w)=>({getItem:(k)=>(w.has(String(k))?w.get(String(k)):null),setItem:(k,x)=>{w.set(String(k),String(x));w===m&&changed()},removeItem:(k)=>{w.delete(String(k));w===m&&changed()},clear:()=>{w.clear();w===m&&changed()},key:(i)=>[...w.keys()][i]??null,get length(){return w.size}});
+for(const[n,x]of[['localStorage',mk(m)],['sessionStorage',mk(new Map())]])try{Object.defineProperty(window,n,{value:x,configurable:true})}catch{}})()</script>`;
+const KEPT_MAX = 64e3;
+// A visitor's kept storage for one share (STORAGE above): the visitor's id comes from the page it was given to.
+async function keep(request, redis) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...CORS, 'access-control-max-age': '86400' } });
+  if (request.method !== 'POST') return new Response('POST', { status: 405 });
+  const hour = `co:rate:kept-${request.headers.get('cf-connecting-ip') || 'unknown'}:${Math.floor(Date.now() / 3600e3)}`;
+  const [n] = await redis([['INCR', hour], ['EXPIRE', hour, '3600']]);
+  if (n > 1200) return Response.json({ error: 'too many' }, { status: 429, headers: CORS });
+  const text = await request.text();
+  if (text.length > KEPT_MAX) return Response.json({ error: 'too big' }, { status: 413, headers: CORS });
+  let b;
+  try {
+    b = JSON.parse(text);
+  } catch {
+    return Response.json({ error: 'bad json' }, { status: 400, headers: CORS });
+  }
+  const proj = typeof b?.v === 'string' && /^[a-f0-9]{24}$/.test(b.v) && b.data && typeof b.data === 'object' && typeof b.page === 'string' && (await projectOf(redis, b.page));
+  if (!proj) return Response.json({ error: 'no such page' }, { status: 404, headers: CORS });
+  await redis([['SET', `kept:${b.v}:${proj.login}/${proj.project}`, JSON.stringify(b.data), 'EX', String(180 * 86400)]]);
+  return new Response(null, { status: 204, headers: CORS });
+}
 const MAX_PROJECTS = 50;
 const MAX_FILES = 500;
 const MAX_BYTES = 50e6; // one share, all its files
 const KEYS = 10; // computers that can share, per person
 const MAX_LISTED = 50; // pages of a share listed in ⌘K
 // A project page's sandbox: its scripts, forms, popups and dialogs work; its origin is nobody's.
+const VISITOR_COOKIE = 'co_visitor';
 const SANDBOX = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
 
 export class Store extends DurableObject {
@@ -261,7 +289,7 @@ async function visitorPicture(env, rest) {
 }
 
 // A shared page or file, from R2: the widget on every page, the page's own /links kept under the project's address.
-async function served(request, env, proj) {
+async function served(request, env, proj, redis) {
   // A sandboxed page is a nameless origin, so its own fetches, fonts and module scripts are cross-origin here: they are
   // answered for any origin, without credentials (no cookie of this address goes with them anyway).
   if (request.method === 'OPTIONS')
@@ -276,8 +304,8 @@ async function served(request, env, proj) {
   if (found?.endsWith('/index.html') && !proj.rest.endsWith('/')) return go(`${proj.prefix}/${found.slice(0, -'index.html'.length)}`);
   if (!obj) return new Response('Nothing at this address.', { status: 404, headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' } });
   const type = typeOf(found);
-  const out = new Headers({ ...headers, 'content-type': type, etag: obj.httpEtag });
-  if (request.headers.get('if-none-match') === obj.httpEtag) return new Response(null, { status: 304, headers: out });
+  const out = new Headers({ ...headers, 'content-type': type, ...(!type.startsWith('text/html') && { etag: obj.httpEtag }) });
+  if (!type.startsWith('text/html') && request.headers.get('if-none-match') === obj.httpEtag) return new Response(null, { status: 304, headers: out }); // (a page carries the visitor's storage: always sent anew)
   if (type.startsWith('text/css')) {
     const css = (await obj.text()).replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => `url(${q}${under(u, proj.prefix)}${q})`);
     return new Response(css, { headers: out });
@@ -289,7 +317,20 @@ async function served(request, env, proj) {
   const labs = me && `${env.SCHEME || 'https'}://${env.CO_HOST}/_lab/co/shares?${new URLSearchParams({ t: await sign(env.SESSION_SECRET, { login: me, shares: 1 }, 12 * 3600) })}`;
   const fix = (attr) => ({ element: (e) => e.setAttribute(attr, under(e.getAttribute(attr), proj.prefix)) });
   let first = false;
-  const before = { element: (e) => void (first || ((first = true), e.prepend(STORAGE, { html: true }))) };
+  // The visitor's own id (a cookie only this address reads), and what their storage held here last time.
+  let v = cookie(request, VISITOR_COOKIE);
+  if (!/^[a-f0-9]{24}$/.test(v || '')) {
+    v = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    shown.headers.append('set-cookie', setCookie(VISITOR_COOKIE, v, 400 * 86400));
+  }
+  shown.headers.set('cache-control', 'private, no-cache');
+  const [kept] = await redis([['GET', `kept:${v}:${proj.login}/${proj.project}`]]).catch(() => [null]);
+  let held = null;
+  try {
+    held = kept && JSON.parse(kept);
+  } catch {}
+  const storage = STORAGE(held, v, `${proj.prefix}/`);
+  const before = { element: (e) => void (first || ((first = true), e.prepend(storage, { html: true }))) };
   return new HTMLRewriter()
     .on('head', before)
     .on('script[src*="/_lab/co.js"], script[src*="/_lab/comments.js"]', { element: (e) => e.remove() })
@@ -427,7 +468,7 @@ async function co(request, env, url, redis) {
   }
   if (url.pathname.startsWith('/api/share/')) return share(request, env, redis, url);
   const proj = await projectOf(redis, url.pathname);
-  if (proj) return served(request, env, proj);
+  if (proj) return served(request, env, proj, redis);
   return owner(request, env, url, redis);
 }
 
@@ -543,10 +584,11 @@ export default {
     if (url.host.toLowerCase() !== env.CO_HOST) return page('Not here', '<p>Nothing at this address.</p>', 404);
     // Cloudflare's rate limit (the POSTS binding, wrangler.jsonc): a burst of writes from one address is turned away here,
     // before any store or R2 work; the hourly counts (comments, pictures) stay behind it.
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && env.POSTS && !(await env.POSTS.limit({ key: request.headers.get('cf-connecting-ip') || 'unknown' })).success)
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && url.pathname !== '/_lab/co/kept' && env.POSTS && !(await env.POSTS.limit({ key: request.headers.get('cf-connecting-ip') || 'unknown' })).success)
       return Response.json({ error: 'Too many at once. Wait a minute and try again.' }, { status: 429, headers: { 'access-control-allow-origin': '*', 'retry-after': '60' } });
     if (url.pathname === '/_lab/boardview.js') return script(BOARDVIEW_JS);
     if (url.pathname === '/_lab/api/image') return picture(request, env, redis);
+    if (url.pathname === '/_lab/co/kept') return keep(request, redis);
     if (url.pathname === '/_lab/co/frame') return visitorFrame(request, env, redis, url);
     if (url.pathname.startsWith('/_lab/co/frame/')) return visitorPicture(env, url.pathname.slice('/_lab/co/frame/'.length));
     if (url.pathname === '/_lab/pics.js') return script(PICS_JS);
