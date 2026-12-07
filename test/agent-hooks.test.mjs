@@ -230,6 +230,7 @@ test('Gemini CLI: the person writes, pins come with it; the turn ends, the respo
   assert.equal(w.decision, 'deny', 'AfterAgent: deny sends the reason as the next prompt');
   assert.match(w.reason, /^labit: A new pin /);
   assert.equal(await hook('prompt', gemini('gem-2', { hook_event_name: 'BeforeAgent', prompt: w.reason })), '', 'the turn the wake starts does not get it twice (seen on 0.72)');
+  assert.match(JSON.parse(await hook('prompt', codex('gem-2', { hook_event_name: 'UserPromptSubmit', prompt: 'labit: look at the pins' }))).hookSpecificOutput.additionalContext, /new pin/, 'Codex: words of the person that start the same way still bring pins');
   assert.equal(await hook('progress', gemini('gem-2')), '');
   await call('/_lab/wait', { timeout: 1, pages: null }, 'gem-2');
 });
@@ -245,6 +246,11 @@ test('Antigravity: wakes only a fully idle stop, brings pins once per thing the 
   const p = JSON.parse(await hook('prompt', agy('agy-2', { hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: 'fix the header' })));
   assert.match(p.injectSteps[0].systemMessage.systemMessage, /^labit: A new pin /);
   assert.deepEqual(JSON.parse(await hook('prompt', agy('agy-2', { hookEventName: 'PreInvocation', invocationNum: 1, lastUserInput: 'fix the header' }))), {}, 'the next model call of the same turn brings nothing');
+  await post('and one more', '/other');
+  const again = JSON.parse(await hook('prompt', agy('agy-2', { hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: 'fix the header' })));
+  assert.match(again.injectSteps[0].systemMessage.systemMessage, /new pin/, 'the same words sent again start a turn too');
+  assert.equal(fs.statSync(path.join(scratch, 'labit-hook-agy-2.json')).mode & 0o777, 0o600, 'the state file is readable by this user only');
+  assert.doesNotMatch(fs.readFileSync(path.join(scratch, 'labit-hook-agy-2.json'), 'utf8'), /fix the header/, 'and holds no words of theirs');
   await call('/_lab/wait', { timeout: 1, pages: null }, 'agy-2');
 });
 

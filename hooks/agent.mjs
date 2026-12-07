@@ -28,6 +28,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import crypto from 'node:crypto';
 
 const MAX_LABS = 4;
 const PROGRESS_MS = 60000; // a pin's status line is renewed once a minute at most
@@ -98,7 +99,8 @@ const mine = (p, sid) => Boolean(p) && (p.for ? p.for === sid : p.last === sid);
 // the claimed pins the lab named, and the set of pins it was last woken for.
 const stateFile = (sid) => path.join(os.tmpdir(), `labit-hook-${sid}.json`);
 const load = (sid) => { try { return JSON.parse(fs.readFileSync(stateFile(sid), 'utf8')); } catch { return {}; } };
-const save = (sid, s) => { try { fs.writeFileSync(stateFile(sid), JSON.stringify(s)); } catch {} };
+// Only this user may read it (it can hold a hash of what the person wrote): the mode on create, and again on a file left before.
+const save = (sid, s) => { try { fs.writeFileSync(stateFile(sid), JSON.stringify(s), { mode: 0o600 }); fs.chmodSync(stateFile(sid), 0o600); } catch {} };
 const safe = (sid) => typeof sid === 'string' && /^[\w-]{1,100}$/.test(sid);
 
 // Renew the status line of the pins this session claimed (the lab lists only those, and only for the session that listened last).
@@ -188,23 +190,26 @@ async function cli(mode) {
   }
   if (mode === 'prompt' && kind !== 'cursor') {
     // Antigravity's PreInvocation runs before every model call: only the first of a turn the person started brings pins.
-    if (kind === 'antigravity' && !newTurn(sid, e.lastUserInput)) return empty();
+    if (kind === 'antigravity' && !newTurn(sid, e.lastUserInput, e.invocationNum)) return empty();
     // Gemini CLI: the wake's own text, sent back as the next prompt (AfterAgent's deny), starts a turn too: once is enough.
-    if (typeof e.prompt === 'string' && e.prompt.startsWith('labit: ')) return empty();
+    if (kind === 'gemini' && typeof e.prompt === 'string' && e.prompt.startsWith('labit: ')) return empty();
     const text = await wake(sid, cwd);
     if (text && kind === 'antigravity') return out({ injectSteps: [{ systemMessage: { systemMessage: text } }] });
     if (text) return out({ hookSpecificOutput: { hookEventName: kind === 'gemini' ? 'BeforeAgent' : 'UserPromptSubmit', additionalContext: text } });
   }
   return empty();
 }
-// Whether the person wrote since the last model call this hook saw (Antigravity says the last thing they wrote).
-function newTurn(sid, said) {
+// Whether this model call starts a turn: the person wrote something else (Antigravity says the last thing they wrote; kept
+// as a hash, not the words), or the count of model calls started over (the same words sent again).
+function newTurn(sid, said, n) {
   if (!safe(sid) || typeof said !== 'string') return false;
   const st = load(sid);
-  if (st.said === said) return false;
-  st.said = said;
+  const h = crypto.createHash('sha256').update(said).digest('hex').slice(0, 16);
+  const fresh = st.said !== h || (Number.isInteger(n) && Number.isInteger(st.n) && n < st.n);
+  st.said = h;
+  st.n = Number.isInteger(n) ? n : undefined;
   save(sid, st);
-  return true;
+  return fresh;
 }
 // (Not import.meta.url: opencode's loader runs the file without a plugin call when it is used.)
 if (/[\\/]agent\.mjs$/.test(process.argv[1] || '')) await cli(process.argv[2]).catch(() => {});
