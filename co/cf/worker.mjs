@@ -699,7 +699,13 @@ async function shares(env, redis, url) {
   return Response.json({ labs, parked: [], guest: true }, { headers });
 }
 
-const newSecret = () => [...crypto.getRandomValues(new Uint8Array(5))].map((b) => b.toString(16).padStart(2, '0')).join('');
+// A link's secret: 7 of 62 letters and digits, each from a random byte below 248 (62 × 4), so every one is as likely.
+const ABC = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const newSecret = () => {
+  let s = '';
+  while (s.length < 7) for (const b of crypto.getRandomValues(new Uint8Array(16))) if (b < 248 && s.length < 7) s += ABC[b % 62];
+  return s;
+};
 
 // The owner pages: projects, their pins, resolve and delete.
 async function owner(request, env, url, redis) {

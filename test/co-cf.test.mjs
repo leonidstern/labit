@@ -79,6 +79,8 @@ test('project addresses as in the OOZE lab; sites only over https and never the 
   assert.deepEqual(projectPath('/anna/site/0123456789/pricing'), { login: 'anna', project: 'site', secret: '0123456789', prefix: '/anna/site/0123456789', rest: '/pricing' });
   assert.equal(projectPath('/anna/site/0123456789').rest, '/');
   assert.equal(projectPath('/anna/site/012345678/x'), null);
+  assert.equal(projectPath('/anna/site/aB3xY9z/x').secret, 'aB3xY9z', 'a new link: 7 letters and digits');
+  assert.equal(projectPath('/anna/site/aB3x-9z/x'), null);
   assert.equal(projectPath('/_lab/site/0123456789/x'), null);
   assert.equal(projectPath('/Anna/site/0123456789/x'), null);
   for (const p of ['index.html', 'a/b.css', 'img/my pic (1).png']) assert.equal(okFile(p), true, p);
