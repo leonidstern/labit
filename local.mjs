@@ -536,16 +536,28 @@ const writeChanged = (file, text, mode) => {
 // comments.md the same way, but not holding up the lab while it goes to disk: 3 MB with 6,400 pins, written after
 // every change, kept the big lab from answering anything else for most of its time (7 Dec). Through a .tmp too; a
 // folder gone, or Windows (its rename is tried again while something holds the file), go the waiting way above.
+// A lab that is stopping writes it the waiting way, and waits for one already on its way before it exits (bye): a
+// stopped lab never leaves a write going into a folder that is deleted or moved next.
+let stopping = false;
+let inFlight = null;
 const writeChangedLater = async (file, text) => {
   if (lastWrite.get(file) === text && fs.existsSync(file)) return;
-  if (process.platform === 'win32') return writeChanged(file, text);
+  if (process.platform === 'win32' || stopping) return writeChanged(file, text);
+  const w = (async () => {
+    try {
+      await fs.promises.writeFile(file + '.tmp', text);
+      await fs.promises.rename(file + '.tmp', file);
+    } catch (e) {
+      await fs.promises.rm(file + '.tmp', { force: true }).catch(() => {});
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'ENOENT') throw e;
+      writeAtomic(file, text);
+    }
+  })();
+  inFlight = w;
   try {
-    await fs.promises.writeFile(file + '.tmp', text);
-    await fs.promises.rename(file + '.tmp', file);
-  } catch (e) {
-    await fs.promises.rm(file + '.tmp', { force: true }).catch(() => {});
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'ENOENT') throw e;
-    writeAtomic(file, text);
+    await w;
+  } finally {
+    if (inFlight === w) inFlight = null;
   }
   lastWrite.set(file, text);
 };
@@ -3742,6 +3754,15 @@ const sayStop = (why) => {
 };
 process.on('exit', (code) => sayStop(`exit code ${code}`));
 const bye = (why = 'asked to stop') => {
+  // comments.md on its way to disk: finished first (2 s at most), then the rest. Asked again meanwhile: once.
+  if (inFlight) {
+    if (stopping) return;
+    stopping = true;
+    const go = () => bye(why);
+    Promise.race([inFlight.catch(() => {}), new Promise((r) => setTimeout(r, 2000))]).then(() => ((inFlight = null), go()));
+    return;
+  }
+  stopping = true;
   sayStop(why);
   if (stateTimer) writeState(); // what the 300 ms timer still holds
   try {

@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, stopLab, labUp, sleep, check, finish } from './harness.mjs';
 
 const pw = playwright({ ciFails: true });
 
@@ -74,7 +74,7 @@ try {
   }
 } finally {
   for (const l of labs) {
-    l.server.kill();
+    await stopLab(l.server); // gone first: a lab still writing as it ends left a file in the folder being deleted
     fs.rmSync(l.dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
