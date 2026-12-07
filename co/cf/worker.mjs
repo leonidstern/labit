@@ -1,12 +1,14 @@
-// The hosted colabit: colabit for anyone, with nothing to deploy, named as in the OOZE lab.
+// The hosted colabit: colabit for anyone, with nothing to deploy, named as in the OOZE lab. All on one address:
 //
-//   app.vc.cv                                  sign in with GitHub, add projects (a site each), resolve and delete pins
+//   co.vc.cv                                   sign in with GitHub, add projects (a site each), resolve and delete pins
 //   co.vc.cv/<login>/<project>/<secret>/<page> the project's site as it is, with the widget on every page
 //
-// Every project's pages share co.vc.cv, so nothing there carries an owner's power: anyone with a page's link pins,
-// replies and edits their own pins, and that is all. Resolving and deleting happen on app.vc.cv, another address that
-// no project's page can reach into (no framing, a signed form token, its own cookie). The comments API is colabit's own
-// (co/api/comments.mjs), unchanged: its Redis commands go to Durable Objects (store.mjs).
+// A project's pages are other people's code on this address, so each one is served in a browser sandbox (a CSP sandbox
+// without allow-same-origin): its scripts run as a nameless origin, so they can't read this address's cookies or
+// storage, load the owner pages as the visitor, or reach its own owner's power. Nothing on a project page carries an
+// owner's power anyway: anyone with the link pins, replies and edits their own pins. Resolving and deleting happen on
+// the owner pages (no framing, a signed form token). The comments API is colabit's own (co/api/comments.mjs),
+// unchanged: its Redis commands go to Durable Objects (store.mjs).
 import { DurableObject } from 'cloudflare:workers';
 import { GET, POST, OPTIONS, useRedis } from '../api/comments.mjs';
 import { pagePath } from '../api/_lib/comments-api.mjs';
@@ -19,7 +21,9 @@ import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, uns
 const WIDGET = 'https://cdn.jsdelivr.net/gh/leonidstern/labit@latest/co/co.js';
 const TAG = '<script src="/_lab/co.js" data-site="lab" defer></script>';
 const MAX_PROJECTS = 20;
-const MAX_LISTED = 50; // pages of a project read for its pins on app.vc.cv
+const MAX_LISTED = 50; // pages of a project read for its pins on its owner page
+// A project page's sandbox: its scripts, forms, popups and dialogs work; its origin is nobody's.
+const SANDBOX = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
 
 export class Store extends DurableObject {
   async fetch(request) {
@@ -86,7 +90,7 @@ async function widget() {
 }
 
 // colabit's API for a request made here: the pages as their addresses say (data-site "lab"), the visitor's address
-// from Cloudflare (never a header they send), and the owner's key only when this Worker asks for it (app.vc.cv).
+// from Cloudflare (never a header they send), and the owner's key only when this Worker asks for it (the owner pages).
 function api(method, url, body, ip, owner, env) {
   const headers = { 'content-type': 'application/json', 'x-co-site': 'lab', 'x-forwarded-for': ip || 'unknown' };
   if (owner) headers['x-lab-admin'] = env.LAB_COMMENTS_ADMIN_TOKEN;
@@ -113,7 +117,7 @@ async function comments(request, env, redis, url) {
   const proj = typeof body?.page === 'string' && (await projectOf(redis, body.page));
   if (!proj) return Response.json({ error: 'no such page' }, { status: 404 });
   const res = await api('POST', url, text, ip, false, env);
-  // The owner's list on app.vc.cv reads the pages that have comments.
+  // The owner pages read the pages that have comments.
   if (res.status === 201) await redis([['HSET', `pages:${proj.login}:${proj.project}`, pagePath(body.page), '1']]);
   return res;
 }
@@ -121,6 +125,10 @@ async function comments(request, env, redis, url) {
 // A project's site, as it is, under its address: the widget on every page, the site's own links kept under the
 // address, and nothing of the site (its cookies) that could reach past it.
 async function proxy(request, proj, url) {
+  // A sandboxed page is a nameless origin, so its own fetches, fonts and module scripts are cross-origin here: they are
+  // answered for any origin, without credentials (no cookie of this address goes with them anyway).
+  if (request.method === 'OPTIONS')
+    return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS', 'access-control-allow-headers': request.headers.get('access-control-request-headers') || '*', 'access-control-max-age': '86400' } });
   const target = new URL(proj.rest + url.search, proj.site);
   const keep = ['accept', 'accept-language', 'content-type', 'user-agent', 'if-none-match', 'if-modified-since', 'range'];
   const headers = new Headers();
@@ -135,14 +143,24 @@ async function proxy(request, proj, url) {
   const out = new Headers(res.headers);
   out.delete('set-cookie');
   out.set('x-robots-tag', 'noindex');
+  out.append('content-security-policy', SANDBOX); // with any policy of the site's own: both apply
+  out.set('access-control-allow-origin', '*');
+  out.delete('access-control-allow-credentials');
   const loc = out.get('location');
   if (loc) {
     const to = new URL(loc, target);
     if (to.origin === proj.site) out.set('location', proj.prefix + to.pathname + to.search + to.hash);
   }
-  const shown = new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });
-  if (!(out.get('content-type') || '').includes('text/html')) return shown;
+  const type = out.get('content-type') || '';
   const own = (v) => (v.startsWith(`${proj.site}/`) || v === proj.site ? v.slice(proj.site.length) || '/' : v);
+  if (type.includes('text/css')) {
+    // The stylesheet's own url(/…) (fonts, pictures) kept under the project's address too.
+    out.delete('content-length');
+    const css = (await res.text()).replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => `url(${q}${under(own(u), proj.prefix)}${q})`);
+    return new Response(css, { status: res.status, headers: out });
+  }
+  const shown = new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });
+  if (!type.includes('text/html')) return shown;
   const fix = (attr) => ({ element: (e) => e.setAttribute(attr, under(own(e.getAttribute(attr)), proj.prefix)) });
   return new HTMLRewriter()
     .on('script[src*="/_lab/co.js"], script[src*="/_lab/comments.js"]', { element: (e) => e.remove() })
@@ -160,9 +178,8 @@ async function signedIn(request, env) {
 
 async function co(request, env, url, redis) {
   const scheme = env.SCHEME || 'https';
-  const appBase = `${scheme}://${env.APP_HOST}`;
   if (url.pathname === '/_lab/co/comments') return comments(request, env, redis, url);
-  // Sign-in starts and ends here (the GitHub app's callback), and hands over to app.vc.cv with a short signed token.
+  // Sign-in: GitHub's answer comes back here (the app's callback) and becomes this address's signed cookie.
   const callback = `${scheme}://${env.CO_HOST}/auth/callback`;
   if (url.pathname === '/auth/login') {
     const state = crypto.randomUUID();
@@ -170,21 +187,22 @@ async function co(request, env, url, redis) {
   }
   if (url.pathname === '/auth/callback') {
     const state = url.searchParams.get('state');
-    if (!state || state !== cookie(request, 'co_state')) return page('Sign in', `<p>That sign-in link is old. <a href="${appBase}/">Try again</a>.</p>`, 400);
+    if (!state || state !== cookie(request, 'co_state')) return page('Sign in', '<p>That sign-in link is old. <a href="/">Try again</a>.</p>', 400);
     let login;
     try {
       login = await loginFromCode(env, url.searchParams.get('code'), callback);
     } catch (e) {
-      return page('Sign in', `<p>GitHub sign-in failed: ${esc(e.message)}. <a href="${appBase}/">Try again</a>.</p>`, 400);
+      return page('Sign in', `<p>GitHub sign-in failed: ${esc(e.message)}. <a href="/">Try again</a>.</p>`, 400);
     }
     if (!okLogin(login)) return page('Sign in', `<p>The name ${esc(login)} is kept for the service, so it can't have projects.</p>`, 403);
-    const t = await sign(env.SESSION_SECRET, { login, host: env.APP_HOST, hop: 1 }, 60);
-    return go(`${appBase}/auth/hop?t=${encodeURIComponent(t)}`, { 'set-cookie': setCookie('co_state', '', 0) });
+    const headers = new Headers({ location: '/' });
+    headers.append('set-cookie', setCookie(SESSION, await sign(env.SESSION_SECRET, { login, host: env.CO_HOST }, 30 * DAY), 30 * DAY));
+    headers.append('set-cookie', setCookie('co_state', '', 0));
+    return new Response(null, { status: 302, headers });
   }
   const proj = await projectOf(redis, url.pathname);
   if (proj) return proxy(request, proj, url);
-  if (url.pathname === '/') return go(`${appBase}/`);
-  return page('Not here', `<p>Nothing at this address. <a href="${appBase}/">colabit</a></p>`, 404);
+  return owner(request, env, url, redis);
 }
 
 // Pins of a project, every page with comments, read with the owner's key.
@@ -202,18 +220,15 @@ async function pinsOf(env, redis, login, name) {
 
 const newSecret = () => [...crypto.getRandomValues(new Uint8Array(5))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
-async function app(request, env, url, redis) {
+// The owner pages: projects, their pins, resolve and delete.
+async function owner(request, env, url, redis) {
   const scheme = env.SCHEME || 'https';
   const coBase = `${scheme}://${env.CO_HOST}`;
-  if (url.pathname === '/auth/hop') {
-    const hop = await unsign(env.SESSION_SECRET, url.searchParams.get('t'));
-    if (!hop?.hop || hop.host !== env.APP_HOST) return go('/');
-    return go('/', { 'set-cookie': setCookie(SESSION, await sign(env.SESSION_SECRET, { login: hop.login, host: env.APP_HOST }, 30 * DAY), 30 * DAY) });
-  }
+  const notHere = () => page('Not here', '<p>Nothing at this address. <a href="/">colabit</a></p>', 404, NO_FRAME);
   if (url.pathname === '/auth/logout') return go('/', { 'set-cookie': setCookie(SESSION, '', 0) });
   const login = await signedIn(request, env);
   if (!login) {
-    if (url.pathname !== '/') return go('/');
+    if (url.pathname !== '/') return /^\/(p|projects)(\/|$)/.test(url.pathname) ? go('/') : notHere();
     return page(
       'colabit',
       `<section class="co-hero"><h1>Comments on your site, for your agent</h1>
@@ -229,11 +244,11 @@ async function app(request, env, url, redis) {
     const form = await request.formData();
     const token = await unsign(env.SESSION_SECRET, form.get('csrf'));
     const origin = request.headers.get('origin');
-    if (!token?.csrf || token.login !== login || (origin && origin !== `${scheme}://${env.APP_HOST}`)) return page('colabit', '<p>That form is old. <a href="/">Back</a></p>', 403, NO_FRAME);
+    if (!token?.csrf || token.login !== login || (origin && origin !== coBase)) return page('colabit', '<p>That form is old. <a href="/">Back</a></p>', 403, NO_FRAME);
     const acct = await accountOf(redis, login);
     const name = String(form.get('name') || '').toLowerCase();
     if (url.pathname === '/projects') {
-      const site = siteOf(form.get('site'), [env.CO_HOST, env.APP_HOST]);
+      const site = siteOf(form.get('site'), [env.CO_HOST]);
       if (!PROJECT.test(name) || !site) return page('colabit', '<p>A project needs a short name (letters, digits, dashes) and the https address of its site. <a href="/">Back</a></p>', 400, NO_FRAME);
       if (!acct.projects[name] && Object.keys(acct.projects).length >= MAX_PROJECTS) return page('colabit', `<p>Up to ${MAX_PROJECTS} projects. <a href="/">Back</a></p>`, 400, NO_FRAME);
       acct.projects[name] = { site, secret: acct.projects[name]?.secret || newSecret(), at: acct.projects[name]?.at || new Date().toISOString() };
@@ -276,7 +291,7 @@ async function app(request, env, url, redis) {
       NO_FRAME,
     );
   }
-  if (url.pathname !== '/') return go('/');
+  if (url.pathname !== '/') return /^\/(p|projects)(\/|$)/.test(url.pathname) ? go('/') : notHere();
   const names = Object.keys(acct.projects).sort();
   const project = (n) => `<div class="co-row"><div class="co-line"><b><a href="/p/${esc(n)}">${esc(n)}</a></b><span class="lab-muted lab-small">${esc(acct.projects[n].site)}</span></div>
 <div><code>${esc(linkOf(n))}</code></div>
@@ -301,9 +316,7 @@ export default {
     if (url.pathname === '/_lab/lab.css') return new Response(LAB_CSS, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
     if (url.pathname === '/_lab/favicon.svg') return new Response(FAVICON, { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
     if (url.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain' } });
-    const host = url.host.toLowerCase();
-    if (host === env.APP_HOST) return app(request, env, url, redis);
-    if (host === env.CO_HOST) return url.pathname === '/_lab/co.js' ? widget() : co(request, env, url, redis);
-    return page('Not here', '<p>Nothing at this address.</p>', 404);
+    if (url.host.toLowerCase() !== env.CO_HOST) return page('Not here', '<p>Nothing at this address.</p>', 404);
+    return url.pathname === '/_lab/co.js' ? widget() : co(request, env, url, redis);
   },
 };

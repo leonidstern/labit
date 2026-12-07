@@ -2,7 +2,7 @@
 // A project is one site; its secret (10 hex digits) keeps its pages to the people who have the link.
 
 // Logins that can't have projects: the service's own first path parts.
-const RESERVED = new Set(['_lab', '_colabit', 'auth', 'api', 'mcp', 'admin', 'app', 'static', 'robots.txt', 'favicon.ico']);
+const RESERVED = new Set(['_lab', '_colabit', 'auth', 'api', 'mcp', 'admin', 'app', 'static', 'p', 'projects', 'robots.txt', 'favicon.ico']);
 const LOGIN = /^[a-z0-9](?:[a-z0-9-]{0,38})$/;
 export const PROJECT = /^[a-z0-9](?:[a-z0-9-]{0,39})$/;
 

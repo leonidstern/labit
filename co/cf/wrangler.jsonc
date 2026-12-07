@@ -7,10 +7,9 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "rules": [{ "type": "Text", "globs": ["**/*.css", "**/*.svg"], "fallthrough": true }],
-  "vars": { "CO_HOST": "co.vc.cv", "APP_HOST": "app.vc.cv" },
+  "vars": { "CO_HOST": "co.vc.cv" },
   "routes": [
-    { "pattern": "co.vc.cv", "custom_domain": true },
-    { "pattern": "app.vc.cv", "custom_domain": true }
+    { "pattern": "co.vc.cv", "custom_domain": true }
   ],
   "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }],

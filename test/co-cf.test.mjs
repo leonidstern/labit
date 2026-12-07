@@ -81,10 +81,10 @@ test('project addresses as in the OOZE lab; sites only over https and never the 
   assert.equal(projectPath('/anna/site/012345678/x'), null);
   assert.equal(projectPath('/_lab/site/0123456789/x'), null);
   assert.equal(projectPath('/Anna/site/0123456789/x'), null);
-  assert.equal(siteOf('https://anna.vercel.app/x?y', ['co.vc.cv', 'app.vc.cv']), 'https://anna.vercel.app');
+  assert.equal(siteOf('https://anna.vercel.app/x?y', ['co.vc.cv']), 'https://anna.vercel.app');
   assert.equal(siteOf('http://anna.vercel.app', ['co.vc.cv']), null);
   assert.equal(siteOf('https://co.vc.cv', ['co.vc.cv']), null);
-  assert.equal(siteOf('https://x.app.vc.cv', ['co.vc.cv', 'app.vc.cv']), null);
+  assert.equal(siteOf('https://x.co.vc.cv', ['co.vc.cv']), null);
   assert.equal(siteOf('https://u:p@anna.vercel.app', ['co.vc.cv']), null);
   assert.equal(siteOf('https://localhost', ['co.vc.cv']), null);
   assert.equal(under('/assets/a.css', '/anna/site/0123456789'), '/anna/site/0123456789/assets/a.css');
