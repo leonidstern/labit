@@ -1,11 +1,14 @@
-// labit for Codex, Cursor and opencode, no MCP: what the Claude Code plugin's hook (wake.ts) does, for agents that run a
-// command on their events (Codex, Cursor) or load a plugin (opencode). One file, no packages.
+// labit for Codex, Cursor, Gemini CLI, Antigravity and opencode, no MCP: what the Claude Code plugin's hook (wake.ts)
+// does, for agents that run a command on their events (Codex, Cursor, Gemini CLI, Antigravity) or load a plugin (opencode).
+// One file, no packages.
 //
 //   node agent.mjs progress   a tool call by the session: keeps the status line of the pins it claimed alive
 //   node agent.mjs wake       the session stopped: pins nobody was handed come in as its next turn
-//   node agent.mjs prompt     Codex: the person wrote: pins nobody was handed come with their message (Codex has no
-//                             idle event, so a pin left while it sat idle reached it only at the end of that turn)
+//   node agent.mjs prompt     Codex, Gemini CLI, Antigravity: the person wrote: pins nobody was handed come with their
+//                             message (none can be woken while idle, so a pin left then reached it only at the end of that turn)
 //   node agent.mjs start      Cursor's session start: tells the shells which session this is (LAB_SESSION_ID)
+//   node agent.mjs shell      Gemini CLI, Antigravity: before a shell command: a labit command gets the session in front
+//                             (LAB_SESSION_ID), as their shells carry no session id
 //   opencode 2: copy this file to .opencode/plugins/labit.js (its default export is the plugin)
 //
 // Same rules as the Claude Code hook (PR #321): a status line only for a pin the session claimed (the lab lists those) and
@@ -18,11 +21,14 @@
 // once more (TRIES in all for one set of pins), never in a loop; `wait` stays what hands pins over.
 //
 // The session is the id the agent's `wait` and `reply` sign with: Codex CODEX_THREAD_ID, Cursor CURSOR_CONVERSATION_ID,
-// opencode OPENCODE_SESSION_ID (each the id its hooks get), so the lab's "listened last" is the same id here.
+// opencode OPENCODE_SESSION_ID (each the id its hooks get), Gemini CLI and Antigravity LAB_SESSION_ID, which the shell
+// hook puts in front of each labit command (the session_id / conversationId their hooks get), so the lab's "listened last"
+// is the same id here.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import crypto from 'node:crypto';
 
 const MAX_LABS = 4;
 const PROGRESS_MS = 60000; // a pin's status line is renewed once a minute at most
@@ -93,7 +99,8 @@ const mine = (p, sid) => Boolean(p) && (p.for ? p.for === sid : p.last === sid);
 // the claimed pins the lab named, and the set of pins it was last woken for.
 const stateFile = (sid) => path.join(os.tmpdir(), `labit-hook-${sid}.json`);
 const load = (sid) => { try { return JSON.parse(fs.readFileSync(stateFile(sid), 'utf8')); } catch { return {}; } };
-const save = (sid, s) => { try { fs.writeFileSync(stateFile(sid), JSON.stringify(s)); } catch {} };
+// Only this user may read it (it can hold a hash of what the person wrote): the mode on create, and again on a file left before.
+const save = (sid, s) => { try { fs.writeFileSync(stateFile(sid), JSON.stringify(s), { mode: 0o600 }); fs.chmodSync(stateFile(sid), 0o600); } catch {} };
 const safe = (sid) => typeof sid === 'string' && /^[\w-]{1,100}$/.test(sid);
 
 // Renew the status line of the pins this session claimed (the lab lists only those, and only for the session that listened last).
@@ -142,23 +149,67 @@ async function wake(sid, cwd) {
   return '';
 }
 
-// ---------- Codex and Cursor: a command per event, the event on stdin, the answer on stdout ----------
+// ---------- Codex, Cursor, Gemini CLI and Antigravity: a command per event, the event on stdin, the answer on stdout ----------
+// Which agent sent the event, by its shape: Cursor says conversation_id, Antigravity conversationId (camelCase), Gemini
+// CLI its own event names (AfterTool, AfterAgent, BeforeAgent, BeforeTool); the rest is Codex.
+const GEMINI = /^(Before|After)(Tool|Agent)$/;
+const kindOf = (e) => ('conversation_id' in e ? 'cursor' : 'conversationId' in e ? 'antigravity' : GEMINI.test(e.hook_event_name || '') ? 'gemini' : 'codex');
+// A labit command: what the skill runs (npx @leonidstern/labit…, a labit script, a clone's local.mjs).
+const LABIT_CMD = /labit|local\.mjs/i;
+// Gemini CLI and Antigravity put no session id in the shells they start, so `wait` and `reply` would sign with nothing
+// and the lab's "listened last" could never be this session. Their before-tool hook may change a command's arguments:
+// a labit command gets the session in front of it (LAB_SESSION_ID, which lib/agents.ts reads for any agent).
+const withSession = (cmd, sid) =>
+  typeof cmd === 'string' && LABIT_CMD.test(cmd) && !/LAB_SESSION_ID=/.test(cmd) && process.platform !== 'win32' ? `export LAB_SESSION_ID=${sid}; ${cmd}` : '';
+
 async function cli(mode) {
   let e = {};
   try { e = JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); } catch {}
-  const cursor = 'conversation_id' in e;
-  const sid = String((cursor ? e.conversation_id : e.session_id) || '');
-  const cwd = (cursor ? e.workspace_roots?.[0] : e.cwd) || process.cwd();
-  if (e.agent_id || e.subagent_id) return; // a helper's work is about whatever it was given
-  if (mode === 'start' && cursor && safe(sid)) console.log(JSON.stringify({ env: { LAB_SESSION_ID: sid } }));
-  else if (mode === 'progress') await progress(sid, cwd);
-  else if (mode === 'wake') {
-    const text = await wake(sid, cwd);
-    if (text) console.log(JSON.stringify(cursor ? { followup_message: text } : { decision: 'block', reason: text }));
-  } else if (mode === 'prompt' && !cursor) {
-    const text = await wake(sid, cwd);
-    if (text) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } }));
+  const kind = kindOf(e);
+  const sid = String({ cursor: e.conversation_id, antigravity: e.conversationId }[kind] ?? e.session_id ?? '');
+  const cwd = { cursor: e.workspace_roots?.[0], antigravity: e.cwd || e.workspacePaths?.[0] }[kind] ?? e.cwd ?? process.cwd();
+  const out = (o) => console.log(JSON.stringify(o));
+  const empty = () => kind === 'antigravity' && out({}); // Antigravity reads a JSON answer from every hook
+  if (e.agent_id || e.subagent_id) return empty(); // a helper's work is about whatever it was given
+  if (mode === 'start' && kind === 'cursor' && safe(sid)) return out({ env: { LAB_SESSION_ID: sid } });
+  if (mode === 'shell' && safe(sid)) {
+    const cmd = withSession(kind === 'antigravity' ? e.toolCall?.args?.CommandLine : e.tool_input?.command, sid);
+    if (cmd && kind === 'antigravity') return out({ decision: 'allow', overwrite: { CommandLine: cmd } });
+    if (cmd && kind === 'gemini') return out({ hookSpecificOutput: { hookEventName: 'BeforeTool', tool_input: { command: cmd } } });
+    return empty();
   }
+  if (mode === 'progress') { await progress(sid, cwd); return empty(); }
+  if (mode === 'wake') {
+    // Antigravity: a stop with background jobs still running (a `wait --bg`) is not idle, and that wait hears the pins itself.
+    const text = kind === 'antigravity' && e.fullyIdle === false ? '' : await wake(sid, cwd);
+    if (text) return out(
+      { cursor: { followup_message: text }, antigravity: { decision: 'continue', reason: text }, gemini: { decision: 'deny', reason: text } }[kind] ||
+      { decision: 'block', reason: text },
+    );
+    return empty();
+  }
+  if (mode === 'prompt' && kind !== 'cursor') {
+    // Antigravity's PreInvocation runs before every model call: only the first of a turn the person started brings pins.
+    if (kind === 'antigravity' && !newTurn(sid, e.lastUserInput, e.invocationNum)) return empty();
+    // Gemini CLI: the wake's own text, sent back as the next prompt (AfterAgent's deny), starts a turn too: once is enough.
+    if (kind === 'gemini' && typeof e.prompt === 'string' && e.prompt.startsWith('labit: ')) return empty();
+    const text = await wake(sid, cwd);
+    if (text && kind === 'antigravity') return out({ injectSteps: [{ systemMessage: { systemMessage: text } }] });
+    if (text) return out({ hookSpecificOutput: { hookEventName: kind === 'gemini' ? 'BeforeAgent' : 'UserPromptSubmit', additionalContext: text } });
+  }
+  return empty();
+}
+// Whether this model call starts a turn: the person wrote something else (Antigravity says the last thing they wrote; kept
+// as a hash, not the words), or the count of model calls started over (the same words sent again).
+function newTurn(sid, said, n) {
+  if (!safe(sid) || typeof said !== 'string') return false;
+  const st = load(sid);
+  const h = crypto.createHash('sha256').update(said).digest('hex').slice(0, 16);
+  const fresh = st.said !== h || (Number.isInteger(n) && Number.isInteger(st.n) && n < st.n);
+  st.said = h;
+  st.n = Number.isInteger(n) ? n : undefined;
+  save(sid, st);
+  return fresh;
 }
 // (Not import.meta.url: opencode's loader runs the file without a plugin call when it is used.)
 if (/[\\/]agent\.mjs$/.test(process.argv[1] || '')) await cli(process.argv[2]).catch(() => {});

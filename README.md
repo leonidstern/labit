@@ -70,7 +70,19 @@ codex plugin marketplace add leonidstern/labit
 mkdir -p .opencode/plugins && curl -fsSL https://raw.githubusercontent.com/leonidstern/labit/main/hooks/agent.mjs -o .opencode/plugins/labit.js
 ```
 
-Each gives your agent the skill and two hooks, with no MCP: pins it works on show a live activity line, and a pin it missed comes in as its next turn (Codex can't be woken while idle). Without the hooks the agent still answers with `wait` and `reply`, as below.
+**Gemini CLI:** install labit as an extension (it carries the skill and the hooks).
+
+```sh
+gemini extensions install https://github.com/leonidstern/labit
+```
+
+**Antigravity:** install labit as a plugin, from the CLI (`agy`) or the app's Customisations.
+
+```sh
+agy plugin install https://github.com/leonidstern/labit
+```
+
+Each gives your agent the skill and two hooks, with no MCP: pins it works on show a live activity line, and a pin it missed comes in as its next turn (Codex, Gemini CLI and Antigravity can't be woken while idle: a pin left then comes with your next message). Without the hooks the agent still answers with `wait` and `reply`, as below.
 
 **Any other agent:** tell it to run these in your project.
 
