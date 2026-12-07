@@ -40,7 +40,7 @@ async function signIn(die: (m: string) => never): Promise<string> {
       const u = new URL(req.url || '/', 'http://127.0.0.1');
       const key = u.searchParams.get('key') || '';
       if (u.pathname !== '/done' || u.searchParams.get('state') !== state || !key.startsWith('co_')) return void res.writeHead(404).end();
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<!doctype html><meta charset="utf-8"><title>labit</title><body style="font:16px system-ui;margin:3rem">Signed in. Back to your terminal.</body>');
+      res.writeHead(302, { location: `${BASE}/auth/done` }).end(); // co.vc.cv's own page says so, in its look
       clearTimeout(timer);
       server.close();
       saveKey(key);

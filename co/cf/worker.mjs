@@ -252,6 +252,8 @@ async function co(request, env, url, redis) {
     headers.append('set-cookie', setCookie('co_next', next.startsWith('/auth/cli?') ? encodeURIComponent(next) : '', next ? 600 : 0));
     return new Response(null, { status: 302, headers });
   }
+  // Where labit share's sign-in ends, once the command has its key.
+  if (url.pathname === '/auth/done') return page('Signed in · colabit', '<p class="co-signin lede">Signed in. Back to your terminal.</p>', 200, NO_FRAME);
   if (url.pathname === '/auth/callback') {
     const state = url.searchParams.get('state');
     if (!state || state !== cookie(request, 'co_state')) return page('Sign in', '<p>That sign-in link is old. <a href="/">Try again</a>.</p>', 400);
