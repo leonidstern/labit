@@ -17,6 +17,15 @@
 //   page              GET /pN: the page's HTML with the widget's tag put in, as this computer's browser gets it
 //   pending           GET /_lab/pending with the agent's key: what the plugin's hook asks every few seconds
 //   agent             GET /_lab/agent/pN: the page's agent text, made anew for each request
+//   wait, ack,        one run: a session per client (as many as there are pages), each on a page of its own: the person
+//   answer            pins, the session's wait is handed the pin (POST /_lab/wait), confirms it (/_lab/ack) and answers it
+//   errors            POST /_lab/errors: a page's errors as its widget reports them (its agent text put together again)
+//   file saved        a page's file written with its words changed, then its agent text asked for (the watcher, live reload)
+//   missing           GET of a page that is not there: the lab's 404 and the note it keeps of missing pages
+//   labs              GET /_lab/labs: what the lab switcher asks when it opens
+//   guest             the wifi lab only (started with --wifi; guests come from this computer's wifi address): an invite,
+//                     its link opened (a guest cookie), the guest's page, its list and a pin of its own
+// LABS=small,big,wifi: wifi is a small lab started with --wifi, all of the above plus the guests.
 // Requests ask for br/gzip as a browser does (bodies are read, not decoded). One keep-alive connection per client.
 // The clients are this one node process: on the fastest endpoints it may be them that set the limit, not the lab.
 import fs from 'node:fs';
@@ -34,12 +43,14 @@ const CLIENTS = Number(process.env.CLIENTS || 8);
 const DURATION = Number(process.env.DURATION || 3);
 const WARM = Number(process.env.WARM ?? 0.5);
 const REPS = Number(process.env.REPS || 3);
-const LABS = (process.env.LABS || 'small,big').split(',');
+const LABS = (process.env.LABS || 'small,big,wifi').split(',');
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
-const SIZES = { small: { pages: 5, comments: 50 }, big: { pages: 40, comments: 6400 } };
+const SIZES = { small: { pages: 5, comments: 50 }, big: { pages: 40, comments: 6400 }, wifi: { pages: 5, comments: 50, wifi: true } };
 
 const PORT = claimPort(12470, 30);
 const B = `http://localhost:${PORT}`;
+// This computer's wifi address: guests in the wifi lab come from it (not from localhost, which is never a guest).
+const LAN = Object.values(os.networkInterfaces()).flat().find((a) => a && a.family === 'IPv4' && !a.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address))?.address;
 const agent = new http.Agent({ keepAlive: true, maxSockets: CLIENTS + 4 });
 
 // ---------- the pages and the comments ----------
@@ -78,14 +89,14 @@ const say = (i) => [`The ${line(i, 2)} here reads wrong: should say ${line(i + 3
 // ---------- requests ----------
 const BROWSER = { 'accept-encoding': 'br, gzip, deflate', 'user-agent': 'labit-bench' };
 /** One request on the shared keep-alive agent: its status and how long it took, in ms (the body read whole). */
-const ask = (method, url, { headers = {}, body } = {}) =>
+const ask = (method, url, { headers = {}, body, base = B } = {}) =>
   new Promise((done) => {
     const t0 = process.hrtime.bigint();
     const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
-    const req = http.request(`${B}${url}`, { method, agent, headers: { ...BROWSER, ...(data ? { 'content-type': 'application/json', 'content-length': data.length, origin: B } : {}), ...headers } }, (res) => {
+    const req = http.request(`${base}${url}`, { method, agent, headers: { ...BROWSER, ...(data ? { 'content-type': 'application/json', 'content-length': data.length, origin: base } : {}), ...headers } }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
-      res.on('end', () => done({ status: res.statusCode, ms: Number(process.hrtime.bigint() - t0) / 1e6, body: Buffer.concat(chunks), enc: res.headers['content-encoding'] || '' }));
+      res.on('end', () => done({ status: res.statusCode, ms: Number(process.hrtime.bigint() - t0) / 1e6, body: Buffer.concat(chunks), enc: res.headers['content-encoding'] || '', headers: res.headers }));
       res.on('error', () => done({ status: 0, ms: Number(process.hrtime.bigint() - t0) / 1e6, body: Buffer.alloc(0) }));
     });
     req.on('error', () => done({ status: 0, ms: Number(process.hrtime.bigint() - t0) / 1e6, body: Buffer.alloc(0) }));
@@ -149,7 +160,10 @@ async function run(secs, step) {
   return { rows, secs: (performance.now() - t0) / 1000 };
 }
 
-function endpoints(keys, size) {
+// A request whose answer is meant to be this status (a 404, a redirect) is not counted as an error.
+const ok = (r, status) => (r.status === status ? { ...r, status: 200 } : { ...r, status: r.status || 0 });
+function endpoints(keys, size, DIR) {
+  const agentKey = { 'x-lab-admin': keys.agent, 'x-lab-agent': '1' };
   const page = (k, n) => `/p${(k * 7 + n) % size.pages}`;
   const admin = { 'x-lab-admin': keys.token };
   return [
@@ -167,6 +181,53 @@ function endpoints(keys, size) {
     ['page', async (k, n) => [['page', await ask('GET', page(k, n))]]],
     ['pending', async () => [['pending', await ask('GET', '/_lab/pending', { headers: { 'x-lab-admin': keys.agent, 'x-lab-agent': '1' } })]]],
     ['agent', async (k, n) => [['agent', await ask('GET', `/_lab/agent${page(k, n)}`)]]],
+    // A session's round with a pin: the person pins, the session's wait is handed it, confirms it, answers, and the thread
+    // goes. Each client is a session of its own on a page of its own (a second wait on the same pages would end the first):
+    // only as many clients as there are pages.
+    ['wait, ack, answer', async (k, n) => {
+      if (k >= size.pages) return (await sleep(50), []);
+      const p = `/p${k}`;
+      const as = { ...agentKey, 'x-lab-session': encodeURIComponent(JSON.stringify({ id: `bench-${k}`, name: `bench ${k}` })) };
+      const a = await ask('POST', '/_lab/api/comments', { headers: admin, body: { page: p, name: 'leo', text: say(n), anchor: anchorFor(k, n) } });
+      const id = json(a).comment?.id;
+      if (!id) return [['post', a]];
+      const w = await ask('POST', '/_lab/wait', { headers: as, body: { timeout: 2, pages: [p], ack: true } }); // (ack: the wait's hand-off is confirmed, as the CLI's wait does)
+      const c = await ask('POST', '/_lab/ack', { headers: as, body: { id: w.headers?.['x-lab-delivery'] || '' } });
+      const r = await ask('POST', '/_lab/api/comments', { headers: as, body: { page: p, parent: id, name: 'Claude', text: 'Done: moved it under the cards.' } });
+      await ask('POST', '/_lab/api/comments', { headers: admin, body: { page: p, action: 'delete', id } });
+      return [['wait', w], ['ack', c], ['answer', r]];
+    }],
+    // A page's errors as its widget reports them (a new list each time): the page's agent text is put together again.
+    ['errors', async (k, n) => [['errors', await ask('POST', '/_lab/errors', { body: { page: page(k, n), tab: `bench-${k}`, list: [`TypeError: cannot read ${words[n % words.length]} of undefined (p${k}.html:${n})`] } })]]],
+    // A page's file saved (its words changed, as an editor writes it), then its agent text asked for: the lab's watcher
+    // reads the file again, live reload tells the open pages, and the text's file lines are found again.
+    ['file saved', async (k, n) => {
+      if (k >= size.pages) return (await sleep(50), []);
+      fs.writeFileSync(path.join(DIR, `p${k}.html`), pageHtml(k).replace('</main>', `<p>edit ${n}</p></main>`));
+      return [['file saved', await ask('GET', `/_lab/agent/p${k}`)]];
+    }],
+    // A page that is not there (a link to a page not made yet): the 404 the lab answers and the note it keeps of it.
+    ['missing', async (k, n) => [['missing', ok(await ask('GET', `/missing-${k}-${n % 50}`), 404)]]],
+    // The labs list (the lab switcher asks it when it opens).
+    ['labs', async () => [['labs', await ask('GET', '/_lab/labs')]]],
+    // Guests on the wifi (the wifi lab only): an invite made, its link opened from this computer's wifi address (redeemed
+    // for a guest cookie), then the guest's page, its list (guest text) and a guest's pin, which is deleted again.
+    ...(size.wifi && LAN ? [['guest', async (k, n) => {
+      const inv = await ask('POST', '/_lab/invite', { headers: agentKey, body: { name: `guest ${k}` } });
+      const link = (json(inv).links || []).find((l) => l.includes(LAN));
+      if (!link) return [['invite', { ...inv, status: inv.status < 300 ? 599 : inv.status }]];
+      const g = `http://${LAN}:${PORT}`;
+      const j = await ask('GET', link.slice(g.length), { base: g });
+      const cookie = String(j.headers?.['set-cookie'] || '').split(';')[0];
+      const as = { cookie };
+      const p = page(k, n);
+      const pg = await ask('GET', p, { base: g, headers: as });
+      const l = await ask('GET', `/_lab/api/comments?page=${encodeURIComponent(p)}`, { base: g, headers: as });
+      const c = await ask('POST', '/_lab/api/comments', { base: g, headers: as, body: { page: p, name: `guest ${k}`, text: say(n), anchor: anchorFor(Number(p.slice(2)), n) } });
+      const id = json(c).comment?.id;
+      if (id) await ask('POST', '/_lab/api/comments', { headers: admin, body: { page: p, action: 'delete', id } });
+      return [['invite', inv], ['join', ok(j, 302)], ['guest page', pg], ['guest list', l], ['guest pin', c]];
+    }]] : []),
   ].filter(([name]) => !ONLY || ONLY.some((o) => name.includes(o)));
 }
 
@@ -182,7 +243,7 @@ for (const name of LABS) {
   const DIR = tmp(`labit-labserver-${name}-`);
   for (let n = 0; n < size.pages; n++) fs.writeFileSync(path.join(DIR, `p${n}.html`), pageHtml(n));
   fs.writeFileSync(path.join(DIR, 'labit.json'), JSON.stringify({ port: PORT }));
-  const server = startLab(DIR, labEnv(), { stdio: 'ignore' });
+  const server = startLab(DIR, labEnv(), { stdio: 'ignore', ...(size.wifi ? { args: ['--wifi'] } : {}) });
   try {
     await labUp(B);
     const keys = JSON.parse(fs.readFileSync(path.join(DIR, '.lab/server.json'), 'utf8'));
@@ -198,7 +259,7 @@ for (const name of LABS) {
     const listKB = (await ask('GET', '/_lab/api/comments?page=/p0', plain)).body.length / 1024;
     const textKB = (await ask('GET', '/_lab/agent/p0', plain)).body.length / 1024;
     notes.push(`${name}: ${size.pages} pages, ${held} comments (${Math.round(size.comments * 0.8)} threads) seeded in ${((performance.now() - t0) / 1000).toFixed(1)} s; a page's list ${listKB.toFixed(0)} KB, its agent text ${textKB.toFixed(0)} KB (uncompressed)`);
-    for (const [, step] of endpoints(keys, size)) {
+    for (const [, step] of endpoints(keys, size, DIR)) {
       if (WARM > 0) await run(WARM, step);
       await sleep(1000);
       const pooled = new Map();
