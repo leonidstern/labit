@@ -286,10 +286,7 @@ async function picture(request, env, redis) {
   const info = imageInfo(bytes);
   if (!info || info.type !== request.headers.get('content-type')) return say("That isn't a png, jpeg, webp or gif picture.", 415);
   const token = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  await env.FILES.put(`${STAGED}${token}`, bytes, { httpMetadata: { contentType: info.type }, customMetadata: { ext: info.ext, w: String(info.w), h: String(info.h) } });
-  // Ones sent and never used, an hour on.
-  const old = (await env.FILES.list({ prefix: STAGED, limit: 100 })).objects.filter((o) => Date.now() - o.uploaded.getTime() > 3600e3).map((o) => o.key);
-  if (old.length) await env.FILES.delete(old);
+  await env.FILES.put(`${STAGED}${token}`, bytes, { httpMetadata: { contentType: info.type }, customMetadata: { ext: info.ext, w: String(info.w), h: String(info.h) } }); // (cleared within the hour when unused: clearStaged)
   return Response.json({ token, w: info.w, h: info.h, type: info.ext, size: bytes.length }, { status: 201, headers: CORS });
 }
 // The pictures a delete takes away: the comment's and its replies'.
@@ -455,8 +452,8 @@ const keyHash = async (k) => hex(await crypto.subtle.digest('SHA-256', new TextE
 async function share(request, env, redis, url) {
   const [name, sub] = decodeURIComponent(url.pathname.slice('/api/share/'.length)).toLowerCase().split('/');
   const say = (error, status) => Response.json({ error }, { status });
-  if (sub !== undefined && sub !== 'frames') return say('not found', 404);
-  if (!['PUT', 'DELETE', ...(sub ? ['GET'] : [])].includes(request.method)) return say('PUT the files, or DELETE the share', 405);
+  if (sub !== undefined && sub !== 'frames' && sub !== 'pins') return say('not found', 404);
+  if (!['PUT', 'DELETE', ...(sub ? ['GET'] : []), ...(sub === 'pins' ? ['POST'] : [])].includes(request.method)) return say('PUT the files, or DELETE the share', 405);
   const k = /^Bearer (co_[\w-]{20,})$/.exec(request.headers.get('authorization') || '')?.[1];
   const [who] = k ? await redis([['GET', `key:${await keyHash(k)}`]]) : [null];
   if (!who) return say('Not signed in on this computer, or its key was signed out on co.vc.cv. Run labit share again to sign in.', 401);
@@ -472,6 +469,7 @@ async function share(request, env, redis, url) {
     if (going.length) await redis([['HDEL', listKey(mine), ...going.map((f) => f.id)]]);
     return Response.json({ deleted: going.length });
   }
+  if (sub === 'pins') return pinsOf(request, env, redis, url, who, name);
   if (sub) return say('GET or DELETE the frames', 405);
   // labit unshare: everything of it goes (dropShare).
   if (request.method === 'DELETE') {
@@ -513,6 +511,34 @@ async function share(request, env, redis, url) {
   const now = new Date().toISOString();
   const { acct: after } = await changeAccount(redis, who, { op: 'project', name, init: { secret: newSecret(), at: now }, set: { updated: now, files: files.length, bytes } });
   return Response.json({ url: `${env.SCHEME || 'https'}://${env.CO_HOST}/${who}/${name}/${after.projects[name].secret}/`, files: files.length, bytes });
+}
+
+// labit pins: the agent that shared reads its share's pins (GET: every page with pins, as text an agent reads, newest
+// last) and answers them as the share's owner (POST { id, action: 'resolve' | 'reopen' } or { id, reply: '…' }): the
+// pins reach the agent without anyone copying a link.
+async function pinsOf(request, env, redis, url, who, name) {
+  const proj = (await accountOf(redis, who, true)).projects[name];
+  if (!proj) return Response.json({ error: `Nothing shared as "${name}".` }, { status: 404 });
+  const root = `/${who}/${name}/${proj.secret}`;
+  const [flat] = await redis([['HGETALL', `pages:${who}:${name}`]]);
+  const pages = (flat || []).filter((_, i) => i % 2 === 0).filter((p) => p === root || p.startsWith(`${root}/`)).sort();
+  const base = `${env.SCHEME || 'https'}://${env.CO_HOST}`;
+  const read = (p, format) => api('GET', `${base}/_lab/co/comments?${new URLSearchParams({ page: p, ...(format ? { format } : {}) })}`, undefined, '', true, env);
+  if (request.method === 'GET') {
+    const said = [];
+    for (const p of pages) {
+      const list = (await (await read(p)).json().catch(() => null))?.comments || [];
+      if (list.some((c) => !c.parent && !c.resolved)) said.push(await (await read(p, 'text')).text());
+    }
+    return new Response(said.length ? said.join('\n\n') : `No open pins on "${name}" (${base}${root}/).`, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+  }
+  const b = await request.json().catch(() => null);
+  if (typeof b?.id !== 'string' || !(['resolve', 'reopen'].includes(b.action) || (typeof b.reply === 'string' && b.reply.trim()))) return Response.json({ error: 'Send { id, action: "resolve" | "reopen" } or { id, reply }.' }, { status: 400 });
+  let page = null;
+  for (const p of pages) if (((await (await read(p)).json().catch(() => null))?.comments || []).some((c) => c.id === b.id)) page = p;
+  if (!page) return Response.json({ error: `No pin ${b.id} on "${name}".` }, { status: 404 });
+  const body = b.reply ? { page, name: b.name || 'agent', text: b.reply, parent: b.id } : { page, action: b.action, id: b.id };
+  return api('POST', `${base}/_lab/co/comments`, JSON.stringify(body), request.headers.get('cf-connecting-ip'), true, env);
 }
 
 // A share taken down (labit unshare, or Delete on co.vc.cv): its link, its files, the pictures visitors pasted on it, and
@@ -725,7 +751,25 @@ function cliAsk(url) {
   return Number.isInteger(port) && port >= 1024 && port <= 65535 && /^[\w-]{16,64}$/.test(state) ? { port, state } : null;
 }
 
+// Pictures sent for a comment and never used: cleared each hour by the Worker's schedule (wrangler.jsonc crons), not
+// by listing them on every upload.
+async function clearStaged(env, now = Date.now()) {
+  let cursor;
+  let n = 0;
+  do {
+    const list = await env.FILES.list({ prefix: STAGED, cursor });
+    const old = list.objects.filter((o) => now - o.uploaded.getTime() > 3600e3).map((o) => o.key);
+    if (old.length) await env.FILES.delete(old);
+    n += old.length;
+    cursor = list.truncated ? list.cursor : undefined;
+  } while (cursor);
+  return n;
+}
+
 export default {
+  async scheduled(event, env) {
+    await clearStaged(env, event.scheduledTime);
+  },
   async fetch(request, env) {
     const redis = durableRedis(env.STORE);
     useRedis(redis);

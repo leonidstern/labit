@@ -101,6 +101,13 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     process.exit(0);
   }
 
+  // `labit pins <name>`: a share's pins as text; resolve, reopen or reply to one (lib/share.ts).
+  if (pos[0] === 'pins') {
+    if (!pos[1]) die(`Usage: ${CMD} pins <name> [resolve <id> | reopen <id> | reply <id> "text"]`);
+    await (await import('./share.ts')).pins(dashed(pos[1]).slice(0, 40), pos.slice(2), die);
+    process.exit(0);
+  }
+
   if (pos[0] === 'unshare') {
     if (!pos[1]) die(`Usage: ${CMD} unshare <name>`);
     await (await import('./share.ts')).unshare(dashed(pos[1]).slice(0, 40), die);
