@@ -22,6 +22,7 @@ import { filesFor, okFile, okLogin, PROJECT, projectPath, rootOf, typeOf, under 
 import LAB_CSS from '../../src/lab.css';
 import FAVICON from '../../public/_lab/favicon.svg';
 import CO_JS from '../co.js';
+import OG_PNG from './og.png'; // a shared link's picture when its page has none (made from labit's mark, 1200 × 630)
 import BOARDVIEW_JS from '../../public/_lab/boardview.js';
 import PICS_JS from '../../public/_lab/pics.js';
 import { imageInfo } from '../api/_lib/images.mjs';
@@ -47,6 +48,7 @@ import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, uns
 // round trip after the widget's: ~180 ms of a board's ~600 ms to its first pin on co.vc.cv, 7 Dec). Later looks ask.
 // The widget's address carries a hash of what it is, so a browser keeps it until a deploy changes it.
 const TAG = (me, labs, admin, first) => `<script src="/_lab/co.js?v=${CO_JS_V}" data-site="lab"${me ? ` data-me="${esc(me)}"` : ''}${labs ? ` data-labs="${esc(labs)}"` : ''}${admin ? ` data-admin="${esc(admin)}"` : ''}${first ? ` data-first="${esc(first)}"` : ''} defer></script>`;
+const PREVIEWS = ['Twitterbot', 'facebookexternalhit', 'LinkedInBot', 'Slackbot', 'Slack-ImgProxy', 'Discordbot', 'WhatsApp', 'TelegramBot'];
 const OWNER_HOURS = 12; // (an open tab keeps resolving for a working day)
 const ownerOf = async (env, request, proj) => {
   const s = await unsign(env.SESSION_SECRET, request.headers.get('x-lab-admin') || '').catch(() => null);
@@ -448,16 +450,52 @@ async function served(request, env, proj, redis) {
   // The storage goes first, before anything of the page's: inside <html>, <head> or <body>, or before whatever comes first
   // in a page that has none of them (a bit of HTML alone, as a browser shows it). The widget goes last: at the end of the
   // <body>, or of the page when it has none (such a page had no widget before, 7 Dec).
+  // A link's preview (Slack, iMessage, X, WhatsApp): the page's own title, description and picture, with what it lacks
+  // added (its title or the share's name; labit's card), and its picture's address made whole under the share.
+  const pageUrl = new URL(request.url);
+  const meta = {};
+  let title = '';
+  let previewed = false;
+  const preview = () => {
+    if (previewed) return '';
+    previewed = true;
+    const out = [];
+    const add = (k, v) => !meta[k] && out.push(`<meta ${k.startsWith('og:') ? 'property' : 'name'}="${k}" content="${esc(v)}">`);
+    add('og:title', title.trim() || proj.project || 'Shared page');
+    add('og:description', 'Pin comments on this page.');
+    add('og:image', `${pageUrl.origin}/_lab/og.png`);
+    add('og:url', pageUrl.origin + pageUrl.pathname);
+    add('og:site_name', 'co.vc.cv');
+    add('twitter:card', 'summary_large_image');
+    return out.join('');
+  };
+  const card = {
+    element: (e) => {
+      const k = (e.getAttribute('property') || e.getAttribute('name') || '').toLowerCase();
+      if (!/^(og:|twitter:)/.test(k)) return;
+      meta[k] = true;
+      if (/^(og:image|twitter:image)$/.test(k) && e.getAttribute('content')) {
+        try {
+          e.setAttribute('content', new URL(under(e.getAttribute('content'), proj.prefix), pageUrl).href);
+        } catch {}
+      }
+    },
+  };
+  let headless = true;
   let tagged = false;
   const TAGGED = () => ((tagged = true), TAG(own ? me : '', labs, admin, firstText));
   return new HTMLRewriter()
     .on('*', { element: (e) => void (first || ((first = true), ['html', 'head', 'body'].includes(e.tagName) ? e.prepend(storage, { html: true }) : e.before(storage, { html: true }))) })
+    .on('title', { text: (t) => void (title += t.text) })
+    .on('meta', card)
+    .on('head', { element: (e) => ((headless = false), e.onEndTag((end) => end.before(preview(), { html: true }))) })
+    .on('body', { element: (e) => void (headless && ((headless = false), e.before(preview(), { html: true }))) })
     .on('script[src*="/_lab/co.js"], script[src*="/_lab/comments.js"]', { element: (e) => e.remove() })
     .on('a[href], link[href]', fix('href'))
     .on('script[src], img[src], source[src], video[src], audio[src], iframe[src]', fix('src'))
     .on('form[action]', fix('action'))
     .on('body', { element: (e) => e.append(TAGGED(), { html: true }) })
-    .onDocument({ end: (end) => void (tagged || end.append(TAGGED(), { html: true })) })
+    .onDocument({ end: (end) => void (end.append(preview(), { html: true }), tagged || end.append(TAGGED(), { html: true })) })
     .transform(shown);
 }
 /** A visitor's id on one share: the share can't work back to their cookie, or to their id on any other share. */
@@ -830,7 +868,10 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/_lab/lab.css') return new Response(LAB_CSS, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
     if (url.pathname === '/_lab/favicon.svg') return new Response(FAVICON, { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
-    if (url.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain' } });
+    // Search engines stay out (and each page says noindex); the link previews of chats and posts come in, as some
+    // (X's, LinkedIn's) ask robots.txt first and showed no card.
+    if (url.pathname === '/robots.txt') return new Response(`${PREVIEWS.map((b) => `User-agent: ${b}\nAllow: /\n`).join('\n')}\nUser-agent: *\nDisallow: /\n`, { headers: { 'content-type': 'text/plain' } });
+    if (url.pathname === '/_lab/og.png') return new Response(OG_PNG, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
     if (url.host.toLowerCase() !== env.CO_HOST) return page('Not here', '<p>Nothing at this address.</p>', 404);
     // Cloudflare's rate limit (the POSTS binding, wrangler.jsonc): a burst of writes from one address is turned away here,
     // before any store or R2 work; the hourly counts (comments, pictures) stay behind it.

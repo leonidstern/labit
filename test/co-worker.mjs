@@ -48,6 +48,7 @@ before(async () => {
     modulesRoot: root,
     modulesRules: [
       { type: 'Text', include: ['**/*.css', '**/*.svg', '**/co.js', '**/boardview.js', '**/pics.js'] },
+      { type: 'Data', include: ['**/*.png'] },
       { type: 'ESModule', include: ['**/*.mjs', '**/*.js'] },
     ],
     compatibilityDate: '2026-07-01',
@@ -552,4 +553,24 @@ test('a share made before short links keeps its long link (login, name, 10 hex d
   assert.equal(page.status, 200);
   assert.match(await page.text(), /<h1>Pricing<\/h1>/);
   assert.equal((await comment({ page: '/leo/older/0123456789', name: 'A', text: 'still', anchor: pin }, { 'cf-connecting-ip': '3.3.3.3' })).status, 201);
+});
+
+test("a shared link's preview: the page's title, its own picture made whole, or labit's card; preview bots let in", async () => {
+  const url = (await (await share(leoKey, 'preview', { 'index.html': '<!doctype html><html><head><title>Bold themes</title></head><body><h1>x</h1></body></html>', 'own.html': '<html><head><meta property="og:image" content="/cover.png"><meta property="og:title" content="Mine"></head><body></body></html>', 'bare.html': '<p>no head</p>' })).json()).url;
+  const tags = async (u) => Object.fromEntries([...(await (await ask(u)).text()).matchAll(/<meta (?:property|name)="([^"]+)" content="([^"]*)">/g)].map((m) => [m[1], m[2]]));
+  const plain = await tags(url);
+  assert.equal(plain['og:title'], 'Bold themes');
+  assert.equal(plain['og:image'], `${BASE}/_lab/og.png`);
+  assert.equal(plain['twitter:card'], 'summary_large_image');
+  assert.equal(plain['og:url'], url);
+  const own = await tags(`${url}own`);
+  assert.equal(own['og:title'], 'Mine', 'its own title kept, not added again');
+  assert.equal(own['og:image'], `${url}cover.png`, 'its picture under the share, whole');
+  assert.equal((await tags(`${url}bare`))['og:title'], 'preview', 'no title: the share\'s name');
+  const card = await ask('/_lab/og.png');
+  assert.equal(card.headers.get('content-type'), 'image/png');
+  assert.ok((await card.arrayBuffer()).byteLength > 1000);
+  const robots = await (await ask('/robots.txt')).text();
+  assert.match(robots, /User-agent: Twitterbot\nAllow: \//);
+  assert.match(robots, /User-agent: \*\nDisallow: \/\n$/);
 });
