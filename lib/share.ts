@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { frameFile, imageFile, place, read as readBoard } from './board.ts';
+import { type Board, type Frame, imageFile, place, read as readBoard } from './board.ts';
+import { findLab } from './labcall.ts';
 
 const HOST = process.env.LABIT_CO_HOST || 'co.vc.cv';
 const BASE = `${/^(localhost|127\.|[\w.-]+\.localhost)(:|$)/.test(HOST) ? 'http' : 'https'}://${HOST}`;
@@ -59,37 +60,49 @@ async function signIn(die: (m: string) => never): Promise<string> {
 
 const escHtml = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-// A board goes up as one still page: its frames where the board has them (pictures as pictures, its own pages in frames
-// of their own, each with the widget), scaled to the window. Pins go on the frames as on any page. No moving frames.
-function boardFiles(root: string, name: string, die: (m: string) => never): [string, string | Buffer][] {
-  const b = readBoard(root, name);
-  if (!b) die(`No board "${name}" in ${root}. Run this in the lab's folder.`);
-  const frames = place(b).frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x) && Number.isFinite(f.y));
-  if (!frames.length) die(`Board "${name}" has no frames.`);
-  const x0 = Math.min(...frames.map((f) => f.x!)), y0 = Math.min(...frames.map((f) => f.y!)) - 40;
-  const W = Math.max(...frames.map((f) => f.x! + f.w)) - x0, H = Math.max(...frames.map((f) => f.y! + f.h)) - y0;
+// A board goes up as the board itself: the lab's own board view (boardview.js, served by co.vc.cv), over the board as the
+// lab answers it (frames placed, each page's picture), its pictures beside it. Panned and zoomed as in the lab; nothing
+// a visitor moves is kept (the board's writes are refused there, so it says only the owner can). With the lab running the
+// pages' pictures come too; without it, only the pasted pictures.
+async function boardFiles(root: string, name: string, die: (m: string) => never): Promise<[string, string | Buffer][]> {
+  const lab = findLab(root);
+  type F = Frame & { shot?: { key: string } };
+  let b: (Board & { frames: F[] }) | null = null;
+  if (lab) {
+    const res = await fetch(`http://127.0.0.1:${lab.server.port}/_lab/api/board?name=${encodeURIComponent(name)}`, { headers: { host: `localhost:${lab.server.port}` } }).catch(() => null);
+    if (res?.ok) b = (await res.json()) as typeof b;
+  }
+  if (!b) {
+    const got = readBoard(root, name);
+    if (!got) die(`No board "${name}" in ${root}. Run this in the lab's folder.`);
+    b = place(got) as typeof b;
+    console.error('The lab is not running here: only pasted pictures go up, not the pages\' pictures. Start the lab and share again for those.');
+  }
   const out: [string, string | Buffer][] = [];
-  const cells = frames.map((f) => {
-    const at = `left:${f.x! - x0}px;top:${f.y! - y0}px;width:${f.w}px;height:${f.h}px`;
-    const label = `<div class="l" style="left:${f.x! - x0}px;top:${f.y! - y0 - 34}px;width:${f.w}px">${escHtml(f.label || f.id)}</div>`;
-    if (f.kind === 'image' && f.file) {
+  const pics: Record<string, string> = {};
+  for (const f of b!.frames) {
+    if (f.kind === 'image' && f.file && fs.existsSync(imageFile(root, name, f.file))) {
       out.push([`f/${f.file}`, imageFile(root, name, f.file)]);
-      return `${label}<img class="f" id="frame-${f.id}" src="f/${f.file}" alt="${escHtml(f.label || '')}" style="${at}">`;
+      pics[f.id] = f.file;
     }
-    const own = frameFile(root, name, f.id);
-    if (f.src.startsWith(`/_lab/board/${name}/`) && fs.existsSync(own)) {
-      out.push([`f/${f.id}.html`, own]);
-      return `${label}<iframe class="f" id="frame-${f.id}" src="f/${f.id}.html" style="${at}"></iframe>`;
-    }
-    return `${label}<div class="f gone" style="${at}">${escHtml(f.src)} lives in the lab, not on the board</div>`;
-  });
-  const title = escHtml(b.title || name);
-  out.unshift(['index.html', Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
-<style>body{margin:0;background:#ececec;font:14px/1.3 system-ui,-apple-system,sans-serif;color:#141414}h1{font-size:15px;font-weight:600;margin:16px 24px}
-#board{position:relative;width:${W}px;height:${H}px;margin:0 24px 48px;zoom:var(--z,1)}.f{position:absolute;border:0;background:#fff;border-radius:8px;box-shadow:0 1px 3px rgb(0 0 0/.12)}
-.l{position:absolute;font-size:22px;color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gone{display:grid;place-items:center;color:#888}</style></head>
-<body><h1>${title}</h1><div id="board">${cells.join('\n')}</div>
-<script>const fit=()=>document.getElementById('board').style.setProperty('--z',Math.min(1,Math.max(.3,(innerWidth-48)/${W})));fit();addEventListener('resize',fit)</script></body></html>`)]);
+    const shot = f.shot?.key && /^[a-f0-9]{16}$/.test(f.shot.key) && path.join(lab?.dir || root, '.lab/shots', `${f.shot.key}.webp`);
+    if (shot && fs.existsSync(shot)) out.push([`shots/${f.shot!.key}.webp`, shot]);
+    else delete f.shot;
+  }
+  const { home: _h, status: _s, of: _o, ...rest } = b as Board & { home?: unknown; status?: unknown };
+  out.push(['board.json', Buffer.from(JSON.stringify({ ...rest, exists: true, shots: false }))]);
+  // The view asks the lab's addresses (/_lab/api/board, /_lab/shot/<key>, /_lab/pages): here they are this share's files.
+  // A picture's address is made in a worker from the key, so the key itself walks back up to this share's folder.
+  const shim = `(()=>{const P=location.pathname.replace(/[^/]*$/,''),F=window.fetch.bind(window),I=${JSON.stringify(pics)};
+window.fetch=async(u,o)=>{const p=new URL(typeof u==='string'?u:u.url||String(u),location.href),m=((o&&o.method)||(u&&u.method)||'GET').toUpperCase();
+if(p.pathname==='/_lab/pages')return new Response('{"pages":[]}',{headers:{'content-type':'application/json'}});
+if(p.pathname==='/_lab/api/shot')return new Response('{}',{status:403});
+if(p.pathname!=='/_lab/api/board')return F(u,o);
+if(m!=='GET')return new Response('{}',{status:403});
+const r=await F(P+'board.json',{cache:'no-cache'});if(!r.ok)return r;const b=await r.json();
+for(const f of b.frames){f.label=f.label||f.src;if(I[f.id])f.src=P+'f/'+I[f.id];if(f.shot){const at=P+'shots/'+f.shot.key+'.webp';f.shot.key='../..'+at;if(f.kind!=='image')f.src=at}}
+return new Response(JSON.stringify(b),{headers:{'content-type':'application/json'}})}})()`;
+  out.unshift(['index.html', Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><title>${escHtml(b!.title || name)}</title><style>html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#f7f7f7}@media (prefers-color-scheme:dark){html,body{background:#1b1b1a}}</style></head><body><script>${shim}</script><script type="module">import{own}from"/_lab/boardview.js";own(${JSON.stringify(name)},{view:true})</script></body></html>`)]);
   return out;
 }
 
@@ -126,7 +139,7 @@ export async function unshare(name: string, die: (m: string) => never): Promise<
 
 export async function share(src: string | undefined, name: string, die: (m: string) => never, board?: { root: string; name: string }): Promise<void> {
   if (!board && (!src || !fs.existsSync(src))) die('Usage: labit share <page.html | folder> [--name "topic"], or labit share --board <name>');
-  const files: [string, string | Buffer][] = board ? boardFiles(board.root, board.name, die) : filesOf(path.resolve(src!), die);
+  const files: [string, string | Buffer][] = board ? await boardFiles(board.root, board.name, die) : filesOf(path.resolve(src!), die);
   if (!files.length) die(`${src}: nothing to share`);
   const send = async (key: string) => {
     const form = new FormData();

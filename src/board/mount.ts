@@ -132,7 +132,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   const { stop: stopInput, ...inputs } = input(b);
   fill(inputs);
   fill(keys(b));
-  adder(b);
+  if (!opts.view) adder(b);
   const api = boardApi(b);
   fill({ spot: api.spot });
   watch();

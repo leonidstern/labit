@@ -2661,8 +2661,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   };
   if (document.body) start();
   else document.addEventListener('DOMContentLoaded', start);
-  // colabit has no boards and no live stream: the build leaves both out (globalThis.__LAB_CO__ is its constant).
-  if (!globalThis.__LAB_CO__) bindBoardCam(W);
+  // colabit has no live stream: the build leaves it out (globalThis.__LAB_CO__ is its constant). Its boards are a shared
+  // board's own page (lib/share.ts): pins go on its frames and move with its camera, as on a lab's board page.
+  bindBoardCam(W);
   if (!globalThis.__LAB_CO__) startLive();
   // colabit has no live stream: others' comments come in every 15 s while the page is in view (and when it comes back,
   // as in the lab: visibilitychange, above).

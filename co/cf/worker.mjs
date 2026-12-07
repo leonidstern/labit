@@ -99,6 +99,14 @@ async function projectOf(redis, pathname) {
 }
 
 // The widget, from labit's latest release (as every colabit loads it).
+// The lab's board view, for a shared board (lib/share.ts): as labit's newest release has it, still brotli'd, sent as it is.
+const BOARDVIEW = 'https://cdn.jsdelivr.net/npm/@leonidstern/labit@latest/public/_lab/boardview.js.br';
+async function boardview() {
+  const res = await fetch(BOARDVIEW, { cf: { cacheTtl: 300 } });
+  if (!res.ok) return new Response('not found', { status: 404 });
+  return new Response(res.body, { encodeBody: 'manual', headers: { 'content-type': 'text/javascript; charset=utf-8', 'content-encoding': 'br', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' } });
+}
+
 async function widget() {
   const res = await fetch(WIDGET, { cf: { cacheTtl: 300 } });
   return new Response(res.body, { status: res.status, headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300' } });
@@ -434,6 +442,7 @@ export default {
     if (url.pathname === '/_lab/favicon.svg') return new Response(FAVICON, { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
     if (url.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain' } });
     if (url.host.toLowerCase() !== env.CO_HOST) return page('Not here', '<p>Nothing at this address.</p>', 404);
+    if (url.pathname === '/_lab/boardview.js') return boardview();
     return url.pathname === '/_lab/co.js' ? widget() : co(request, env, url, redis);
   },
 };
