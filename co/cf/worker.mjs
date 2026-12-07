@@ -394,10 +394,12 @@ async function owner(request, env, url, redis) {
 <div><a href="${esc(linkOf(n))}">${esc(linkOf(n))}</a></div>
 <form class="co-line" method="post" action="/projects/delete"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="name" value="${esc(n)}"><a class="lab-button quiet" href="/p/${esc(n)}">Comments</a><button class="lab-button quiet">Delete</button></form></div>`;
   };
+  // Nothing shared yet: the mark and signing out, as the sign-in page (sharing starts from the agent).
+  if (!names.length) return page('colabit', `<a class="lab-button go co-signin" href="/auth/logout">Sign out</a>`, 200, NO_FRAME);
   return page(
     'colabit',
     `<h1>Shared</h1>
-${names.length ? `<div class="lab-box">${names.map(project).join('')}</div>` : `<p class="lab-muted">Nothing yet. Your agent shares a page with <code>npx @leonidstern/labit share page.html</code>, then gives you its link.</p>`}`,
+<div class="lab-box">${names.map(project).join('')}</div>`,
     200,
     NO_FRAME,
     menu,
