@@ -179,6 +179,27 @@ test('labit share and unshare, from the command, on a key it keeps', async () =>
   const down = await labit('unshare', 'from-cli');
   assert.equal(down.status, 0, down.stderr);
   assert.match(down.stdout, /Deleted "from-cli"/);
+  // A folder as people have them: a secret in a dot file, node_modules, pages deep down, names in other scripts and
+  // with marks, an empty file, links to a file and to a folder (and one to nothing), a name no link can hold.
+  const odd = path.join(dir, 'odd');
+  fs.mkdirSync(path.join(odd, 'sub', 'deep'), { recursive: true });
+  fs.mkdirSync(path.join(odd, 'node_modules'));
+  fs.mkdirSync(path.join(dir, 'assets'));
+  fs.writeFileSync(path.join(dir, 'assets', 'logo.png'), PNG);
+  const files = { 'index.html': PAGE, '.env': 'SECRET=1', 'node_modules/x.js': 'x', 'sub/deep/page.html': PAGE, 'café.png': PNG, 'Снимок экрана.png': PNG, "it's, & more!.png": PNG, 'empty.txt': '', 'weird#name.png': PNG };
+  for (const [f, b] of Object.entries(files)) fs.writeFileSync(path.join(odd, f), b);
+  fs.symlinkSync(path.join(dir, 'assets', 'logo.png'), path.join(odd, 'logo.png'));
+  fs.symlinkSync(path.join(dir, 'assets'), path.join(odd, 'assets'));
+  fs.symlinkSync(path.join(dir, 'nothing-here'), path.join(odd, 'gone.png'));
+  fs.symlinkSync(odd, path.join(odd, 'sub', 'loop'));
+  const sent = await labit('share', 'odd', '--name', 'odd');
+  assert.equal(sent.status, 0, sent.stdout + sent.stderr);
+  assert.match(sent.stderr, /Left out, as their names can't be in a link: weird#name\.png/);
+  const keys = (await bucket.list({ prefix: 'leo/odd/' })).objects.map((o) => o.key.slice('leo/odd/'.length)).sort();
+  assert.deepEqual(keys, ['assets/logo.png', 'café.png', 'empty.txt', 'index.html', "it's, & more!.png", 'logo.png', 'sub/deep/page.html', 'Снимок экрана.png'].sort());
+  const oddUrl = /https?:\/\/\S+\/[a-z0-9]{11}\//.exec(sent.stdout)[0];
+  for (const f of ['café.png', 'Снимок экрана.png', 'sub/deep/page', 'assets/logo.png']) assert.equal((await ask(oddUrl + f.split('/').map(encodeURIComponent).join('/'))).status, 200, f);
+  assert.equal((await labit('unshare', 'odd')).status, 0);
 });
 
 test('a login taken over on GitHub (another account number) does not get its shares', async () => {
@@ -408,13 +429,18 @@ for (const engine of ENGINES) test(`in ${engine}: the page runs sandboxed, shows
     return t.skip(`${engine} is not installed here`);
   }
   try {
-    const p = await (await browser.newContext()).newPage();
+    const context = await browser.newContext();
+    const p = await context.newPage();
     const asked = [];
     p.on('request', (q) => q.url().includes('/_lab/co/comments') && asked.push(q.url()));
     // Time to the first pin, from the address typed: kept under a budget, so a change that makes shared pages slow fails
     // here (on this computer's Worker; co.vc.cv adds the network: ~280 ms for a board, 7 Dec).
     const t0 = Date.now();
-    await p.goto(link);
+    const opened = await p.goto(link);
+    // Linux's WebKit drops a Secure cookie sent over http (this Worker runs on http here; co.vc.cv is https): the visitor
+    // cookie is set again without it, so the reload below comes back as the same visitor, as it does on the real site.
+    const [name, value] = ((await opened.headerValue('set-cookie')) || '').split(';')[0].split('=');
+    if (value && !(await context.cookies()).some((c) => c.name === name)) await context.addCookies([{ name, value, url: BASE }]);
     assert.equal(await p.evaluate(() => window.origin), 'null');
     const pins = () => p.evaluate(() => document.querySelector('[data-lab-comments]')?.shadowRoot?.querySelectorAll('button.pin').length || 0);
     let n = 0;
@@ -635,4 +661,122 @@ test('a built site (Astro, Vite): its styles in the page, srcset, style="" and i
   } finally {
     await browser.close();
   }
+});
+
+test("a site's addresses of every kind: its own /paths under the share, everything else as it was", async () => {
+  const page = `<!doctype html><html><head><link rel="icon" href="/favicon.ico"><link rel="preload" as="image" imagesrcset="/a.png 1x, /b.png 2x"><meta http-equiv="refresh" content="300;url=/later"></head><body>
+<a id="hash" href="#top">x</a><a id="mail" href="mailto:a@b.c">x</a><a id="away" href="https://example.com/x">x</a><a id="cdn" href="//cdn.example.com/x.js">x</a>
+<a id="query" href="?q=1">x</a><a id="rel" href="about.html">x</a><a id="lab" href="/_lab/lab.css">x</a><a id="up" href="/about">x</a>
+<video id="vid" poster="/poster.png" src="/v.mp4"><track id="track" src="/subs.vtt"></video><object id="obj" data="/doc.pdf"></object><embed id="emb" src="/doc.pdf">
+<svg><use id="use" href="/sprite.svg#i"></use><image id="svgimg" href="/pic.png"></image></svg><input id="inp" type="image" src="/btn.png"></body></html>`;
+  const url = (await (await share(leoKey, 'kinds', { 'index.html': page, 'about.html': 'x' })).json()).url;
+  const P = new URL(url).pathname.slice(0, -1);
+  const html = await (await ask(url)).text();
+  const attr = (id, a) => new RegExp(`id="${id}"[^>]*?\\s${a}="([^"]*)"`).exec(html)?.[1];
+  const got = {
+    hash: attr('hash', 'href'), mail: attr('mail', 'href'), away: attr('away', 'href'), cdn: attr('cdn', 'href'), query: attr('query', 'href'), rel: attr('rel', 'href'), lab: attr('lab', 'href'), up: attr('up', 'href'),
+    poster: attr('vid', 'poster'), track: attr('track', 'src'), obj: attr('obj', 'data'), emb: attr('emb', 'src'), use: attr('use', 'href'), svgimg: attr('svgimg', 'href'), inp: attr('inp', 'src'),
+    icon: /rel="icon" href="([^"]*)"/.exec(html)?.[1], imagesrcset: /imagesrcset="([^"]*)"/.exec(html)?.[1], refresh: /http-equiv="refresh" content="([^"]*)"/.exec(html)?.[1],
+  };
+  assert.deepEqual(got, {
+    hash: '#top', mail: 'mailto:a@b.c', away: 'https://example.com/x', cdn: '//cdn.example.com/x.js', query: '?q=1', rel: 'about.html', lab: '/_lab/lab.css', up: `${P}/about`,
+    poster: `${P}/poster.png`, track: `${P}/subs.vtt`, obj: `${P}/doc.pdf`, emb: `${P}/doc.pdf`, use: `${P}/sprite.svg#i`, svgimg: `${P}/pic.png`, inp: `${P}/btn.png`,
+    icon: `${P}/favicon.ico`, imagesrcset: `${P}/a.png 1x, ${P}/b.png 2x`, refresh: `300;url=${P}/later`,
+  });
+});
+
+test('files: names with spaces and other scripts, folders, types, HEAD and a video asked in parts (as Safari plays one)', async () => {
+  const files = { 'index.html': '<p>home</p>', 'docs/index.html': '<p>docs</p>', 'Screenshot 2026-12-07 at 10.00.00.png': PNG, 'café.png': PNG, 'Снимок экрана.png': PNG, "it's, & more!.png": PNG, 'v.mp4': Buffer.alloc(5000, 7), 'subs.vtt': 'WEBVTT\n', 'site.webmanifest': '{}', 'feed.xml': '<rss/>', 'data.csv': 'a,b', 'm.glb': 'glTF' };
+  const res = await share(leoKey, 'names', files);
+  assert.equal(res.status, 200, await res.clone().text());
+  const P = new URL((await res.json()).url).pathname.slice(0, -1);
+  for (const name of ['Screenshot 2026-12-07 at 10.00.00.png', 'café.png', 'Снимок экрана.png', "it's, & more!.png"]) assert.equal((await ask(`${P}/${encodeURIComponent(name)}`)).status, 200, name);
+  assert.equal((await ask(`${P}/docs`)).status, 302, 'a folder without its slash goes to it');
+  assert.match(await (await ask(`${P}/docs/`)).text(), /docs/);
+  const types = {};
+  for (const f of ['subs.vtt', 'site.webmanifest', 'feed.xml', 'data.csv', 'm.glb']) types[f] = (await ask(`${P}/${f}`)).headers.get('content-type');
+  assert.deepEqual(types, { 'subs.vtt': 'text/vtt; charset=utf-8', 'site.webmanifest': 'application/manifest+json', 'feed.xml': 'application/xml', 'data.csv': 'text/csv; charset=utf-8', 'm.glb': 'model/gltf-binary' });
+  const head = await ask(`${P}/`, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  const part = await ask(`${P}/v.mp4`, { headers: { range: 'bytes=0-1' } });
+  assert.equal(part.status, 206, 'a range answers with that part');
+  assert.equal(part.headers.get('content-range'), 'bytes 0-1/5000');
+  assert.equal((await part.arrayBuffer()).byteLength, 2);
+  assert.equal((await ask(`${P}/v.mp4`)).headers.get('accept-ranges'), 'bytes');
+});
+
+for (const engine of ENGINES) test(`in ${engine}: a site's scripts that set /addresses (a picture, a style, a script, a Vite preload, a link) reach the share`, { skip: !playwright && 'no Playwright here' }, async (t) => {
+  let browser;
+  try {
+    browser = await playwright[engine].launch();
+  } catch {
+    return t.skip(`${engine} is not installed here`);
+  }
+  const site = {
+    'index.html': `<!doctype html><html><head></head><body><h1>x</h1><script>
+const r = (window.__r = {});
+const load = (el, k) => new Promise((ok) => { el.onload = () => ok((r[k] = 'ok')); el.onerror = () => ok((r[k] = 'failed')); });
+const i = new Image(); const a = load(i, 'img'); i.src = '/a.png';
+const j = document.createElement('img'); const b = load(j, 'setAttribute'); j.setAttribute('src', '/a.png'); document.body.append(j);
+const l = document.createElement('link'); l.rel = 'stylesheet'; const c = load(l, 'style'); l.href = '/s.css'; document.head.append(l);
+const m = document.createElement('link'); m.rel = 'modulepreload'; const d = load(m, 'preload'); m.href = '/m.js'; document.head.append(m);
+const s = document.createElement('script'); const e = load(s, 'script'); s.src = '/s.js'; document.head.append(s);
+const k = document.createElement('a'); k.href = '/about'; r.link = k.pathname;
+const f = fetch(new Request('/data.json')).then((x) => x.json()).then((x) => (r.request = x.ok), () => (r.request = 'failed'));
+Promise.all([a, b, c, d, e, f]).then(() => (r.done = getComputedStyle(document.querySelector('h1')).color));
+</script></body></html>`,
+    'a.png': PNG,
+    's.css': 'h1{color:rgb(1, 2, 3)}',
+    'm.js': 'export const x = 1;',
+    's.js': 'window.__s = 1;',
+    'data.json': '{"ok":"yes"}',
+  };
+  try {
+    const url = (await (await share(leoKey, `scripts-${engine}`, site)).json()).url;
+    const P = new URL(url).pathname.slice(0, -1);
+    const p = await browser.newPage();
+    await p.goto(url);
+    await p.waitForFunction(() => window.__r?.done, null, { timeout: 8000 });
+    const r = await p.evaluate(() => ({ ...window.__r, s: window.__s }));
+    assert.deepEqual(r, { img: 'ok', setAttribute: 'ok', style: 'ok', preload: 'ok', script: 'ok', link: `${P}/about`, request: 'yes', done: 'rgb(1, 2, 3)', s: 1 });
+  } finally {
+    await browser.close();
+  }
+});
+
+test('pages as people write them: capitals, no doctype, a BOM, text alone, 3 MB of it; pins on a page named in another script; two visitors', async () => {
+  const big = `<html><body><h1>big</h1>${'<p>row</p>'.repeat(300000)}</body></html>`;
+  const files = { 'index.html': '<HTML><HEAD><TITLE>Caps</TITLE></HEAD><BODY><H1>caps</H1><A HREF="/about">a</A></BODY></HTML>', 'bom.html': '﻿<!doctype html><title>BOM</title><p>bom</p>', 'text.html': 'just words', 'big.html': big, 'страница.html': '<p>ru</p>', 'about.html': 'x' };
+  const res = await share(leoKey, 'written', files);
+  assert.equal(res.status, 200, await res.clone().text());
+  const url = (await res.json()).url;
+  const P = new URL(url).pathname.slice(0, -1);
+  const widget = /<script src="\/_lab\/co\.js\?v=/;
+  const caps = await (await ask(url)).text();
+  assert.match(caps, widget);
+  assert.ok(caps.includes(`HREF="${P}/about"`) || caps.includes(`href="${P}/about"`), 'capitals: its link under the share');
+  assert.match(caps, /og:title" content="Caps"/);
+  for (const f of ['bom', 'text', 'big']) {
+    const html = await (await ask(`${P}/${f}`)).text();
+    assert.match(html, widget, f);
+    assert.ok(html.indexOf('localStorage') < html.indexOf(f === 'text' ? 'just words' : f === 'big' ? '<h1>big' : '<p>bom'), `${f}: the storage before the page's own`);
+  }
+  const ru = `${P}/${encodeURIComponent('страница')}`;
+  assert.equal((await ask(ru)).status, 200);
+  // (named as the widget names it: the address as the browser spells it)
+  const made = await comment({ page: ru, name: 'Anna', text: 'по-русски', anchor: pin }, { 'cf-connecting-ip': '3.3.3.4' });
+  assert.equal(made.status, 201, await made.clone().text());
+  assert.deepEqual((await comments(ru)).map((c) => c.text), ['по-русски']);
+  assert.equal((await comment({ page: `${P}/my%20page`, name: 'Anna', text: 'spaced', anchor: pin }, { 'cf-connecting-ip': '3.3.3.5' })).status, 201, 'a page with a space');
+  // Two visitors on one share: each their own storage.
+  const idOn = (html) => /V=("[a-f0-9]{24}")/.exec(html)[1].slice(1, -1);
+  const one = await ask(url);
+  const two = await ask(url);
+  const [c1, c2] = [cookiesOf(one).co_visitor, cookiesOf(two).co_visitor];
+  const [v1, v2] = [idOn(await one.text()), idOn(await two.text())];
+  assert.notEqual(v1, v2);
+  await ask('/_lab/co/kept', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ v: v1, page: `${P}/`, data: { mine: 'one' } }) });
+  assert.match(await (await ask(url, { headers: { cookie: `co_visitor=${c1}` } })).text(), /"mine":"one"/);
+  assert.doesNotMatch(await (await ask(url, { headers: { cookie: `co_visitor=${c2}` } })).text(), /"mine"/);
 });

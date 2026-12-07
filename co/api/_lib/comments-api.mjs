@@ -53,7 +53,9 @@ function change(key, id, to) {
 // A page's path: /, then plain segments (the lab checks a delete's page the same way).
 export function pagePath(raw) {
   if (typeof raw !== 'string' || raw.length > MAX.path) return null;
-  if (!/^\/[a-z0-9_][a-z0-9_-]*(\/[A-Za-z0-9._~-]+)*\/?$/.test(raw)) return null;
+  // (Later parts as a browser's address spells them: a page named with a space, a ' or another script comes %-encoded,
+  // /my%20page, /%D1%81%D1%82%D1%80: hosted shares have such pages.)
+  if (!/^\/[a-z0-9_][a-z0-9_-]*(\/(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})+)*\/?$/.test(raw)) return null;
   // No "." or ".." segments.
   if (/\/\.\.?(\/|$)/.test(raw)) return null;
   return raw.replace(/\/+$/, '') || null;

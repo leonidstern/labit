@@ -66,8 +66,11 @@ const mk=(w)=>({getItem:(k)=>(w.has(String(k))?w.get(String(k)):null),setItem:(k
 for(const[n,x]of[['localStorage',mk(m)],['sessionStorage',mk(new Map())]])try{Object.defineProperty(window,n,{value:x,configurable:true})}catch{}
 const U=(u)=>{try{const x=new URL(u,location.href);if(x.host===location.host&&!x.pathname.startsWith(P)&&!x.pathname.startsWith('/_lab/')){x.pathname=P.slice(0,-1)+x.pathname;return x.href}}catch{}return u};
 const F=window.fetch;window.fetch=function(i,o){return F.call(this,i instanceof Request?(U(i.url)===i.url?i:new Request(U(i.url),i)):U(String(i)),o)};
-const O=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(a,u,...r){return O.call(this,a,U(String(u)),...r)}})()</script>`;
-// (A built site's own scripts ask for /data.json, /labit/widget.css: the last lines send those under the share too.)
+const O=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(a,u,...r){return O.call(this,a,U(String(u)),...r)};
+for(const[C,a]of[[HTMLImageElement,'src'],[HTMLScriptElement,'src'],[HTMLIFrameElement,'src'],[HTMLSourceElement,'src'],[HTMLMediaElement,'src'],[HTMLEmbedElement,'src'],[HTMLTrackElement,'src'],[HTMLInputElement,'src'],[HTMLLinkElement,'href'],[HTMLAnchorElement,'href'],[HTMLVideoElement,'poster'],[HTMLObjectElement,'data']]){const d=Object.getOwnPropertyDescriptor(C.prototype,a);d&&d.set&&Object.defineProperty(C.prototype,a,{...d,set(x){d.set.call(this,U(String(x)))}})}
+const S=Element.prototype.setAttribute,N=/^(src|href|poster|data|action)$/i;Element.prototype.setAttribute=function(n,x){return S.call(this,n,N.test(n)&&typeof x==='string'&&x[0]==='/'?U(x):x)}})()</script>`;
+// (A built site's own scripts ask for /data.json, /labit/widget.css, set a picture's or a style's src or href to /x
+// (a Vite build preloads its parts so): the last lines send those under the share too.)
 const KEPT_MAX = 64e3;
 // A visitor's kept storage for one share (STORAGE above): the visitor's id comes from the page it was given to.
 async function keep(request, redis) {
@@ -406,7 +409,9 @@ async function served(request, env, proj, redis) {
   // Every name the address may mean, asked at once (about.html and about/index.html), and for a page, who is asking: a
   // page waited on these one after another (~500 ms on co.vc.cv, 7 Dec).
   const isPage = tries.some((f) => typeOf(f).startsWith('text/html'));
-  const [objs, me] = await Promise.all([Promise.all(tries.map((f) => env.FILES.get(`${proj.login}/${proj.project}/${f}`))), isPage ? signedIn(request, env, redis) : null]);
+  // A part of a file, as a video or a sound is asked for (Safari plays nothing that can't be: 7 Dec).
+  const ranged = !isPage && (request.headers.get('range') || '').startsWith('bytes=') && !typeOf(tries[0] || '').startsWith('text/css');
+  const [objs, me] = await Promise.all([Promise.all(tries.map((f) => env.FILES.get(`${proj.login}/${proj.project}/${f}`, ranged ? { range: request.headers } : undefined).catch(() => null))), isPage ? signedIn(request, env, redis) : null]);
   const at = objs.findIndex(Boolean);
   const found = at < 0 ? null : tries[at];
   const obj = at < 0 ? null : objs[at];
@@ -416,11 +421,19 @@ async function served(request, env, proj, redis) {
   const type = typeOf(found);
   // A share's own files (styles, scripts, pictures) are kept by the browser for a minute and used while it checks again:
   // a new share shows within a minute, and a view doesn't ask R2 for each of them.
-  const out = new Headers({ ...headers, 'content-type': type, ...(!type.startsWith('text/html') && { etag: obj.httpEtag, 'cache-control': 'max-age=60, stale-while-revalidate=3600' }) });
+  const out = new Headers({ ...headers, 'content-type': type, ...(!type.startsWith('text/html') && { etag: obj.httpEtag, 'cache-control': 'max-age=60, stale-while-revalidate=3600', 'accept-ranges': 'bytes' }) });
   if (!type.startsWith('text/html') && request.headers.get('if-none-match') === obj.httpEtag) return new Response(null, { status: 304, headers: out }); // (a page carries the visitor's storage: always sent anew)
   if (type.startsWith('text/css')) {
     const css = cssUnder(await obj.text(), proj.prefix);
     return new Response(css, { headers: out });
+  }
+  if (ranged && obj.range) {
+    const r = obj.range;
+    const from = r.suffix != null ? Math.max(0, obj.size - r.suffix) : r.offset || 0;
+    const length = r.suffix != null ? obj.size - from : (r.length ?? obj.size - from);
+    out.set('content-range', `bytes ${from}-${from + length - 1}/${obj.size}`);
+    out.set('content-length', String(length));
+    return new Response(request.method === 'HEAD' ? null : obj.body, { status: 206, headers: out });
   }
   const shown = new Response(request.method === 'HEAD' ? null : obj.body, { headers: out });
   if (!type.startsWith('text/html')) return shown;
@@ -514,8 +527,14 @@ async function served(request, env, proj, redis) {
     .on('body', { element: (e) => void (headless && ((headless = false), e.before(preview(), { html: true }))) })
     .on('script[src*="/_lab/co.js"], script[src*="/_lab/comments.js"]', { element: (e) => e.remove() })
     .on('a[href], link[href]', fix('href'))
-    .on('script[src], img[src], source[src], video[src], audio[src], iframe[src]', fix('src'))
+    .on('script[src], img[src], source[src], video[src], audio[src], iframe[src], track[src], embed[src], input[src]', fix('src'))
+    .on('video[poster]', fix('poster'))
+    .on('object[data]', fix('data'))
     .on('form[action]', fix('action'))
+    // (SVG's own links: a sprite's <use>, a picture's <image>, with the old xlink: spelling too)
+    .on('use, image', { element: (e) => ['href', 'xlink:href'].forEach((a) => e.hasAttribute(a) && e.setAttribute(a, under(e.getAttribute(a), proj.prefix))) })
+    .on('link[imagesrcset]', { element: (e) => e.setAttribute('imagesrcset', srcsetUnder(e.getAttribute('imagesrcset'), proj.prefix)) })
+    .on('meta[http-equiv]', { element: (e) => /^refresh$/i.test(e.getAttribute('http-equiv')) && e.setAttribute('content', (e.getAttribute('content') || '').replace(/(url\s*=\s*['"]?)([^'"]+)/i, (m, a, u) => a + under(u.trim(), proj.prefix))) })
     // A built site's own: styles inside the page (Astro and Vite put small ones there), a style="" with a picture, srcset.
     .on('style', inlineCss)
     .on('[style*="url("]', { element: (e) => e.setAttribute('style', cssUnder(e.getAttribute('style'), proj.prefix)) })

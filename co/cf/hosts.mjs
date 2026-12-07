@@ -25,7 +25,9 @@ export function projectPath(pathname) {
 export const okLogin = (login) => LOGIN.test(login) && !RESERVED.has(login);
 
 /** A shared file's path as it is stored: a/b.css; null for anything that could step out (.., //, \\, a dot folder). */
-export const okFile = (p) => typeof p === 'string' && p.length <= 300 && /^[\w@~+-][\w@~+ .()-]*(\/[\w@~+-][\w@~+ .()-]*)*$/.test(p) && !/(^|\/)\.\.?(\/|$)/.test(p);
+// (Letters of any script, as a Mac names a screenshot or a photo, and the marks people put in names: café.png, Снимок
+// экрана.png, it's, & more!.png. Never a dot file, .., \, a control character or one HTML or an address treats as its own.)
+export const okFile = (p) => typeof p === 'string' && p.length <= 300 && /^[\p{L}\p{N}\p{M}_@~+-][\p{L}\p{N}\p{M}_@~+ .()\-,'&!=[\]$]*(\/[\p{L}\p{N}\p{M}_@~+-][\p{L}\p{N}\p{M}_@~+ .()\-,'&!=[\]$]*)*$/u.test(p) && !/(^|\/)\.\.?(\/|$)/.test(p);
 
 /** The stored files a page's address may name, in order: /about -> about.html, about/index.html; / -> index.html. */
 export function filesFor(rest) {
@@ -36,10 +38,10 @@ export function filesFor(rest) {
     return [];
   }
   if (p === '' || p.endsWith('/')) return [`${p}index.html`];
-  return /\.[a-z0-9]{1,8}$/i.test(p.split('/').pop()) ? [p] : [`${p}.html`, `${p}/index.html`];
+  return /\.[a-z0-9]{1,11}$/i.test(p.split('/').pop()) ? [p] : [`${p}.html`, `${p}/index.html`];
 }
 
-const TYPES = { html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', pdf: 'application/pdf', wasm: 'application/wasm' };
+const TYPES = { html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', pdf: 'application/pdf', wasm: 'application/wasm', vtt: 'text/vtt; charset=utf-8', webmanifest: 'application/manifest+json', xml: 'application/xml', rss: 'application/xml', csv: 'text/csv; charset=utf-8', map: 'application/json', glb: 'model/gltf-binary', gltf: 'model/gltf+json', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', m4v: 'video/mp4', apng: 'image/apng', bmp: 'image/bmp', jxl: 'image/jxl' };
 export const typeOf = (p) => TYPES[p.split('.').pop().toLowerCase()] || 'application/octet-stream';
 
 /** A page's own absolute link (/x) as the same link under the project's address; labit's own (/_lab/lab.css, served here) and anything else as it is. */

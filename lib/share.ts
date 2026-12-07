@@ -16,6 +16,8 @@ const HOST = process.env.LABIT_CO_HOST || 'co.vc.cv';
 const BASE = `${/^(localhost|127\.[\d.]+|[\w.-]+\.localhost)(:|$)/.test(HOST) ? 'http' : 'https'}://${HOST}`; // (http on this computer only)
 const KEYS = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'labit', 'co.json');
 const SKIP = new Set(['node_modules', '.git', '.lab', '.DS_Store']);
+// The names co.vc.cv takes (co/cf/hosts.mjs okFile, less its length cap): letters of any script and the marks people use.
+const FILE_NAME = /^[\p{L}\p{N}\p{M}_@~+-][\p{L}\p{N}\p{M}_@~+ .()\-,'&!=[\]$]*(\/[\p{L}\p{N}\p{M}_@~+-][\p{L}\p{N}\p{M}_@~+ .()\-,'&!=[\]$]*)*$/u;
 // What each share last sent (its files' MD5s, by name): sharing again sends only what changed.
 const SENT = path.join(path.dirname(KEYS), 'co-sent.json');
 type Sent = Record<string, Record<string, Record<string, string>>>; // host → share → path → MD5
@@ -139,16 +141,36 @@ function filesOf(src: string, die: (m: string) => never): [string, string][] {
     return [['index.html', src]];
   }
   const out: [string, string][] = [];
+  const odd: string[] = [];
+  const seen = new Set<string>();
   const walk = (dir: string, rel: string) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       if (e.name.startsWith('.') || SKIP.has(e.name)) continue;
       const full = path.join(dir, e.name);
       const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) walk(full, r);
-      else if (e.isFile()) out.push([r, full]);
+      // A link to a file or folder (a site's shared assets often are) goes as what it points to; a loop of links once.
+      let st: fs.Stats;
+      try {
+        st = e.isSymbolicLink() ? fs.statSync(full) : (e as unknown as fs.Stats);
+      } catch {
+        continue; // (a link to nothing)
+      }
+      if (st.isDirectory()) {
+        const real = fs.realpathSync(full);
+        if (seen.has(real)) continue;
+        seen.add(real);
+        walk(full, r);
+      } else if (st.isFile()) {
+        const name = r.normalize('NFC'); // (a Mac may spell é as e and its accent: links spell it as one letter)
+        if (FILE_NAME.test(name)) out.push([name, full]);
+        else odd.push(r);
+      }
     }
   };
+  seen.add(fs.realpathSync(src));
   walk(src, '');
+  // (A name co.vc.cv takes no link to, as # or % or " in it: left out and said, not the whole share refused.)
+  if (odd.length) console.error(`Left out, as their names can't be in a link: ${odd.slice(0, 5).join(', ')}${odd.length > 5 ? ` and ${odd.length - 5} more` : ''}`);
   if (!out.some(([r]) => r === 'index.html')) console.error(`${src} has no index.html: its link opens on nothing, so link a page inside it.`);
   return out;
 }
