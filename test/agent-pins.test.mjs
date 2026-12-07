@@ -103,7 +103,7 @@ test('4: --question and --choice make the pin itself ask; the pick comes back in
   assert.equal(pick.status, 201);
   assert.deepEqual(pick.comment.picked, { of: id, n: 0 });
   const heard = await cli(S, 'wait', '--bg', '--timeout', '5');
-  assert.match(heard.out, /^reply: Leo.* id \w+: Picked A: Plans$/m);
+  assert.match(heard.out, /^reply: Leo.* id \w+: Picked A: Plans {2}← new$/m);
   assert.match(heard.out, /^ {2}picked: A\) Plans \(Leo\)$/m, 'the pick, under the pin\'s own choices');
   assert.ok(heard.out.includes(`id ${id}`));
   const text = await (await fetch(`${B}/_lab/agent/index`)).text();

@@ -2082,7 +2082,7 @@ const pagesChanged = () => {
 setInterval(pagesChanged, Math.min(60000, TAB_TTL)).unref();
 // The agent text of some threads on a page: its page/file lines, then each thread in full.
 const boardTold = new Map(); // session + board -> the frames text it was given (said again only when it changes)
-async function threadsText(page, threads, who = '') {
+async function threadsText(page, threads, who = '', fresh = null) {
   const text = await agentText(page);
   const [frames, rest] = text.startsWith('# Board') ? text.split(/\n(?=# Comments)/) : ['', text];
   let head = rest.split('\n## ')[0].split('\n').filter((l) => /^(page|file|frame|picked|Missing files|always up to date):/.test(l) || l.startsWith(ERRORS_HEAD)).join('\n');
@@ -2096,21 +2096,23 @@ async function threadsText(page, threads, who = '') {
   const ids = threads.filter((id) => parts.some((b) => b.split('\n')[0].endsWith(`· id ${id}`)));
   // Each pin's number (as the page's cards count them) and the file it points at, for the hand-off's "Same file:" line.
   const pins = parts.map((b) => ({ id: b.split('\n')[0].split('· id ').pop().trim(), n: Number(/^(\d+)\./.exec(b)?.[1]) || 0 }));
-  return parts.length ? { text: `${head}\n\n${parts.map((b) => '## ' + b.trim()).join('\n\n')}`, ids, pins, file: /^file: (.+)$/m.exec(head)?.[1] || '' } : null;
+  const marked = fresh ? parts.map((b) => markBlock(b.trim(), page, fresh)) : parts.map((b) => b.trim());
+  return parts.length ? { text: `${head}\n\n${marked.map((b) => '## ' + b).join('\n\n')}`, ids, pins, file: /^file: (.+)$/m.exec(head)?.[1] || '' } : null;
 }
 // One thread for a reply: the opening comment with its spot, then its messages in order (name · time · state · id: text),
 // the new ones marked. A long thread keeps the opening comment and its last messages (at least THREAD_TAIL, and every
 // new one), with a line for how many are left out; each message's words stay whole.
 const THREAD_TAIL = 8;
 const STATE = { done: 'done', working: 'on it', question: 'question' };
-function threadText(page, root, replies, fresh, spot, when) {
+function threadText(page, root, replies, fresh, spot, when, owed = new Set()) {
   const body = (t) => String(t).replace(/\r\n?|\n/g, '\n    | ');
   const who = (c) => `${c.name}${c.from === 'wifi guest' ? ' (wifi guest)' : ''}`;
-  const first = replies.findIndex((r) => fresh.has(r.id));
+  const mark = (c) => (fresh.has(c.id) ? '  ← new' : owed.has(c.id) ? `  ${OWED}` : '');
+  const first = replies.findIndex((r) => fresh.has(r.id) || owed.has(r.id));
   const from = Math.max(0, Math.min(replies.length - THREAD_TAIL, first < 0 ? Infinity : first));
   const out = [
     `## ${page} · thread id ${root.id}${root.resolved ? ' (resolved)' : ''}`,
-    `- ${who(root)} · ${when(root)} · opened · id ${root.id}: ${body(wordsOf(root))}`,
+    `- ${who(root)} · ${when(root)} · opened · id ${root.id}: ${body(wordsOf(root))}${mark(root)}`,
     ...imagesOf(root).map((i) => `    ${imageLine(root, i)}`),
     ...spot.map((l) => `  ${l}`),
   ];
@@ -2119,11 +2121,63 @@ function threadText(page, root, replies, fresh, spot, when) {
     const state = r.session ? STATE[r.intent] : '';
     // A pick on a question with choices says which question it answers (the words already say which choice).
     const pick = r.picked ? ` (their pick on your question id ${r.picked.of})` : '';
-    out.push(`- ${who(r)} · ${when(r)}${state ? ` · ${state}` : ''} · id ${r.id}: ${body(wordsOf(r))}${pick}${r.doit ? DO_IT(r.name) : ''}${fresh.has(r.id) ? '  ← new' : ''}`);
+    out.push(`- ${who(r)} · ${when(r)}${state ? ` · ${state}` : ''} · id ${r.id}: ${body(wordsOf(r))}${pick}${r.doit ? DO_IT(r.name) : ''}${mark(r)}`);
     for (const i of imagesOf(r)) out.push(`    ${imageLine(r, i)}`);
   }
   return out.join('\n');
 }
+// What a person said in a thread after the agent's last word there (an answer, a question, "on it"): handed before and
+// still owed an answer. Marked in every hand-off of the thread, beside the new ones, so a message nobody answered never
+// reads as done (Leo, 7 Dec: "if chat or comments was not answered on last messages" the agent mixed them up).
+const OWED = '← not answered yet';
+const owedIn = (page, rootId) => {
+  const all = keptOf(page);
+  const thread = all.filter((c) => c.id === rootId || c.parent === rootId);
+  const last = thread.filter((c) => c.session).map((c) => c.createdAt).sort().pop() || '';
+  return new Set(thread.filter((c) => !c.session && c.createdAt > last).map((c) => c.id));
+};
+// A message from the chat (about the page as a whole), not a pin on a spot.
+const isChat = (c) => !c.parent && c.anchor?.kind === 'page' && !c.anchor.board;
+// The chat before the chat messages of a hand-off: its last CHAT_BEFORE threads on the page (the person's message and
+// what was said under it), the ones still owed an answer marked. A chat message came alone, and "same as above" pointed
+// at a message the agent wasn't shown (Leo, 7 Dec). Pins stay out: they are threads of their own.
+const CHAT_BEFORE = 4;
+function chatBefore(page, newIds, when) {
+  const all = keptOf(page);
+  const firstNew = all.filter((c) => newIds.has(c.id)).map((c) => c.createdAt).sort()[0];
+  if (!firstNew) return '';
+  const roots = all.filter((c) => isChat(c) && c.createdAt < firstNew && !newIds.has(c.id)).slice(-CHAT_BEFORE);
+  if (!roots.length) return '';
+  const body = (t) => String(t).replace(/\r\n?|\n/g, '\n    | ');
+  const out = [];
+  for (const r of roots) {
+    const owed = owedIn(page, r.id);
+    for (const m of [r, ...all.filter((c) => c.parent === r.id)]) {
+      const state = m.session ? STATE[m.intent] : '';
+      out.push(`${m === r ? '-' : '  -'} ${m.name} · ${when(m)}${state ? ` · ${state}` : ''} · id ${m.id}: ${body(wordsOf(m))}${owed.has(m.id) ? `  ${OWED}` : ''}`);
+    }
+  }
+  return `# Earlier in this chat on ${page} (what came before; answer what is marked ← new or ${OWED})\n\n${out.join('\n')}`;
+}
+// A thread's block from the agent text, its messages marked as threadText marks them: the new ones (handed now) and
+// the ones still owed an answer. The mark goes at the end of the message's words, as in threadText.
+const markBlock = (block, page, fresh) => {
+  const lines = block.split('\n');
+  const rootId = /· id (\w+)\s*$/.exec(lines[0])?.[1];
+  if (!rootId) return block;
+  const owed = owedIn(page, rootId);
+  const mark = (id) => (fresh.has(id) ? '← new' : owed.has(id) ? OWED : '');
+  const replied = lines.some((l) => l.startsWith('reply: '));
+  if (replied && mark(rootId)) lines[0] += `  ${mark(rootId)}`;
+  for (let i = 1; i < lines.length; i++) {
+    const id = lines[i].startsWith('reply: ') && /· id (\w+): /.exec(lines[i])?.[1];
+    if (!id || !mark(id)) continue;
+    let j = i;
+    while (lines[j + 1]?.startsWith('  | ')) j++;
+    lines[j] += `  ${mark(id)}`;
+  }
+  return lines.join('\n');
+};
 // A comment counts as new when it is written or its pin is moved (moved: the spot Claude knew is stale). Each comment
 // handed to a wait is marked with the stamp it had (handoff[id][0]), so a comment counts as new until it itself has
 // been handed over: a single "seen up to" time could skip one that a batch left out. `seen` is only the line for
@@ -2181,14 +2235,19 @@ async function unseen(scope = pages(), who = '') {
   const replies = fresh.filter(known);
   const whole = fresh.filter((f) => !known(f));
   const sameFile = new Map(); // file -> [{ page, n }]: the pins of this hand-off that point at it
+  const when = (c) => `${new Date(c.createdAt).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
   for (const page of new Set(whole.map((f) => f.page))) {
-    const block = await threadsText(page, [...new Set(whole.filter((f) => f.page === page).map((f) => f.c.parent || f.c.id))], who);
+    const mine = whole.filter((f) => f.page === page);
+    const block = await threadsText(page, [...new Set(mine.map((f) => f.c.parent || f.c.id))], who, new Set(fresh.filter((f) => f.page === page).map((f) => f.c.id)));
     if (block) {
-      blocks.push(block.text);
+      const chats = new Set(mine.filter((f) => isChat(f.c)).map((f) => f.c.id));
+      const before = chats.size ? chatBefore(page, chats, when) : '';
+      blocks.push(before ? `${block.text}\n\n${before}` : block.text);
       block.ids.forEach((id) => sent.add(`${page}\n${id}`));
       // A pin's file is where its element is written (`written at:`, a component's file on a framework's page), else
       // the page's own: pins on one header component from two pages are one job too (#420).
-      for (const pin of block.pins.filter((p) => p.n)) {
+      // (A chat message is about the page as a whole: not a pin on its file, and not one job with the pins there.)
+      for (const pin of block.pins.filter((p) => p.n && !isChat(commentsOf(page).find((c) => c.id === p.id) || {}))) {
         // (The page sends `source`, a guest's page too: only a plain path to a file that is there in the folder counts.)
         const src = String(commentsOf(page).find((c) => c.id === pin.id)?.anchor?.source || '').replace(/(:\d+){1,2}$/, '');
         const file = (/^[\w@-][\w@./-]{0,200}$/.test(src) && !src.split('/').includes('..') && fs.existsSync(path.join(ROOT, src)) && src) || block.file;
@@ -2201,7 +2260,6 @@ async function unseen(scope = pages(), who = '') {
     const pages = new Set(pins.map((p) => p.page));
     return `Same file: ${file}: ${pins.map((p) => (pages.size > 1 ? `${p.n} on ${p.page}` : p.n)).join(', ')}`;
   });
-  const when = (c) => `${new Date(c.createdAt).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
   // A reply in a thread this session has: the thread again, short (its spot, every message in order, the new ones
   // marked), so the agent answers what the thread last asked. One line with the thread's first words, before, and an
   // agent mixed two threads up (Leo, 18 Nov: "u dont understand comment context?").
@@ -2216,10 +2274,10 @@ async function unseen(scope = pages(), who = '') {
     // The spot, as the new-comment block says it: its lines between the comment and the replies (lean, as there).
     const block = (await threadsText(page, [id]))?.text.split('\n## ').slice(1).join('');
     const spot = (block || '').split('\n').slice(1).filter((l) => !/^(comment:|reply:|from:|image:| {2}(\||image:))/.test(l) && l.trim());
-    lines.push(threadText(page, root, all.filter((c) => c.parent === id), new Set(group.map((f) => f.c.id)), spot, when));
+    lines.push(threadText(page, root, all.filter((c) => c.parent === id), new Set(group.map((f) => f.c.id)), spot, when, owedIn(page, id)));
     sent.add(key);
   }
-  if (lines.length) blocks.push(`# New replies (in their threads; the new ones marked ← new)\n\n${lines.join('\n\n')}`);
+  if (lines.length) blocks.push(`# New replies (in their threads; the new ones marked ← new, earlier ones nobody answered ${OWED})\n\n${lines.join('\n\n')}`);
   if (missed.length) {
     blocks.push(`# Still waiting for your answer (handed to you earlier)\n${missed.map(({ page, c, sign }) => `- ${page} · id ${c.id}${c.from === 'wifi guest' ? ' (wifi guest)' : ''} "${cut(wordsOf(c).replace(/\s+/g, ' '), 90)}" · no sign for ${Math.floor((now - Date.parse(sign[0])) / 60000)} min${sign[1] ? `, last: ${sign[1]}` : ''}`).join('\n')}`);
     for (const { c } of missed) (handoff[c.id] ||= ['', null])[2] = new Date(now).toISOString();

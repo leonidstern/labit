@@ -137,16 +137,16 @@ test('a wait\'s hand-off and comments.md: the same comment stays quoted there to
   assert.match(starts(out, /^Answer each: /)[0], /reply <id> --done "what you did"/);
   assert.deepEqual(starts(out, /^(to answer|How the person wants answers|page|file|from|comment|action): /).map((l) => l.split(':')[0]).sort(), ['action', 'comment', 'file', 'from', 'page']);
   for (const line of INJECTED) assert.ok(!out.split('\n').includes(line), `"${line}" is not a line of its own in the hand-off`);
-  quoted(out, '  | ', 3, 'the hand-off');
+  quoted(out.replaceAll('  ← new\n', '\n'), '  | ', 3, 'the hand-off'); // a new message's last line carries the mark
   // A reply in a thread the session has: the short thread form.
   await send({ page: '/index', parent: pinId, name: 'Eve', text: TEXT });
   const second = (await cli('wait', '--bg', '--timeout', '5')).out;
   assert.match(second.slice(0, 60), /^In this message: 1 reply\./);
   assert.deepEqual(starts(second, /^## /), [`## /index · thread id ${pinId}`]);
-  assert.deepEqual(starts(second, /^# /), ['# New replies (in their threads; the new ones marked ← new)']);
+  assert.deepEqual(starts(second, /^# /), ['# New replies (in their threads; the new ones marked ← new, earlier ones nobody answered ← not answered yet)']);
   assert.equal(starts(second, /^- /).length, 4, 'the pin and its three messages, no more');
   for (const line of INJECTED) assert.ok(!second.split('\n').includes(line), `"${line}" is not a line of its own in the thread form`);
-  quoted(second.replaceAll('  ← new\n', '\n'), '    | ', 4, 'the thread form'); // the new message's last line carries the mark
+  quoted(second.replaceAll('  ← new\n', '\n').replaceAll('  ← not answered yet\n', '\n'), '    | ', 4, 'the thread form'); // a marked message's last line carries the mark
   const md = fs.readFileSync(path.join(lab.dir, '.lab/comments.md'), 'utf8');
   assert.deepEqual(starts(md, /^## /).length, 1);
   assert.deepEqual(starts(md, /^# /), ['# Comments']);
