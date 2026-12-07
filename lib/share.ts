@@ -100,11 +100,15 @@ if(p.pathname==='/_lab/pages')return new Response('{"pages":[]}',{headers:{'cont
 if(p.pathname==='/_lab/api/shot')return new Response('{}',{status:403});
 if(p.pathname==='/_lab/api/image'&&p.searchParams.has('board'))return F('/_lab/co/frame?page='+encodeURIComponent(P)+'&'+p.search.slice(1),o);
 if(p.pathname!=='/_lab/api/board')return F(u,o);
+if(m==='PUT'){const n=JSON.parse(o.body),was=new Map((window.__coWas||[]).map(f=>[f.id,f])),moves=[],gone=[];let theirs=false;
+for(const f of n.frames){const w=was.get(f.id);if(!w)continue;const ch=f.x!==w.x||f.y!==w.y||f.state==='archived';if(!ch)continue;if(w.guestHere){f.state==='archived'?gone.push(f.id):moves.push({id:f.id,x:f.x,y:f.y})}else theirs=true}
+if(moves.length||gone.length){const r=await F('/_lab/co/frame?page='+encodeURIComponent(P),{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({moves,gone})});if(!r.ok)return r}
+return theirs?new Response('{}',{status:403}):new Response('{}',{headers:{'content-type':'application/json'}})}
 if(m!=='GET')return new Response('{}',{status:403});
 const r=await F(P+'board.json',{cache:'no-cache'});if(!r.ok)return r;const b=await r.json();
-const v=await F('/_lab/co/frame?page='+encodeURIComponent(P),{cache:'no-store'}).then(r=>r.ok?r.json():null,()=>null);if(v)b.frames.push(...v.frames.map(f=>({...f,v:0})));
+const v=await F('/_lab/co/frame?page='+encodeURIComponent(P),{cache:'no-store'}).then(r=>r.ok?r.json():null,()=>null);if(v)b.frames.push(...v.frames.map(f=>({...f,v:0,guestHere:1})));
 for(const f of b.frames){f.label=f.label||f.src;if(I[f.id])f.src=P+'f/'+I[f.id];if(f.shot){const at=P+'shots/'+f.shot.key+'.webp';f.shot.key='../..'+at;if(f.kind!=='image')f.src=at}}
-return new Response(JSON.stringify(b),{headers:{'content-type':'application/json'}})}})()`;
+window.__coWas=b.frames.map(f=>({id:f.id,x:f.x,y:f.y,guestHere:f.guestHere}));return new Response(JSON.stringify(b),{headers:{'content-type':'application/json'}})}})()`;
   out.unshift(['index.html', Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><title>${escHtml(b!.title || name)}</title><style>html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#f7f7f7}@media (prefers-color-scheme:dark){html,body{background:#1b1b1a}}</style></head><body><script>${shim}</script><script type="module">import{own}from"/_lab/boardview.js";own(${JSON.stringify(name)},{view:true})</script></body></html>`)]);
   return out;
 }

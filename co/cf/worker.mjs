@@ -199,7 +199,7 @@ async function comments(request, env, redis, url) {
 // comment (gone after an hour). Anyone on a shared page may send some, as anyone may comment: a few an hour per address.
 const ATTACH = 'att/';
 const STAGED = 'att/.staged/';
-const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type, x-lab-admin, x-co-site' };
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, PUT, OPTIONS', 'access-control-allow-headers': 'content-type, x-lab-admin, x-co-site' };
 const MAX_PICTURE = 10e6;
 const PICTURES_PER_HOUR = 60;
 async function picture(request, env, redis) {
@@ -257,6 +257,22 @@ async function visitorFrame(request, env, redis, url) {
   const proj = await projectOf(redis, url.searchParams.get('page') || '');
   if (!proj) return say('no such page', 404);
   if (request.method === 'GET') return Response.json({ frames: await framesOf(redis, proj) }, { headers: { ...CORS, 'cache-control': 'no-store' } });
+  // Moved or taken off the board (anyone on the link, as anyone put them there): { moves: [{ id, x, y }], gone: [id] }.
+  if (request.method === 'PUT') {
+    let b;
+    try {
+      b = JSON.parse(await request.text());
+    } catch {
+      return say('bad json', 400);
+    }
+    const all = new Map((await framesOf(redis, proj)).map((f) => [f.id, f]));
+    const gone = (Array.isArray(b?.gone) ? b.gone : []).filter((id) => all.has(id));
+    const moved = (Array.isArray(b?.moves) ? b.moves : []).filter((m) => all.has(m?.id) && !gone.includes(m.id)).map((m) => ({ ...all.get(m.id), x: clamp(m.x, -1e6, 1e6), y: clamp(m.y, -1e6, 1e6) }));
+    if (gone.length) await env.FILES.delete(gone.map((id) => `${VISITOR}${proj.login}/${proj.project}/${all.get(id).file}`));
+    const cmds = [...(gone.length ? [['HDEL', listKey(proj), ...gone]] : []), ...(moved.length ? [['HSET', listKey(proj), ...moved.flatMap((f) => [f.id, JSON.stringify(f)])]] : [])];
+    if (cmds.length) await redis(cmds);
+    return Response.json({ moved: moved.length, gone: gone.length }, { headers: CORS });
+  }
   if (request.method !== 'POST') return say('POST', 405);
   if (!(await env.FILES.head(`${proj.login}/${proj.project}/board.json`))) return say('Only a shared board takes pictures.', 400);
   if ((await framesOf(redis, proj)).length >= VISITOR_FRAMES) return say(`This board took ${VISITOR_FRAMES} pictures already: its owner takes them in with their next share.`, 409);
