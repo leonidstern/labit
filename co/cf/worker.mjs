@@ -33,7 +33,7 @@ const fnv = (text) => {
   return (h >>> 0).toString(36);
 };
 // What the widget is: its address changes with each deploy that changes it.
-const CO_JS_V = fnv(CO_JS);
+const CO_JS_V = fnv(CO_JS + BOARDVIEW_JS); // (the board view is loaded with the widget's version: the two change together)
 import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, unsign } from './auth.mjs';
 
 // Only on a share of the signed-in visitor's own: whatever the tag carries, the share's own scripts can read too (they run
@@ -43,8 +43,10 @@ import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, uns
 // are, signed, for OWNER_HOURS).
 // data-admin: their owner's key for this share (signed, OWNER_HOURS): resolve, move and delete anyone's pins there, as the
 // lab's own browser does. The page's fetches send it as x-lab-admin; comments() checks it.
+// data-first: the page's comments as they are now, so its pins show without asking again once the widget runs (a
+// round trip after the widget's: ~180 ms of a board's ~600 ms to its first pin on co.vc.cv, 7 Dec). Later looks ask.
 // The widget's address carries a hash of what it is, so a browser keeps it until a deploy changes it.
-const TAG = (me, labs, admin) => `<script src="/_lab/co.js?v=${CO_JS_V}" data-site="lab"${me ? ` data-me="${esc(me)}"` : ''}${labs ? ` data-labs="${esc(labs)}"` : ''}${admin ? ` data-admin="${esc(admin)}"` : ''} defer></script>`;
+const TAG = (me, labs, admin, first) => `<script src="/_lab/co.js?v=${CO_JS_V}" data-site="lab"${me ? ` data-me="${esc(me)}"` : ''}${labs ? ` data-labs="${esc(labs)}"` : ''}${admin ? ` data-admin="${esc(admin)}"` : ''}${first ? ` data-first="${esc(first)}"` : ''} defer></script>`;
 const OWNER_HOURS = 12; // (an open tab keeps resolving for a working day)
 const ownerOf = async (env, request, proj) => {
   const s = await unsign(env.SESSION_SECRET, request.headers.get('x-lab-admin') || '').catch(() => null);
@@ -403,6 +405,11 @@ async function served(request, env, proj, redis) {
   if (!type.startsWith('text/html')) return shown;
   // What the tag carries is the visitor's own only on their own share (TAG).
   const own = me === proj.login;
+  // The comments, asked now beside what follows: as the widget's own first look would get them (an owner's, on their own share).
+  const page = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
+  const firstList = api('GET', new URL(`/_lab/co/comments?${new URLSearchParams({ page })}`, request.url), undefined, request.headers.get('cf-connecting-ip'), own, env)
+    .then((r) => (r.ok ? r.text() : ''))
+    .catch(() => '');
   const [admin, labs] = own
     ? await Promise.all([
         sign(env.SESSION_SECRET, { login: me, owner: `${proj.login}/${proj.project}` }, OWNER_HOURS * 3600),
@@ -429,14 +436,20 @@ async function served(request, env, proj, redis) {
     held = (kept || old) && JSON.parse(kept || old);
   } catch {}
   const storage = STORAGE(held, v, `${proj.prefix}/`);
-  const before = { element: (e) => void (first || ((first = true), e.prepend(storage, { html: true }))) };
+  const firstText = await firstList;
+  // The storage goes first, before anything of the page's: inside <html>, <head> or <body>, or before whatever comes first
+  // in a page that has none of them (a bit of HTML alone, as a browser shows it). The widget goes last: at the end of the
+  // <body>, or of the page when it has none (such a page had no widget before, 7 Dec).
+  let tagged = false;
+  const TAGGED = () => ((tagged = true), TAG(own ? me : '', labs, admin, firstText));
   return new HTMLRewriter()
-    .on('head', before)
+    .on('*', { element: (e) => void (first || ((first = true), ['html', 'head', 'body'].includes(e.tagName) ? e.prepend(storage, { html: true }) : e.before(storage, { html: true }))) })
     .on('script[src*="/_lab/co.js"], script[src*="/_lab/comments.js"]', { element: (e) => e.remove() })
     .on('a[href], link[href]', fix('href'))
     .on('script[src], img[src], source[src], video[src], audio[src], iframe[src]', fix('src'))
     .on('form[action]', fix('action'))
-    .on('body', { element: (e) => (before.element(e), e.append(TAG(own ? me : '', labs, admin), { html: true })) })
+    .on('body', { element: (e) => e.append(TAGGED(), { html: true }) })
+    .onDocument({ end: (end) => void (tagged || end.append(TAGGED(), { html: true })) })
     .transform(shown);
 }
 /** A visitor's id on one share: the share can't work back to their cookie, or to their id on any other share. */
@@ -525,17 +538,23 @@ async function pinsOf(request, env, redis, url, who, name) {
   const base = `${env.SCHEME || 'https'}://${env.CO_HOST}`;
   const read = (p, format) => api('GET', `${base}/_lab/co/comments?${new URLSearchParams({ page: p, ...(format ? { format } : {}) })}`, undefined, '', true, env);
   if (request.method === 'GET') {
-    const said = [];
-    for (const p of pages) {
-      const list = (await (await read(p)).json().catch(() => null))?.comments || [];
-      if (list.some((c) => !c.parent && !c.resolved)) said.push(await (await read(p, 'text')).text());
-    }
+    // Each page's text says how its owner answers here: labit pins (not the public POST anyone may send).
+    const said = (
+      await Promise.all(
+        pages.map(async (p) => {
+          const list = (await (await read(p)).json().catch(() => null))?.comments || [];
+          if (!list.some((c) => !c.parent && !c.resolved)) return '';
+          return (await (await read(p, 'text')).text()).replace(/^to answer: .*$/m, `to answer: labit pins ${name} reply <id> "<what you did>", then labit pins ${name} resolve <id>`);
+        }),
+      )
+    ).filter(Boolean);
     return new Response(said.length ? said.join('\n\n') : `No open pins on "${name}" (${base}${root}/).`, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
   }
   const b = await request.json().catch(() => null);
   if (typeof b?.id !== 'string' || !(['resolve', 'reopen'].includes(b.action) || (typeof b.reply === 'string' && b.reply.trim()))) return Response.json({ error: 'Send { id, action: "resolve" | "reopen" } or { id, reply }.' }, { status: 400 });
   let page = null;
-  for (const p of pages) if (((await (await read(p)).json().catch(() => null))?.comments || []).some((c) => c.id === b.id)) page = p;
+  const lists = await Promise.all(pages.map(async (p) => (await (await read(p)).json().catch(() => null))?.comments || []));
+  for (const [i, p] of pages.entries()) if (lists[i].some((c) => c.id === b.id)) page = p;
   if (!page) return Response.json({ error: `No pin ${b.id} on "${name}".` }, { status: 404 });
   const body = b.reply ? { page, name: b.name || 'agent', text: b.reply, parent: b.id } : { page, action: b.action, id: b.id };
   return api('POST', `${base}/_lab/co/comments`, JSON.stringify(body), request.headers.get('cf-connecting-ip'), true, env);
@@ -782,7 +801,7 @@ export default {
     // before any store or R2 work; the hourly counts (comments, pictures) stay behind it.
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && url.pathname !== '/_lab/co/kept' && env.POSTS && !(await env.POSTS.limit({ key: request.headers.get('cf-connecting-ip') || 'unknown' })).success)
       return Response.json({ error: 'Too many at once. Wait a minute and try again.' }, { status: 429, headers: { 'access-control-allow-origin': '*', 'retry-after': '60' } });
-    if (url.pathname === '/_lab/boardview.js') return script(BOARDVIEW_JS);
+    if (url.pathname === '/_lab/boardview.js') return script(BOARDVIEW_JS, url.searchParams.get('v') === CO_JS_V);
     if (url.pathname === '/_lab/api/image') return picture(request, env, redis);
     if (url.pathname === '/_lab/co/kept') return keep(request, redis);
     if (url.pathname === '/_lab/co/frame') return visitorFrame(request, env, redis, url);

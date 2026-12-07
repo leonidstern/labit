@@ -54,6 +54,7 @@ before(async () => {
     compatibilityFlags: ['nodejs_compat'],
     bindings: { CO_HOST: HOST, SCHEME: 'http', SESSION_SECRET: 's'.repeat(48), LAB_COMMENTS_ADMIN_TOKEN: 'a'.repeat(48), GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'secret' },
     r2Buckets: ['FILES'],
+    ratelimits: { POSTS: { namespace_id: '1001', simple: { limit: 30, period: 60 } } }, // (as wrangler.jsonc)
     durableObjects: { STORE: 'Store' },
     outboundService: github,
     host: '127.0.0.1',
@@ -63,7 +64,13 @@ before(async () => {
 });
 after(() => mf?.dispose());
 
-const ask = (p, init = {}) => mf.dispatchFetch(p.startsWith('http') ? p : BASE + p, { redirect: 'manual', ...init });
+// Each request from its own address unless it names one: the rate limit (30 writes a minute an address) is tested on its own.
+let caller = 0;
+const ask = (p, init = {}) => {
+  const headers = new Headers(init.headers);
+  if (!headers.has('cf-connecting-ip')) headers.set('cf-connecting-ip', `10.${(++caller >> 16) & 255}.${(caller >> 8) & 255}.${caller & 255}`);
+  return mf.dispatchFetch(p.startsWith('http') ? p : BASE + p, { redirect: 'manual', ...init, headers });
+};
 const cookiesOf = (res) => Object.fromEntries(res.headers.getSetCookie().map((c) => c.split(';')[0].split('=')).map(([k, ...v]) => [k, v.join('=')]));
 const jar = (c) => Object.entries(c).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('; ');
 
@@ -140,6 +147,15 @@ test('labit share and unshare, from the command, on a key it keeps', async () =>
   assert.ok(url, up.stdout + up.stderr);
   const again = await labit('share', 'page.html', '--name', 'from-cli');
   assert.ok((again.stdout + again.stderr).includes(url), 'the same link');
+  // labit pins, as an agent runs it: the open pins as text, a reply and resolve by id.
+  const { comment: c } = await (await comment({ page: new URL(url).pathname.slice(0, -1), name: 'Anna', text: 'from the command', anchor: pin }, { 'cf-connecting-ip': '7.7.7.7' })).json();
+  const listed = await labit('pins', 'from-cli');
+  assert.equal(listed.status, 0, listed.stderr);
+  assert.match(listed.stdout, /from the command/);
+  assert.match(listed.stdout, /to answer: labit pins from-cli reply <id>/);
+  assert.equal((await labit('pins', 'from-cli', 'reply', c.id, 'done')).status, 0);
+  assert.equal((await labit('pins', 'from-cli', 'resolve', c.id)).status, 0);
+  assert.match((await labit('pins', 'from-cli')).stdout, /No open pins/);
   const down = await labit('unshare', 'from-cli');
   assert.equal(down.status, 0, down.stderr);
   assert.match(down.stdout, /Deleted "from-cli"/);
@@ -169,7 +185,7 @@ test('share: the link, the files in a sandbox, the widget on each page and its l
   const html = await page.text();
   const prefix = new URL(link).pathname.slice(0, -1);
   assert.ok(html.includes(`href="${prefix}/style.css"`) && html.includes(`href="${prefix}/about"`), 'the page\'s own /links stay under the share');
-  assert.match(html, /<script src="\/_lab\/co\.js\?v=[a-z0-9]+" data-site="lab" defer><\/script><\/body>/);
+  assert.match(html, /<script src="\/_lab\/co\.js\?v=[a-z0-9]+" data-site="lab" data-first="[^"]*" defer><\/script><\/body>/);
   const css = await ask(`${prefix}/style.css`);
   assert.equal(await css.text(), `h1{background:url(${prefix}/bg.png)}`);
   assert.match(css.headers.get('cache-control'), /max-age=60/);
@@ -187,6 +203,24 @@ test('the widget: cached for good at its versioned address, briefly at its plain
   const src = /src="(\/_lab\/co\.js\?v=[a-z0-9]+)"/.exec(html)[1];
   assert.match((await ask(src)).headers.get('cache-control'), /immutable/);
   assert.match((await ask('/_lab/co.js')).headers.get('cache-control'), /max-age=300$/);
+  // The board view, loaded at the widget's version: kept as long.
+  assert.match((await ask(`/_lab/boardview.js${new URL(src, BASE).search}`)).headers.get('cache-control'), /immutable/);
+  assert.match((await ask('/_lab/boardview.js?v=old')).headers.get('cache-control'), /max-age=300$/);
+});
+
+test("a page comes with its comments as they are, an owner's on their own share", async () => {
+  const prefix = `${new URL(link).pathname}about`; // (its own page: the comments test below counts the first page's)
+  const posted = await comment({ page: prefix, name: 'Anna', text: 'with the page <b>', anchor: pin }, { 'cf-connecting-ip': '6.6.6.6' });
+  assert.equal(posted.status, 201, await posted.clone().text());
+  const firstOf = async (cookie) => {
+    const tag = /<script src="\/_lab\/co\.js[^>]*>/.exec(await (await ask(BASE + prefix, { headers: cookie ? { cookie } : {} })).text())[0];
+    return JSON.parse(/data-first="([^"]*)"/.exec(tag)[1].replace(/&#(\d+);/g, (m, n) => String.fromCharCode(n)));
+  };
+  const seen = await firstOf();
+  assert.ok(seen.comments.some((c) => c.text === 'with the page <b>'), JSON.stringify(seen));
+  assert.deepEqual(seen, await (await ask(`/_lab/co/comments?page=${encodeURIComponent(prefix)}`)).json(), 'as the widget would get them');
+  assert.ok(!seen.admin);
+  assert.ok((await firstOf(leo)).admin, 'the owner, on their own share');
 });
 
 test("on someone else's share a signed-in visitor's page carries nothing of theirs; on their own, their name, ⌘K and owner key", async () => {
@@ -345,10 +379,18 @@ const playwright = (() => {
   return null;
 })();
 const FIRST_PIN_MS = 2500;
-test('in a browser: the page runs sandboxed, shows its pins, and keeps its storage over a reload', { skip: !playwright && 'no Playwright here' }, async () => {
-  const browser = await playwright.chromium.launch();
+const ENGINES = ['chromium', 'webkit']; // (webkit: Safari's engine, which Leo uses; skipped where it isn't installed)
+for (const engine of ENGINES) test(`in ${engine}: the page runs sandboxed, shows its pins, and keeps its storage over a reload`, { skip: !playwright && 'no Playwright here' }, async (t) => {
+  let browser;
+  try {
+    browser = await playwright[engine].launch();
+  } catch {
+    return t.skip(`${engine} is not installed here`);
+  }
   try {
     const p = await (await browser.newContext()).newPage();
+    const asked = [];
+    p.on('request', (q) => q.url().includes('/_lab/co/comments') && asked.push(q.url()));
     // Time to the first pin, from the address typed: kept under a budget, so a change that makes shared pages slow fails
     // here (on this computer's Worker; co.vc.cv adds the network: ~280 ms for a board, 7 Dec).
     const t0 = Date.now();
@@ -359,7 +401,8 @@ test('in a browser: the page runs sandboxed, shows its pins, and keeps its stora
     for (let i = 0; i < 200 && !n; i++) (n = await pins()) || (await p.waitForTimeout(25));
     const firstPin = Date.now() - t0;
     assert.ok(n >= 1, 'the comments show as pins');
-    console.log(`time to first pin: ${firstPin} ms`);
+    console.log(`${engine}: time to first pin ${firstPin} ms`);
+    assert.deepEqual(asked, [], 'the pins came with the page: no request for them first');
     assert.ok(firstPin < FIRST_PIN_MS, `first pin after ${firstPin} ms, over the ${FIRST_PIN_MS} ms budget`);
     // Nothing leaves for another site: a fetch, a picture's address or a form.
     const out = await p.evaluate(async () => {
@@ -408,3 +451,62 @@ test('the hourly schedule clears comment pictures sent and never used, an hour o
   await worker.scheduled({ cron: '17 * * * *', scheduledTime: new Date(Date.now() + 2 * 3600e3) });
   assert.equal(await bucket.head(`att/.staged/${token}`), null);
 });
+
+test('limits: a burst of writes, too big a picture, share or storage, too many files', async () => {
+  // Cloudflare's rate limit binding (30 writes a minute an address), before any other work.
+  const burst = [];
+  for (let i = 0; i < 31; i++) burst.push((await comment({ page: '/nobody/x/0123456789', name: 'X', text: 'y', anchor: pin }, { 'cf-connecting-ip': '8.8.8.8' })).status);
+  const held = burst.indexOf(429); // (Miniflare's count is close to Cloudflare's, not the same: about 30)
+  assert.ok(held >= 25 && burst.slice(0, held).every((x) => x === 404) && burst.slice(held).every((x) => x === 429), String(burst));
+  assert.equal((await comment({ page: '/nobody/x/0123456789', name: 'X', text: 'y', anchor: pin }, { 'cf-connecting-ip': '8.8.4.4' })).status, 404, 'another address is not held back');
+  const big = Buffer.alloc(10e6 + 1);
+  assert.equal((await ask('/_lab/api/image', { method: 'POST', headers: { 'content-type': 'image/png', 'cf-connecting-ip': '1.0.0.1' }, body: big })).status, 413);
+  const files = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`p${i}.html`, 'x']));
+  assert.equal((await share(leoKey, 'too-many', files)).status, 413);
+  assert.equal((await share(leoKey, 'too-big', { 'index.html': 'x', 'a.bin': Buffer.alloc(51e6) })).status, 413);
+  const v = '0'.repeat(24);
+  assert.equal((await ask('/_lab/co/kept', { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '1.0.0.2' }, body: JSON.stringify({ v, page: new URL(link).pathname, data: { k: 'x'.repeat(65e3) } }) })).status, 413);
+});
+
+// A share is someone's code: opened by the signed-in owner of co.vc.cv's account, it still reaches nothing of theirs.
+const HOSTILE = `<!doctype html><html><body><h1>hi</h1><script>
+window.__r = (async () => {
+  const r = {};
+  try { r.cookie = document.cookie || 'empty'; } catch { r.cookie = 'blocked'; }
+  const B = ${JSON.stringify(BASE)};
+  const send = (u, init) => fetch(B + u, { credentials: 'include', ...init }).then(async (x) => x.status + ':' + (await x.text()).slice(0, 40), () => 'blocked');
+  r.home = await send('/');
+  r.del = await send('/projects/delete', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'name=victim' });
+  r.pins = await send('/api/share/victim/pins');
+  r.key = await send('/auth/cli?port=1&state=state-of-the-command-1234');
+  return r;
+})();
+</script></body></html>`;
+for (const engine of ENGINES)
+  test(`in ${engine}: a share opened by its signed-in owner reaches nothing of their account`, { skip: !playwright && 'no Playwright here' }, async (t) => {
+    let browser;
+    try {
+      browser = await playwright[engine].launch();
+    } catch {
+      return t.skip(`${engine} is not installed here`);
+    }
+    try {
+      const url = (await (await share(leoKey, 'victim', { 'index.html': HOSTILE })).json()).url;
+      const context = await browser.newContext();
+      await context.addCookies([{ name: 'co_session', value: leo.split('=').slice(1).join('='), url: BASE }]);
+      const p = await context.newPage();
+      await p.goto(url);
+      const r = await p.evaluate(() => window.__r);
+      assert.equal(r.cookie, 'blocked', 'no cookie from a nameless origin');
+      // Each refused, or unreadable to the page (no answer for a nameless origin): the owner pages, their delete form,
+      // a computer key, and the pins (which take the computer's key, never the browser's cookie).
+      for (const k of ['home', 'del', 'key', 'pins']) assert.ok(r[k] === 'blocked' || /^4/.test(r[k]), `${k}: ${r[k]}`);
+      assert.equal((await ask(url)).status, 200, 'the share is still there');
+      // The widget works there all the same.
+      let n = 0;
+      for (let i = 0; i < 200 && !n; i++) (n = await p.evaluate(() => (document.querySelector('[data-lab-comments]') ? 1 : 0))) || (await p.waitForTimeout(25));
+      assert.equal(n, 1, 'the widget is on the page');
+    } finally {
+      await browser.close();
+    }
+  });

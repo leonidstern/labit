@@ -212,7 +212,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // colabit is one script: the parts it has (drawing, motion, going to a block, the chat, the pins panel, components) are built
   // into it, the board view is beside it (co.vc.cv/_lab/boardview.js); the lab's own (labs & pages, live reload, trying a
   // choice in place) it does without.
-  const part = (name) => (parts[name] ??= globalThis.__LAB_CO__ ? (name === 'draw' ? import('./widget/draw.ts') : name === 'motion' ? import('./widget/motion.ts') : name === 'goto' ? import('./widget/goto.ts') : name === 'chat' ? import('./widget/chat.ts') : name === 'pins' ? import('./widget/pins.ts') : name === 'switcher' ? import('./widget/switcher.ts') : name === 'components' ? import('./widget/components.ts') : name === 'attach' ? import('./widget/attach.ts') : name === 'boardview' ? import(/* @vite-ignore */ new URL('boardview.js', script?.src || location.href).href) : Promise.reject(new Error('not in colabit'))) : import(new URL(`${name}.js`, script?.src || location.href).href));
+  const part = (name) => (parts[name] ??= globalThis.__LAB_CO__ ? (name === 'draw' ? import('./widget/draw.ts') : name === 'motion' ? import('./widget/motion.ts') : name === 'goto' ? import('./widget/goto.ts') : name === 'chat' ? import('./widget/chat.ts') : name === 'pins' ? import('./widget/pins.ts') : name === 'switcher' ? import('./widget/switcher.ts') : name === 'components' ? import('./widget/components.ts') : name === 'attach' ? import('./widget/attach.ts') : name === 'boardview' ? import(/* @vite-ignore */ new URL(`boardview.js${script?.src ? new URL(script.src).search : ''}`, script?.src || location.href).href) : Promise.reject(new Error('not in colabit'))) : import(new URL(`${name}.js`, script?.src || location.href).href));
   // Shortcuts, action → key: these defaults, with what a project or you changed (labit.json or your settings.json
   // `shortcuts`, passed by the lab as data-keys; docs/settings.md).
   const KEYS = { toggle: 'm', chat: 't', next: 'w', pause: 'p', slow: 's', draw: 'd', done: 'e', reply: 'r', pinTool: 'c', arrowTool: 'v', fold: 'h' };
@@ -456,7 +456,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     const mine = ++loads;
     try {
       // colabit asks with its last answer's tag (co.vc.cv answers 304 when nothing changed: a poll every 15 s costs bytes, not the list).
-      const res = await fetch(`${API}?page=${encodeURIComponent(S.page)}`, { headers: headers(), cache: globalThis.__LAB_CO__ ? 'no-cache' : 'no-store' });
+      // colabit's first look: the list came with the page (data-first), as co.vc.cv had it a moment ago.
+      const given = globalThis.__LAB_CO__ && !S.loaded && script?.dataset.first;
+      if (given) delete script.dataset.first;
+      const res = given ? new Response(given) : await fetch(`${API}?page=${encodeURIComponent(S.page)}`, { headers: headers(), cache: globalThis.__LAB_CO__ ? 'no-cache' : 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
       if (mine !== loads) return true; // the newer load brings the list
