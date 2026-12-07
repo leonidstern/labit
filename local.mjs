@@ -533,6 +533,34 @@ const writeChanged = (file, text, mode) => {
   writeAtomic(file, text, mode);
   lastWrite.set(file, text);
 };
+// comments.md the same way, but not holding up the lab while it goes to disk: 3 MB with 6,400 pins, written after
+// every change, kept the big lab from answering anything else for most of its time (7 Dec). Through a .tmp too; a
+// folder gone, or Windows (its rename is tried again while something holds the file), go the waiting way above.
+// A lab that is stopping writes it the waiting way, and waits for one already on its way before it exits (bye): a
+// stopped lab never leaves a write going into a folder that is deleted or moved next.
+let stopping = false;
+let inFlight = null;
+const writeChangedLater = async (file, text) => {
+  if (lastWrite.get(file) === text && fs.existsSync(file)) return;
+  if (process.platform === 'win32' || stopping) return writeChanged(file, text);
+  const w = (async () => {
+    try {
+      await fs.promises.writeFile(file + '.tmp', text);
+      await fs.promises.rename(file + '.tmp', file);
+    } catch (e) {
+      await fs.promises.rm(file + '.tmp', { force: true }).catch(() => {});
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'ENOENT') throw e;
+      writeAtomic(file, text);
+    }
+  })();
+  inFlight = w;
+  try {
+    await w;
+  } finally {
+    if (inFlight === w) inFlight = null;
+  }
+  lastWrite.set(file, text);
+};
 // The lab's small state, in one file: .lab/state.json as { name, reads, opened, archived, handed, claims, seen }, each
 // described where it is used below. Saved whole through a .tmp, a moment after its last change. A damaged
 // one is put aside (never read again or written over) and the lab starts without it. Before 19 Nov each part was a
@@ -1206,8 +1234,30 @@ let saveFailing = false;
 let mdFailing = false;
 const MD_GAP = 1000;
 let mdAt = 0; // when comments.md was last put together
+// Only the pages that changed: one comment rewrites its own page's file, not every page's. Files are written before
+// any is removed, and none is removed once a write failed: comments moved to another page (a renamed file) are on
+// disk at their new name before the old file goes. How many could not be written.
+function savePages() {
+  let failed = 0;
+  const gone = (p) => !db.get(`lab:comments:${p}`)?.size;
+  for (const p of Array.from(unsaved).sort((a, b) => Number(gone(a)) - Number(gone(b)))) {
+    if (failed && gone(p)) continue;
+    try {
+      savePage(p);
+      unsaved.delete(p);
+    } catch (e) {
+      failed++;
+      if (!saveFailing) console.error(`[lab] could not save comments (${/** @type {Error} */ (e).message}). They are kept while the lab runs and saved again every ${SAVE_RETRY_MS / 1000} s.`);
+      saveFailing = true;
+    }
+  }
+  return failed;
+}
 function flush() {
   if (writing) {
+    // A comment the lab says yes to is in its page's file at once, also while comments.md is still on its way to
+    // disk (a lab killed right after its answer has it when it starts again).
+    if (unsaved.size) savePages();
     again = true;
     return writing;
   }
@@ -1215,22 +1265,7 @@ function flush() {
     let failed;
     do {
       again = false;
-      failed = 0;
-      // Only the pages that changed: one comment rewrites its own page's file, not every page's. Files are written before
-      // any is removed, and none is removed once a write failed: comments moved to another page (a renamed file) are on
-      // disk at their new name before the old file goes.
-      const gone = (p) => !db.get(`lab:comments:${p}`)?.size;
-      for (const p of Array.from(unsaved).sort((a, b) => Number(gone(a)) - Number(gone(b)))) {
-        if (failed && gone(p)) continue;
-        try {
-          savePage(p);
-          unsaved.delete(p);
-        } catch (e) {
-          failed++;
-          if (!saveFailing) console.error(`[lab] could not save comments (${/** @type {Error} */ (e).message}). They are kept while the lab runs and saved again every ${SAVE_RETRY_MS / 1000} s.`);
-          saveFailing = true;
-        }
-      }
+      failed = savePages();
       if (!failed && saveFailing) console.log('[lab] comments saved again');
       if (!failed) saveFailing = false;
       else saveRetry ??= setTimeout(() => ((saveRetry = null), flush().catch(() => {})), SAVE_RETRY_MS).unref();
@@ -1256,7 +1291,7 @@ function flush() {
           : '');
       // comments.md not written (a full disk): tried again with the comments, every few seconds, until it is.
       try {
-        writeChanged(MD, head + (all.map((p) => texts.get(p)).filter(Boolean).join('\n') || 'No comments yet.\n'));
+        await writeChangedLater(MD, head + (all.map((p) => texts.get(p)).filter(Boolean).join('\n') || 'No comments yet.\n'));
         mdFailing = false;
       } catch (e) {
         if (!mdFailing) console.error(`[lab] could not write comments.md (${/** @type {Error} */ (e).message}): tried again every ${SAVE_RETRY_MS / 1000} s`);
@@ -1967,8 +2002,16 @@ const listenerOf = (key) => (waiters.find((w) => w.pages && covers(w.pages, key)
 // session, set by the lab alone: a name says nothing, "Campbell" has Campbell in it and "aider" is no listed agent). An answered thread
 // left unresolved is bookkeeping, not work; counting those made a day-old page read as a backlog of 52 when one
 // comment was waiting, and nothing that cries wolf like that gets read twice.
+// Counted once for each version of a page's comments (the kept list stays the same array while they are): comments.md's
+// note and the Lab panel asked it of every page after each change.
+const waitingCounts = new WeakMap();
 const waitingOn = (key) => {
-  const all = commentsOf(key); // oldest first, so a thread's last reply is its newest
+  const all = keptOf(key); // oldest first, so a thread's last reply is its newest
+  let n = waitingCounts.get(all);
+  if (n === undefined) waitingCounts.set(all, (n = countWaiting(all)));
+  return n;
+};
+const countWaiting = (all) => {
   const replies = new Map();
   for (const c of all) if (c.parent) replies.set(c.parent, [...(replies.get(c.parent) || []), c]);
   return all.filter((c) => {
@@ -2534,16 +2577,24 @@ const ago = (ms) => {
 };
 // When a page last changed: its file saved, or anything said on it. A page nobody edited but everyone commented
 // on this morning belongs at the top too.
+// (the comments' newest time is kept for each version of the page's comments, as waitingOn's count is)
+const newestSaid = new WeakMap();
 const lastAt = (key, file) => {
   let at = 0;
   try {
     if (file) at = fs.statSync(file).mtimeMs;
   } catch {}
-  for (const c of commentsOf(key)) {
-    const t = Date.parse(c.createdAt);
-    if (t > at) at = t;
+  const all = keptOf(key);
+  let said = newestSaid.get(all);
+  if (said === undefined) {
+    said = -Infinity;
+    for (const c of all) {
+      const t = Date.parse(c.createdAt);
+      if (t > said) said = t;
+    }
+    newestSaid.set(all, said);
   }
-  return at;
+  return said > at ? said : at;
 };
 const listing = (res, dir, urlPath) => {
   const pages = pagesUnder(dir)
@@ -3703,6 +3754,15 @@ const sayStop = (why) => {
 };
 process.on('exit', (code) => sayStop(`exit code ${code}`));
 const bye = (why = 'asked to stop') => {
+  // comments.md on its way to disk: finished first (2 s at most), then the rest. Asked again meanwhile: once.
+  if (inFlight) {
+    if (stopping) return;
+    stopping = true;
+    const go = () => bye(why);
+    Promise.race([inFlight.catch(() => {}), new Promise((r) => setTimeout(r, 2000))]).then(() => ((inFlight = null), go()));
+    return;
+  }
+  stopping = true;
   sayStop(why);
   if (stateTimer) writeState(); // what the 300 ms timer still holds
   try {
