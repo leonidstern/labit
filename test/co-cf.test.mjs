@@ -93,6 +93,7 @@ test('project addresses as in the OOZE lab; sites only over https and never the 
   assert.equal(under('/assets/a.css', '/anna/site/0123456789'), '/anna/site/0123456789/assets/a.css');
   assert.equal(under('/anna/site/0123456789/x', '/anna/site/0123456789'), '/anna/site/0123456789/x');
   assert.equal(under('//cdn.example.com/a.js', '/anna/site/0123456789'), '//cdn.example.com/a.js');
+  assert.equal(under('/_lab/lab.css', '/anna/site/0123456789'), '/_lab/lab.css');
   assert.equal(under('about', '/anna/site/0123456789'), 'about');
 });
 
