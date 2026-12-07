@@ -505,7 +505,10 @@ async function share(request, env, redis, url) {
     const [kind, path] = /^(file|same):(.+)$/.exec(field)?.slice(1) || [];
     if (!path || !okFile(path) || (kind === 'file') === (typeof v === 'string') || (kind === 'same' && !/^[a-f0-9]{32}$/.test(v))) return say(`Not a file path that can be shared: ${field}`, 400);
     if (kind === 'same') same.set(path, v);
-    else files.push([path, v]), (bytes += v.size);
+    else {
+      files.push([path, v]);
+      bytes += v.size;
+    }
   }
   if (!files.length && !same.size) return say('No files.', 400);
   if (files.length + same.size > MAX_FILES || bytes > MAX_BYTES) return say(`Up to ${MAX_FILES} files and ${MAX_BYTES / 1e6} MB a share.`, 413);

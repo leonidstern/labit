@@ -161,7 +161,10 @@ export async function unshare(name: string, die: (m: string) => never): Promise<
   const body = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) die(body.error || `${HOST} answered ${res.status}`);
   const sent = readSent();
-  if (sent[HOST]?.[name]) delete sent[HOST][name], fs.writeFileSync(SENT, JSON.stringify(sent));
+  if (sent[HOST]?.[name]) {
+    delete sent[HOST][name];
+    fs.writeFileSync(SENT, JSON.stringify(sent));
+  }
   console.log(`Deleted "${name}" from ${HOST}: its link opens on nothing now.`);
 }
 

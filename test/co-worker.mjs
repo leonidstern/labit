@@ -434,8 +434,10 @@ for (const engine of ENGINES) test(`in ${engine}: the page runs sandboxed, shows
       return [fetched, img];
     });
     assert.deepEqual(out, ['blocked', 'blocked']);
+    // (saved a moment after it changes: waited for, as a slower browser takes longer than the 1.2 s it waits)
+    const saved = p.waitForResponse((q) => q.url().includes('/_lab/co/kept') && q.request().postData()?.includes('probe'), { timeout: 15000 });
     await p.evaluate(() => localStorage.setItem('probe', 'kept'));
-    await p.waitForTimeout(1800); // (saved a moment after it changes)
+    await saved;
     await p.reload();
     assert.equal(await p.evaluate(() => localStorage.getItem('probe')), 'kept');
   } finally {
@@ -526,7 +528,7 @@ for (const engine of ENGINES)
       assert.equal(r.cookie, 'blocked', 'no cookie from a nameless origin');
       // Each refused, or unreadable to the page (no answer for a nameless origin): the owner pages, their delete form,
       // a computer key, and the pins (which take the computer's key, never the browser's cookie).
-      for (const k of ['home', 'del', 'key', 'pins']) assert.ok(r[k] === 'blocked' || /^4/.test(r[k]), `${k}: ${r[k]}`);
+      for (const k of ['home', 'del', 'key', 'pins']) assert.ok(r[k] === 'blocked' || r[k].startsWith('4'), `${k}: ${r[k]}`);
       assert.equal((await ask(url)).status, 200, 'the share is still there');
       // The widget works there all the same.
       let n = 0;
