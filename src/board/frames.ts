@@ -1,0 +1,188 @@
+// The board's frames: read from the lab (GET /_lab/api/board), laid out in the world, picked, opened, and written back
+// (a move, a frame taken off, ⌘Z). One part of a board (state.ts).
+import { fitAll } from './camera.ts';
+import { coarse, label, text } from './state.ts';
+import type { Board, Ctx, Frame, Undo } from './state.ts';
+
+export function frames(b: Ctx) {
+  // Where each frame is drawn: as stored, as tall as its page (its screenshot: a page is drawn whole, never a box that
+  // scrolls inside; Leo, 26 Nov: "always show full thing"), and moved down by as much as the frames over it grew (the gap
+  // between them as it was, up to 160 px: a frame already put lower is not moved again).
+  const lay = (fit = true) => {
+    if (b.down?.mode) return;
+    const by = [...b.cards].sort((p, q) => p.s.y - q.s.y);
+    for (const [i, c] of by.entries()) {
+      const s = c.s;
+      const h = Math.max(s.h, s.shot ? Math.round((s.shot.h * s.w) / s.shot.w) : 0);
+      let y = s.y;
+      // A frame put by hand stays where it was dropped: only a frame grown into it moves it down (Leo, 30 Nov: the board
+      // "auto-snapping" a dropped frame to 160 px under the one above was weird). The lab's own rows keep their gap.
+      for (const g of by.slice(0, i)) {
+        const end = g.f.y + g.f.h;
+        if (g.s.y < s.y && g.s.x < s.x + s.w && s.x < g.s.x + g.s.w && (s.auto || s.y < end)) y = Math.max(y, end + Math.min(s.y - g.s.y - g.s.h, 160));
+      }
+      c.f = { ...s, y, h, ...(s.oh && { oh: Math.round((s.oh * h) / s.h) }) }; // (a phone's frame keeps its scale of the stored one)
+      Object.assign(c.box.style, { left: `${c.f.x}px`, top: `${y}px`, width: `${c.f.w}px`, height: `${h}px` });
+    }
+    if (fit && !b.moved && !b.kept) b.cam = fitAll(b.boxes(), b.view);
+    b.go(b.cam, false);
+  };
+
+  // ---------- frames in the world ----------
+  let opened = false; // shown once
+  function show(board: Board) {
+    if (b.signal.aborted) return;
+    b.latest = board;
+    b.of = b.of || (board.of || '').split('#')[0];
+    if (typeof board.home === 'string' && board.of) b.opts.home?.(board.home, board.of);
+    const shown = board.frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x));
+    // A phone shows each frame at a phone's width, side by side in board order (Leo, 19 Nov: like the sketch on the
+    // page). Only how it's drawn here.
+    const next = coarse ? [...shown].sort((p, q) => p.y - q.y || p.x - q.x).map((f, i) => ({ ...f, x: i * (390 + 80), y: 0, w: 390, h: 844, ow: f.w, oh: f.h })) : shown;
+    const old = new Map(b.cards.map((c) => [c.f.id, c]));
+    // Each frame is an empty box in the world, never painted (the canvas draws it): what its pins are held to.
+    b.cards = next.map((f) => {
+      const was = old.get(f.id);
+      old.delete(f.id);
+      const c = was && was.s.src === f.src ? Object.assign(was, { s: f, f }) : { s: f, f, box: document.createElement('div') };
+      if (c !== was && was) {
+        was.box.remove();
+        b.release(was);
+      }
+      c.box.className = f.kind === 'image' ? 'f i' : 'f';
+      c.box.dataset.id = f.id;
+      c.box.setAttribute('role', 'img');
+      c.box.setAttribute('aria-label', label(f) || '');
+      if (!c.box.isConnected) b.world.append(c.box);
+      return c;
+    });
+    for (const c of old.values()) {
+      c.box.remove();
+      b.release(c);
+    }
+    // A frame's first picture may make it taller: the board fits again (until the camera is moved). After that the camera
+    // stays where it is, a page saved or a frame added (a pasted picture lands under the pointer and stays there).
+    const first = b.cards.some((c) => c.s.shot && !c.tall);
+    for (const c of b.cards) c.tall ||= Boolean(c.s.shot);
+    const refit = !opened || first;
+    lay(refit);
+    if (b.selected && !find(b.selected)) b.selected = '';
+    pickFrames(b.picks);
+    b.world.querySelector('.none')?.remove();
+    b.measure(); // the box as it is now, for the fit
+    // The camera in the address is read once, as the board opens: later its own fit wrote it there (a board read again as its
+    // pages' pictures come in, taller than their frames were, is fitted anew).
+    const m = b.opts.hash && !opened ? /^#(-?\d+),(-?\d+),([\d.]+)$/.exec(location.hash) : null;
+    opened = true;
+    const hash = m && +m[3] > 0 ? m : null; // (a zoom of "." or 0 is none: the camera is fitted instead)
+    const was = !b.moved && !hash ? b.keptCam() : null; // where it was when last closed here
+    if (hash && !b.moved) b.cam = { x: +hash[1], y: +hash[2], z: +hash[3] };
+    else if (was) [b.cam, b.moved] = [was, true];
+    else if (!b.moved && refit) {
+      // Every frame in view, as on a computer, phones too (Leo, 19 Nov: one frame at a time read as a slider, "dont like
+      // this view at all"): drag pans, pinch zooms, Tab or a frame's label still fits one.
+      b.focus = false;
+      b.cam = fitAll(b.boxes(), b.view);
+    }
+    b.moved = b.moved || Boolean(hash);
+    b.go(b.cam, false);
+    b.flush(); // now, not in the next frame's callback: the first frame drawn with its frames in it is a fitted one
+    b.wake();
+  }
+  const url = (more = '') => `/_lab/api/board?name=${b.name}${b.of ? `&page=${encodeURIComponent(b.of)}` : ''}${more}`;
+  // Reads can cross (a save's read and the lab's "it changed"): only the newest one started is shown, so an older board never
+  // replaces a newer one (its rev would be written back next).
+  let reads = 0;
+  const load = async () => {
+    const n = ++reads;
+    const res = await fetch(url()).catch(() => null);
+    const got = res?.ok ? await res.json().catch(() => null) : null;
+    if (b.signal.aborted || n !== reads) return;
+    if (!got) {
+      if (res?.ok && b.latest) return note('The board could not be read again.'); // (its answer cut off) the board as last read stays
+      text('div', res?.status === 404 ? `There is no board called ${b.name}.` : 'The board could not be read.', b.world).className = 'none';
+      return b.reveal();
+    }
+    show(got);
+    // Shown once drawn with the pictures in view, all at once: picture by picture, one frame stood there blank beside another
+    // that already had its page (Leo, 21 Nov: "one thing not flicker second thing there flickering"). WebGPU takes a moment
+    // to start; a picture that takes longer than that moment comes in after.
+    const t0 = performance.now();
+    let t1 = 0;
+    const ready = () => {
+      if (b.signal.aborted) return;
+      const now = performance.now();
+      if (!b.gl && now - t0 < 1600) return void setTimeout(ready, 16);
+      t1 ||= now;
+      if (b.cards.some((c) => c.near && c.job && !c.tex) && now - t1 < 450) return void setTimeout(ready, 16);
+      b.reveal();
+    };
+    ready();
+  };
+  // When each page was saved, for "edited 5m ago" on its title card (a variant's file has no such time here: the card says none).
+  fetch('/_lab/pages').then((r) => r.json()).then((d) => {
+    b.edited = Object.fromEntries((d.pages || []).map((p: { path: string; edited: string }) => [p.path, p.edited]));
+    b.paint();
+  }).catch(() => {});
+
+  // ---------- the frame the camera is on, and opening ----------
+  // `selected` is the frame Tab last moved to; the picked ones wear the ring.
+  const find = (id: string) => b.cards.find((c) => c.f.id === id);
+  // A click on a frame picks it, a click on the canvas lets go, a box drawn on the canvas picks the frames it touches, Shift
+  // adds or takes one off; Backspace or Delete then takes them off the board, a drag moves them (Leo, 21 Nov: "Plain drag
+  // selects, Space pans", "also moving stuff on board", "deleting them with delete").
+  function pickFrames(ids: Iterable<string>) {
+    b.picks = new Set([...ids].filter((id) => find(id)));
+    for (const c of b.cards) c.box.classList.toggle('pick', b.picks.has(c.f.id));
+    b.paint();
+  }
+  // A page's frame opens the page itself, in this tab (Leo, 5 Dec: no page is live inside a board, "i dont like iframes"); the
+  // board keeps its camera for the way back. A picture is only looked at.
+  function open(id: string) {
+    const c = find(id);
+    if (!c || c.f.kind === 'image') return;
+    b.moved = true;
+    b.keepCam();
+    if (b.opts.hash) b.writeHash();
+    location.assign(c.f.src);
+  }
+
+  const note = (t: string) => {
+    const n = text('div', t, b.root);
+    n.className = 'note';
+    setTimeout(() => n.remove(), 3000);
+  };
+  // The board written back, with one change to its frames (patch: what a frame becomes, or nothing), one at a time, and read again
+  // (a move, a frame or more taken off the board and ⌘Z). Taken off (archived: the file stays) and moved are the owner's (this
+  // computer's browser, or a device with a pass). A frame drawn in the lab's rows stays in them unless it is put somewhere:
+  // a move puts every frame where it is drawn now, so the ones that were not touched don't move to fill its place.
+  // Gives whether it was written. A step that throws never stops the ones after it.
+  let saving: Promise<unknown> = Promise.resolve();
+  const write = (patch: (f: Frame) => Partial<Frame> | undefined, undo?: Undo) => {
+    const run = saving.then(async () => {
+      if (!b.latest || b.signal.aborted) return false;
+      const frames = b.latest.frames.map((f) => {
+        const p = patch(f);
+        return { ...f, ...p, ...(!p && f.auto ? { x: undefined, y: undefined } : {}) };
+      });
+      const res = await fetch(url(), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...b.latest, frames }) }).catch(() => null);
+      if (res?.ok) {
+        if (undo) b.taken.push({ ...undo, at: Date.now() });
+      } else note(res?.status === 409 ? 'The board changed meanwhile: look, then try again.' : "Only the board's owner can do that.");
+      try {
+        await load(); // the frames as they are now (a move that failed: put back)
+      } catch (e) {
+        console.warn('[lab] board', e);
+      }
+      return Boolean(res?.ok);
+    });
+    saving = run.catch(() => {});
+    return run;
+  };
+  // Every frame as drawn, but the ones in at (their new places).
+  const placed = (at: { id: string; x?: number; y?: number }[]) => (f: Frame): Partial<Frame> | undefined => {
+    const to = at.find((p) => p.id === f.id);
+    return f.state === 'archived' ? undefined : { x: f.x, y: f.y, ...to, auto: false };
+  };
+  return { find, pickFrames, open, load, note, write, placed };
+}

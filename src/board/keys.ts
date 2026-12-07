@@ -1,0 +1,96 @@
+// Keys (after the widget's own: an Esc it used is not ours): the zoom, Tab through the frames, Enter opens, Esc, Space for
+// the hand, Backspace or Delete takes the picked frames off, ⌘Z puts them back. One part of a board (state.ts).
+import { fitAll, fitFrame, zoomAt } from './camera.ts';
+import { coarse } from './state.ts';
+import type { Ctx, Key } from './state.ts';
+
+// A key or a paste is a text box's own (buttons: a button's, a select's too).
+export const typing = (e: Event, buttons = true) => e.composedPath().some((n) => n instanceof HTMLElement && (n.isContentEditable || (buttons ? /^(INPUT|TEXTAREA|SELECT|BUTTON)$/ : /^(INPUT|TEXTAREA)$/).test(n.tagName) || n.hasAttribute('data-lab-comments')));
+
+export function keys(b: Ctx) {
+  const { on, opts } = b;
+  const back = () => opts.back?.();
+  // The next (1) or previous (-1) frame in board order, the camera on it.
+  const step = (by: number) => {
+    const { cards } = b;
+    if (!cards.length) return;
+    const c = cards[(cards.findIndex((o) => o.f.id === b.selected) + by + cards.length) % cards.length];
+    b.selected = c.f.id;
+    b.go(fitFrame(c.f, b.view));
+    b.focus = true;
+  };
+  const press = (e: Key): boolean => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    const { cam, view, selected, picks } = b;
+    const digit = /^Digit(\d)$/.exec(e.code)?.[1];
+    if (e.shiftKey && digit === '1') b.go(fitAll(b.boxes(), view));
+    else if (e.shiftKey && digit === '2') b.go(zoomAt(cam, view.w / 2, view.h / 2, 1, b.boxes(), view));
+    else if (e.shiftKey && digit === '0') b.go(b.find(selected) ? fitFrame(b.find(selected)!.f, view) : fitAll(b.boxes(), view));
+    else if (!e.shiftKey && (e.key === '+' || e.key === '=' || e.key === '-')) b.go(zoomAt(cam, view.w / 2, view.h / 2, cam.z * (e.key === '-' ? 0.8 : 1.25), b.boxes(), view));
+    else if (e.shiftKey && e.code === 'KeyB' && opts.back) back();
+    else if (e.key === 'Enter' && !e.shiftKey && (selected || picks.size === 1)) b.open(selected || [...picks][0]);
+    else if (e.key === 'Tab' && b.cards.length) step(e.shiftKey ? -1 : 1);
+    else if (e.key === 'Escape') {
+      // Heard in the frame, which keeps an Esc its page used (a menu closing) to itself: this one is ours.
+      // Mid-drag it cancels the drag: moved frames go back unsaved, a box being drawn goes and the pick is as before it.
+      if (b.down?.mode) {
+        const d = b.down;
+        b.down = null;
+        if (d.mode === 'marq') b.pickFrames([...d.base!]);
+        b.drop(d, true);
+        b.hand();
+      } else if (picks.size) b.pickFrames([]);
+      else if (opts.back && !coarse) back(); // an empty board's Esc goes back to the page, as ⇧B does
+      else return false;
+    } else return false;
+    return true;
+  };
+  on('keydown', (e: KeyboardEvent) => {
+    if (e.key === ' ' && !typing(e)) {
+      e.preventDefault(); // the hand, not a scroll
+      if (!b.space) {
+        b.space = true;
+        b.hand();
+      }
+      return;
+    }
+    if (e.defaultPrevented || typing(e)) return;
+    if (press(e)) e.preventDefault();
+  });
+  on('keyup', (e: KeyboardEvent) => e.key === ' ' && b.space && ((b.space = false), b.hand()));
+  on('blur', () => {
+    if (!b.space) return;
+    b.space = false;
+    b.hand();
+  });
+
+  // Backspace or Delete with frames picked takes them all off, one ⌘Z puts them all back where they were; ⌘Z after a move puts those back.
+  if (!coarse) {
+    on('keydown', (e: KeyboardEvent) => {
+      if (typing(e)) return;
+      // Backspace on the board is never the browser's "back" (WebKit's can be): with nothing picked it does nothing at all.
+      if (e.key === 'Backspace' && !e.metaKey && !e.ctrlKey && !e.altKey) e.preventDefault();
+      const gone = (e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.ctrlKey && !e.altKey && b.picks.size > 0;
+      const undo = (e.metaKey || e.ctrlKey) && !e.shiftKey && e.code === 'KeyZ' && b.taken.length > 0 && !e.defaultPrevented; // prevented: the widget took this ⌘Z for a newer pin or drawing
+      if (!gone && !undo) return;
+      e.preventDefault();
+      if (gone) {
+        const ids = new Set(b.picks);
+        const items = b.cards.filter((c) => ids.has(c.f.id)).map((c) => ({ id: c.f.id, ...(c.f.auto ? {} : { x: c.f.x, y: c.f.y }) })); // where each stood: an archived frame is listed without its place
+        b.pickFrames([]);
+        void b.write((f) => (ids.has(f.id) ? { state: 'archived' } : undefined), { items, archived: true });
+        return;
+      }
+      // Taken off the list now (a second ⌘Z meanwhile is the one before), and back on it if the write fails (a 409): ⌘Z tries it again.
+      const last = b.taken.pop()!;
+      const keep = (ok: boolean) => ok || void b.taken.push(last);
+      if (last.archived) {
+        void b.write((f) => {
+          const was = last.items.find((i) => i.id === f.id);
+          return was && { state: 'live', x: was.x, y: was.y };
+        }).then((ok) => (keep(ok), ok && b.pickFrames(last.items.map((i) => i.id)))); // …and picked again, as they were
+      } else void b.write(b.placed(last.items)).then(keep);
+    });
+  }
+  return { back, step, press };
+}

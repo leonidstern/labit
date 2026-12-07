@@ -1,0 +1,304 @@
+// Input: the board owns its surface (these run before the widget's own listeners). Pointer presses pick, move, draw a box
+// or pan; a finger pans, pinches and holds to pin; the wheel and a trackpad pan and zoom. One part of a board (state.ts).
+import { panBy, zoomAt } from './camera.ts';
+import { coarse } from './state.ts';
+import type { BoardWidget, Ctx, Down } from './state.ts';
+
+export function input(b: Ctx) {
+  const { on } = b;
+  const focused = () => (b.scope instanceof ShadowRoot ? b.scope.activeElement : document.activeElement) as HTMLElement | null;
+  const ours = (e: Event) => b.inside(e, b.zoomBox); // its own clicks (the zoom), not the board's
+  // Points are the box's own: the screen's less where the box is.
+  const at = (e: { clientX: number; clientY: number }) => {
+    const x = (e.clientX - b.ox) / b.cam.z - b.cam.x;
+    const y = (e.clientY - b.oy) / b.cam.z - b.cam.y;
+    return b.cards.findLast((c) => x >= c.f.x && x <= c.f.x + c.f.w && y >= c.f.y && y <= c.f.y + c.f.h)?.f.id || '';
+  };
+  const mine = (e: Event) => b.inside(e, b.root) || b.inside(e, handLayer);
+  const pts = new Map<number, { x: number; y: number }>();
+  let holdTimer = 0;
+  let late = 0; // a hold's comment, opened 150 ms after the lift when no click comes
+  // A phone comments by holding, as on a page (Leo, 19 Nov: "can't leave a comment" on the board): a finger that stays
+  // put for 400 ms with comments on drops a pin there; moving first is a pan or a swipe, as before.
+  const boardWidget = () => (window as unknown as { __labBoardWidget?: BoardWidget }).__labBoardWidget;
+  let tap = { at: 0, x: 0, y: 0 };
+  let pinch = 0;
+  // On a computer a plain drag draws a box that picks frames, or moves the picked ones when it starts on a frame; the board
+  // pans with Space and a drag (the hand), the middle or a side button (Leo, 26 Nov), or a trackpad's two fingers / the wheel (Leo, 21 Nov: "Plain
+  // drag selects, Space pans"). ⌥ makes a click a pin and a drag an area, the widget's (Leo, 21 Nov: "regular cursor to
+  // operate on boards opt to call comment"). A finger pans, and a hold pins.
+  let theirs = false; // this press went to the widget (comment mode): its click isn't eaten
+  // While Space is held one still layer lies over the whole board, frames and pins included, with the hand on it: no
+  // frame, pin or pointer rule under it can show its own cursor between frames (Leo, 19 Nov: "switch to hand
+  // flickering"). Put there once on the key going down, never on its repeats, and taken away when it is let go.
+  let handLayer: HTMLElement | null = null;
+  const hand = () => {
+    const { root, down, space } = b;
+    const grab = space || Boolean(down?.mid);
+    if (root.classList.contains('grab') !== grab) b.paint();
+    root.classList.toggle('grab', grab);
+    root.classList.toggle('grabbing', grab && Boolean(down?.hand));
+    if (space && !handLayer) {
+      b.measure();
+      handLayer = document.createElement('div');
+      handLayer.id = 'lab-hand';
+      handLayer.setAttribute('data-lab-off', '');
+      Object.assign(handLayer.style, { left: `${b.ox}px`, top: `${b.oy}px`, width: `${b.view.w}px`, height: `${b.view.h}px` });
+      (b.scope instanceof ShadowRoot ? b.scope : document.documentElement).append(handLayer);
+    } else if (!space && handLayer && !down?.hand) {
+      handLayer.remove();
+      handLayer = null;
+    }
+    handLayer?.classList.toggle('grabbing', Boolean(down?.hand));
+  };
+  const eat = (e: Event) => (e.stopImmediatePropagation(), e.preventDefault());
+  // The board has the plain pointer, to pan and look; ⌥ held gives it the pin pointer (the page's, inherited) and a click
+  // then comments (Leo, 21 Nov: "regular cursor to operate on boards opt to call comment").
+  // A click on the board pins with the pin tool picked (C, the bar's pin), and with ⌥ held on the arrow: the other way round
+  // it picks and moves frames (Leo, 26 Nov: "cant comment pin on board": the board pinned only on ⌥, which the pin tool turns
+  // into "use", so with it picked nothing pinned at all).
+  const pins = (altKey: boolean) => !boardWidget()?.pinning() === altKey;
+  const setAlt = (v: boolean) => {
+    const was = b.root.classList.contains('alt');
+    if (b.root.classList.toggle('alt', pins((b.alt = v))) !== was) b.paint(); // (no green ring under the pin pointer)
+  };
+  on('keydown', (e: KeyboardEvent) => setAlt(e.altKey), true);
+  on('keyup', (e: KeyboardEvent) => setAlt(e.altKey), true);
+  on('blur', () => setAlt(false));
+  on('pointermove', (e: PointerEvent) => {
+    setAlt(e.altKey);
+    b.last = b.inBox(e.clientX, e.clientY) ? { x: e.clientX, y: e.clientY } : null;
+    // The frame under a mouse wears the ring (what a click picks), found by the point: the boxes are see-through.
+    const h = b.hovers && e.pointerType === 'mouse' && !pts.size && b.last && mine(e) ? at(e) : '';
+    if (h !== b.hover) {
+      b.hover = h;
+      b.paint();
+    }
+  }, true);
+  b.root.addEventListener('pointerleave', () => b.hover && ((b.hover = ''), b.paint()), { signal: b.signal });
+
+  on('pointerdown', (e: PointerEvent) => {
+    if (!mine(e) || ours(e)) return;
+    if (b.zoomBox.classList.contains('open')) b.zoomBox.classList.remove('open');
+    b.measure();
+    theirs = false;
+    // Only the primary button: the middle and side buttons pan with the pin or draw tool picked too (Leo, 4 Dec: "side mouse
+    // buttons and wheel doesnt grab board anymore": with the pin tool on they went to the widget and nothing moved).
+    if (e.pointerType !== 'touch' && e.button === 0 && !b.space && !pts.size && boardWidget() && (pins(e.altKey) || boardWidget()!.drawing?.())) {
+      theirs = true; // a pin (pins(), above, or D, drawing), no Space: the widget's own click (a pin) and drag (an area, or ink)
+      return;
+    }
+    eat(e);
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    focused()?.blur?.();
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    b.root.setPointerCapture?.(e.pointerId);
+    if (pts.size === 2) {
+      const [p, q] = [...pts.values()];
+      pinch = Math.hypot(p.x - q.x, p.y - q.y);
+      if (b.down) b.down.far = true; // a second finger: this was no tap
+    } else {
+      // A mouse or pen's primary button picks and moves (Space or another button: the hand); a finger pans.
+      const plain = !coarse && e.pointerType !== 'touch' && e.button === 0 && !b.space;
+      const down: Down = (b.down = { x: e.clientX, y: e.clientY, id: at(e), far: false, at: performance.now(), t: e.timeStamp, hand: !plain, mid: e.pointerType !== 'touch' && [1, 3, 4].includes(e.button), shift: e.shiftKey });
+      hand();
+      clearTimeout(holdTimer);
+      if (plain && down.id) {
+        b.pressed = down.id; // a picture's name shows as the press starts
+        b.paint();
+      }
+      if (e.pointerType === 'touch') {
+        const d = down;
+        holdTimer = window.setTimeout(() => {
+          const w = boardWidget();
+          if (b.down !== d || d.far || pts.size !== 1 || !w?.holding?.()) return;
+          d.held = true; // the comment opens on the lift (below), as a page's hold does: opened now, the lift closed it
+          navigator.vibrate?.(8);
+        }, 400);
+      }
+    }
+  }, true);
+  on('pointermove', (e: PointerEvent) => {
+    const p = pts.get(e.pointerId);
+    if (!p) return;
+    eat(e);
+    const [dx, dy] = [e.clientX - p.x, e.clientY - p.y];
+    if (pts.size === 2) {
+      const o = [...pts.entries()].find(([id]) => id !== e.pointerId)![1];
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const d = Math.hypot(e.clientX - o.x, e.clientY - o.y);
+      const mid = { x: (e.clientX + o.x) / 2 - b.ox, y: (e.clientY + o.y) / 2 - b.oy };
+      if (pinch) b.go(panBy(zoomAt(b.cam, mid.x, mid.y, b.cam.z * (d / pinch), b.boxes(), b.view), dx / 2, dy / 2));
+      pinch = d;
+      return;
+    }
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const { down } = b;
+    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > (down.hand ? 6 : 4)) {
+      down.far = true;
+      clearTimeout(holdTimer);
+    }
+    if (down?.held) return; // the hold made a pin: the finger lifting off doesn't pan
+    if (down?.far && down.hand) b.go(panBy(b.cam, dx, dy), true, true); // a finger or the hand: the board stops at its edge
+    else if (down?.far) drag(down, e);
+  }, true);
+  // The box over the canvas (in the box's own px) while one is drawn.
+  const marq = Object.assign(document.createElement('div'), { className: 'marq', hidden: true });
+  marq.setAttribute('data-lab-off', '');
+  b.root.append(marq);
+  // A press that is no pan, gone 4 px: on a frame it moves the picked frames (that frame becomes the pick first, with Shift one
+  // more), on the canvas it draws a box and the frames it touches are the pick (Shift: besides those picked already).
+  const drag = (d: Down, e: PointerEvent) => {
+    if (!d.mode) {
+      d.mode = d.id ? 'move' : 'marq';
+      if (d.mode === 'move') {
+        if (!b.picks.has(d.id)) b.pickFrames(d.shift ? [...b.picks, d.id] : [d.id]);
+        d.start = new Map([...b.picks].map((id) => [id, { x: b.find(id)!.f.x, y: b.find(id)!.f.y }]));
+      } else {
+        d.base = new Set(d.shift ? b.picks : []);
+        marq.hidden = false;
+      }
+    }
+    const { cam } = b;
+    if (d.mode === 'move') {
+      for (const [id, s] of d.start!) {
+        const c = b.find(id);
+        if (!c) continue;
+        [c.f.x, c.f.y] = [Math.round(s.x + (e.clientX - d.x) / cam.z), Math.round(s.y + (e.clientY - d.y) / cam.z)]; // the camera's zoom: a screen px is 1/z of the board's
+        Object.assign(c.box.style, { left: `${c.f.x}px`, top: `${c.f.y}px` });
+      }
+      b.whole = true; // the pins on them go with them
+      b.draw();
+      return;
+    }
+    const [l, t, r, bt] = [Math.min(d.x, e.clientX) - b.ox, Math.min(d.y, e.clientY) - b.oy, Math.max(d.x, e.clientX) - b.ox, Math.max(d.y, e.clientY) - b.oy];
+    Object.assign(marq.style, { left: `${l}px`, top: `${t}px`, width: `${r - l}px`, height: `${bt - t}px` });
+    const hit = b.cards.filter((c) => (c.f.x + cam.x) * cam.z <= r && (c.f.x + c.f.w + cam.x) * cam.z >= l && (c.f.y + cam.y) * cam.z <= bt && (c.f.y + c.f.h + cam.y) * cam.z >= t);
+    b.pickFrames([...d.base!, ...hit.map((c) => c.f.id)]);
+  };
+  // The drag ended: the box goes, moved frames are written (a cancel puts them back).
+  const drop = (d: Down, cancel: boolean) => {
+    marq.hidden = true;
+    if (d.mode !== 'move') return;
+    const to = [...d.start!].flatMap(([id]) => (b.find(id) ? [{ id, x: b.find(id)!.f.x, y: b.find(id)!.f.y }] : []));
+    const from = [...d.start!].map(([id, s]) => ({ id, ...s }));
+    if (cancel || to.every((p, i) => p.x === from[i].x && p.y === from[i].y)) {
+      for (const [id, s] of d.start!) {
+        const c = b.find(id);
+        if (c) [c.f.x, c.f.y] = [s.x, s.y];
+        if (c) Object.assign(c.box.style, { left: `${s.x}px`, top: `${s.y}px` });
+      }
+      b.whole = true;
+      return b.draw();
+    }
+    b.kept = b.moved = true; // the person arranged it: the camera stays where it is (a refit moved the whole view under the pointer)
+    void b.write(b.placed(to), { items: from, archived: false });
+  };
+  let afterClick: (() => void) | null = null; // what the click that follows a hold's lift opens
+  const up = (e: PointerEvent) => {
+    if (!pts.delete(e.pointerId)) return;
+    eat(e);
+    pinch = 0;
+    const d = b.down;
+    clearTimeout(holdTimer);
+    if (pts.size || !d) return;
+    b.down = null;
+    if (b.pressed) {
+      b.pressed = '';
+      b.paint();
+    }
+    hand();
+    // Right after the page loads, the live frames keep the page busy: the finger's lift can be handled before the 400 ms
+    // timer runs, and the first hold was taken for a tap (Leo, 19 Nov). The touch's own times decide it then.
+    if (!d.held && !d.far && e.type === 'pointerup' && e.pointerType === 'touch' && e.timeStamp - d.t >= 400) {
+      const w = boardWidget();
+      if (w?.holding?.()) d.held = true;
+    }
+    if (d.held) {
+      const w = boardWidget();
+      // After the click the lift still sends (it takes the focus off the comment box that opens, and the box closes on that):
+      // the comment is opened by that click (below), or after 150 ms if none comes.
+      if (w && e.type === 'pointerup') {
+        const open = () => ((afterClick = null), clearTimeout(late), b.signal.aborted || (w.hold || w.place)(d.x, d.y));
+        late = window.setTimeout(open, 150);
+        afterClick = () => setTimeout(open, 0);
+      }
+      return;
+    }
+    if (d.far && coarse && b.focus && e.type === 'pointerup' && Math.abs(e.clientX - d.x) > 48 && Math.abs(e.clientX - d.x) > 2 * Math.abs(e.clientY - d.y) ) return b.step(e.clientX < d.x ? 1 : -1); // a swipe on a phone: the next frame
+    if (d.far && !d.hand) return drop(d, e.type === 'pointercancel'); // a box drawn, or frames moved
+    if (d.far || e.type === 'pointercancel') return;
+    const widget = boardWidget();
+    // An open comment or the chat: this tap only closes it, as a click outside one does on a page (Leo, 19 Nov: "clicking
+    // outside comment should work here same as on page", "same with chat"). A drag (a pan) is no tap and closes nothing.
+    if (widget?.dismiss?.()) return;
+    // A click picks the frame under it alone (none: lets go of all); with Shift it adds that frame or takes it off, and on the canvas leaves the rest.
+    const { picks } = b;
+    if (!d.hand) b.pickFrames(d.id ? (d.shift ? (picks.has(d.id) ? [...picks].filter((id) => id !== d.id) : [...picks, d.id]) : [d.id]) : d.shift ? picks : []);
+    // A double tap or double click opens the frame's page.
+    const again = performance.now() - tap.at < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 24;
+    tap = { at: performance.now(), x: e.clientX, y: e.clientY };
+    if (again && d.id) b.open(d.id);
+  };
+  on('pointerup', up, true);
+  on('pointercancel', up, true);
+  on('click', (e: MouseEvent) => {
+    const f = afterClick;
+    afterClick = null;
+    f?.();
+    if (mine(e) && !theirs && !ours(e)) eat(e);
+  }, true);
+  on('dblclick', (e: MouseEvent) => mine(e) && eat(e), true);
+  on('contextmenu', (e: MouseEvent) => mine(e) && e.preventDefault(), true);
+  // A side button's lift is no browser back or forward while the board is open, over any of it: it pans (Leo, 26 Nov:
+  // "mouse side buttons to pan board"). The lift's default is the browser's step, so the lift's is taken (Chrome, Firefox).
+  for (const t of ['pointerup', 'mouseup']) on(t, (e: MouseEvent) => e.button > 2 && e.preventDefault(), true);
+  // The middle button's press over the board starts no autoscroll (Windows and Linux browsers): it is the hand.
+  on('mousedown', (e: MouseEvent) => e.button === 1 && mine(e) && e.preventDefault(), true);
+  // A mouse or trackpad. Pinch on a trackpad arrives as a wheel with ctrlKey (Chrome, Firefox); ⌘ or Ctrl and a wheel zoom.
+  // A wheel over a pin on the board is the board's too: it went to the page behind (Leo, 19 Nov: "scroll inside board
+  // working weird").
+  const overPin = (e: Event) => {
+    const t = e.composedPath()[0];
+    return t instanceof Element && Boolean(t.closest('.pin')) && b.inBox((e as WheelEvent).clientX, (e as WheelEvent).clientY);
+  };
+  // A pinch follows the fingers: Chrome and Firefox send it as ctrl + wheel with deltaY = -100 * ln(the fingers' scale),
+  // so e^(-deltaY / 100) is that scale again, as Safari's gesture gives it below (it was four times that: a small pinch
+  // shot to the most zoom). ⌘ + wheel is the same per px. One event never does more than a quarter.
+  let wheelAt = -1e9;
+  const wheel = (e: WheelEvent) => {
+    const [x, y] = [e.clientX, e.clientY];
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    // Holding D, the board holds still: a drawing's strokes are where they were drawn on the screen, and a pan between two
+    // of them put them apart from the frames they were on (issue 423).
+    if (boardWidget()?.drawing?.()) return;
+    const t = performance.now();
+    if (t - wheelAt > 250) b.measure(); // where the box is, read once as a gesture starts, never per event
+    wheelAt = t;
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? b.view.h : 1; // lines (a mouse in Firefox), pages, px
+    if (e.ctrlKey || e.metaKey) {
+      const dy = Math.max(-24, Math.min(24, e.deltaY * unit));
+      b.go(zoomAt(b.cam, x - b.ox, y - b.oy, b.cam.z * Math.exp(-dy * 0.01), b.boxes(), b.view));
+    } else b.go(panBy(b.cam, -(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * unit, e.shiftKey && !e.deltaX ? 0 : -e.deltaY * unit), true, true);
+  };
+  on('wheel', (e: WheelEvent) => (mine(e) || overPin(e)) && wheel(e), { passive: false, capture: true });
+  // Safari's pinch.
+  let g0 = 1;
+  const pinch0 = (e: Event) => (e.preventDefault(), b.measure(), (g0 = b.cam.z));
+  const pinchTo = (e: Event, x?: number, y?: number) => {
+    e.preventDefault();
+    b.go(zoomAt(b.cam, x === undefined ? b.view.w / 2 : x - b.ox, y === undefined ? b.view.h / 2 : y - b.oy, g0 * (e as unknown as { scale: number }).scale, b.boxes(), b.view));
+  };
+  on('gesturestart', (e: Event) => mine(e) && pinch0(e), true);
+  on('gesturechange', (e: MouseEvent) => mine(e) && pinchTo(e, e.clientX, e.clientY), true);
+
+  // destroy(): the timers, the hold's click and the hand's layer let go of.
+  const stop = () => {
+    clearTimeout(holdTimer);
+    clearTimeout(late);
+    afterClick = null;
+    handLayer?.remove();
+  };
+  return { hand, drop, mine, eat, widget: boardWidget, stop };
+}

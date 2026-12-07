@@ -1,0 +1,164 @@
+// The board drawn on its canvas (draw.ts: WebGPU, or 2D where there is none): the dots, each frame on the screen, the names
+// and, while a zoom goes, the widget's pins. One part of a board (state.ts).
+import { pinScale } from './camera.ts';
+import { renderer } from './draw.ts';
+import type { Item, RGBA, Tex } from './draw.ts';
+import { label } from './state.ts';
+import type { Card, Ctx, FramePin } from './state.ts';
+
+const ago = (iso?: string) => {
+  const s = iso ? (Date.now() - Date.parse(iso)) / 1000 : NaN;
+  return !(s >= 0) ? '' : s < 60 ? 'edited just now' : s < 3600 ? `edited ${Math.floor(s / 60)}m ago` : s < 86400 ? `edited ${Math.floor(s / 3600)}h ago` : `edited ${Math.floor(s / 86400)}d ago`;
+};
+const FONT = 'system-ui,-apple-system,sans-serif';
+const GRID = 32;
+// The board's colours: near white, 1 px dots at a tenth of black (Leo, 19 Nov: "more whiter pls and smaller dots less
+// visible"), and a hairline round each frame so a white page still has an edge on it; green round what a click picks
+// (hover) and what is picked (Leo, 23 Nov: "just same as hover").
+// (#f7f7f7, #1b1b1a, black and white at a tenth, white, #f6f5f1, black at .08, #1f7a4d: as shares of 255)
+const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1] };
+
+export function painter(b: Ctx) {
+  // What is seen is drawn on the canvas, made once the renderer has started (WebGPU takes a moment to): the board is shown
+  // only then (mount.ts reveal).
+  const start = (kind: string | null) => renderer(kind, () => {
+    // The GPU went away while drawing (a driver reset): the board goes on in 2D, every picture made again there.
+    b.gl?.destroy();
+    b.gl = null;
+    for (const c of b.cards) Object.assign(c, { tex: undefined, at: 0, job: 0 });
+    ghostTex.clear();
+    sprites.clear();
+    void start('2d');
+  }).then((r) => {
+    if (b.signal.aborted) return r.destroy();
+    b.gl = r;
+    b.root.prepend(r.canvas);
+    b.wake();
+    b.paint();
+  });
+
+  // A title card, while a page's picture is being taken (or on a computer with no browser to take it): what the frame is,
+  // as plain text, no count of comments. Its lines, first in bold.
+  const cardLines = (c: Card) => [c.s.label || c.s.src, ...(c.s.label ? [c.s.src] : []), ago(b.edited[c.s.src.replace(/\.html?$/i, '').replace(/\/$/, '') || '/'])].filter(Boolean);
+  const ghostTex = new Map<HTMLCanvasElement, Tex>();
+
+  // Words are drawn once into a small canvas at the screen's size (the canvas's own text) and kept as a picture: a frame's
+  // name over it, a title card's lines. Kept by their words, font and colour; once there are many, the ones the last paint
+  // did not draw go.
+  type Sprite = { tex: Tex; w: number; h: number; used: number };
+  type Line = { t: string; font: string; lh: number; gap?: number };
+  const sprites = new Map<string, Sprite>();
+  let paints = 0;
+  const measurer = document.createElement('canvas').getContext('2d');
+  const sprite = (lines: Line[], color: string): Sprite | null => {
+    if (!b.gl || !measurer) return null;
+    const dpr = devicePixelRatio || 1;
+    const key = `${dpr} ${color} ${lines.map((l) => `${l.font}|${l.t}`).join('\n')}`;
+    const had = sprites.get(key);
+    if (had) return ((had.used = paints), had);
+    let [w, h] = [1, 0];
+    for (const l of lines) {
+      measurer.font = l.font;
+      w = Math.max(w, measurer.measureText(l.t).width);
+      h += l.lh + (l.gap || 0);
+    }
+    w = Math.min(2048, Math.ceil(w) + 2);
+    const cv = Object.assign(document.createElement('canvas'), { width: Math.ceil(w * dpr), height: Math.ceil(h * dpr) });
+    const x = cv.getContext('2d');
+    if (!x) return null;
+    x.scale(dpr, dpr);
+    x.fillStyle = color;
+    x.textBaseline = 'middle';
+    let y = 0;
+    for (const l of lines) {
+      x.font = l.font;
+      x.fillText(l.t, 0, y + l.lh / 2);
+      y += l.lh + (l.gap || 0);
+    }
+    const s = { tex: b.gl.texture(cv), w, h, used: paints };
+    sprites.set(key, s);
+    return s;
+  };
+  // A title card's words: its name in bold, then the rest (as the card was: 22 px, then 14 px, 20 px in from its corner).
+  const cardSprite = (c: Card) => {
+    const [first, ...rest] = cardLines(c);
+    return sprite([{ t: first, font: `600 22px ${FONT}`, lh: 33, gap: 6 }, ...rest.map((t) => ({ t, font: `14px ${FONT}`, lh: 21 }))], '#1d1d1b');
+  };
+
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  dark.addEventListener('change', () => b.paint(), { signal: b.signal });
+  // The board as it is now, in one draw: the dots, then each frame on the screen (its white page or title card, its picture,
+  // its outline), then the names over them all.
+  const paintNow = () => {
+    const gl = b.gl;
+    if (!gl || b.signal.aborted) return;
+    paints++;
+    const { cam, picks } = b;
+    const z = cam.z;
+    const d = dark.matches;
+    const [W, H] = [b.view.w, b.view.h];
+    const items: Item[] = [];
+    const names: Item[] = [];
+    const ink = d ? '#e9e8e4' : '#1d1d1b';
+    const ring = b.hovers && !b.root.classList.contains('alt') && !b.root.classList.contains('grab') ? b.hover : '';
+    for (const c of b.cards) {
+      const f = c.f;
+      const [x, y, w, h] = [(f.x + cam.x) * z, (f.y + cam.y) * z, f.w * z, f.h * z];
+      if (x > W || y - 24 > H || x + w < 0 || y + h < 0) continue;
+      const clip = [x, y, x + w, y + h] as const;
+      const img = f.kind === 'image';
+      const t = c.tex;
+      if (!img) items.push({ x, y, w, h, fill: t ? C.page : C.card });
+      if (t && img) {
+        // whole and centred in its frame (onPicture, api.ts, reads a point of it so)
+        const k = Math.min(w / t.w, h / t.h);
+        items.push({ x: x + (w - t.w * k) / 2, y: y + (h - t.h * k) / 2, w: t.w * k, h: t.h * k, tex: t, clip });
+      } else if (t) {
+        items.push({ x, y, w, h: (w * t.h) / t.w, tex: t, clip }); // a page from its top, as wide as its frame
+      }
+      else if (!img) {
+        const s = cardSprite(c);
+        if (s) items.push({ x: x + 20, y: y + 20, w: s.w, h: s.h, tex: s.tex, clip });
+      }
+      items.push({ x: x - 1, y: y - 1, w: w + 2, h: h + 2, line: picks.has(f.id) || f.id === ring ? C.ring : C.edge, lw: 1 }); // (outside its edge, as an outline)
+      // A page's name always (Leo, 26 Nov: "show frame names right away"), a picture's only once pressed or picked (Leo, 23 Nov:
+      // "dont show picture names files always"); no size (Leo, 26 Nov: "their resolution no needed to show at all").
+      if (!img || picks.has(f.id) || f.id === b.pressed) {
+        // Below a third of the zoom it shrinks with the board, and under 7 px it goes (Leo, 5 Dec, a far-out board: names at
+        // full size over the row above, "fix that"): it always fits in the gap over its frame.
+        const k = Math.min(1, z / 0.35);
+        const s = 13 * k >= 7 ? sprite([{ t: label(c.s) || '', font: `13px ${FONT}`, lh: 18 }], ink) : null;
+        if (s) names.push({ x, y: y - (4 + s.h) * k, w: s.w * k, h: s.h * k, tex: s.tex, alpha: 0.75, clip: [x, -1e9, x + w, 1e9] });
+      }
+    }
+    // The widget's pins, drawn here while a zoom goes (widget/pinghost.ts), over everything as the page has them: each at its spot, scaled from its own corner as the page scales it.
+    // (each its own size at this zoom: smaller far out, none when the frames are smaller than a pin)
+    const pk = pinScale(z);
+    for (const g of pk ? b.ghosts || [] : []) {
+      const p = b.spot(g.a as FramePin);
+      if (p.clipped) continue;
+      const gk = g.k * pk;
+      const [bx, by] = [p.left - scrollX - b.ox + g.dx + g.ox * (1 - gk), p.top - scrollY - b.oy + g.dy + g.oy * (1 - gk)];
+      let t = ghostTex.get(g.s);
+      if (!t) ghostTex.set(g.s, (t = gl.texture(g.s)));
+      names.push({ x: bx - g.pad * gk, y: by - g.pad * gk, w: (g.w + g.pad * 2) * gk, h: (g.h + g.pad * 2) * gk, tex: t, alpha: g.alpha });
+    }
+    // The dots fade out below a third of the zoom, where they would run together: all there from 35 %, gone at 20 %.
+    const fade = Math.max(0, Math.min(1, (z - 0.2) / 0.15));
+    const dot = d ? C.dotDark : C.dot;
+    gl.draw({ w: W, h: H, dpr: devicePixelRatio || 1, bg: d ? C.bgDark : C.bg, ...(fade > 0 && { dots: { x: cam.x, y: cam.y, z, grid: GRID, color: [dot[0], dot[1], dot[2], dot[3] * fade] as const } }), items: [...items, ...names] });
+    if (sprites.size > 300) {
+      for (const [k, s] of sprites) {
+        if (s.used === paints) continue;
+        gl.drop(s.tex);
+        sprites.delete(k);
+      }
+    }
+  };
+  // destroy(): the words' pictures let go of.
+  const stop = () => {
+    for (const s of sprites.values()) b.gl?.drop(s.tex);
+    sprites.clear();
+  };
+  return { start, paintNow, stop };
+}
