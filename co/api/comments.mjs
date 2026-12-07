@@ -71,8 +71,9 @@ async function handle(request, page, nonce, call) {
 }
 
 // The lab's API sees only what it may: the owner's key or none, never an agent's or a lab's headers.
+// A comment's pictures, as co.vc.cv's Worker checked them (its own stamp key, made where it runs; never a page's), go with it.
 const inner = (request, owner, init) =>
-  new Request(request.url, { ...init, headers: { 'content-type': 'application/json', ...(owner ? { 'x-lab-admin': process.env.LAB_COMMENTS_ADMIN_TOKEN } : {}) } });
+  new Request(request.url, { ...init, headers: { 'content-type': 'application/json', ...(owner ? { 'x-lab-admin': process.env.LAB_COMMENTS_ADMIN_TOKEN } : {}), ...(request.headers.get('x-lab-stamp-key') ? { 'x-lab-stamp-key': request.headers.get('x-lab-stamp-key'), 'x-lab-stamp': request.headers.get('x-lab-stamp') || '' } : {}) } });
 
 // New comments and replies from people (not the owner): CO_PER_HOUR per address and hour.
 async function tooMany(request) {
@@ -86,12 +87,21 @@ export const OPTIONS = () => withCors(new Response(null, { status: 204 }));
 
 export async function GET(request) {
   const url = new URL(request.url);
-  if (url.searchParams.has('format') || url.searchParams.has('thread')) return json({ error: 'not here' }, 400); // the agent's text
+  const text = url.searchParams.get('format') === 'text'; // the page's comments as an agent reads them (anyone on the page reads them anyway)
+  if ((url.searchParams.has('format') && !text) || url.searchParams.has('thread')) return json({ error: 'not here' }, 400);
   const page = under(site(request), url.searchParams.get('page'));
   if (!site(request) || !page) return json({ error: 'bad page' }, 400);
-  url.search = String(new URLSearchParams({ page }));
+  url.search = String(new URLSearchParams({ page, ...(text ? { format: 'text' } : {}) }));
   const owner = isOwner(request);
-  return withCors(await inTurn(() => handle(request, page, '', () => list(inner(new Request(url), owner, { method: 'GET' })))));
+  const res = await inTurn(() => handle(request, page, '', () => list(inner(new Request(url), owner, { method: 'GET' }))));
+  if (!text || !res.ok) return withCors(res);
+  // The lab's text names the lab's addresses: here they are this API's (the page's text again, and where to answer).
+  const here = `${url.origin}${url.pathname}`;
+  const said = (await res.text())
+    .replace(`${url.origin}/_lab/agent${page}`, `${here}?format=text&page=${encodeURIComponent(page)}`)
+    .replace(`POST ${url.origin}/_lab/api/comments with JSON`, `POST ${here} (header x-co-site: ${site(request)}) with JSON`)
+    .replaceAll('image: .lab/attachments/', `image: ${url.origin}/_lab/attachments/`);
+  return withCors(new Response(said, { headers: res.headers }));
 }
 
 export async function POST(request) {

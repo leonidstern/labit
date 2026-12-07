@@ -43,11 +43,15 @@ test('the owner resolves and deletes; others only their own pin', async () => {
   assert.deepEqual(left.map((c) => [c.text, c.resolved]), [['hers', true]]);
 });
 
-test('each site keeps its own pages; no agent text', async () => {
+test('each site keeps its own pages; agent text, no threads', async () => {
   await post('', { page: '/', name: 'Sam', text: 'on the other site', anchor: pin }, 'other');
   assert.equal((await (await list('', '/', 'other')).json()).comments.length, 1);
   assert.equal((await (await list('', '/', 'demo')).json()).comments.length, 2);
-  assert.equal((await GET(new Request('http://co/api/comments?page=/&format=text', { headers: ask('') }))).status, 400);
+  const text = await GET(new Request('http://co/api/comments?page=/&format=text', { headers: ask('', 'other') }));
+  assert.equal(text.status, 200);
+  assert.match(await text.text(), /on the other site|Sam/);
+  assert.equal((await GET(new Request('http://co/api/comments?page=/&format=json', { headers: ask('') }))).status, 400);
+  assert.equal((await GET(new Request('http://co/api/comments?page=/&thread=x', { headers: ask('') }))).status, 400);
   assert.equal((await post(OWNER, { page: '/', action: 'progress', id: 'x', text: 'working' })).status, 400);
   assert.equal((await list('', '/', '')).status, 400);
 });

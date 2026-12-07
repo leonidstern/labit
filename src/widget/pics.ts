@@ -2,6 +2,7 @@
 // png, webp or gif (a gif keeps its animation); anything else (a photo, HEIC and AVIF, a big screenshot) is drawn again at
 // `side` px on its long side and encoded as webp or jpeg, which also bakes in its orientation and leaves its EXIF (and GPS)
 // behind. Its own file (public/_lab/pics.js), loaded the first time a picture is put in.
+import { widgetBase } from './base.ts';
 export async function prep(file: Blob, max: number, side: number): Promise<Blob | null> {
   let src: CanvasImageSource & { width: number; height: number };
   try {
@@ -32,7 +33,7 @@ export async function send<T>(query: string, file: Blob, max: number, side: numb
   const blob = await prep(file, max, side);
   if (!blob || !/^image\/(png|jpeg|webp|gif)$/.test(blob.type)) throw new Error("That file isn't an image the lab can show.");
   const admin = document.querySelector<HTMLScriptElement>('script[data-admin]')?.dataset.admin;
-  const res = await fetch(`/_lab/api/image${query}`, { method: 'POST', headers: { 'content-type': blob.type, ...(admin && { 'x-lab-admin': admin }) }, body: blob });
+  const res = await fetch(new URL(`/_lab/api/image${query}`, globalThis.__LAB_CO__ ? widgetBase() : location.href).href, { method: 'POST', headers: { 'content-type': blob.type, ...(admin && { 'x-lab-admin': admin }) }, body: blob });
   if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error || `The lab could not take it (${res.status}).`);
   return res.json();
 }

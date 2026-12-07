@@ -1076,7 +1076,8 @@ const shadows = (): ShadowRoot[] => {
 };
 const kin = (tag: string): Element[] => {
   const t = read().tags;
-  if (!t.has(tag)) t.set(tag, [...document.body.getElementsByTagName(tag), ...shadows().flatMap((r) => [...r.querySelectorAll(tag)])].filter((n) => !host.contains(n)));
+  // (no tag, as a board pin's anchor has: none, not a selector a shadow root refuses with an error)
+  if (!t.has(tag)) t.set(tag, !tag ? [] : [...document.body.getElementsByTagName(tag), ...shadows().flatMap((r) => [...r.querySelectorAll(tag)])].filter((n) => !host.contains(n)));
   return t.get(tag)!;
 };
 // An element's parent, a web component's host for the first element inside its shadow root.

@@ -21,9 +21,12 @@ import { durableRedis, runCommands } from './store.mjs';
 import { filesFor, okFile, okLogin, PROJECT, projectPath, typeOf, under } from './hosts.mjs';
 import LAB_CSS from '../../src/lab.css';
 import FAVICON from '../../public/_lab/favicon.svg';
+import CO_JS from '../co.js';
+import BOARDVIEW_JS from '../../public/_lab/boardview.js';
+import { imageInfo } from '../api/_lib/images.mjs';
+import { Buffer } from 'node:buffer';
 import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, unsign } from './auth.mjs';
 
-const WIDGET = 'https://cdn.jsdelivr.net/gh/leonidstern/labit@latest/co/co.js';
 // data-me: the commenter's name to start from, the visitor's GitHub login when they are signed in here.
 const TAG = (me) => `<script src="/_lab/co.js" data-site="lab"${me ? ` data-me="${esc(me)}"` : ''} defer></script>`;
 // First in a shared page: the sandbox takes localStorage away (reading it throws), which broke the page's own scripts
@@ -99,24 +102,20 @@ async function projectOf(redis, pathname) {
 }
 
 // The widget, from labit's latest release (as every colabit loads it).
-// The lab's board view, for a shared board (lib/share.ts): as labit's newest release has it, still brotli'd, sent as it is.
-const BOARDVIEW = 'https://cdn.jsdelivr.net/npm/@leonidstern/labit@latest/public/_lab/boardview.js.br';
-async function boardview() {
-  const res = await fetch(BOARDVIEW, { cf: { cacheTtl: 300 } });
-  if (!res.ok) return new Response('not found', { status: 404 });
-  return new Response(res.body, { encodeBody: 'manual', headers: { 'content-type': 'text/javascript; charset=utf-8', 'content-encoding': 'br', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' } });
-}
-
-async function widget() {
-  const res = await fetch(WIDGET, { cf: { cacheTtl: 300 } });
-  return new Response(res.body, { status: res.status, headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300' } });
+// The widget and the board view as this deploy built them (npm run build:co, npm run build), sent from here: what
+// co.vc.cv runs is what was deployed, not whatever release is newest.
+async function script(js) {
+  return new Response(js, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' } });
 }
 
 // colabit's API for a request made here: the pages as their addresses say (data-site "lab"), the visitor's address
 // from Cloudflare (never a header they send), and the owner's key only when this Worker asks for it (the owner pages).
-function api(method, url, body, ip, owner, env) {
+function api(method, url, body, ip, owner, env, stamp) {
   const headers = { 'content-type': 'application/json', 'x-co-site': 'lab', 'x-forwarded-for': ip || 'unknown' };
   if (owner) headers['x-lab-admin'] = env.LAB_COMMENTS_ADMIN_TOKEN;
+  // This Worker's own stamp key, made on its first use (not at startup: no random values there); the API takes a stamp only with it.
+  if (stamp) process.env.LAB_STAMP_KEY ||= `${crypto.randomUUID()}${crypto.randomUUID()}`;
+  if (stamp) Object.assign(headers, { 'x-lab-stamp-key': process.env.LAB_STAMP_KEY, 'x-lab-stamp': encodeURIComponent(JSON.stringify(stamp)) });
   const r = new Request(url, { method, headers, body });
   return method === 'GET' ? GET(r) : POST(r);
 }
@@ -139,10 +138,75 @@ async function comments(request, env, redis, url) {
   }
   const proj = typeof body?.page === 'string' && (await projectOf(redis, body.page));
   if (!proj) return Response.json({ error: 'no such page' }, { status: 404 });
-  const res = await api('POST', url, text, ip, false, env);
+  // A comment's pictures: sent first (POST /_lab/api/image, below), named here by their tokens; what they are comes from
+  // what was stored, never from the page.
+  let staged = [];
+  let stamp;
+  if (body.attachments !== undefined) {
+    const tokens = body.attachments;
+    if (!Array.isArray(tokens) || tokens.length > 4 || tokens.some((t) => typeof t !== 'string' || !/^[a-f0-9]{24}$/.test(t))) return Response.json({ error: 'bad attachments' }, { status: 400 });
+    staged = await Promise.all(tokens.map((t) => env.FILES.head(`${STAGED}${t}`)));
+    const lost = tokens.filter((t, i) => !staged[i]);
+    if (lost.length && !body.nonce) return Response.json({ error: 'pictures expired', tokens: lost }, { status: 409, headers: CORS });
+    if (lost.length) staged = []; // a retry of a comment already saved: its pictures are in place
+    else stamp = { images: staged.map((o) => ({ type: o.customMetadata.ext, w: +o.customMetadata.w, h: +o.customMetadata.h, size: o.size })) };
+  }
+  const going = body.action === 'delete' ? await picturesOf(env, url, ip, body.page, body.id) : [];
+  const res = await api('POST', url, text, ip, false, env, stamp);
+  if (res.status === 201 && staged.length) {
+    const { comment } = await res.clone().json();
+    await Promise.all(staged.map(async (o, i) => {
+      const got = await env.FILES.get(o.key);
+      if (got) await env.FILES.put(`${ATTACH}${comment.id}-${i + 1}.${o.customMetadata.ext}`, got.body, { httpMetadata: o.httpMetadata });
+      await env.FILES.delete(o.key);
+    }));
+  }
+  if (res.ok && going.length) await env.FILES.delete(going);
   // The owner pages read the pages that have comments.
   if (res.status === 201) await redis([['HSET', `pages:${proj.login}:${proj.project}`, pagePath(body.page), '1']]);
   return res;
+}
+
+// Pictures in comments, in R2: att/<comment id>-<n>.<type>, and att/.staged/<token> for those sent and not yet in a
+// comment (gone after an hour). Anyone on a shared page may send some, as anyone may comment: a few an hour per address.
+const ATTACH = 'att/';
+const STAGED = 'att/.staged/';
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type, x-lab-admin, x-co-site' };
+const MAX_PICTURE = 10e6;
+const PICTURES_PER_HOUR = 60;
+async function picture(request, env, redis) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...CORS, 'access-control-max-age': '86400' } });
+  if (request.method !== 'POST') return new Response('POST', { status: 405 });
+  const say = (error, status) => Response.json({ error }, { status, headers: CORS });
+  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+  const hour = `co:rate:pics-${ip}:${Math.floor(Date.now() / 3600e3)}`; // (in the address's object, beside its comment count)
+  const [n] = await redis([['INCR', hour], ['EXPIRE', hour, '3600']]);
+  if (n > PICTURES_PER_HOUR) return say('too many pictures, try again later', 429);
+  if (+(request.headers.get('content-length') || 0) > MAX_PICTURE) return say(`A picture is at most ${MAX_PICTURE / 1e6} MB here.`, 413);
+  const bytes = Buffer.from(await request.arrayBuffer());
+  if (bytes.length > MAX_PICTURE) return say(`A picture is at most ${MAX_PICTURE / 1e6} MB here.`, 413);
+  const info = imageInfo(bytes);
+  if (!info || info.type !== request.headers.get('content-type')) return say("That isn't a png, jpeg, webp or gif picture.", 415);
+  const token = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  await env.FILES.put(`${STAGED}${token}`, bytes, { httpMetadata: { contentType: info.type }, customMetadata: { ext: info.ext, w: String(info.w), h: String(info.h) } });
+  // Ones sent and never used, an hour on.
+  const old = (await env.FILES.list({ prefix: STAGED, limit: 100 })).objects.filter((o) => Date.now() - o.uploaded.getTime() > 3600e3).map((o) => o.key);
+  if (old.length) await env.FILES.delete(old);
+  return Response.json({ token, w: info.w, h: info.h, type: info.ext, size: bytes.length }, { status: 201, headers: CORS });
+}
+// The pictures a delete takes away: the comment's and its replies'.
+async function picturesOf(env, url, ip, page, id) {
+  if (typeof page !== 'string' || typeof id !== 'string') return [];
+  const u = new URL(url);
+  u.search = String(new URLSearchParams({ page }));
+  const got = await (await api('GET', u, undefined, ip, false, env)).json().catch(() => null);
+  return (got?.comments || []).filter((c) => c.id === id || c.parent === id).flatMap((c) => (c.images || []).map((i) => `${ATTACH}${c.id}-${i.n}.${i.type}`));
+}
+async function attachment(env, file) {
+  if (!/^[a-f0-9]{12}-[1-4]\.(png|jpg|webp|gif)$/.test(file)) return new Response('not found', { status: 404 });
+  const o = await env.FILES.get(`${ATTACH}${file}`);
+  if (!o) return new Response('not found', { status: 404 });
+  return new Response(o.body, { headers: { 'content-type': o.httpMetadata?.contentType || 'application/octet-stream', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=86400, immutable' } });
 }
 
 // A shared page or file, from R2: the widget on every page, the page's own /links kept under the project's address.
@@ -367,8 +431,12 @@ async function owner(request, env, url, redis) {
       const proj = acct.projects[act[1]];
       const pg = String(form.get('page') || '');
       const action = String(form.get('action') || '');
-      if (pg.startsWith(`/${login}/${act[1]}/${proj.secret}`) && ['resolve', 'reopen', 'delete'].includes(action))
-        await api('POST', `https://${env.CO_HOST}/_lab/co/comments`, JSON.stringify({ page: pg, action, id: String(form.get('id') || '') }), '', true, env);
+      if (pg.startsWith(`/${login}/${act[1]}/${proj.secret}`) && ['resolve', 'reopen', 'delete'].includes(action)) {
+        const id = String(form.get('id') || '');
+        const going = action === 'delete' ? await picturesOf(env, `https://${env.CO_HOST}/_lab/co/comments`, '', pg, id) : [];
+        const res = await api('POST', `https://${env.CO_HOST}/_lab/co/comments`, JSON.stringify({ page: pg, action, id }), '', true, env);
+        if (res.ok && going.length) await env.FILES.delete(going);
+      }
       return go(`/p/${act[1]}`);
     }
     return go('/');
@@ -442,7 +510,9 @@ export default {
     if (url.pathname === '/_lab/favicon.svg') return new Response(FAVICON, { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
     if (url.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain' } });
     if (url.host.toLowerCase() !== env.CO_HOST) return page('Not here', '<p>Nothing at this address.</p>', 404);
-    if (url.pathname === '/_lab/boardview.js') return boardview();
-    return url.pathname === '/_lab/co.js' ? widget() : co(request, env, url, redis);
+    if (url.pathname === '/_lab/boardview.js') return script(BOARDVIEW_JS);
+    if (url.pathname === '/_lab/api/image') return picture(request, env, redis);
+    if (url.pathname.startsWith('/_lab/attachments/')) return attachment(env, url.pathname.slice('/_lab/attachments/'.length));
+    return url.pathname === '/_lab/co.js' ? script(CO_JS) : co(request, env, url, redis);
   },
 };

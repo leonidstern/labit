@@ -208,8 +208,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // styles with it. Asked for once; a module that can't load leaves the rest of the widget as it is.
   const parts = {};
   /** @param {string} name */
-  // colabit is one script: the parts it has (drawing, motion, going to a block, the chat) are built into it; the rest it does without.
-  const part = (name) => (parts[name] ??= globalThis.__LAB_CO__ ? (name === 'draw' ? import('./widget/draw.ts') : name === 'motion' ? import('./widget/motion.ts') : name === 'goto' ? import('./widget/goto.ts') : name === 'chat' ? import('./widget/chat.ts') : Promise.reject(new Error('not in colabit'))) : import(new URL(`${name}.js`, script?.src || location.href).href));
+  // colabit is one script: the parts it has (drawing, motion, going to a block, the chat, the pins panel, components) are built
+  // into it, the board view is beside it (co.vc.cv/_lab/boardview.js); the lab's own (labs & pages, live reload, trying a
+  // choice in place) it does without.
+  const part = (name) => (parts[name] ??= globalThis.__LAB_CO__ ? (name === 'draw' ? import('./widget/draw.ts') : name === 'motion' ? import('./widget/motion.ts') : name === 'goto' ? import('./widget/goto.ts') : name === 'chat' ? import('./widget/chat.ts') : name === 'pins' ? import('./widget/pins.ts') : name === 'components' ? import('./widget/components.ts') : name === 'attach' ? import('./widget/attach.ts') : name === 'boardview' ? import(/* @vite-ignore */ new URL('boardview.js', script?.src || location.href).href) : Promise.reject(new Error('not in colabit'))) : import(new URL(`${name}.js`, script?.src || location.href).href));
   // Shortcuts, action → key: these defaults, with what a project or you changed (labit.json or your settings.json
   // `shortcuts`, passed by the lab as data-keys; docs/settings.md).
   const KEYS = { toggle: 'm', chat: 't', next: 'w', pause: 'p', slow: 's', draw: 'd', done: 'e', reply: 'r', pinTool: 'c', arrowTool: 'v', fold: 'h' };
@@ -801,7 +803,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
 
   // ---------- copy for an agent ----------
   // The link an agent reads: every open comment on this page as plain text.
-  const agentLink = () => new URL('/_lab/agent' + S.page, new URL(API, location.href)).href;
+  const agentLink = () => globalThis.__LAB_CO__ ? `${API}?page=${encodeURIComponent(S.page)}&format=text` : new URL('/_lab/agent' + S.page, new URL(API, location.href)).href; // colabit: the API's text, for an agent to read
 
   async function copy(textPromise) {
     const textValue = await textPromise;
@@ -953,7 +955,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   function placeBar() {
     if (S.penTool && !boardShown()) S.penTool = S.dKey = false;
     drawBtn.textContent = S.penTool ? 'stop drawing' : 'draw';
-    const inMenu = !S.on ? [] : S.menuBoards ? (S.menuRows ??= boardRows()) : [...(labHead ? [labHead, labsBtn] : []), ...(boardShown() ? [drawBtn] : []), doneBtn, movedBtn, ...(!globalThis.__LAB_CO__ && !S.board && self === top ? [newBoardBtn] : []), ...(globalThis.__LAB_CO__ ? [] : [copyBtn]), ...(coarse && mo ? [motionBtn] : []), toggleBtn, ...(coarse ? [] : [pageHeld]), ...(versionLine ? [versionLine] : [])];
+    const inMenu = !S.on ? [] : S.menuBoards ? (S.menuRows ??= boardRows()) : [...(labHead ? [labHead, labsBtn] : []), ...(boardShown() ? [drawBtn] : []), doneBtn, movedBtn, ...(!globalThis.__LAB_CO__ && !S.board && self === top ? [newBoardBtn] : []), copyBtn, ...(coarse && mo ? [motionBtn] : []), toggleBtn, ...(coarse ? [] : [pageHeld]), ...(versionLine ? [versionLine] : [])];
     // In this order every time: a part that came back (hide comments, after showing them again) went to the end, below
     // the version line.
     if (S.on && (inMenu.some((b, i) => moreMenu.children[i] !== b) || moreMenu.children.length !== inMenu.length)) moreMenu.replaceChildren(...inMenu);
@@ -1276,7 +1278,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     backCloses();
     S.refit();
     setPinning();
-    copyBtn.hidden = globalThis.__LAB_CO__ || !S.on || !S.isAdmin || list.every((c) => c.resolved);
+    copyBtn.hidden = !S.on || !S.isAdmin || list.every((c) => c.resolved);
     drawList();
     drawChat();
     drawPins(places);
@@ -2651,10 +2653,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     // A soft green, so the quoted words stay readable in the page's own colour, on light and dark pages.
     const paint = 'background-color: rgba(52, 199, 89, .3); color: inherit;';
     pageStyle.textContent += `html:has([data-lab-pinning]) ::selection { ${paint} } ::highlight(lab-quote) { ${paint} }`;
-    if (!globalThis.__LAB_CO__) bindActions(W); // data-lab-action buttons leave a pin the agent acts on
+    bindActions(W); // data-lab-action buttons leave a pin the agent acts on
     load();
-    if (!globalThis.__LAB_CO__) scanForFramework();
-    if (!globalThis.__LAB_CO__ && !S.components) {
+    scanForFramework();
+    if (!S.components) {
       addEventListener('load', scanForFramework, { once: true });
       addEventListener('pointerover', overFramework, { capture: true, passive: true });
     }
