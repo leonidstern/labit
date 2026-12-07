@@ -96,7 +96,7 @@ fs.writeFileSync(path.join(DIR, 'labit.json'), JSON.stringify({ port: PORT }));
 const BUILD = tmp('labit-anchoring-build-');
 fs.writeFileSync(path.join(BUILD, 'entry.ts'), `export * from ${JSON.stringify(fileURLToPath(new URL('../src/widget/anchoring.ts', import.meta.url)))};\n`);
 execFileSync('npx', ['--yes', 'esbuild@0.25.12', path.join(BUILD, 'entry.ts'), '--bundle', '--format=iife', '--global-name=__anchoring', `--outfile=${path.join(BUILD, 'anchoring.js')}`, '--log-level=warning', ...(process.env.BUNDLE_MAP ? ['--sourcemap=inline'] : [])]);
-const BUNDLE = fs.readFileSync(path.join(BUILD, 'anchoring.js'), 'utf8') + (process.env.BUNDLE_MAP ? '\n//# sourceURL=anchoring-bench.js' : '');
+const BUNDLE = fs.readFileSync(path.join(BUILD, 'anchoring.js'), 'utf8') + (process.env.BUNDLE_MAP ? '\n//# sourceURL=anchoring-bench.js\n' : '');
 if (process.env.BUNDLE_MAP) fs.writeFileSync(process.env.BUNDLE_MAP, BUNDLE);
 fs.rmSync(BUILD, { recursive: true, force: true, maxRetries: 5 });
 
