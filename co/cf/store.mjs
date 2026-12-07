@@ -7,6 +7,7 @@ export function home(key) {
   if (/^(acct|pages|key):/.test(key)) return 'accounts'; // people, their projects, the pages with comments and the computers that share (worker.mjs)
   const rate = /^co:rate:(.+):\d+$/.exec(key);
   if (rate) return `rate:${rate[1]}`;
+  if (key.startsWith('frames:')) return key; // a shared board's visitors' pictures (worker.mjs)
   if (key.startsWith('lab:comments:')) return `page:${key.slice('lab:comments:'.length)}`;
   const nonce = /^lab:nonce:(.+):[\w-]{8,40}$/.exec(key);
   if (nonce) return `page:${nonce[1]}`;

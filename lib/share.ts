@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { type Board, type Frame, imageFile, place, read as readBoard } from './board.ts';
+import { type Board, type Frame, addImage, imageFile, place, read as readBoard } from './board.ts';
+import { imageInfo } from './images.mjs';
 import { findLab } from './labcall.ts';
 
 const HOST = process.env.LABIT_CO_HOST || 'co.vc.cv';
@@ -97,9 +98,11 @@ async function boardFiles(root: string, name: string, die: (m: string) => never)
 window.fetch=async(u,o)=>{const p=new URL(typeof u==='string'?u:u.url||String(u),location.href),m=((o&&o.method)||(u&&u.method)||'GET').toUpperCase();
 if(p.pathname==='/_lab/pages')return new Response('{"pages":[]}',{headers:{'content-type':'application/json'}});
 if(p.pathname==='/_lab/api/shot')return new Response('{}',{status:403});
+if(p.pathname==='/_lab/api/image'&&p.searchParams.has('board'))return F('/_lab/co/frame?page='+encodeURIComponent(P)+'&'+p.search.slice(1),o);
 if(p.pathname!=='/_lab/api/board')return F(u,o);
 if(m!=='GET')return new Response('{}',{status:403});
 const r=await F(P+'board.json',{cache:'no-cache'});if(!r.ok)return r;const b=await r.json();
+const v=await F('/_lab/co/frame?page='+encodeURIComponent(P),{cache:'no-store'}).then(r=>r.ok?r.json():null,()=>null);if(v)b.frames.push(...v.frames.map(f=>({...f,v:0})));
 for(const f of b.frames){f.label=f.label||f.src;if(I[f.id])f.src=P+'f/'+I[f.id];if(f.shot){const at=P+'shots/'+f.shot.key+'.webp';f.shot.key='../..'+at;if(f.kind!=='image')f.src=at}}
 return new Response(JSON.stringify(b),{headers:{'content-type':'application/json'}})}})()`;
   out.unshift(['index.html', Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><title>${escHtml(b!.title || name)}</title><style>html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#f7f7f7}@media (prefers-color-scheme:dark){html,body{background:#1b1b1a}}</style></head><body><script>${shim}</script><script type="module">import{own}from"/_lab/boardview.js";own(${JSON.stringify(name)},{view:true})</script></body></html>`)]);
@@ -137,8 +140,38 @@ export async function unshare(name: string, die: (m: string) => never): Promise<
   console.log(`Deleted "${name}" from ${HOST}: its link opens on nothing now.`);
 }
 
+// The pictures visitors put on the shared board (co.vc.cv keeps them beside the share): each becomes a frame of the board
+// here, where it was put, marked as a guest's, and goes from co.vc.cv once it is in. Before the board goes up, so the
+// share has them as its own. Nothing to do on a computer that never shared.
+async function takeIn(root: string, board: string, name: string): Promise<void> {
+  const key = readKey();
+  if (!key) return;
+  const auth = { authorization: `Bearer ${key}` };
+  const res = await fetch(`${BASE}/api/share/${encodeURIComponent(name)}/frames`, { headers: auth }).catch(() => null);
+  if (!res?.ok) return;
+  const { frames } = (await res.json()) as { frames: (Frame & { file: string })[] };
+  const done: string[] = [];
+  for (const f of frames) {
+    const pic = await fetch(`${BASE}${f.src}`).then((r) => (r.ok ? r.arrayBuffer() : null), () => null);
+    const bytes = pic && Buffer.from(pic);
+    const info = bytes && imageInfo(bytes);
+    const b = info && readBoard(root, board);
+    if (!b) continue;
+    const added = addImage(root, b, bytes, info, { x: f.x || 0, y: f.y || 0, corner: true }, { guest: true, width: f.w });
+    if ('error' in added) {
+      console.error(`A visitor's picture stays on ${HOST}: ${added.error}`);
+      break;
+    }
+    done.push(f.id);
+  }
+  if (!done.length) return;
+  await fetch(`${BASE}/api/share/${encodeURIComponent(name)}/frames?ids=${done.join(',')}`, { method: 'DELETE', headers: auth }).catch(() => null);
+  console.log(`Took ${done.length} picture${done.length === 1 ? '' : 's'} visitors put on the shared board into "${board}".`);
+}
+
 export async function share(src: string | undefined, name: string, die: (m: string) => never, board?: { root: string; name: string }): Promise<void> {
   if (!board && (!src || !fs.existsSync(src))) die('Usage: labit share <page.html | folder> [--name "topic"], or labit share --board <name>');
+  if (board) await takeIn(board.root, board.name, name);
   const files: [string, string | Buffer][] = board ? await boardFiles(board.root, board.name, die) : filesOf(path.resolve(src!), die);
   if (!files.length) die(`${src}: nothing to share`);
   const send = async (key: string) => {

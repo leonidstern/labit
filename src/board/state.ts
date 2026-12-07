@@ -24,7 +24,7 @@ export type BoardWidget = { dismiss?: () => boolean; pinning: () => boolean; dra
 export type MountOpts = {
   of?: string; // the page this board is about (the API's ?page=, and where back goes on the board page)
   back?: () => void; // ⇧B and Esc on an empty board: back to the page (the board page) or closing the view (a page's)
-  view?: boolean; // only to look at (a shared board on colabit): no adding pictures, nothing it would write back
+  view?: boolean; // a shared board on colabit: nothing it would write back (pictures pasted there go to co.vc.cv)
   hash?: boolean; // the camera is kept in the address's #x,y,z (the board page; a page's view keeps #board=<name>)
   keep?: string; // the camera is kept in localStorage under this key (a page's view), for the next time it opens
   home?: (key: string, of: string) => void; // told once which page this board lives on (its pins are that page's) and its address

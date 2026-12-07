@@ -23,6 +23,7 @@ import LAB_CSS from '../../src/lab.css';
 import FAVICON from '../../public/_lab/favicon.svg';
 import CO_JS from '../co.js';
 import BOARDVIEW_JS from '../../public/_lab/boardview.js';
+import PICS_JS from '../../public/_lab/pics.js';
 import { imageInfo } from '../api/_lib/images.mjs';
 import { Buffer } from 'node:buffer';
 import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, unsign } from './auth.mjs';
@@ -208,6 +209,57 @@ async function attachment(env, file) {
   return new Response(o.body, { headers: { 'content-type': o.httpMetadata?.contentType || 'application/octet-stream', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=86400, immutable' } });
 }
 
+// Pictures a visitor puts on a shared board (paste, drop, "+ image"): kept beside the share, not in it (a new share
+// replaces its files), in R2 at vf/<login>/<project>/<id>.<type> and listed in the store (frames:<login>/<project>). The
+// board's page shows them with its own frames; the owner's next labit share takes them into the board on their computer
+// and they go from here (GET and DELETE /api/share/<project>/frames).
+const VISITOR = 'vf/';
+const VISITOR_FRAMES = 20;
+const listKey = (p) => `frames:${p.login}/${p.project}`;
+const framesOf = async (redis, p) => {
+  const [flat] = await redis([['HGETALL', listKey(p)]]);
+  const out = [];
+  for (let i = 0; i < (flat || []).length; i += 2) out.push(JSON.parse(flat[i + 1]));
+  return out.sort((a, b) => a.at - b.at);
+};
+const clamp = (v, lo, hi) => Math.round(Math.min(hi, Math.max(lo, Number(v) || 0)));
+async function visitorFrame(request, env, redis, url) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...CORS, 'access-control-max-age': '86400' } });
+  const say = (error, status) => Response.json({ error }, { status, headers: CORS });
+  const proj = await projectOf(redis, url.searchParams.get('page') || '');
+  if (!proj) return say('no such page', 404);
+  if (request.method === 'GET') return Response.json({ frames: await framesOf(redis, proj) }, { headers: { ...CORS, 'cache-control': 'no-store' } });
+  if (request.method !== 'POST') return say('POST', 405);
+  if (!(await env.FILES.head(`${proj.login}/${proj.project}/board.json`))) return say('Only a shared board takes pictures.', 400);
+  if ((await framesOf(redis, proj)).length >= VISITOR_FRAMES) return say(`This board took ${VISITOR_FRAMES} pictures already: its owner takes them in with their next share.`, 409);
+  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+  const hour = `co:rate:pics-${ip}:${Math.floor(Date.now() / 3600e3)}`;
+  const [n] = await redis([['INCR', hour], ['EXPIRE', hour, '3600']]);
+  if (n > PICTURES_PER_HOUR) return say('too many pictures, try again later', 429);
+  if (+(request.headers.get('content-length') || 0) > MAX_PICTURE) return say(`A picture is at most ${MAX_PICTURE / 1e6} MB here.`, 413);
+  const bytes = Buffer.from(await request.arrayBuffer());
+  if (bytes.length > MAX_PICTURE) return say(`A picture is at most ${MAX_PICTURE / 1e6} MB here.`, 413);
+  const info = imageInfo(bytes);
+  if (!info || info.type !== request.headers.get('content-type')) return say("That isn't a png, jpeg, webp or gif picture.", 415);
+  // Its size and place as the lab gives a pasted one (lib/board.ts addImage): the long side up to 1440, at the point asked.
+  const k = Math.min(1, 1440 / Math.max(info.w, info.h));
+  const [w, h] = [clamp(info.w * k, 200, 4000), clamp(info.h * k, 200, 4000)];
+  const [x, y] = [Number(url.searchParams.get('x')) || 0, Number(url.searchParams.get('y')) || 0];
+  const corner = url.searchParams.get('corner') === '1';
+  const id = `v${[...crypto.getRandomValues(new Uint8Array(3))].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 5)}`;
+  const file = `${id}.${info.ext}`;
+  await env.FILES.put(`${VISITOR}${proj.login}/${proj.project}/${file}`, bytes, { httpMetadata: { contentType: info.type } });
+  const frame = { id, kind: 'image', file, src: `/_lab/co/frame/${proj.login}/${proj.project}/${file}`, iw: info.w, ih: info.h, w, h, x: clamp(corner ? x : x - w / 2, -1e6, 1e6), y: clamp(corner ? y : y - h / 2, -1e6, 1e6), state: 'live', guest: true, at: Date.now() };
+  await redis([['HSET', listKey(proj), id, JSON.stringify(frame)]]);
+  return Response.json({ frame }, { status: 201, headers: CORS });
+}
+async function visitorPicture(env, rest) {
+  if (!/^[\w-]+\/[\w-]+\/v[a-f0-9]{5}\.(png|jpg|webp|gif)$/.test(rest)) return new Response('not found', { status: 404 });
+  const o = await env.FILES.get(`${VISITOR}${rest}`);
+  if (!o) return new Response('not found', { status: 404 });
+  return new Response(o.body, { headers: { 'content-type': o.httpMetadata?.contentType || 'application/octet-stream', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=86400, immutable' } });
+}
+
 // A shared page or file, from R2: the widget on every page, the page's own /links kept under the project's address.
 async function served(request, env, proj) {
   // A sandboxed page is a nameless origin, so its own fetches, fonts and module scripts are cross-origin here: they are
@@ -254,18 +306,34 @@ const keyHash = async (k) => hex(await crypto.subtle.digest('SHA-256', new TextE
 // labit share's upload: PUT /api/share/<project>, its files as form fields named file:<path>. The files replace the
 // project's (the link and its pins stay); the answer is the link.
 async function share(request, env, redis, url) {
-  const name = decodeURIComponent(url.pathname.slice('/api/share/'.length)).toLowerCase();
+  const [name, sub] = decodeURIComponent(url.pathname.slice('/api/share/'.length)).toLowerCase().split('/');
   const say = (error, status) => Response.json({ error }, { status });
-  if (!['PUT', 'DELETE'].includes(request.method)) return say('PUT the files, or DELETE the share', 405);
+  if (sub !== undefined && sub !== 'frames') return say('not found', 404);
+  if (!['PUT', 'DELETE', ...(sub ? ['GET'] : [])].includes(request.method)) return say('PUT the files, or DELETE the share', 405);
   const k = /^Bearer (co_[\w-]{20,})$/.exec(request.headers.get('authorization') || '')?.[1];
   const [who] = k ? await redis([['GET', `key:${await keyHash(k)}`]]) : [null];
   if (!who) return say('Not signed in on this computer, or its key was signed out on co.vc.cv. Run labit share again to sign in.', 401);
   if (!PROJECT.test(name)) return say('A name is letters, digits and dashes, up to 40.', 400);
+  const mine = { login: who, project: name };
+  // The pictures visitors put on the shared board: read by labit share, which takes them into the board, then let go here.
+  if (sub === 'frames' && request.method === 'GET') return Response.json({ frames: await framesOf(redis, mine) });
+  if (sub === 'frames' && request.method === 'DELETE') {
+    const ids = (url.searchParams.get('ids') || '').split(',').filter((id) => /^v[a-f0-9]{5}$/.test(id));
+    const all = await framesOf(redis, mine);
+    const going = all.filter((f) => ids.includes(f.id));
+    if (going.length) await env.FILES.delete(going.map((f) => `${VISITOR}${who}/${name}/${f.file}`));
+    if (going.length) await redis([['HDEL', listKey(mine), ...going.map((f) => f.id)]]);
+    return Response.json({ deleted: going.length });
+  }
+  if (sub) return say('GET or DELETE the frames', 405);
   // labit unshare: the files and the link go (its pins stay in the store, unreachable).
   if (request.method === 'DELETE') {
     const acct = await accountOf(redis, who);
     if (!acct.projects[name]) return say(`Nothing shared as "${name}".`, 404);
     await dropFiles(env, `${who}/${name}/`);
+    await dropFiles(env, `${VISITOR}${who}/${name}/`);
+    const left = await framesOf(redis, mine);
+    if (left.length) await redis([['HDEL', listKey(mine), ...left.map((f) => f.id)]]);
     delete acct.projects[name];
     await saveAccount(redis, who, acct);
     return Response.json({ deleted: name });
@@ -475,6 +543,9 @@ export default {
     if (url.host.toLowerCase() !== env.CO_HOST) return page('Not here', '<p>Nothing at this address.</p>', 404);
     if (url.pathname === '/_lab/boardview.js') return script(BOARDVIEW_JS);
     if (url.pathname === '/_lab/api/image') return picture(request, env, redis);
+    if (url.pathname === '/_lab/co/frame') return visitorFrame(request, env, redis, url);
+    if (url.pathname.startsWith('/_lab/co/frame/')) return visitorPicture(env, url.pathname.slice('/_lab/co/frame/'.length));
+    if (url.pathname === '/_lab/pics.js') return script(PICS_JS);
     if (url.pathname.startsWith('/_lab/attachments/')) return attachment(env, url.pathname.slice('/_lab/attachments/'.length));
     return url.pathname === '/_lab/co.js' ? script(CO_JS) : co(request, env, url, redis);
   },

@@ -1,4 +1,4 @@
-// Pictures put on the board: paste, drop, or "+ image" put one on the board as a frame (this computer's browser only). One
+// Pictures put on the board: paste, drop, or "+ image" put one on the board as a frame (on a shared board, co.vc.cv keeps it till the owner's next share). One
 // part of a board (state.ts).
 import { text } from './state.ts';
 import type { Ctx, Frame } from './state.ts';
