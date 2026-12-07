@@ -47,3 +47,9 @@ When labit serves one of these sites on your computer, the lab's own widget is t
 ## What it leaves out
 
 Everything that works with an agent: the listening pill, agent status and rings, hand-offs, the agent's text, boards, actions, choices to try, the labs switcher and update. Pictures are left out too. Drawings are in (hold D and draw; the drawing goes as a pin when you lift), and so is motion: pause and slow-down from a right-click or ⋯ → motion, and a pin on a video or animation keeps its moment. There's no live stream: an open page picks up others' comments every 15 seconds and when you come back to the tab.
+
+## Hosted: co.vc.cv
+
+The same colabit for anyone, with nothing to deploy: [co.vc.cv](https://co.vc.cv). Sign in with GitHub, give your site's address, and it is shown at `<your login>.co.vc.cv`, as it is, with the widget added to every page. Share that address: anyone pins comments, and "Open as its owner" on co.vc.cv lets you resolve and delete there. Each person's site has its own address, so a site's scripts can't act for a visitor on anyone else's pages.
+
+It runs on Cloudflare (`co/cf`): one Worker and one Durable Object per page for the comments, running colabit's comments API unchanged. To run your own: set `BASE_HOST` and the routes in `co/cf/wrangler.jsonc` (a wildcard certificate for `*.<BASE_HOST>`, and a proxied `*` DNS record under it), put the four secrets it lists, then `npx wrangler deploy -c co/cf/wrangler.jsonc`.

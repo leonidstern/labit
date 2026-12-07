@@ -1,0 +1,18 @@
+// The hosted colabit on Cloudflare (co/cf/worker.mjs). Deploy: npx wrangler deploy -c co/cf/wrangler.jsonc
+// Secrets (npx wrangler secret put <NAME> --name colabit): GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET (a GitHub OAuth app
+// whose callback is https://<BASE_HOST>/auth/callback), SESSION_SECRET and LAB_COMMENTS_ADMIN_TOKEN (long random strings).
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "colabit",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": { "BASE_HOST": "co.vc.cv", "ADMINS": "leonidstern" },
+  "routes": [
+    { "pattern": "co.vc.cv", "custom_domain": true },
+    { "pattern": "*.co.vc.cv/*", "zone_name": "vc.cv" }
+  ],
+  "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }],
+  "observability": { "enabled": true }
+}
