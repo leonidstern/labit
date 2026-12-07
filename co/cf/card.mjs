@@ -1,5 +1,5 @@
 // A shared link's picture (og:image), as vc.cv/labit's own card is drawn (readcv_profile scripts/og-labit.html): the
-// labit green, the mark and "labit" at the top, the page's title in Poppins 500 and a quieter line under it.
+// labit green, the mark and "labit" at the top, the page's title in Poppins 500 (no line under it: Leo, 7 Dec).
 // Drawn by resvg (scripts/co-vendor.mjs) from an SVG, with Poppins as its only face (OFL, co/cf/fonts).
 import { initWasm, Resvg } from './vendor/resvg.mjs';
 import WASM from './vendor/resvg.wasm';
@@ -37,11 +37,11 @@ function lines(text, max, n) {
 
 const MARK = 'M18.07 27.97L24.4 3h11L30.22 23.41A20.6 20.6 0 0 0 18.07 27.97ZM36.53 24.16L41.9 3h11L46.06 29.95A20.6 20.6 0 0 0 36.53 24.16ZM31 26a18 18 0 0 1 18 18 18 18 0 0 1-18 18H15.57a2.57 2.57 0 0 1-2.57-2.57V44A18 18 0 0 1 31 26ZM26 45a5 5 0 1 0 10 0a5 5 0 1 0-10 0Z';
 
-/** The card as SVG: 1200 × 630, the title in up to three lines, under it the quieter line. */
-function cardSvg(title, quiet) {
+/** The card as SVG: 1200 × 630, the title in up to three lines. */
+function cardSvg(title) {
   const big = lines(title, 1024 / 60, 3);
   const lh = 72; // 60px at 1.2
-  const block = (big.length + 1) * lh;
+  const block = big.length * lh;
   const top = Math.max(200, (630 - block) / 2 + 30); // centred, clear of the mark
   const m = 46.5; // the mark, as on the site's card (S5): its left edge on the margin, its bowl on the word's baseline
   const text = (s, i, fill) => `<text x="88" y="${top + i * lh + 60 * 0.8}" fill="${fill}" font-family="Poppins" font-size="60" letter-spacing="-1.2">${esc(s)}</text>`;
@@ -50,15 +50,14 @@ function cardSvg(title, quiet) {
 <g transform="translate(${88 - (m * 12) / 64} 84) scale(${m / 64})"><path transform="translate(-1 -.5)" fill="#fff" fill-rule="evenodd" d="${MARK}"/></g>
 <text x="${88 - (m * 12) / 64 + m + 16 - (m * 11) / 64}" y="${84 + m - (m * 2.5) / 64}" fill="#fff" font-family="Poppins" font-size="41" letter-spacing="-0.82">labit</text>
 ${big.map((l, i) => text(l, i, '#fff')).join('\n')}
-${text(quiet, big.length, 'rgba(255,255,255,.62)')}
 </svg>`;
 }
 
 /** The card as PNG. */
-export async function cardPng(title, quiet) {
+export async function cardPng(title) {
   ready ??= initWasm(WASM);
   await ready;
-  const r = new Resvg(cardSvg(title, quiet), { font: { fontBuffers: [font], defaultFontFamily: 'Poppins' } });
+  const r = new Resvg(cardSvg(title), { font: { fontBuffers: [font], defaultFontFamily: 'Poppins' } });
   const png = r.render().asPng();
   r.free();
   return png;

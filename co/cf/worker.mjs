@@ -396,7 +396,7 @@ async function served(request, env, proj, redis) {
   if (proj.rest === '/_og.png') {
     const t = (new URL(request.url).searchParams.get('t') || '').slice(0, 120);
     if (!t || !drawable(t)) return new Response('Nothing at this address.', { status: 404, headers });
-    return card(env, `_og/${proj.login}/${proj.project}/${fnv(t)}.png`, t, 'pin your comments on co.vc.cv');
+    return card(env, `_og/${proj.login}/${proj.project}/${fnv(t)}.png`, t);
   }
   const tries = filesFor(proj.rest);
   // Every name the address may mean, asked at once (about.html and about/index.html), and for a page, who is asking: a
@@ -508,11 +508,11 @@ async function served(request, env, proj, redis) {
     .transform(shown);
 }
 /** A link card (card.mjs), drawn the first time and kept in R2 under key. */
-async function card(env, key, title, quiet) {
+async function card(env, key, title) {
   const headers = { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*' };
   const kept = await env.FILES.get(key);
   if (kept) return new Response(kept.body, { headers });
-  const png = await cardPng(title, quiet);
+  const png = await cardPng(title);
   await env.FILES.put(key, png, { httpMetadata: { contentType: 'image/png' } });
   return new Response(png, { headers });
 }
@@ -890,7 +890,7 @@ export default {
     // Search engines stay out (and each page says noindex); the link previews of chats and posts come in, as some
     // (X's, LinkedIn's) ask robots.txt first and showed no card.
     if (url.pathname === '/robots.txt') return new Response(`${PREVIEWS.map((b) => `User-agent: ${b}\nAllow: /\n`).join('\n')}\nUser-agent: *\nDisallow: /\n`, { headers: { 'content-type': 'text/plain' } });
-    if (url.pathname === '/_lab/og.png') return card(env, '_og/default.png', 'Pin your comments on this page', 'co.vc.cv');
+    if (url.pathname === '/_lab/og.png') return card(env, '_og/default-2.png', 'A shared page');
     if (url.host.toLowerCase() !== env.CO_HOST) return page('Not here', '<p>Nothing at this address.</p>', 404);
     // Cloudflare's rate limit (the POSTS binding, wrangler.jsonc): a burst of writes from one address is turned away here,
     // before any store or R2 work; the hourly counts (comments, pictures) stay behind it.
