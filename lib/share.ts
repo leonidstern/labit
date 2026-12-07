@@ -1,0 +1,197 @@
+// `labit share <page.html | folder> [--name "topic"]` (or `--board <name>`, a board of this folder's lab): the page goes up to the hosted colabit (co.vc.cv, co/cf), as the
+// OOZE lab's pages go up from the agent, and its link is printed, for anyone to open and pin comments on. Sharing again
+// under the same name replaces the files; the link and its pins stay. The first time, this computer signs in: the
+// browser opens co.vc.cv's GitHub sign-in, and the key it hands back to this command is kept in your config folder.
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { type Board, type Frame, addImage, imageFile, place, read as readBoard } from './board.ts';
+import { imageInfo } from './images.mjs';
+import { findLab } from './labcall.ts';
+
+const HOST = process.env.LABIT_CO_HOST || 'co.vc.cv';
+const BASE = `${/^(localhost|127\.|[\w.-]+\.localhost)(:|$)/.test(HOST) ? 'http' : 'https'}://${HOST}`;
+const KEYS = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'labit', 'co.json');
+const SKIP = new Set(['node_modules', '.git', '.lab', '.DS_Store']);
+
+const readKey = (): string => {
+  try {
+    return JSON.parse(fs.readFileSync(KEYS, 'utf8'))[HOST] || '';
+  } catch {
+    return '';
+  }
+};
+const saveKey = (key: string) => {
+  let all: Record<string, string> = {};
+  try {
+    all = JSON.parse(fs.readFileSync(KEYS, 'utf8'));
+  } catch {}
+  if (key) all[HOST] = key;
+  else delete all[HOST];
+  fs.mkdirSync(path.dirname(KEYS), { recursive: true });
+  fs.writeFileSync(KEYS, JSON.stringify(all, null, 2), { mode: 0o600 });
+};
+
+// Sign-in: a one-off server on this computer for co.vc.cv to send the key back to, through the browser.
+async function signIn(die: (m: string) => never): Promise<string> {
+  const state = randomBytes(16).toString('hex');
+  return new Promise((done) => {
+    const server = http.createServer((req, res) => {
+      const u = new URL(req.url || '/', 'http://127.0.0.1');
+      const key = u.searchParams.get('key') || '';
+      if (u.pathname !== '/done' || u.searchParams.get('state') !== state || !key.startsWith('co_')) return void res.writeHead(404).end();
+      res.writeHead(302, { location: `${BASE}/auth/done` }).end(); // co.vc.cv's own page says so, in its look
+      clearTimeout(timer);
+      server.close();
+      saveKey(key);
+      done(key);
+    });
+    const timer = setTimeout(() => (server.close(), die('Sign-in timed out. Run labit share again.')), 10 * 60e3);
+    server.listen(0, '127.0.0.1', () => {
+      const port = (server.address() as { port: number }).port;
+      const url = `${BASE}/auth/cli?port=${port}&state=${state}`;
+      console.error(`Sign in to share (once on this computer): ${url}`);
+      spawn(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [url], { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+    });
+  });
+}
+
+const escHtml = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// A board goes up as the board itself: the lab's own board view (boardview.js, served by co.vc.cv), over the board as the
+// lab answers it (frames placed, each page's picture), its pictures beside it. Panned and zoomed as in the lab; nothing
+// a visitor moves is kept (the board's writes are refused there, so it says only the owner can). With the lab running the
+// pages' pictures come too; without it, only the pasted pictures.
+async function boardFiles(root: string, name: string, die: (m: string) => never): Promise<[string, string | Buffer][]> {
+  const lab = findLab(root);
+  type F = Frame & { shot?: { key: string } };
+  let b: (Board & { frames: F[] }) | null = null;
+  if (lab) {
+    const res = await fetch(`http://127.0.0.1:${lab.server.port}/_lab/api/board?name=${encodeURIComponent(name)}`, { headers: { host: `localhost:${lab.server.port}` } }).catch(() => null);
+    if (res?.ok) b = (await res.json()) as typeof b;
+  }
+  if (!b) {
+    const got = readBoard(root, name);
+    if (!got) die(`No board "${name}" in ${root}. Run this in the lab's folder.`);
+    b = place(got) as typeof b;
+    console.error('The lab is not running here: only pasted pictures go up, not the pages\' pictures. Start the lab and share again for those.');
+  }
+  const out: [string, string | Buffer][] = [];
+  const pics: Record<string, string> = {};
+  for (const f of b!.frames) {
+    if (f.kind === 'image' && f.file && fs.existsSync(imageFile(root, name, f.file))) {
+      out.push([`f/${f.file}`, imageFile(root, name, f.file)]);
+      pics[f.id] = f.file;
+    }
+    const shot = f.shot?.key && /^[a-f0-9]{16}$/.test(f.shot.key) && path.join(lab?.dir || root, '.lab/shots', `${f.shot.key}.webp`);
+    if (shot && fs.existsSync(shot)) out.push([`shots/${f.shot!.key}.webp`, shot]);
+    else delete f.shot;
+  }
+  const { home: _h, status: _s, of: _o, ...rest } = b as Board & { home?: unknown; status?: unknown };
+  out.push(['board.json', Buffer.from(JSON.stringify({ ...rest, exists: true, shots: false }))]);
+  // The view asks the lab's addresses (/_lab/api/board, /_lab/shot/<key>, /_lab/pages): here they are this share's files.
+  // A picture's address is made in a worker from the key, so the key itself walks back up to this share's folder.
+  const shim = `(()=>{const P=location.pathname.replace(/[^/]*$/,''),F=window.fetch.bind(window),I=${JSON.stringify(pics)};
+window.fetch=async(u,o)=>{const p=new URL(typeof u==='string'?u:u.url||String(u),location.href),m=((o&&o.method)||(u&&u.method)||'GET').toUpperCase();
+if(p.pathname==='/_lab/pages')return new Response('{"pages":[]}',{headers:{'content-type':'application/json'}});
+if(p.pathname==='/_lab/api/shot')return new Response('{}',{status:403});
+if(p.pathname==='/_lab/api/image'&&p.searchParams.has('board'))return F('/_lab/co/frame?page='+encodeURIComponent(P)+'&'+p.search.slice(1),o);
+if(p.pathname!=='/_lab/api/board')return F(u,o);
+if(m==='PUT'){const n=JSON.parse(o.body),was=new Map((window.__coWas||[]).map(f=>[f.id,f])),moves=[],gone=[];let theirs=false;
+for(const f of n.frames){const w=was.get(f.id);if(!w)continue;const ch=w.state==='archived'?false:f.x!==w.x||f.y!==w.y||f.state==='archived';if(!ch)continue;if(w.guestHere){f.state==='archived'?gone.push(f.id):moves.push({id:f.id,x:f.x,y:f.y})}else theirs=true}
+if(moves.length||gone.length){const r=await F('/_lab/co/frame?page='+encodeURIComponent(P),{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({moves,gone})});if(!r.ok)return r}
+return theirs?new Response('{}',{status:403}):new Response('{}',{headers:{'content-type':'application/json'}})}
+if(m!=='GET')return new Response('{}',{status:403});
+const r=await F(P+'board.json',{cache:'no-cache'});if(!r.ok)return r;const b=await r.json();
+const v=await F('/_lab/co/frame?page='+encodeURIComponent(P),{cache:'no-store'}).then(r=>r.ok?r.json():null,()=>null);if(v)b.frames.push(...v.frames.map(f=>({...f,v:0,guestHere:1,label:'pasted here'})));
+for(const f of b.frames){f.label=f.label||f.src;if(I[f.id])f.src=P+'f/'+I[f.id];if(f.shot){const at=P+'shots/'+f.shot.key+'.webp';f.shot.key='../..'+at;if(f.kind!=='image')f.src=at}}
+window.__coWas=b.frames.map(f=>({id:f.id,x:f.x,y:f.y,state:f.state,guestHere:f.guestHere}));return new Response(JSON.stringify(b),{headers:{'content-type':'application/json'}})}})()`;
+  out.unshift(['index.html', Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><title>${escHtml(b!.title || name)}</title><style>html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#f7f7f7}@media (prefers-color-scheme:dark){html,body{background:#1b1b1a}}</style></head><body><script>${shim}</script><script type="module">import{own}from"/_lab/boardview.js";own(${JSON.stringify(name)},{view:true})</script></body></html>`)]);
+  return out;
+}
+
+// What goes up: a page as the share's index.html, or a folder's files (no dot files, no node_modules).
+function filesOf(src: string, die: (m: string) => never): [string, string][] {
+  if (!fs.statSync(src).isDirectory()) {
+    if (!/\.html?$/i.test(src)) die(`${src}: give an .html file, or a folder of pages`);
+    return [['index.html', src]];
+  }
+  const out: [string, string][] = [];
+  const walk = (dir: string, rel: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.name.startsWith('.') || SKIP.has(e.name)) continue;
+      const full = path.join(dir, e.name);
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(full, r);
+      else if (e.isFile()) out.push([r, full]);
+    }
+  };
+  walk(src, '');
+  if (!out.some(([r]) => r === 'index.html')) console.error(`${src} has no index.html: its link opens on nothing, so link a page inside it.`);
+  return out;
+}
+
+// `labit unshare <name>`: the share's files and link go. Only with this computer's key (no sign-in for it).
+export async function unshare(name: string, die: (m: string) => never): Promise<void> {
+  const key = readKey();
+  if (!key) die(`This computer hasn't shared anything on ${HOST} (no key). Delete it on ${BASE} instead.`);
+  const res = await fetch(`${BASE}/api/share/${encodeURIComponent(name)}`, { method: 'DELETE', headers: { authorization: `Bearer ${key}` } }).catch((e) => die(`Could not reach ${HOST}: ${(e as Error).message}`));
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) die(body.error || `${HOST} answered ${res.status}`);
+  console.log(`Deleted "${name}" from ${HOST}: its link opens on nothing now.`);
+}
+
+// The pictures visitors put on the shared board (co.vc.cv keeps them beside the share): each becomes a frame of the board
+// here, where it was put, marked as a guest's, and goes from co.vc.cv once it is in. Before the board goes up, so the
+// share has them as its own. Nothing to do on a computer that never shared.
+async function takeIn(root: string, board: string, name: string): Promise<void> {
+  const key = readKey();
+  if (!key) return;
+  const auth = { authorization: `Bearer ${key}` };
+  const res = await fetch(`${BASE}/api/share/${encodeURIComponent(name)}/frames`, { headers: auth }).catch(() => null);
+  if (!res?.ok) return;
+  const { frames } = (await res.json()) as { frames: (Frame & { file: string })[] };
+  const done: string[] = [];
+  for (const f of frames) {
+    const pic = await fetch(`${BASE}${f.src}`).then((r) => (r.ok ? r.arrayBuffer() : null), () => null);
+    const bytes = pic && Buffer.from(pic);
+    const info = bytes && imageInfo(bytes);
+    const b = info && readBoard(root, board);
+    if (!b) continue;
+    const added = addImage(root, b, bytes, info, { x: f.x || 0, y: f.y || 0, corner: true }, { guest: true, width: f.w });
+    if ('error' in added) {
+      console.error(`A visitor's picture stays on ${HOST}: ${added.error}`);
+      break;
+    }
+    done.push(f.id);
+  }
+  if (!done.length) return;
+  await fetch(`${BASE}/api/share/${encodeURIComponent(name)}/frames?ids=${done.join(',')}`, { method: 'DELETE', headers: auth }).catch(() => null);
+  console.log(`Took ${done.length} picture${done.length === 1 ? '' : 's'} visitors put on the shared board into "${board}".`);
+}
+
+export async function share(src: string | undefined, name: string, die: (m: string) => never, board?: { root: string; name: string }): Promise<void> {
+  if (!board && (!src || !fs.existsSync(src))) die('Usage: labit share <page.html | folder> [--name "topic"], or labit share --board <name>');
+  if (board && !process.env.LABIT_CO_LEAVE_PASTED) await takeIn(board.root, board.name, name); // (left on co.vc.cv when set: a share that only updates the page)
+  const files: [string, string | Buffer][] = board ? await boardFiles(board.root, board.name, die) : filesOf(path.resolve(src!), die);
+  if (!files.length) die(`${src}: nothing to share`);
+  const send = async (key: string) => {
+    const form = new FormData();
+    for (const [rel, from] of files) form.append(`file:${rel}`, new Blob([new Uint8Array(typeof from === 'string' ? fs.readFileSync(from) : from)]), rel);
+    return fetch(`${BASE}/api/share/${encodeURIComponent(name)}`, { method: 'PUT', headers: { authorization: `Bearer ${key}` }, body: form });
+  };
+  let key = readKey() || (await signIn(die));
+  let res = await send(key).catch((e) => die(`Could not reach ${HOST}: ${(e as Error).message}`));
+  if (res.status === 401) {
+    saveKey(''); // signed out on co.vc.cv: sign in again, once
+    key = await signIn(die);
+    res = await send(key).catch((e) => die(`Could not reach ${HOST}: ${(e as Error).message}`));
+  }
+  const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+  if (!res.ok || !body.url) die(body.error || `${HOST} answered ${res.status}`);
+  console.log(body.url);
+  console.log(`Shared ${files.length} file${files.length === 1 ? '' : 's'} as "${name}". Anyone with the link pins comments; you see them on ${BASE}. Share again to update it, same link.`);
+}

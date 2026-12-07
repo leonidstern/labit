@@ -74,7 +74,9 @@ export function frames(b: Ctx) {
     // pages' pictures come in, taller than their frames were, is fitted anew).
     const m = b.opts.hash && !opened ? /^#(-?\d+),(-?\d+),([\d.]+)$/.exec(location.hash) : null;
     opened = true;
-    const hash = m && +m[3] > 0 ? m : null; // (a zoom of "." or 0 is none: the camera is fitted instead)
+    // (a zoom of "." or 0 is none, and so is one that shows no frame: the camera is fitted instead)
+    const sees = (x: number, y: number, z: number) => b.boxes().some((f) => (f.x + x) * z < b.view.w && (f.x + f.w + x) * z > 0 && (f.y + y) * z < b.view.h && (f.y + f.h + y) * z > 0);
+    const hash = m && +m[3] > 0 && (!b.cards.length || sees(+m[1], +m[2], +m[3])) ? m : null;
     const was = !b.moved && !hash ? b.keptCam() : null; // where it was when last closed here
     if (hash && !b.moved) b.cam = { x: +hash[1], y: +hash[2], z: +hash[3] };
     else if (was) [b.cam, b.moved] = [was, true];

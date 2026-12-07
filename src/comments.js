@@ -202,14 +202,17 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       if (linked) localStorage.setItem('lab-admin', linked);
       coAdmin = localStorage.getItem('lab-admin') || '';
     } catch {}
+    coAdmin = script?.dataset.admin || coAdmin; // co.vc.cv: the share's owner, signed in there (co/cf/worker.mjs)
     if (linked) history.replaceState(history.state, '', location.pathname + location.search + location.hash.replace(/([#&])lab-admin=[^&]*&?/, '$1').replace(/[#&]$/, ''));
   }
   // Parts loaded only when they are used: each is its own file beside this script (scripts/build-widget.mjs), its
   // styles with it. Asked for once; a module that can't load leaves the rest of the widget as it is.
   const parts = {};
   /** @param {string} name */
-  // colabit is one script: the parts it has (drawing, motion, going to a block, the chat) are built into it; the rest it does without.
-  const part = (name) => (parts[name] ??= globalThis.__LAB_CO__ ? (name === 'draw' ? import('./widget/draw.ts') : name === 'motion' ? import('./widget/motion.ts') : name === 'goto' ? import('./widget/goto.ts') : name === 'chat' ? import('./widget/chat.ts') : Promise.reject(new Error('not in colabit'))) : import(new URL(`${name}.js`, script?.src || location.href).href));
+  // colabit is one script: the parts it has (drawing, motion, going to a block, the chat, the pins panel, components) are built
+  // into it, the board view is beside it (co.vc.cv/_lab/boardview.js); the lab's own (labs & pages, live reload, trying a
+  // choice in place) it does without.
+  const part = (name) => (parts[name] ??= globalThis.__LAB_CO__ ? (name === 'draw' ? import('./widget/draw.ts') : name === 'motion' ? import('./widget/motion.ts') : name === 'goto' ? import('./widget/goto.ts') : name === 'chat' ? import('./widget/chat.ts') : name === 'pins' ? import('./widget/pins.ts') : name === 'switcher' ? import('./widget/switcher.ts') : name === 'components' ? import('./widget/components.ts') : name === 'attach' ? import('./widget/attach.ts') : name === 'boardview' ? import(/* @vite-ignore */ new URL('boardview.js', script?.src || location.href).href) : Promise.reject(new Error('not in colabit'))) : import(new URL(`${name}.js`, script?.src || location.href).href));
   // Shortcuts, action → key: these defaults, with what a project or you changed (labit.json or your settings.json
   // `shortcuts`, passed by the lab as data-keys; docs/settings.md).
   const KEYS = { toggle: 'm', chat: 't', next: 'w', pause: 'p', slow: 's', draw: 'd', done: 'e', reply: 'r', pinTool: 'c', arrowTool: 'v', fold: 'h' };
@@ -801,7 +804,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
 
   // ---------- copy for an agent ----------
   // The link an agent reads: every open comment on this page as plain text.
-  const agentLink = () => new URL('/_lab/agent' + S.page, new URL(API, location.href)).href;
+  const agentLink = () => globalThis.__LAB_CO__ ? `${API}?page=${encodeURIComponent(S.page)}&format=text` : new URL('/_lab/agent' + S.page, new URL(API, location.href)).href; // colabit: the API's text, for an agent to read
 
   async function copy(textPromise) {
     const textValue = await textPromise;
@@ -865,7 +868,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     } catch {}
   });
   // Labs & pages (⌘K, src/widget/switcher.ts): local labs only. The menu opens with which lab this is, then the item.
-  const LABS = script?.dataset.live ? script.dataset.live.replace(/live$/, 'labs') : '';
+  // colabit: what the signed-in visitor shared on co.vc.cv (data-labs, the Worker's), each share as a lab.
+  const LABS = globalThis.__LAB_CO__ ? script?.dataset.labs || '' : script?.dataset.live ? script.dataset.live.replace(/live$/, 'labs') : '';
   // Labs & pages is its own file, loaded and set up the first time it is asked for (⌘K, or the ⋯ menu opening); labs:
   // the module, once it is.
   /** @type {any} */
@@ -900,10 +904,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   };
   const pageHeld = heldKeys([['draw', `hold ${KEYS.draw}`], ['comment · use', `${KEYS.pinTool} · ${KEYS.arrowTool}`], ['fold the bar', KEYS.fold], ['the other one', `${MAC ? '⌥' : 'alt'} click`], ['quote words', '⇧ drag']]);
   const boardHeld = heldKeys([['pin', `${MAC ? '⌥' : 'alt'} click`], ['move around', 'hold space'], ['back to the page', '⇧b']]);
-  const labHead = LABS ? el('div', { class: 'lab-head' }, `${script?.dataset.labName || 'lab'} · ${location.port || '80'}`) : null;
+  const labHead = LABS && !globalThis.__LAB_CO__ ? el('div', { class: 'lab-head' }, `${script?.dataset.labName || 'lab'} · ${location.port || '80'}`) : null;
   const labsBtn = LABS ? el('button', { type: 'button' }) : null;
   if (labsBtn) {
-    labsBtn.append('labs & pages', el('kbd', { 'aria-hidden': 'true' }, MAC ? '⌘k' : 'ctrl k'));
+    labsBtn.append(globalThis.__LAB_CO__ ? 'what you shared' : 'labs & pages', el('kbd', { 'aria-hidden': 'true' }, MAC ? '⌘k' : 'ctrl k'));
     // The menu closes without taking the focus back to ⋯ (its own click handler would, after the box opened, and on a
     // phone that blurred the search and bounced the keyboard).
     labsBtn.addEventListener('click', (e) => {
@@ -953,7 +957,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   function placeBar() {
     if (S.penTool && !boardShown()) S.penTool = S.dKey = false;
     drawBtn.textContent = S.penTool ? 'stop drawing' : 'draw';
-    const inMenu = !S.on ? [] : S.menuBoards ? (S.menuRows ??= boardRows()) : [...(labHead ? [labHead, labsBtn] : []), ...(boardShown() ? [drawBtn] : []), doneBtn, movedBtn, ...(!globalThis.__LAB_CO__ && !S.board && self === top ? [newBoardBtn] : []), ...(globalThis.__LAB_CO__ ? [] : [copyBtn]), ...(coarse && mo ? [motionBtn] : []), toggleBtn, ...(coarse ? [] : [pageHeld]), ...(versionLine ? [versionLine] : [])];
+    const inMenu = !S.on ? [] : S.menuBoards ? (S.menuRows ??= boardRows()) : [...(labHead ? [labHead, labsBtn] : []), ...(boardShown() ? [drawBtn] : []), doneBtn, movedBtn, ...(!globalThis.__LAB_CO__ && !S.board && self === top ? [newBoardBtn] : []), copyBtn, ...(coarse && mo ? [motionBtn] : []), toggleBtn, ...(coarse ? [] : [pageHeld]), ...(versionLine ? [versionLine] : [])];
     // In this order every time: a part that came back (hide comments, after showing them again) went to the end, below
     // the version line.
     if (S.on && (inMenu.some((b, i) => moreMenu.children[i] !== b) || moreMenu.children.length !== inMenu.length)) moreMenu.replaceChildren(...inMenu);
@@ -1276,7 +1280,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     backCloses();
     S.refit();
     setPinning();
-    copyBtn.hidden = globalThis.__LAB_CO__ || !S.on || !S.isAdmin || list.every((c) => c.resolved);
+    copyBtn.hidden = !S.on || !S.isAdmin || list.every((c) => c.resolved);
     drawList();
     drawChat();
     drawPins(places);
@@ -2651,18 +2655,19 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     // A soft green, so the quoted words stay readable in the page's own colour, on light and dark pages.
     const paint = 'background-color: rgba(52, 199, 89, .3); color: inherit;';
     pageStyle.textContent += `html:has([data-lab-pinning]) ::selection { ${paint} } ::highlight(lab-quote) { ${paint} }`;
-    if (!globalThis.__LAB_CO__) bindActions(W); // data-lab-action buttons leave a pin the agent acts on
+    bindActions(W); // data-lab-action buttons leave a pin the agent acts on
     load();
-    if (!globalThis.__LAB_CO__) scanForFramework();
-    if (!globalThis.__LAB_CO__ && !S.components) {
+    scanForFramework();
+    if (!S.components) {
       addEventListener('load', scanForFramework, { once: true });
       addEventListener('pointerover', overFramework, { capture: true, passive: true });
     }
   };
   if (document.body) start();
   else document.addEventListener('DOMContentLoaded', start);
-  // colabit has no boards and no live stream: the build leaves both out (globalThis.__LAB_CO__ is its constant).
-  if (!globalThis.__LAB_CO__) bindBoardCam(W);
+  // colabit has no live stream: the build leaves it out (globalThis.__LAB_CO__ is its constant). Its boards are a shared
+  // board's own page (lib/share.ts): pins go on its frames and move with its camera, as on a lab's board page.
+  bindBoardCam(W);
   if (!globalThis.__LAB_CO__) startLive();
   // colabit has no live stream: others' comments come in every 15 s while the page is in view (and when it comes back,
   // as in the lab: visibilitychange, above).

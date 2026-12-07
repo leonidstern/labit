@@ -132,7 +132,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   const { stop: stopInput, ...inputs } = input(b);
   fill(inputs);
   fill(keys(b));
-  adder(b);
+  adder(b); // (on a shared board too: colabit keeps a visitor's pictures beside the share, co/cf/worker.mjs)
   const api = boardApi(b);
   fill({ spot: api.spot });
   watch();

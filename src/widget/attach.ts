@@ -3,6 +3,7 @@
 // pictures is drawn. A picture is made ready and sent by the one shared part (pics.ts) as it is added; the comment then
 // goes with the tokens the lab gave back (attachments), and the lab moves the files to the comment's own names.
 import css from './attach.css';
+import { widgetBase } from './base.ts';
 
 type Pic = { file: Blob; url: string; token: Promise<string> };
 type Image = { n: number; type: string };
@@ -13,7 +14,7 @@ const styled = (from: Node) => {
   const root = from.getRootNode() as ShadowRoot;
   if (!root.querySelector?.('#lab-att-css')) root.append(Object.assign(document.createElement('style'), { id: 'lab-att-css', textContent: css }));
 };
-const upload = (p: Pic['file']) => (import(new URL('pics.js', import.meta.url).href) as Promise<typeof import('./pics.ts')>).then((m) => m.send<{ token: string }>('', p, 25 * 1024 * 1024, 2000)).then((r) => r.token);
+const upload = (p: Pic['file']) => (globalThis.__LAB_CO__ ? import('./pics.ts') : (import(new URL('pics.js', widgetBase()).href) as Promise<typeof import('./pics.ts')>)).then((m) => m.send<{ token: string }>('', p, 25 * 1024 * 1024, 2000)).then((r) => r.token);
 const synced = (wrap: HTMLElement) => wrap.querySelector('textarea')?.dispatchEvent(new Event('input')); // the send arrow is ready with a picture alone
 /** One picture in the strip above a box, with its ✕. */
 const place = (wrap: HTMLElement, list: Pic[], p: Pic) => {
@@ -98,7 +99,7 @@ export function show(box: HTMLElement, item: { id: string; images?: (Image & { w
     if (!pics) {
       pics = Object.assign(document.createElement('div'), { className: 'att-pics' });
       for (const i of ok) {
-        const src = new URL(`/_lab/attachments/${item.id}-${i.n}.${i.type}`, import.meta.url).href;
+        const src = new URL(`/_lab/attachments/${item.id}-${i.n}.${i.type}`, widgetBase()).href;
         // Its size only when the record has one: width = undefined is a width of 0, a picture nobody sees.
         const img = Object.assign(document.createElement('img'), { src, decoding: 'async', alt: `picture ${i.w || ''}×${i.h || ''}` });
         if (i.w) img.width = i.w;

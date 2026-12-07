@@ -1,4 +1,4 @@
-// The commands that answer and exit: publish, gc, list, pages (the labs on this computer), board, update / use,
+// The commands that answer and exit: publish, share, gc, list, pages (the labs on this computer), board, update / use,
 // and the agent's wait, reply, resolve, thread, pin, invite.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -89,6 +89,22 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     const flags = [...(opts.bg ? ['--bg'] : []), ...['timeout', 'model'].flatMap((k) => (opts[k] ? [`--${k}`, String(opts[k])] : []))]; // (its --name is the page's topic, not the wait's)
     const listen = spawn(process.execPath, [ME, 'wait', '--pages', key, ...flags], { cwd: root, env: process.env, stdio: 'inherit' });
     await new Promise(() => listen.on('exit', (code) => process.exit(code ?? 0))); // it ends with the wait
+  }
+
+  // `labit share <page.html | folder>`: up to the hosted colabit, for anyone with the link (lib/share.ts).
+  if (pos[0] === 'share') {
+    const src = path.resolve(pos[1] || '.');
+    const file = path.basename(src).replace(/\.html?$/i, '');
+    const topic = typeof opts.name === 'string' ? opts.name : file === 'index' ? path.basename(path.dirname(src)) : file; // a folder's index.html: the folder's name
+    const board = typeof opts.board === 'string' ? { root: HERE, name: opts.board } : undefined;
+    await (await import('./share.ts')).share(pos[1], dashed(board && typeof opts.name !== 'string' ? board.name : topic).slice(0, 40) || 'page', die, board);
+    process.exit(0);
+  }
+
+  if (pos[0] === 'unshare') {
+    if (!pos[1]) die(`Usage: ${CMD} unshare <name>`);
+    await (await import('./share.ts')).unshare(dashed(pos[1]).slice(0, 40), die);
+    process.exit(0);
   }
 
   // `labit gc`: what each lab keeps in its .lab and what could go. Only reports (lib/gc.ts).

@@ -60,7 +60,7 @@ export function drawPins(w: unknown, places: Map<string, any>) {
     nodes.clear();
     const top = topModal();
     for (const c of every) {
-      const pin = W.pinsById.get(c.id), node = pin && W.dlgKit().findTarget(c.anchor || {});
+      const pin = W.pinsById.get(c.id), node = pin && c.anchor?.kind !== 'board' ? W.dlgKit().findTarget(c.anchor || {}) : null;
       if (!pin) continue;
       pin.classList.toggle('apart', !showOther && apart.has(c));
       pin.classList.toggle('inm', inm(node, top));

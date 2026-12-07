@@ -44,7 +44,8 @@ export function bindSwitcher(deps: Deps) {
   box = el('div', { class: 'switch', hidden: '', role: 'dialog', 'aria-label': 'labs and pages' });
   const panel = el('div', { class: 'sw-box' });
   panelEl = panel;
-  input = el('input', { type: 'search', placeholder: 'Go to a page or a lab', 'aria-label': 'Go to a page or a lab', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false' }) as HTMLInputElement;
+  const ask = globalThis.__LAB_CO__ ? 'Go to a page you shared' : 'Go to a page or a lab';
+  input = el('input', { type: 'search', placeholder: ask, 'aria-label': ask, autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false' }) as HTMLInputElement;
   list = el('div', { class: 'sw-list', role: 'listbox' });
   foot = el('div', { class: 'sw-foot' });
   panel.append(el('div', { class: 'handle' }), input, list, foot);
@@ -146,7 +147,9 @@ async function load() {
   const mine = ++loads;
   let got = null;
   try {
-    const r = await fetch(`${d.api}?page=${encodeURIComponent(d.page)}`, { cache: 'no-store' });
+    const u = new URL(d.api, location.href); // (colabit's has its own query: who is asking, signed)
+    u.searchParams.set('page', d.page);
+    const r = await fetch(u.href, { cache: 'no-store' });
     if (!r.ok) throw new Error(String(r.status));
     got = await r.json();
   } catch {}
@@ -223,7 +226,7 @@ function draw() {
   const q = input.value.trim().toLowerCase();
   const out: HTMLElement[] = [];
   if (!data) {
-    list.replaceChildren(el('div', { class: 'sw-none' }, failed ? "couldn't reach the lab: try again in a moment" : 'loading…'));
+    list.replaceChildren(el('div', { class: 'sw-none' }, failed ? (globalThis.__LAB_CO__ ? "couldn't load what you shared: reload the page" : "couldn't reach the lab: try again in a moment") : 'loading…'));
     return;
   }
   const local = !data.guest;

@@ -10,7 +10,7 @@
 // with no page of its own to be over; one that is about a page goes there (the lab redirects), so it has one set of pins.
 import { mountBoard } from './mount.ts';
 
-type Opts = { page: string; of?: string; push?: boolean; onClose?: () => void; own?: boolean }; // own: the board's own address (own() below)
+type Opts = { page: string; of?: string; push?: boolean; onClose?: () => void; own?: boolean; view?: boolean }; // own: the board's own address (own() below)
 type Open = { name: string; view: HTMLElement; destroy: () => void; onClose?: () => void; restoration: ScrollRestoration; pushed: boolean };
 let cur: Open | null = null;
 let lastOpts: Opts | null = null; // a forward to #board=<name> opens it as the last one was
@@ -173,7 +173,7 @@ export function show(name: string, o: Opts) {
     history.replaceState(history.state, '', `${location.pathname}${location.search}`);
     location.assign(`${of.split('#')[0]}#board=${name}`);
   };
-  const board = mountBoard(root, name, o.own ? { of: o.of, back: o.of ? () => backTo(o.of || '') : undefined, hash: true } : { of: o.of, back: () => close(), home, keep: `lab-board-cam:${o.page}:${name}` });
+  const board = mountBoard(root, name, o.own ? { of: o.of, back: o.of ? () => backTo(o.of || '') : undefined, hash: true, view: o.view } : { of: o.of, back: () => close(), home, keep: `lab-board-cam:${o.page}:${name}` });
   Object.assign(window, { __labBoard: board.api });
   // Reduced motion: it fades in (started once the board is mounted: that blocks the page for a while) (Apple: a crossfade, not a pop of the whole window). Its opacity is !important in :host (all: initial),
   // which an animation or a transition can't beat, so --bv-o is stepped here, one frame at a time.
@@ -297,7 +297,7 @@ function backTo(of: string) {
 
 /** The board called name at its own address (/_lab/board/<name>[?of=/page]): the view over the whole of an empty page.
  * ⇧B, Esc on an empty board, "‹ back" and the browser's own back go to the page it is about, when the address names one. */
-export function own(name: string) {
-  show(name, { page: '', of: new URLSearchParams(location.search).get('of') || '', push: false, own: true });
+export function own(name: string, o: { view?: boolean } = {}) {
+  show(name, { page: '', of: new URLSearchParams(location.search).get('of') || '', push: false, own: true, view: o.view });
 }
 

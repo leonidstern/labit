@@ -1,6 +1,6 @@
 ---
 name: labit
-description: Read and answer pin comments from labit. Use when the person says "start labit", "labit", "lab it" or "lab this", or wants to comment on their project's pages locally (local.mjs); when they say "use lab", "in lab" or "show it in lab" (show a page in labit instead of publishing an Artifact or another hosted page); or when they say "check the comments" on a lab page.
+description: Read and answer pin comments from labit. Use when the person says "start labit", "labit", "lab it" or "lab this", or wants to comment on their project's pages locally (local.mjs); when they say "use lab", "in lab" or "show it in lab" (show a page in labit instead of publishing an Artifact or another hosted page); when they say "check the comments" on a lab page; or when they explicitly ask to share a page or board as a link for others to comment on ("share it", "share this page", "colabit", "unshare").
 ---
 
 # labit
@@ -77,6 +77,8 @@ When the person says "use lab", "in lab" or "show it in lab", show the page in l
 4. For later changes, edit the file in the project, or publish a published page again. The page reloads by itself.
 
 A lab page never leaves the lab with the widget: it needs the lab server (`/_lab/api/comments`, `/_lab/live`), so as an Artifact or on static hosting it shows only "reconnecting" and "could not save", and no pin reaches you. When the person asks for an Artifact or hosted copy: publish the page's own source file, not HTML fetched from the lab (the lab adds the widget script and admin token when it serves). If only served HTML exists, remove `comments.js`, the `data-lab` style and script, `data-admin` and the `/_lab/` links, and inline `lab.css` if the page uses `--lab-*` tokens. Say it is a read-only copy: pins and replies stay on the local lab.
+
+Only when the person explicitly asks to share a page (a link for others to comment on), never on your own or as a next step: `LAB share <page.html | folder> --name "<topic>"` uploads it to co.vc.cv and prints the link; sharing again under the name updates it, same link and pins. The first time it opens GitHub sign-in in the browser and waits: give the person the sign-in link it printed. A board goes up as the board (view only, pins on its frames): `LAB share --board <name>`, run in its lab's folder with the lab running. `LAB unshare <name>` deletes a share, also only when the person explicitly asks.
 
 Start local, always: the page stays on this computer (for a phone, run `LAB invite` and give the person the link it prints: it lets one device in, once, within ten minutes. On a local-only lab the invite turns wifi on in that same lab (a short restart; pins and your wait stay). Never start a second lab or a copy of a page for a phone: its pins would be separate from this lab's). When the person asks for the links again, later too, run `LAB invite` again rather than repeating an old link: it starts the lab again if it stopped, and says whether an agent is listening. If it says no agent is listening, start your wait (`LAB wait --bg`, in the background) before you hand the link over. labit has no hosted labs for now: to share with someone elsewhere, ask how. Make an Artifact only if they ask.
 

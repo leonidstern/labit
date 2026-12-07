@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { durableRedis, home, runCommands } from '../co/cf/store.mjs';
-import { projectPath, siteOf, under } from '../co/cf/hosts.mjs';
+import { filesFor, okFile, projectPath, typeOf, under } from '../co/cf/hosts.mjs';
 import { sign, unsign } from '../co/cf/auth.mjs';
 import { GET, POST, useRedis } from '../co/api/comments.mjs';
 
@@ -81,15 +81,19 @@ test('project addresses as in the OOZE lab; sites only over https and never the 
   assert.equal(projectPath('/anna/site/012345678/x'), null);
   assert.equal(projectPath('/_lab/site/0123456789/x'), null);
   assert.equal(projectPath('/Anna/site/0123456789/x'), null);
-  assert.equal(siteOf('https://anna.vercel.app/x?y', ['co.vc.cv']), 'https://anna.vercel.app');
-  assert.equal(siteOf('http://anna.vercel.app', ['co.vc.cv']), null);
-  assert.equal(siteOf('https://co.vc.cv', ['co.vc.cv']), null);
-  assert.equal(siteOf('https://x.co.vc.cv', ['co.vc.cv']), null);
-  assert.equal(siteOf('https://u:p@anna.vercel.app', ['co.vc.cv']), null);
-  assert.equal(siteOf('https://localhost', ['co.vc.cv']), null);
+  for (const p of ['index.html', 'a/b.css', 'img/my pic (1).png']) assert.equal(okFile(p), true, p);
+  for (const p of ['../x', 'a/../b', '.env', 'a/.git/x', 'a//b', 'a\\b', '/abs', '']) assert.equal(okFile(p), false, p);
+  assert.deepEqual(filesFor('/'), ['index.html']);
+  assert.deepEqual(filesFor('/about'), ['about.html', 'about/index.html']);
+  assert.deepEqual(filesFor('/docs/'), ['docs/index.html']);
+  assert.deepEqual(filesFor('/a/b.css'), ['a/b.css']);
+  assert.deepEqual(filesFor('/%E0'), []);
+  assert.equal(typeOf('a/B.SVG'), 'image/svg+xml');
+  assert.equal(typeOf('x.unknown'), 'application/octet-stream');
   assert.equal(under('/assets/a.css', '/anna/site/0123456789'), '/anna/site/0123456789/assets/a.css');
   assert.equal(under('/anna/site/0123456789/x', '/anna/site/0123456789'), '/anna/site/0123456789/x');
   assert.equal(under('//cdn.example.com/a.js', '/anna/site/0123456789'), '//cdn.example.com/a.js');
+  assert.equal(under('/_lab/lab.css', '/anna/site/0123456789'), '/_lab/lab.css');
   assert.equal(under('about', '/anna/site/0123456789'), 'about');
 });
 

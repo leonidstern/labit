@@ -30,6 +30,7 @@ export function mover(b: Ctx) {
   };
   // The camera in the address (opts.hash), as #x,y,z.
   const writeHash = () => {
+    if (!b.latest) return; // not read yet: its camera is the one it starts with, not a place (a reload then opened on nothing: Leo, 7 Dec)
     try {
       history.replaceState(history.state, '', `#${Math.round(b.cam.x)},${Math.round(b.cam.y)},${b.cam.z.toFixed(3)}`);
     } catch {}
