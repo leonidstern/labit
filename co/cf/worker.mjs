@@ -12,6 +12,8 @@ import { GET, POST, OPTIONS, useRedis } from '../api/comments.mjs';
 import { pagePath } from '../api/_lib/comments-api.mjs';
 import { durableRedis, runCommands } from './store.mjs';
 import { okLogin, PROJECT, projectPath, siteOf, under } from './hosts.mjs';
+import LAB_CSS from '../../src/lab.css';
+import FAVICON from '../../public/_lab/favicon.svg';
 import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, unsign } from './auth.mjs';
 
 const WIDGET = 'https://cdn.jsdelivr.net/gh/leonidstern/labit@latest/co/co.js';
@@ -40,15 +42,19 @@ export class Store extends DurableObject {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const NO_FRAME = { 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" };
+// labit's look: its design system (src/lab.css, as every lab page links it) and its mark.
+const MARK = FAVICON.replace('<svg ', '<svg width="20" height="20" aria-hidden="true" ');
+const STYLE = `.lab form{margin:0}.lab input{font:inherit;color:inherit;border:0;border-radius:var(--lab-corner);background:var(--lab-soft);padding:9px 12px;box-sizing:border-box;outline:none}
+.lab input:focus-visible,.lab-button:focus-visible{outline:2px solid var(--lab-fg);outline-offset:2px}.lab-button{text-decoration:none;display:inline-block}
+.lab-button.go{background:var(--lab-fg);color:var(--lab-bg);box-shadow:none}.lab-button.quiet{box-shadow:none;background:var(--lab-soft);padding:6px 10px}
+.co-row{padding:12px 0;border-top:var(--lab-hair);display:grid;gap:6px}.co-row:first-child{border-top:0;padding-top:0}.co-row:last-child{padding-bottom:0}
+.co-row.done{opacity:.55}.co-line{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.co-add{display:grid;gap:10px}.co-add .co-line input{flex:1 1 12rem}
+.co-hero{display:grid;gap:14px;padding:40px 0 8px}.co-hero h1{font-size:32px}`;
 const page = (title, body, status = 200, headers = {}) =>
   new Response(
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>${esc(title)}</title>
-<style>body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1.25rem;color:#111}a{color:inherit}
-input{font:inherit;padding:.45rem .6rem;border:1px solid #ccc;border-radius:8px;box-sizing:border-box}
-button,.btn{font:inherit;padding:.4rem .8rem;border-radius:8px;border:0;background:#111;color:#fff;cursor:pointer;text-decoration:none;display:inline-block}
-button.quiet{background:#eee;color:#111}form.inline{display:inline}code{background:#f3f3f3;padding:.1rem .3rem;border-radius:4px;word-break:break-all}
-.muted{color:#666}.row{border-top:1px solid #eee;padding:.75rem 0}.done{opacity:.55}</style>
-<body>${body}`,
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>${esc(title)}</title>
+<link rel="icon" href="/_lab/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/_lab/lab.css"><style>${STYLE}</style>
+<body class="lab"><main><a class="lab-brand" href="/">${MARK}colabit</a>${body}</main></body></html>`,
     { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex', ...headers } },
   );
 const go = (location, headers = {}) => new Response(null, { status: 302, headers: { location, ...headers } });
@@ -210,8 +216,9 @@ async function app(request, env, url, redis) {
     if (url.pathname !== '/') return go('/');
     return page(
       'colabit',
-      `<h1>colabit</h1><p>Pins and comment threads on your site, for the people you work with. Add a project, share its link: anyone with it pins comments on any page, and your agent reads them.</p>
-<p><a class="btn" href="${coBase}/auth/login">Sign in with GitHub</a></p>`,
+      `<section class="co-hero"><h1>Comments on your site, for your agent</h1>
+<p class="lede">labit's pins and threads on any site, with nothing to install. Add a project, share its link: anyone with it pins a comment on a spot, and your agent reads them.</p>
+<p><a class="lab-button go" href="${coBase}/auth/login">Sign in with GitHub</a></p></section>`,
       200,
       NO_FRAME,
     );
@@ -257,31 +264,30 @@ async function app(request, env, url, redis) {
   if (one && acct.projects[one[1]]) {
     const name = one[1];
     const pins = await pinsOf(env, redis, login, name);
-    const row = (c) => `<div class="row${c.resolved ? ' done' : ''}"><div><b>${esc(c.name)}</b> <span class="muted">on <a href="${esc(coBase + c.page)}">${esc(c.page.split('/').slice(4).join('/') || '/')}</a>${c.replies ? ` · ${c.replies} repl${c.replies === 1 ? 'y' : 'ies'}` : ''}</span></div>
+    const row = (c) => `<div class="co-row${c.resolved ? ' done' : ''}"><div><b>${esc(c.name)}</b> <span class="lab-muted lab-small">on <a href="${esc(coBase + c.page)}">${esc(c.page.split('/').slice(4).join('/') || '/')}</a>${c.replies ? ` · ${c.replies} repl${c.replies === 1 ? 'y' : 'ies'}` : ''}</span></div>
 <div>${esc(c.text || '(a drawing or a picture)')}</div>
-<form class="inline" method="post" action="/p/${esc(name)}/act"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="page" value="${esc(c.page)}"><input type="hidden" name="id" value="${esc(c.id)}">
-<button name="action" value="${c.resolved ? 'reopen' : 'resolve'}" class="quiet">${c.resolved ? 'Reopen' : 'Resolve'}</button> <button name="action" value="delete" class="quiet">Delete</button></form></div>`;
+<form class="co-line" method="post" action="/p/${esc(name)}/act"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="page" value="${esc(c.page)}"><input type="hidden" name="id" value="${esc(c.id)}">
+<button name="action" value="${c.resolved ? 'reopen' : 'resolve'}" class="lab-button quiet">${c.resolved ? 'Reopen' : 'Resolve'}</button><button name="action" value="delete" class="lab-button quiet">Delete</button></form></div>`;
     return page(
       `${name} · colabit`,
-      `<p><a href="/">← Projects</a></p><h1>${esc(name)}</h1><p><a href="${esc(linkOf(name))}">${esc(linkOf(name))}</a></p>
-${pins.length ? pins.map(row).join('') : '<p class="muted">No comments yet. Share the link above.</p>'}`,
+      `<div><p class="lab-small"><a href="/">← Projects</a></p><h1>${esc(name)}</h1><p class="lede"><a href="${esc(linkOf(name))}">${esc(linkOf(name))}</a></p></div>
+<div class="lab-box">${pins.length ? pins.map(row).join('') : '<p class="lab-muted">No comments yet. Share the link above.</p>'}</div>`,
       200,
       NO_FRAME,
     );
   }
   if (url.pathname !== '/') return go('/');
   const names = Object.keys(acct.projects).sort();
-  const project = (n) => `<div class="row"><b><a href="/p/${esc(n)}">${esc(n)}</a></b> <span class="muted">${esc(acct.projects[n].site)}</span><br>
-<code>${esc(linkOf(n))}</code><br>
-<form class="inline" method="post" action="/projects/delete"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="name" value="${esc(n)}"><button class="quiet">Delete project</button></form></div>`;
+  const project = (n) => `<div class="co-row"><div class="co-line"><b><a href="/p/${esc(n)}">${esc(n)}</a></b><span class="lab-muted lab-small">${esc(acct.projects[n].site)}</span></div>
+<div><code>${esc(linkOf(n))}</code></div>
+<form class="co-line" method="post" action="/projects/delete"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="name" value="${esc(n)}"><a class="lab-button quiet" href="/p/${esc(n)}">Comments</a><button class="lab-button quiet">Delete project</button></form></div>`;
   return page(
     'colabit',
-    `<h1>Hi, ${esc(login)}</h1>
-${names.map(project).join('')}
-<form method="post" action="/projects" class="row"><input type="hidden" name="csrf" value="${csrf}"><b>Add a project</b><br>
-<input name="name" required placeholder="name" pattern="[a-z0-9][a-z0-9\\-]*" style="width:30%"> <input name="site" type="url" required placeholder="https://my-site.vercel.app" style="width:60%">
-<p class="muted">Its link shows the site as it is, with the comment widget on every page. Nothing to install. A site built under its link's path works best.</p><button>Add</button></form>
-<p class="muted"><a href="/auth/logout">Sign out</a></p>`,
+    `<div><h1>Projects</h1><p class="lede">Signed in as ${esc(login)} · <a href="/auth/logout">Sign out</a></p></div>
+${names.length ? `<div class="lab-box">${names.map(project).join('')}</div>` : ''}
+<div><h2>Add a project</h2><form method="post" action="/projects" class="lab-box co-add"><input type="hidden" name="csrf" value="${csrf}">
+<div class="co-line"><input name="name" required placeholder="name" pattern="[a-z0-9][a-z0-9\\-]*" style="flex:0 1 9rem"><input name="site" type="url" required placeholder="https://my-site.vercel.app"></div>
+<p class="lab-muted lab-small">Its link shows the site as it is, with the comment widget on every page. Nothing to install. A site built under its link's path works best.</p><div><button class="lab-button go">Add</button></div></form></div>`,
     200,
     NO_FRAME,
   );
@@ -292,6 +298,8 @@ export default {
     const redis = durableRedis(env.STORE);
     useRedis(redis);
     const url = new URL(request.url);
+    if (url.pathname === '/_lab/lab.css') return new Response(LAB_CSS, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+    if (url.pathname === '/_lab/favicon.svg') return new Response(FAVICON, { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
     if (url.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain' } });
     const host = url.host.toLowerCase();
     if (host === env.APP_HOST) return app(request, env, url, redis);
