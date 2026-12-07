@@ -205,3 +205,22 @@ ENGINES=chromium,webkit REPS=5 LABEL=after node bench/anchoring.mjs
 ```
 
 Each row: total ms, ms per pin, p95 per pin, the change's own layout, found % (of the pins whose element is still there), lost, wrong (placed on another element), deleted ones taken off, and what the widget itself shows 1.5 s later. A second table splits found by kind of pin. Then OPEN pins (40) are hovered, opened and closed in the widget (median and p95 from click to thread). `BUNDLE_MAP=<file>` writes the module's bundle with its source map, so a CPU profile can name its functions.
+
+## The widget's flows (bench/widgetflows.mjs)
+
+How long the widget's own flows take in a real browser, from the action to the screen showing it (ready) and to nothing moving any more (settled). One lab per engine, with a long page holding 40 pins, a thread with an agent's status lines, and a page per question with choices on its words. Each flow runs REPS times (8):
+- **⌘K switcher:** open, ↓, Escape, and a page picked from it.
+- **Pins list:** open, go to a pin from a row, close the card.
+- **Status lines:** open folded, unfold, fold again.
+- **Question with choices:** open, a long version tried in the page, ↓ to the first version, another tried by pointer, a pick sent and back from the server, Escape.
+- **Picture:** pasted into a new comment and sent.
+- **Area:** dragged over words, then dropped.
+- **Phone sheet (390×844, touch):** a tap on a pin, pulled up full, pulled back to half.
+- **Board actions (HTTP):** a board seeded with 3 frames of a page, a file copied in, the list.
+
+```
+node bench/widgetflows.mjs                   # Chromium and WebKit; writes results/widgetflows-<date>.txt
+ENGINES=chromium ONLY=switcher,ask REPS=20 LABEL=after node bench/widgetflows.mjs
+```
+
+Each row: ready p50/p95 and settled p50/p95 in ms, and how many runs failed (the reason is listed under the table). Ready is to the frame its condition first holds. Settled is to the last change in the page or the widget (a mutation, or an animation running) before 150 ms of quiet. The board actions, the sent picture and the page picked in ⌘K are timed on the bench's clock: the server's answer, then the comment being there.
