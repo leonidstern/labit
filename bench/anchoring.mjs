@@ -1,5 +1,6 @@
 // How long the pins take to find their spots again after a page changes, and how many they find: a long page (2,000
-// paragraphs under 50 headings, with lists, tables, code blocks and look-alike notes) with 200 pins of eight kinds, made
+// paragraphs under 50 headings, with lists, tables, code blocks, look-alike notes, pictures, links, dialogs, shadow-root
+// parts, frames and rows of same buttons) with 200 pins of fourteen kinds, made
 // in the page by the widget's own code (anchorAt for a click, a click on words and a click in code; zoneAnchor for an
 // area), then the page changed in four steps, one after the other: blocks put in above, anchored words reworded,
 // sections moved, pinned elements deleted. After each, every pin is placed again with position() (src/widget/anchoring.ts),
@@ -7,7 +8,8 @@
 // Not part of `npm test` or CI: numbers are only comparable on one quiet machine.
 // Run: node bench/anchoring.mjs (needs playwright; NODE_PATH can point at a node_modules that has it; npx fetches esbuild).
 //   ENGINES=chromium,webkit (default chromium)   REPS=3 (the page loaded and pinned again for each)   PINS=200
-//   LABEL=after (the results file's suffix)
+//   LABEL=after (the results file's suffix)   OPEN=40 (pins opened in the widget after the changes; 0 for none)
+//   BUNDLE_MAP=<file> (the module's bundle also written there, with its source map, so a profile can name its functions)
 //
 // The module is bundled on its own (as test/browser/anchoring-torture.mjs does) and bound to the widget's host in the
 // lab's page, beside the widget: the same code, its state its own, so its timing is not mixed with the widget's drawing.
@@ -32,6 +34,7 @@ const pw = playwright();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPS = Number(process.env.REPS || 3);
 const PINS = Number(process.env.PINS || 200);
+const OPEN = Number(process.env.OPEN ?? 40);
 const SIZE = { width: 1440, height: 900 };
 const SETTLE = 1500;
 
@@ -61,6 +64,14 @@ function longPage() {
     if (s % 5 === 2) body.push(`<table><thead><tr><th>Name</th><th>Plan</th><th>Seats</th></tr></thead><tbody>${Array.from({ length: 6 }, (_, r) => `<tr><td>${sentence(2)}</td><td>${sentence(1)}</td><td>${(r + 2) * (s + 1)}</td></tr>`).join('')}</tbody></table>`);
     if (s % 3 === 0) body.push(`<pre><code>${Array.from({ length: 8 }, (_, l) => `${'  '.repeat(l % 3)}const ${VOCAB[(s * 8 + l) % VOCAB.length]}${l} = await load('${VOCAB[(s * 13 + l) % VOCAB.length]}', { limit: ${(l + 1) * 10} });`).join('\n')}</code></pre>`);
     if (s % 6 === 4) body.push(`<div class="callout"><b>${sentence(2)}</b><p>${sentence(16)}.</p></div>`);
+    // What real pages also hold: pictures, links in the words, dialogs opened by a button, parts in a shadow root,
+    // a frame, and rows of buttons that all say the same.
+    if (s % 7 === 3) body.push(`<figure><img alt="${sentence(3)}" width="640" height="200" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='200'%3E%3Crect width='640' height='200' fill='%23${(0x334455 + s * 4099).toString(16).slice(-6)}'/%3E%3C/svg%3E"><figcaption>${sentence(6)}</figcaption></figure>`);
+    if (s % 4 === 2) body.push(`<p class="linked">Read <a href="#s${s}">${sentence(3)}</a> before the ${sentence(4)}.</p>`);
+    if (s % 8 === 5) body.push(`<button class="opener" onclick="this.nextElementSibling.show()">Open ${VOCAB[(s * 11) % VOCAB.length]} settings</button><dialog><h3>${sentence(3)}</h3><p>${sentence(14)}.</p><button onclick="this.closest('dialog').close()">Done</button></dialog>`);
+    if (s % 9 === 4) body.push(`<lab-part data-words="${sentence(12)}."></lab-part>`);
+    if (s % 10 === 6) body.push(`<iframe title="${sentence(2)}" width="600" height="140" srcdoc="<p style='font:16px system-ui'>${sentence(20)}.</p>"></iframe>`);
+    if (s % 5 === 0) body.push(`<div class="choices">${Array.from({ length: 6 }, () => '<button>Choose</button>').join(' ')}</div>`);
     out.push(`<section>${body.join('\n')}</section>`);
   }
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>A long page</title><style>
@@ -68,6 +79,7 @@ body{margin:0;font:16px/1.55 system-ui,sans-serif;color:#222;background:#fff}mai
 h2{margin:40px 0 10px}h3{margin:24px 0 8px}table{border-collapse:collapse;width:100%;margin:16px 0}td,th{border-bottom:1px solid #eee;padding:6px 8px;text-align:left}
 pre{background:#f5f5f7;padding:14px;border-radius:8px;overflow:auto;font:13px/1.5 ui-monospace,monospace}.note{color:#666;font-style:italic}
 .callout{border:1px solid #cde;background:#f4f8fc;border-radius:10px;padding:12px 16px;margin:16px 0}</style></head>
+<script>customElements.define('lab-part', class extends HTMLElement { connectedCallback() { if (!this.shadowRoot) this.attachShadow({ mode: 'open' }).innerHTML = '<p style="margin:16px 0">' + this.dataset.words + '</p>'; } });</script>
 <body><main><h1>A long page</h1>
 ${out.join('\n')}
 </main></body></html>`;
@@ -83,28 +95,37 @@ fs.writeFileSync(path.join(DIR, 'labit.json'), JSON.stringify({ port: PORT }));
 // The anchoring module on its own (see above).
 const BUILD = tmp('labit-anchoring-build-');
 fs.writeFileSync(path.join(BUILD, 'entry.ts'), `export * from ${JSON.stringify(fileURLToPath(new URL('../src/widget/anchoring.ts', import.meta.url)))};\n`);
-execFileSync('npx', ['--yes', 'esbuild@0.25.12', path.join(BUILD, 'entry.ts'), '--bundle', '--format=iife', '--global-name=__anchoring', `--outfile=${path.join(BUILD, 'anchoring.js')}`, '--log-level=warning']);
-const BUNDLE = fs.readFileSync(path.join(BUILD, 'anchoring.js'), 'utf8');
+execFileSync('npx', ['--yes', 'esbuild@0.25.12', path.join(BUILD, 'entry.ts'), '--bundle', '--format=iife', '--global-name=__anchoring', `--outfile=${path.join(BUILD, 'anchoring.js')}`, '--log-level=warning', ...(process.env.BUNDLE_MAP ? ['--sourcemap=inline'] : [])]);
+const BUNDLE = fs.readFileSync(path.join(BUILD, 'anchoring.js'), 'utf8') + (process.env.BUNDLE_MAP ? '\n//# sourceURL=anchoring-bench.js' : '');
+if (process.env.BUNDLE_MAP) fs.writeFileSync(process.env.BUNDLE_MAP, BUNDLE);
 fs.rmSync(BUILD, { recursive: true, force: true, maxRetries: 5 });
 
 // ---------- in the page ----------
 // The pins: PINS of them, spread evenly down the page over eight kinds (shares of PINS).
-const KINDS = { para: 0.35, word: 0.2, heading: 0.1, li: 0.1, cell: 0.075, code: 0.075, area: 0.05, twin: 0.05 };
+const KINDS = { para: 0.2, word: 0.13, heading: 0.1, li: 0.1, cell: 0.075, code: 0.075, area: 0.05, twin: 0.05, img: 0.04, link: 0.05, dialog: 0.04, shadow: 0.03, frame: 0.02, button: 0.04 };
 function makePins([kinds, total]) {
   const lib = window.__anchoring;
   const host = document.querySelector('[data-lab-comments]');
   lib.bindAnchoring({ host, layer: host, el: (tag) => document.createElement(tag) });
   const main = document.querySelector('main');
   const of = {
-    para: [...main.querySelectorAll('section > p:not(.note)')],
-    word: [...main.querySelectorAll('section > p:not(.note)')].filter((_, i) => i % 2 === 1), // (not the same ones as para, mostly)
+    para: [...main.querySelectorAll('section > p:not(.note):not(.linked)')],
+    word: [...main.querySelectorAll('section > p:not(.note):not(.linked)')].filter((_, i) => i % 2 === 1), // (not the same ones as para, mostly)
     heading: [...main.querySelectorAll('h2, h3')],
     li: [...main.querySelectorAll('li')],
     cell: [...main.querySelectorAll('td')],
     code: [...main.querySelectorAll('pre code')],
     area: [...main.querySelectorAll('ul, .callout')],
     twin: [...main.querySelectorAll('p.note')],
+    img: [...main.querySelectorAll('figure img')],
+    link: [...main.querySelectorAll('p.linked a')],
+    dialog: [...main.querySelectorAll('dialog p')],
+    shadow: [...main.querySelectorAll('lab-part')].map((x) => x.shadowRoot.querySelector('p')),
+    frame: [...main.querySelectorAll('iframe')],
+    button: [...main.querySelectorAll('.choices button')],
   };
+  // The dialogs open, as a person opens one to pin in it (by its button: the module notes what opened it).
+  for (const b of main.querySelectorAll('button.opener')) b.click();
   // A word's box: the nth word of the element's text (its middle, away from both ends).
   const wordAt = (el, nth) => {
     const t = el.firstChild;
@@ -284,6 +305,27 @@ async function runEngine(eng, token) {
         x.kinds.push(...got.kinds);
         x.present.push(...got.present);
         x.differ += got.differ;
+      }
+      // Pins opened in the widget, once (first run): OPEN of them, spread over the ones it shows on the page, each hovered
+      // (its card), clicked (its thread, the words it is on marked, an area drawn) and closed again. ms: from the click
+      // to the thread showing its first message, as this script sees it (round trips to the browser included).
+      if (rep === 0 && OPEN) {
+        const shown = await p.locator('button.pin:not(.moved)').count();
+        const ms = [];
+        for (let i = 0; i < Math.min(OPEN, shown); i++) {
+          const pin = p.locator('button.pin:not(.moved)').nth(Math.floor(((i + 0.5) * shown) / Math.min(OPEN, shown)));
+          try {
+            await pin.hover({ timeout: 3000 });
+            const t = performance.now();
+            await pin.click({ timeout: 3000 });
+            await p.waitForFunction(() => [...document.querySelectorAll('[data-lab-comments]')].some((n) => n.shadowRoot?.querySelector('.msg')), null, { timeout: 3000 });
+            ms.push(performance.now() - t);
+            await p.keyboard.press('Escape');
+            await p.waitForFunction(() => ![...document.querySelectorAll('[data-lab-comments]')].some((n) => n.shadowRoot?.querySelector('.msg')), null, { timeout: 3000 }).catch(() => {});
+          } catch {}
+        }
+        const o = [...ms].sort((a, b) => a - b);
+        notes.push(`${eng}: ${ms.length} of ${Math.min(OPEN, shown)} pins opened in the widget, ${f1(med(o))} ms median from click to thread, p95 ${f1(pct(o, 0.95))} ms`);
       }
       console.log(`${eng} run ${rep + 1}: ${STEPS.map((s) => `${s} ${f1(per[s].warm.at(-1))}/${f1(per[s].cold.at(-1))} ms`).join(', ')}`);
     }
