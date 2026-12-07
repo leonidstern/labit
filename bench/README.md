@@ -186,7 +186,7 @@ Sonnet, 5 runs per case (results-loop-*.json, results-marks-fix.json):
 
 ## Lab server throughput (bench/labserver.mjs)
 
-How many requests a lab answers, and how fast, with several clients asking at once. Two labs, each seeded through the comments API: a small one (5 pages, 50 comments) and a big one (40 pages, 6,400 comments spread over them). For each, one endpoint at a time, CLIENTS clients (8) ask as fast as they get answers for DURATION seconds (3), REPS times (3): the widget's comment list (as the lab keeps it, and made anew), a new comment with a reply and then its delete (so the lab never grows), a page with the widget put in, `/_lab/pending` as the plugin's hook asks it, and `/_lab/agent/<page>`. Node only, no browser.
+How many requests a lab answers, and how fast, with several clients asking at once. Three labs, each seeded through the comments API: a small one (5 pages, 50 comments), a big one (40 pages, 6,400 comments spread over them) and a wifi one (small, started with `--wifi`). For each, one endpoint at a time, CLIENTS clients (8) ask as fast as they get answers for DURATION seconds (3), REPS times (3): the widget's comment list (as the lab keeps it, and made anew), a new comment with a reply and then its delete (so the lab never grows), a page with the widget put in, `/_lab/pending` as the plugin's hook asks it, `/_lab/agent/<page>`, a session's wait round (a pin, its wait, the ack, an answer), a page's errors, a page file saved, a page that is not there, and `/_lab/labs`. The wifi lab adds guests: an invite, its link opened from this computer's wifi address, the guest's page, list and pin. `KEEP=<folder>` copies the seeded labs there, to check two builds give the same answers. Node only, no browser.
 
 ```
 node bench/labserver.mjs                     # writes results/labserver-<date>.txt
@@ -197,11 +197,11 @@ Each row: requests/s, p50, p95 and max latency per request (sent to last byte), 
 
 ## Pins found again (bench/anchoring.mjs)
 
-How long the pins take to find their spots again after a page changes, and how many they find. A long page (2,000 paragraphs under 50 headings, lists, tables, code blocks, look-alike notes) gets 200 pins of eight kinds, made in the page by the widget's own code (a click, a click on words, a click in code, an area). Then the page changes in four steps, each on top of the last: blocks put in above, anchored words reworded, sections moved, a tenth of the pinned elements deleted. After each, every pin is placed again with `position()` (src/widget/anchoring.ts), timed pin by pin, once as a redraw would (what the module still holds) and once from nothing (as a page load).
+How long the pins take to find their spots again after a page changes, and how many they find. A long page (2,000 paragraphs under 50 headings, lists, tables, code blocks, look-alike notes, pictures, links, dialogs opened by a button, shadow-root parts, a frame, rows of same buttons) gets 200 pins of fourteen kinds, made in the page by the widget's own code (a click, a click on words, a click in code, an area). Then the page changes in four steps, each on top of the last: blocks put in above, anchored words reworded, sections moved, a tenth of the pinned elements deleted. After each, every pin is placed again with `position()` (src/widget/anchoring.ts), timed pin by pin, once as a redraw would (what the module still holds) and once from nothing (as a page load).
 
 ```
 node bench/anchoring.mjs                     # Chromium; writes results/anchoring-<date>.txt
 ENGINES=chromium,webkit REPS=5 LABEL=after node bench/anchoring.mjs
 ```
 
-Each row: total ms, ms per pin, p95 per pin, the change's own layout, found % (of the pins whose element is still there), lost, wrong (placed on another element), deleted ones taken off, and what the widget itself shows 1.5 s later. A second table splits found by kind of pin.
+Each row: total ms, ms per pin, p95 per pin, the change's own layout, found % (of the pins whose element is still there), lost, wrong (placed on another element), deleted ones taken off, and what the widget itself shows 1.5 s later. A second table splits found by kind of pin. Then OPEN pins (40) are hovered, opened and closed in the widget (median and p95 from click to thread). `BUNDLE_MAP=<file>` writes the module's bundle with its source map, so a CPU profile can name its functions.
