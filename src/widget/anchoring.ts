@@ -1002,8 +1002,9 @@ const inSection = (n: Element, section: string) => {
 // letters (t), how many elements of its tag said exactly the same (u) and which of them it was (k), and its company: what
 // the box around it says besides it, as a hash (x) read l boxes up, and which it was among the look-alikes in that
 // company (o: its place and their number). What stands beside it (b: the first words of the element before and after it),
-// and whether that tells identical twins apart (a); r: what the look-alikes around it say, s: how many say nearly the same.
-type Fp = { h: string; t: string; u: number; k: number; x: string; l: number; o: [number, number]; b?: string; a?: 1; r?: string[]; s?: number };
+// and whether that tells identical twins apart (a); r: what the look-alikes around it say, s: how many say nearly the same;
+// w: which it was among those look-alikes in its own section, and their number there (when its section has fewer).
+type Fp = { h: string; t: string; u: number; k: number; x: string; l: number; o: [number, number]; b?: string; a?: 1; r?: string[]; s?: number; w?: [number, number] };
 /** What was found for a pin: the element (null: lost), whether it is proven (sure), or a guess of look-alikes (alike). */
 type Proof = { node: Element | null; sure?: boolean; alike?: boolean };
 // One read of the page, shared by every pin until the page changes (a MutationObserver says so; takeRecords makes it
@@ -1122,7 +1123,11 @@ function fingerprint(n: Element): Fp {
   // r: what the look-alikes around it say (the few before and after it in the page): they are not it.
   const r = [...new Set(near.slice(Math.max(0, i - 4), i + 5).filter((m) => m !== n && words(m) !== t && words(m)).map((m) => hash(words(m)).slice(0, 4)))];
   const s = near.slice(0, 400).filter((m) => m !== n && words(m) !== t && alike(t.slice(0, 80), words(m).slice(0, 80)) >= 0.8).length; // others that say nearly the same: edited words can't be told from those
-  return { h: hash(t), t: t.slice(0, 80), u: same.length, k: same.indexOf(n), x, l, o: [eq.indexOf(n), eq.length], ...(b ? { b } : {}), ...(eq.length > 1 && eq.filter((m) => beside(m) === b).length === 1 ? { a: 1 } : {}), ...(r.length ? { r } : {}), ...(s ? { s } : {}) };
+  // Twins whose box says nothing apart (a row of "Choose" buttons in every plan's section) were told apart by their place
+  // among all of them on the page: a section moved, and that place was another one's. Their place in their section too.
+  const sec = eq.length > 1 ? sectionIn(n) : '', mates = sec ? eq.filter((m) => sectionIn(m) === sec) : [];
+  const w: [number, number] | null = mates.length > 0 && mates.length < eq.length ? [mates.indexOf(n), mates.length] : null;
+  return { h: hash(t), t: t.slice(0, 80), u: same.length, k: same.indexOf(n), x, l, o: [eq.indexOf(n), eq.length], ...(b ? { b } : {}), ...(eq.length > 1 && eq.filter((m) => beside(m) === b).length === 1 ? { a: 1 } : {}), ...(r.length ? { r } : {}), ...(s ? { s } : {}), ...(w ? { w } : {}) };
 }
 // How alike two texts are, 0 to 1: the same; one starts with the other; the old words inside the new; else the share of
 // their letter pairs they have in common (a typo costs little).
@@ -1264,6 +1269,8 @@ function prove(a): Proof {
   }
   const set = fp.x ? ex.filter(co) : ex;
   const apart = set.filter((n) => beside(n) === fp.b);
+  // Its look-alikes in its own section, as many as there were there: its place among them, wherever the section went.
+  const mates = fp.w && a.section && set.length > 1 ? set.filter((n) => sectionIn(n) === a.section) : [];
   // Its exact words. Only it said them, and one element says them now: that one, wherever it went. Several say them (it
   // said them too, or a copy came): the one in its company (and, among twins, the one between the same neighbours);
   // twins nothing tells apart, as many as there were: its place among them.
@@ -1271,6 +1278,7 @@ function prove(a): Proof {
     fp.u < 2 && ex.length < 2 ? sure(ex[0])
     : fp.o[1] < 2 && set.length === 1 ? { node: set[0], sure: fp.u > 1, alike: fp.u < 2 }
     : fp.a && fp.o[1] > 1 && apart.length === 1 ? sure(apart[0])
+    : fp.w && mates.length === fp.w[1] ? { node: mates[fp.w[0]], sure: !fp.a || mates[fp.w[0]] === at, alike: Boolean(fp.a) && mates[fp.w[0]] !== at }
     : set.length === fp.o[1] && fp.o[1] > 1 ? { node: set[fp.o[0]], sure: !fp.a || set[fp.o[0]] === at, alike: Boolean(fp.a) && set[fp.o[0]] !== at }
     : set.length ? guess(set.find((n) => n === at), true)
     : guess(ex.length === fp.u ? ex[fp.k] : ex.find((n) => n === at), true);
