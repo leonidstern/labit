@@ -2808,7 +2808,7 @@ const stopListening = () => {
   console.log('[lab] listening stopped from the page');
   setMode('away');
 };
-const onLive = async (req, res, url, pathname) => {
+const onLive = async (req, res, url, _pathname) => {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
   const client = { res, local: isLoopback(req) };
   res.write(`retry: 500\n\ndata: ${state(client.local)}\n\n`); // a restarted lab is found again in half a second, not the browser's 3
@@ -2830,7 +2830,7 @@ const onLive = async (req, res, url, pathname) => {
 // `labit invite`: a link for a phone on the same wifi. Only the agent on this computer may ask for one.
 // `labit invite` / `labit --wifi` / `--no-wifi`: this lab starts again in its own place with the wifi on or off
 // (handOver, as for a newer build: same folder, port and name; waits and open pages carry on). 200 when it already is.
-const onWifi = async (req, res, url, pathname) => {
+const onWifi = async (req, res, _url, _pathname) => {
   if (!isAgent(req)) return res.writeHead(403).end('forbidden');
   const on = (await sent(req)).on === true;
   if (on === WIFI) return answer(res, { changed: false });
@@ -2842,7 +2842,7 @@ const onWifi = async (req, res, url, pathname) => {
   }
   return res.writeHead(202).end('switching');
 };
-const onInvite = async (req, res, url, pathname) => {
+const onInvite = async (req, res, _url, _pathname) => {
   if (!isAgent(req)) return res.writeHead(403).end('forbidden');
   if (!WIFI) return res.writeHead(404).end('this lab is open to this computer only');
   const code = newPass();
@@ -2866,7 +2866,7 @@ const onInvite = async (req, res, url, pathname) => {
 };
 // The ⋯ menu's experiments: a flag turned on or off by the person at this computer (with the lab's key), saved in
 // their own settings so it holds in every lab they run. Every open page hears it on the live stream.
-const onFlags = async (req, res, url, pathname) => {
+const onFlags = async (req, res, _url, _pathname) => {
   if (!isLoopback(req) || !keyOk(req)) return res.writeHead(403).end('forbidden');
   const { flag, on } = await sent(req);
   if (!FLAGS.includes(flag) || typeof on !== 'boolean') return res.writeHead(400).end(`flag: ${FLAGS}; on: true or false`);
@@ -2884,7 +2884,7 @@ const onFlags = async (req, res, url, pathname) => {
 };
 // The widget says who you are now, so the next lab on this computer starts out knowing. From this computer only:
 // a guest names themself in their own browser, and never renames this computer.
-const onMe = async (req, res, url, pathname) => {
+const onMe = async (req, res, _url, _pathname) => {
   if (!isLoopback(req)) return res.writeHead(403).end('forbidden');
   const { name } = await sent(req);
   if (!NAME_OK(name)) return res.writeHead(400).end('name: 1 to 60 characters');
@@ -2893,7 +2893,7 @@ const onMe = async (req, res, url, pathname) => {
   if (myName && myName !== was) console.log(`[lab] you are ${myName} here and in your next lab (name in ${SETTINGS.files.personal.replace(os.homedir(), '~')})`);
   return res.writeHead(204).end();
 };
-const onErrors = async (req, res, url, pathname) => {
+const onErrors = async (req, res, _url, _pathname) => {
   const { page, list, tab } = await sent(req);
   if (typeof page !== 'string' || page.length > 300 || !Array.isArray(list)) return res.writeHead(400).end('page and list');
   // A page that says which tab it is (the id its live stream and its bye use) has its own list, gone when the tab
@@ -2901,7 +2901,7 @@ const onErrors = async (req, res, url, pathname) => {
   setErrors(page, typeof tab === 'string' && tab ? `tab ${tab.slice(0, 40)}` : deviceOf(req), list.slice(-8).map((e) => oneLine(e, 200)));
   return res.writeHead(204).end();
 };
-const onBye = async (req, res, url, pathname) => {
+const onBye = async (req, res, _url, _pathname) => {
   const { tab } = await sent(req);
   // A bye lets the tab go even if its stream hasn't closed yet: the page closes the stream and says bye at once,
   // and the bye can come first (CI, 17 Nov: the tab then stayed, as a silent one, until the 90 s timeout). A page
@@ -2916,7 +2916,7 @@ const onBye = async (req, res, url, pathname) => {
 // A look without taking anything (the labit plugin, hooks/wake.ts, asks every few seconds while its Claude Code
 // session is idle): pins nobody has been handed, whether a wait is open for them, and which session listened last,
 // so only that session is woken, with a new turn, once it stopped listening.
-const onPending = async (req, res, url, pathname) => {
+const onPending = async (req, res, url, _pathname) => {
   if (!isAgent(req)) return res.writeHead(403).end('forbidden');
   // Left out: only the pages an open wait hears (their pins reach it). Not the pages a wait named and then left
   // (claimed for half an hour so an all-pages wait doesn't take them): those are the very pages the session that
@@ -2975,12 +2975,12 @@ const onPending = async (req, res, url, pathname) => {
   });
 };
 // The agent's wait printed a hand-off (see unacked): it is the agent's now.
-const onAck = async (req, res, url, pathname) => {
+const onAck = async (req, res, _url, _pathname) => {
   if (!isAgent(req)) return res.writeHead(403).end('forbidden');
   const { id } = await sent(req);
   return res.writeHead(confirmed(String(id || '')) ? 204 : 404).end();
 };
-const onWait = async (req, res, url, pathname) => {
+const onWait = async (req, res, _url, _pathname) => {
   if (!isAgent(req)) return res.writeHead(403).end('forbidden');
   const { timeout, pages: only, ack } = await sent(req);
   const want = Array.isArray(only) && only.length ? only.map(String).sort() : null;
@@ -3070,7 +3070,7 @@ const onWait = async (req, res, url, pathname) => {
 // ---------- the switcher (⌘K): every lab on this computer, its pages, who listens; archive (which stops listening) and start ----------
 // This computer: every running lab (each asked for its own pages) and the parked ones. A guest: this lab's pages
 // alone, no folders, no other labs (their pass is for this lab).
-const onLabs = async (req, res, url, pathname) => {
+const onLabs = async (req, res, url, _pathname) => {
   const here = isLoopback(req);
   const mine = { ...labInfo(), here: true };
   const others = await Promise.all(
@@ -3103,7 +3103,7 @@ const onLabs = async (req, res, url, pathname) => {
 // A phone this lab let in goes to another lab on this computer: this lab asks that one for a one-time link (with
 // that lab's agent key, from its folder) for the same name and page, and sends the phone there. Only labs open to
 // the wifi; the phone gets that lab's own pass, as if it had been invited.
-const onHop = async (req, res, url, pathname) => {
+const onHop = async (req, res, url, _pathname) => {
   const n = Number(url.searchParams.get('port'));
   const lab = runningLabs().find((l) => l.port === n && n !== PORT);
   if (!lab) return plain(res, 404, 'no such lab running');
@@ -3125,7 +3125,7 @@ const onHop = async (req, res, url, pathname) => {
   }
 };
 // stop (listening), park, start: this computer only, with the lab's key (a web page elsewhere can't post here).
-const onLabsPost = async (req, res, url, pathname) => {
+const onLabsPost = async (req, res, _url, _pathname) => {
   if (!isLoopback(req) || !keyOk(req)) return res.writeHead(403).end('forbidden');
   const { action, port, page, entry, sid, anyway } = await sent(req);
   const n = Number(port);
@@ -3192,7 +3192,7 @@ const onLabsPost = async (req, res, url, pathname) => {
   return;
 };
 // What the Lab panel lists: this lab's pages with their open comments. This computer only.
-const onPages = async (req, res, url, pathname) => {
+const onPages = async (req, res, _url, _pathname) => {
   if (!isLoopback(req)) return plain(res, 403, 'forbidden');
   return answer(res, labInfo());
 };
@@ -3233,7 +3233,7 @@ const onShot = async (req, res, url, pathname) => {
   if (!file || !fs.existsSync(file)) return notFound(req, res, pathname);
   return sendFile(req, res, file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=31536000, immutable' }); // (?v= when it is taken again)
 };
-const onShotPost = async (req, res, url, pathname) => {
+const onShotPost = async (req, res, _url, _pathname) => {
   if (!isLoopback(req) && !isDevice(req)) return plain(res, 403, 'forbidden');
   const b = await sent(req);
   const [w, h, x, y] = [b.w, b.h, b.x, b.y].map(Number);
@@ -3251,13 +3251,13 @@ const onAgentText = async (req, res, url, pathname) => {
   const said = await agentText(pathname.slice('/_lab/agent'.length), url.searchParams.get('thread') || ''); // ?thread=<id>: that thread whole, resolved too
   return res.end(isLoopback(req) || isAgent(req) ? said : forGuestText(said));
 };
-const onChanges = async (req, res, url, pathname) => {
+const onChanges = async (req, res, url, _pathname) => {
   const out = commentChangesSince(url.searchParams.get('page') || '', Number(url.searchParams.get('since')));
   if (out && !isLoopback(req)) out.set = out.set.map(forGuests);
   return answer(res, out || { full: true });
 };
 // Read marks, shared by name: GET ?name=&page= gives the ids read there; POST { name, page, ids } adds to them.
-const onReads = async (req, res, url, pathname) => {
+const onReads = async (req, res, url, _pathname) => {
   if (req.method === 'POST') {
     const b = await sent(req);
     const name = plainName(b.name);
@@ -3286,7 +3286,7 @@ const onReads = async (req, res, url, pathname) => {
   const ids = (name && reads[name]?.[url.searchParams.get('page') || '']) || [];
   return answer(res, { ids });
 };
-const onComments = async (req, res, url, pathname) => {
+const onComments = async (req, res, url, _pathname) => {
   const agent = isAgent(req);
   // The widget's list (GET ?page=/x and nothing else) is sent as kept while that page hasn't changed. Kept apart for
   // this computer and guests (who see less of the agent's session), each compression and each admin key sent.
