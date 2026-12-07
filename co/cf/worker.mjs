@@ -32,7 +32,7 @@ const TAG = (me) => `<script src="/_lab/co.js" data-site="lab"${me ? ` data-me="
 // First in a shared page: the sandbox takes localStorage away (reading it throws), which broke the page's own scripts
 // and the widget's settings (its comment tool, its name). This keeps both for the visit instead, and opens the page
 // with comments shown and the comment tool on: it is there to be commented on.
-const STORAGE = `<script>(()=>{try{localStorage.length;return}catch{}const mk=()=>{const m=new Map();return{getItem:(k)=>(m.has(String(k))?m.get(String(k)):null),setItem:(k,v)=>void m.set(String(k),String(v)),removeItem:(k)=>void m.delete(String(k)),clear:()=>m.clear(),key:(i)=>[...m.keys()][i]??null,get length(){return m.size}}};const l=mk();l.setItem('lab-on','1');l.setItem('lab-mode','comment');for(const[n,v]of[['localStorage',l],['sessionStorage',mk()]])try{Object.defineProperty(window,n,{value:v,configurable:true})}catch{}})()</script>`;
+const STORAGE = `<script>(()=>{const D=[['lab-on','1'],['lab-mode','comment'],['lab-mode-board','comment']];try{for(const[k,v]of D)if(localStorage.getItem(k)===null)localStorage.setItem(k,v);return}catch{}const mk=()=>{const m=new Map();return{getItem:(k)=>(m.has(String(k))?m.get(String(k)):null),setItem:(k,v)=>void m.set(String(k),String(v)),removeItem:(k)=>void m.delete(String(k)),clear:()=>m.clear(),key:(i)=>[...m.keys()][i]??null,get length(){return m.size}}};const l=mk();for(const[k,v]of D)l.setItem(k,v);for(const[n,v]of[['localStorage',l],['sessionStorage',mk()]])try{Object.defineProperty(window,n,{value:v,configurable:true})}catch{}})()</script>`;
 const MAX_PROJECTS = 50;
 const MAX_FILES = 500;
 const MAX_BYTES = 50e6; // one share, all its files
