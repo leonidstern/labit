@@ -4,12 +4,12 @@
 // 7 Dec: "can short more"; small letters, as page addresses take no capital first). A share made before has 10 hex
 // digits (2^40) behind its login and name, and keeps that link: co.vc.cv/<login>/<project>/<secret>/<page>.
 
-// Logins that can't have projects: the service's own first path parts.
-const RESERVED = new Set(['_lab', '_colabit', 'auth', 'api', 'mcp', 'admin', 'app', 'static', 'p', 'projects', 'robots.txt', 'favicon.ico']);
+// Logins that can't have projects: the service's own first path parts, and the R2 folders beside shares (vf/, att/).
+const RESERVED = new Set(['vf', 'att', '_lab', '_colabit', 'auth', 'api', 'mcp', 'admin', 'app', 'static', 'p', 'projects', 'robots.txt', 'favicon.ico']);
 const LOGIN = /^[a-z0-9](?:[a-z0-9-]{0,38})$/;
 export const PROJECT = /^[a-z0-9](?:[a-z0-9-]{0,39})$/;
 
-export const SHORT = /^[a-z0-9]{11}$/;
+const SHORT = /^[a-z0-9]{11}$/;
 /** A share's own address, with no slash at the end: /<secret>, or /<login>/<project>/<secret> for one made before. */
 export const rootOf = (login, project, secret) => (SHORT.test(secret) ? `/${secret}` : `/${login}/${project}/${secret}`);
 

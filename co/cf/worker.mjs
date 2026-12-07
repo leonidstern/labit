@@ -22,7 +22,7 @@ import { filesFor, okFile, okLogin, PROJECT, projectPath, rootOf, typeOf, under 
 import LAB_CSS from '../../src/lab.css';
 import FAVICON from '../../public/_lab/favicon.svg';
 import CO_JS from '../co.js';
-import OG_PNG from './og.png'; // a shared link's picture when its page has none (made from labit's mark, 1200 × 630)
+import { cardPng, drawable } from './card.mjs';
 import BOARDVIEW_JS from '../../public/_lab/boardview.js';
 import PICS_JS from '../../public/_lab/pics.js';
 import { imageInfo } from '../api/_lib/images.mjs';
@@ -391,6 +391,13 @@ async function served(request, env, proj, redis) {
     return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, HEAD, OPTIONS', 'access-control-allow-headers': request.headers.get('access-control-request-headers') || '*', 'access-control-max-age': '86400' } });
   if (!['GET', 'HEAD'].includes(request.method)) return new Response('Only reading here.', { status: 405 });
   const headers = { 'x-robots-tag': 'noindex', 'content-security-policy': SHARED_POLICY(`${env.SCHEME || 'https'}://${env.CO_HOST}`), 'access-control-allow-origin': '*', 'cache-control': 'no-cache' };
+  // A page's card (its og:image): its title as the address gives it, drawn once and kept (only under a real share, so it
+  // draws nothing its owner's own page couldn't say).
+  if (proj.rest === '/_og.png') {
+    const t = (new URL(request.url).searchParams.get('t') || '').slice(0, 120);
+    if (!t || !drawable(t)) return new Response('Nothing at this address.', { status: 404, headers });
+    return card(env, `_og/${proj.login}/${proj.project}/${fnv(t)}.png`, t, 'pin your comments on co.vc.cv');
+  }
   const tries = filesFor(proj.rest);
   // Every name the address may mean, asked at once (about.html and about/index.html), and for a page, who is asking: a
   // page waited on these one after another (~500 ms on co.vc.cv, 7 Dec).
@@ -461,15 +468,17 @@ async function served(request, env, proj, redis) {
     previewed = true;
     const out = [];
     const add = (k, v) => !meta[k] && out.push(`<meta ${k.startsWith('og:') ? 'property' : 'name'}="${k}" content="${esc(v)}">`);
-    add('og:title', title.trim() || proj.project || 'Shared page');
+    const named = title.trim().replace(/\s+/g, ' ').slice(0, 120) || proj.project || 'Shared page';
+    add('og:title', named);
     add('og:description', 'Pin comments on this page.');
-    add('og:image', `${pageUrl.origin}/_lab/og.png`);
+    // Its own card: the title drawn in labit's look (card.mjs), or the plain one for a title Poppins can't draw.
+    add('og:image', drawable(named) ? `${pageUrl.origin}${proj.prefix}/_og.png?${new URLSearchParams({ t: named })}` : `${pageUrl.origin}/_lab/og.png`);
     add('og:url', pageUrl.origin + pageUrl.pathname);
     add('og:site_name', 'co.vc.cv');
     add('twitter:card', 'summary_large_image');
     return out.join('');
   };
-  const card = {
+  const ogTags = {
     element: (e) => {
       const k = (e.getAttribute('property') || e.getAttribute('name') || '').toLowerCase();
       if (!/^(og:|twitter:)/.test(k)) return;
@@ -487,7 +496,7 @@ async function served(request, env, proj, redis) {
   return new HTMLRewriter()
     .on('*', { element: (e) => void (first || ((first = true), ['html', 'head', 'body'].includes(e.tagName) ? e.prepend(storage, { html: true }) : e.before(storage, { html: true }))) })
     .on('title', { text: (t) => void (title += t.text) })
-    .on('meta', card)
+    .on('meta', ogTags)
     .on('head', { element: (e) => ((headless = false), e.onEndTag((end) => end.before(preview(), { html: true }))) })
     .on('body', { element: (e) => void (headless && ((headless = false), e.before(preview(), { html: true }))) })
     .on('script[src*="/_lab/co.js"], script[src*="/_lab/comments.js"]', { element: (e) => e.remove() })
@@ -497,6 +506,15 @@ async function served(request, env, proj, redis) {
     .on('body', { element: (e) => e.append(TAGGED(), { html: true }) })
     .onDocument({ end: (end) => void (end.append(preview(), { html: true }), tagged || end.append(TAGGED(), { html: true })) })
     .transform(shown);
+}
+/** A link card (card.mjs), drawn the first time and kept in R2 under key. */
+async function card(env, key, title, quiet) {
+  const headers = { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*' };
+  const kept = await env.FILES.get(key);
+  if (kept) return new Response(kept.body, { headers });
+  const png = await cardPng(title, quiet);
+  await env.FILES.put(key, png, { httpMetadata: { contentType: 'image/png' } });
+  return new Response(png, { headers });
 }
 /** A visitor's id on one share: the share can't work back to their cookie, or to their id on any other share. */
 const visitorId = async (env, cookieId, share) => hex(await crypto.subtle.sign('HMAC', await hmacKey(env.SESSION_SECRET), new TextEncoder().encode(`visitor\0${cookieId}\0${share}`))).slice(0, 24);
@@ -633,6 +651,7 @@ async function dropShare(env, redis, login, name) {
   await changeAccount(redis, login, { op: 'unproject', name }); // the link goes first: nothing is served while the rest goes
   await dropFiles(env, `${login}/${name}/`);
   await dropFiles(env, `${VISITOR}${login}/${name}/`);
+  await dropFiles(env, `_og/${login}/${name}/`); // its link cards
   const left = await framesOf(redis, mine);
   if (left.length) await redis([['HDEL', listKey(mine), ...left.map((f) => f.id)]]);
   const [flat] = await redis([['HGETALL', `pages:${login}:${name}`]]);
@@ -871,7 +890,7 @@ export default {
     // Search engines stay out (and each page says noindex); the link previews of chats and posts come in, as some
     // (X's, LinkedIn's) ask robots.txt first and showed no card.
     if (url.pathname === '/robots.txt') return new Response(`${PREVIEWS.map((b) => `User-agent: ${b}\nAllow: /\n`).join('\n')}\nUser-agent: *\nDisallow: /\n`, { headers: { 'content-type': 'text/plain' } });
-    if (url.pathname === '/_lab/og.png') return new Response(OG_PNG, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
+    if (url.pathname === '/_lab/og.png') return card(env, '_og/default.png', 'Pin your comments on this page', 'co.vc.cv');
     if (url.host.toLowerCase() !== env.CO_HOST) return page('Not here', '<p>Nothing at this address.</p>', 404);
     // Cloudflare's rate limit (the POSTS binding, wrangler.jsonc): a burst of writes from one address is turned away here,
     // before any store or R2 work; the hourly counts (comments, pictures) stay behind it.

@@ -48,7 +48,8 @@ before(async () => {
     modulesRoot: root,
     modulesRules: [
       { type: 'Text', include: ['**/*.css', '**/*.svg', '**/co.js', '**/boardview.js', '**/pics.js'] },
-      { type: 'Data', include: ['**/*.png'] },
+      { type: 'Data', include: ['**/*.ttf'] },
+      { type: 'CompiledWasm', include: ['**/*.wasm'] },
       { type: 'ESModule', include: ['**/*.mjs', '**/*.js'] },
     ],
     compatibilityDate: '2026-07-01',
@@ -556,11 +557,20 @@ test('a share made before short links keeps its long link (login, name, 10 hex d
 });
 
 test("a shared link's preview: the page's title, its own picture made whole, or labit's card; preview bots let in", async () => {
-  const url = (await (await share(leoKey, 'preview', { 'index.html': '<!doctype html><html><head><title>Bold themes</title></head><body><h1>x</h1></body></html>', 'own.html': '<html><head><meta property="og:image" content="/cover.png"><meta property="og:title" content="Mine"></head><body></body></html>', 'bare.html': '<p>no head</p>' })).json()).url;
+  const url = (await (await share(leoKey, 'preview', { 'index.html': '<!doctype html><html><head><title>Bold themes</title></head><body><h1>x</h1></body></html>', 'ru.html': '<title>Тёмные темы</title>', 'own.html': '<html><head><meta property="og:image" content="/cover.png"><meta property="og:title" content="Mine"></head><body></body></html>', 'bare.html': '<p>no head</p>' })).json()).url;
   const tags = async (u) => Object.fromEntries([...(await (await ask(u)).text()).matchAll(/<meta (?:property|name)="([^"]+)" content="([^"]*)">/g)].map((m) => [m[1], m[2]]));
   const plain = await tags(url);
   assert.equal(plain['og:title'], 'Bold themes');
-  assert.equal(plain['og:image'], `${BASE}/_lab/og.png`);
+  assert.equal(plain['og:image'], `${url}_og.png?t=Bold+themes`, 'its own card, its title drawn');
+  const drawn = await ask(plain['og:image'].replace(/&#38;/g, '&'));
+  assert.equal(drawn.status, 200, await drawn.clone().text());
+  assert.equal(drawn.headers.get('content-type'), 'image/png');
+  const png = Buffer.from(await drawn.arrayBuffer());
+  assert.equal(png.readUInt32BE(16), 1200, 'a 1200 px wide PNG');
+  assert.equal(png.readUInt32BE(20), 630);
+  assert.ok(await (await mf.getR2Bucket('FILES')).list({ prefix: '_og/leo/preview/' }).then((l) => l.objects.length === 1), 'kept, drawn once');
+  assert.equal((await tags(`${url}ru`))['og:image'], `${BASE}/_lab/og.png`, 'a title Poppins has no letters for: the plain card');
+  assert.equal((await ask(`${url}_og.png?t=${encodeURIComponent('Тёмные')}`)).status, 404);
   assert.equal(plain['twitter:card'], 'summary_large_image');
   assert.equal(plain['og:url'], url);
   const own = await tags(`${url}own`);
@@ -568,6 +578,7 @@ test("a shared link's preview: the page's title, its own picture made whole, or 
   assert.equal(own['og:image'], `${url}cover.png`, 'its picture under the share, whole');
   assert.equal((await tags(`${url}bare`))['og:title'], 'preview', 'no title: the share\'s name');
   const card = await ask('/_lab/og.png');
+  assert.equal(card.status, 200);
   assert.equal(card.headers.get('content-type'), 'image/png');
   assert.ok((await card.arrayBuffer()).byteLength > 1000);
   const robots = await (await ask('/robots.txt')).text();
