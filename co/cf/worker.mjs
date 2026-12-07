@@ -24,7 +24,8 @@ import FAVICON from '../../public/_lab/favicon.svg';
 import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, unsign } from './auth.mjs';
 
 const WIDGET = 'https://cdn.jsdelivr.net/gh/leonidstern/labit@latest/co/co.js';
-const TAG = '<script src="/_lab/co.js" data-site="lab" defer></script>';
+// data-me: the commenter's name to start from, the visitor's GitHub login when they are signed in here.
+const TAG = (me) => `<script src="/_lab/co.js" data-site="lab"${me ? ` data-me="${esc(me)}"` : ''} defer></script>`;
 // First in a shared page: the sandbox takes localStorage away (reading it throws), which broke the page's own scripts
 // and the widget's settings (its comment tool, its name). This keeps both for the visit instead, and opens the page
 // with comments shown and the comment tool on: it is there to be commented on.
@@ -160,6 +161,8 @@ async function served(request, env, proj) {
   }
   const shown = new Response(request.method === 'HEAD' ? null : obj.body, { headers: out });
   if (!type.startsWith('text/html')) return shown;
+  const me = await signedIn(request, env);
+  if (me) shown.headers.set('cache-control', 'private, no-cache');
   const fix = (attr) => ({ element: (e) => e.setAttribute(attr, under(e.getAttribute(attr), proj.prefix)) });
   let first = false;
   const before = { element: (e) => void (first || ((first = true), e.prepend(STORAGE, { html: true }))) };
@@ -169,7 +172,7 @@ async function served(request, env, proj) {
     .on('a[href], link[href]', fix('href'))
     .on('script[src], img[src], source[src], video[src], audio[src], iframe[src]', fix('src'))
     .on('form[action]', fix('action'))
-    .on('body', { element: (e) => (before.element(e), e.append(TAG, { html: true })) })
+    .on('body', { element: (e) => (before.element(e), e.append(TAG(me), { html: true })) })
     .transform(shown);
 }
 
