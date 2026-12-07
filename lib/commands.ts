@@ -100,6 +100,12 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     process.exit(0);
   }
 
+  if (pos[0] === 'unshare') {
+    if (!pos[1]) die(`Usage: ${CMD} unshare <name>`);
+    await (await import('./share.ts')).unshare(dashed(pos[1]).slice(0, 40), die);
+    process.exit(0);
+  }
+
   // `labit gc`: what each lab keeps in its .lab and what could go. Only reports (lib/gc.ts).
   if (pos[0] === 'gc') {
     console.log((await import('./gc.ts')).gcReport());

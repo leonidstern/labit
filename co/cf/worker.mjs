@@ -3,6 +3,7 @@
 //   co.vc.cv                                   sign in with GitHub: what you shared, its pins, resolve and delete
 //   co.vc.cv/<login>/<project>/<secret>/<page> pages your agent shared (labit share), with the widget on every page
 //   PUT co.vc.cv/api/share/<project>            labit share's upload, with the key this computer got at sign-in
+//   DELETE co.vc.cv/api/share/<project>         labit unshare
 //
 // As the OOZE lab, pages go up from the agent, not a form: `labit share page.html` signs this computer in once (GitHub,
 // in the browser, a key back to the command), then uploads and prints the link. The files are kept in R2.
@@ -173,11 +174,20 @@ const keyHash = async (k) => hex(await crypto.subtle.digest('SHA-256', new TextE
 async function share(request, env, redis, url) {
   const name = decodeURIComponent(url.pathname.slice('/api/share/'.length)).toLowerCase();
   const say = (error, status) => Response.json({ error }, { status });
-  if (request.method !== 'PUT') return say('PUT the files', 405);
+  if (!['PUT', 'DELETE'].includes(request.method)) return say('PUT the files, or DELETE the share', 405);
   const k = /^Bearer (co_[\w-]{20,})$/.exec(request.headers.get('authorization') || '')?.[1];
   const [who] = k ? await redis([['GET', `key:${await keyHash(k)}`]]) : [null];
   if (!who) return say('Not signed in on this computer, or its key was signed out on co.vc.cv. Run labit share again to sign in.', 401);
   if (!PROJECT.test(name)) return say('A name is letters, digits and dashes, up to 40.', 400);
+  // labit unshare: the files and the link go (its pins stay in the store, unreachable).
+  if (request.method === 'DELETE') {
+    const acct = await accountOf(redis, who);
+    if (!acct.projects[name]) return say(`Nothing shared as "${name}".`, 404);
+    await dropFiles(env, `${who}/${name}/`);
+    delete acct.projects[name];
+    await saveAccount(redis, who, acct);
+    return Response.json({ deleted: name });
+  }
   if (Number(request.headers.get('content-length') || 0) > MAX_BYTES + 1e6) return say(`Up to ${MAX_BYTES / 1e6} MB a share.`, 413);
   let form;
   try {

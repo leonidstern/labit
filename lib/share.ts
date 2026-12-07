@@ -77,6 +77,16 @@ function filesOf(src: string, die: (m: string) => never): [string, string][] {
   return out;
 }
 
+// `labit unshare <name>`: the share's files and link go. Only with this computer's key (no sign-in for it).
+export async function unshare(name: string, die: (m: string) => never): Promise<void> {
+  const key = readKey();
+  if (!key) die(`This computer hasn't shared anything on ${HOST} (no key). Delete it on ${BASE} instead.`);
+  const res = await fetch(`${BASE}/api/share/${encodeURIComponent(name)}`, { method: 'DELETE', headers: { authorization: `Bearer ${key}` } }).catch((e) => die(`Could not reach ${HOST}: ${(e as Error).message}`));
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) die(body.error || `${HOST} answered ${res.status}`);
+  console.log(`Deleted "${name}" from ${HOST}: its link opens on nothing now.`);
+}
+
 export async function share(src: string | undefined, name: string, die: (m: string) => never): Promise<void> {
   if (!src || !fs.existsSync(src)) die('Usage: labit share <page.html | folder> [--name "topic"]');
   const files = filesOf(path.resolve(src), die);
