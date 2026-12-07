@@ -53,7 +53,7 @@ const STYLE = `.lab form{margin:0}.lab input{font:inherit;color:inherit;border:0
 .lab-button.go{background:var(--lab-fg);color:var(--lab-bg);box-shadow:none}.lab-button.quiet{box-shadow:none;background:var(--lab-soft);padding:6px 10px}
 .co-row{padding:12px 0;border-top:var(--lab-hair);display:grid;gap:6px}.co-row:first-child{border-top:0;padding-top:0}.co-row:last-child{padding-bottom:0}
 .co-row.done{opacity:.55}.co-line{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.co-add{display:grid;gap:10px}.co-add .co-line input{flex:1 1 12rem}
-.co-hero{display:grid;gap:14px;padding:40px 0 8px}.co-hero h1{font-size:32px}`;
+.lab main:has(.co-signin){min-height:calc(100svh - 80px);align-content:center;justify-items:center}.lab main:has(.co-signin) .lab-brand{justify-self:center}`;
 const page = (title, body, status = 200, headers = {}) =>
   new Response(
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>${esc(title)}</title>
@@ -231,9 +231,7 @@ async function owner(request, env, url, redis) {
     if (url.pathname !== '/') return /^\/(p|projects)(\/|$)/.test(url.pathname) ? go('/') : notHere();
     return page(
       'colabit',
-      `<section class="co-hero"><h1>Comments on your site, for your agent</h1>
-<p class="lede">labit's pins and threads on any site, with nothing to install. Add a project, share its link: anyone with it pins a comment on a spot, and your agent reads them.</p>
-<p><a class="lab-button go" href="${coBase}/auth/login">Sign in with GitHub</a></p></section>`,
+      `<a class="lab-button go co-signin" href="${coBase}/auth/login">Sign in with GitHub</a>`,
       200,
       NO_FRAME,
     );
