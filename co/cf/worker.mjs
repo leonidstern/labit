@@ -25,6 +25,10 @@ import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, uns
 
 const WIDGET = 'https://cdn.jsdelivr.net/gh/leonidstern/labit@latest/co/co.js';
 const TAG = '<script src="/_lab/co.js" data-site="lab" defer></script>';
+// First in a shared page: the sandbox takes localStorage away (reading it throws), which broke the page's own scripts
+// and the widget's settings (its comment tool, its name). This keeps both for the visit instead, and opens the page
+// with comments shown and the comment tool on: it is there to be commented on.
+const STORAGE = `<script>(()=>{try{localStorage.length;return}catch{}const mk=()=>{const m=new Map();return{getItem:(k)=>(m.has(String(k))?m.get(String(k)):null),setItem:(k,v)=>void m.set(String(k),String(v)),removeItem:(k)=>void m.delete(String(k)),clear:()=>m.clear(),key:(i)=>[...m.keys()][i]??null,get length(){return m.size}}};const l=mk();l.setItem('lab-on','1');l.setItem('lab-mode','comment');for(const[n,v]of[['localStorage',l],['sessionStorage',mk()]])try{Object.defineProperty(window,n,{value:v,configurable:true})}catch{}})()</script>`;
 const MAX_PROJECTS = 50;
 const MAX_FILES = 500;
 const MAX_BYTES = 50e6; // one share, all its files
@@ -157,12 +161,15 @@ async function served(request, env, proj) {
   const shown = new Response(request.method === 'HEAD' ? null : obj.body, { headers: out });
   if (!type.startsWith('text/html')) return shown;
   const fix = (attr) => ({ element: (e) => e.setAttribute(attr, under(e.getAttribute(attr), proj.prefix)) });
+  let first = false;
+  const before = { element: (e) => void (first || ((first = true), e.prepend(STORAGE, { html: true }))) };
   return new HTMLRewriter()
+    .on('head', before)
     .on('script[src*="/_lab/co.js"], script[src*="/_lab/comments.js"]', { element: (e) => e.remove() })
     .on('a[href], link[href]', fix('href'))
     .on('script[src], img[src], source[src], video[src], audio[src], iframe[src]', fix('src'))
     .on('form[action]', fix('action'))
-    .on('body', { element: (e) => e.append(TAG, { html: true }) })
+    .on('body', { element: (e) => (before.element(e), e.append(TAG, { html: true })) })
     .transform(shown);
 }
 
