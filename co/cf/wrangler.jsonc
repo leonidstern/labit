@@ -1,6 +1,7 @@
 // The hosted colabit on Cloudflare (co/cf/worker.mjs). Deploy: npx wrangler deploy -c co/cf/wrangler.jsonc
 // Secrets (npx wrangler secret put <NAME> --name colabit): GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET (a GitHub OAuth app
 // whose callback is https://<CO_HOST>/auth/callback), SESSION_SECRET and LAB_COMMENTS_ADMIN_TOKEN (long random strings).
+// Shared files: the R2 bucket below (npx wrangler r2 bucket create colabit-files).
 {
   "name": "colabit",
   "main": "worker.mjs",
@@ -11,6 +12,7 @@
   "routes": [
     { "pattern": "co.vc.cv", "custom_domain": true }
   ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "colabit-files" }],
   "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }],
   "observability": { "enabled": true }

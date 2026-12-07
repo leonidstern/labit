@@ -50,8 +50,14 @@ Everything that works with an agent: the listening pill, agent status and rings,
 
 ## Hosted: co.vc.cv
 
-The same colabit for anyone, with nothing to deploy. Sign in with GitHub on [co.vc.cv](https://co.vc.cv) and add a project: a name and your site's address. Its link, `co.vc.cv/<you>/<project>/<secret>/`, shows the site as it is with the widget on every page (named as in the OOZE lab; the secret keeps it to people who have the link). Share it: anyone with it pins, replies and edits their own pins. You resolve and delete on co.vc.cv, which lists every pin of a project.
+The same comments for anyone, with nothing to deploy, as the OOZE lab: your agent shares pages and you hand out the link.
 
-Project pages are served in a browser sandbox (`Content-Security-Policy: sandbox`, without `allow-same-origin`), so each runs as an opaque origin: a site's scripts can't read co.vc.cv's cookies or reach your owner pages, and nothing a project page sends carries an owner's power. The cost: inside a project page the site's own `localStorage` and cookies don't work, and a commenter's name is kept only for the visit. A site built under its link's path works best; otherwise the site's own links (`/…`) are moved under it as the page passes through.
+```bash
+npx @leonidstern/labit share page.html --name "pricing"
+```
 
-It runs on Cloudflare (`co/cf`): one Worker, and a Durable Object per page for the comments, running colabit's comments API unchanged. To run your own: set `CO_HOST` and the route in `co/cf/wrangler.jsonc`, put the four secrets it lists, then `npx wrangler deploy -c co/cf/wrangler.jsonc`.
+The first time on a computer it opens GitHub sign-in in the browser, then uploads and prints `co.vc.cv/<you>/<name>/<secret>/` (the secret keeps it to people who have the link). Sharing again under the same name replaces the files; the link and its pins stay. Anyone with the link pins, replies and edits their own pins. On [co.vc.cv](https://co.vc.cv) you see what you shared, every pin, resolve and delete, and sign computers out.
+
+Shared pages are served in a browser sandbox (`Content-Security-Policy: sandbox`, without `allow-same-origin`): each runs as an opaque origin, so its scripts can't read co.vc.cv's cookies or reach your pages there. Inside a shared page `localStorage` and cookies don't work, and a commenter's name is kept for the visit. Links that start with `/` are moved under the share's address.
+
+It runs on Cloudflare (`co/cf`): one Worker, and a Durable Object per page for the comments, running colabit's comments API unchanged. To run your own: set `CO_HOST`, the route and an R2 bucket in `co/cf/wrangler.jsonc`, put the four secrets it lists, then `npx wrangler deploy -c co/cf/wrangler.jsonc`.

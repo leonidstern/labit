@@ -4,7 +4,7 @@
 
 /** Which object a key lives in: lab:comments:<page> and lab:nonce:<page>:<nonce> in the page's, co:rate:<ip>:<hour> in the address's. */
 export function home(key) {
-  if (key.startsWith('acct:') || key.startsWith('pages:')) return 'accounts'; // people, their projects and the pages with comments (worker.mjs)
+  if (/^(acct|pages|key):/.test(key)) return 'accounts'; // people, their projects, the pages with comments and the computers that share (worker.mjs)
   const rate = /^co:rate:(.+):\d+$/.exec(key);
   if (rate) return `rate:${rate[1]}`;
   if (key.startsWith('lab:comments:')) return `page:${key.slice('lab:comments:'.length)}`;
@@ -59,6 +59,8 @@ export async function runCommands(storage, commands, now = Date.now) {
       const ex = rest[1] === 'EX' ? Number(rest[2]) : 0;
       await storage.put(key, ex ? { v: rest[0], until: now() + ex * 1000 } : rest[0]);
       out.push('OK');
+    } else if (cmd === 'DEL') {
+      out.push(Number(await storage.delete(key)));
     } else if (cmd === 'INCR') {
       const was = await storage.get(key);
       const n = (Number(was && typeof was === 'object' ? was.v : was) || 0) + 1;
