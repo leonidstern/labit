@@ -4,7 +4,7 @@
 
 /** Which object a key lives in: lab:comments:<page> and lab:nonce:<page>:<nonce> in the page's, co:rate:<ip>:<hour> in the address's. */
 export function home(key) {
-  if (key.startsWith('acct:')) return 'accounts'; // who has signed in and the site each one shows (co/cf/worker.mjs)
+  if (key.startsWith('acct:') || key.startsWith('pages:')) return 'accounts'; // people, their projects and the pages with comments (worker.mjs)
   const rate = /^co:rate:(.+):\d+$/.exec(key);
   if (rate) return `rate:${rate[1]}`;
   if (key.startsWith('lab:comments:')) return `page:${key.slice('lab:comments:'.length)}`;

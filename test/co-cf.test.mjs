@@ -1,9 +1,9 @@
 // The hosted colabit on Cloudflare (co/cf): its store keeps colabit's Redis commands in Durable Objects, its
-// addresses are one per person, and its sign-in cookie can't be forged or moved to another address.
+// project addresses are named as in the OOZE lab, and its sign-in cookie can't be forged or moved to another address.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { durableRedis, home, runCommands } from '../co/cf/store.mjs';
-import { ownerOfHost, siteOf } from '../co/cf/hosts.mjs';
+import { projectPath, siteOf, under } from '../co/cf/hosts.mjs';
 import { sign, unsign } from '../co/cf/auth.mjs';
 import { GET, POST, useRedis } from '../co/api/comments.mjs';
 
@@ -38,6 +38,7 @@ test('each key lives with its page, its address or the accounts', () => {
   assert.equal(home('lab:nonce:/co/anna/pricing:abcdefgh12'), 'page:/co/anna/pricing');
   assert.equal(home('co:rate:1.2.3.4:493000'), 'rate:1.2.3.4');
   assert.equal(home('acct:anna'), 'accounts');
+  assert.equal(home('pages:anna:site'), 'accounts');
   assert.throws(() => home('something:else'));
 });
 
@@ -74,17 +75,22 @@ test("colabit's API runs on it unchanged, one object per page", async () => {
   assert.equal((await post('anna', { page: '/', action: 'resolve', id: comment.id }, true)).status, 200);
 });
 
-test('one address per person, sites only over https and never the service itself', () => {
-  assert.equal(ownerOfHost('anna.co.vc.cv', 'co.vc.cv'), 'anna');
-  assert.equal(ownerOfHost('co.vc.cv', 'co.vc.cv'), null);
-  assert.equal(ownerOfHost('a.b.co.vc.cv', 'co.vc.cv'), null);
-  assert.equal(ownerOfHost('www.co.vc.cv', 'co.vc.cv'), null);
-  assert.equal(ownerOfHost('anna.evil.cv', 'co.vc.cv'), null);
-  assert.equal(siteOf('https://anna.vercel.app/x?y', 'co.vc.cv'), 'https://anna.vercel.app');
-  assert.equal(siteOf('http://anna.vercel.app', 'co.vc.cv'), null);
-  assert.equal(siteOf('https://bob.co.vc.cv', 'co.vc.cv'), null);
-  assert.equal(siteOf('https://u:p@anna.vercel.app', 'co.vc.cv'), null);
-  assert.equal(siteOf('https://localhost', 'co.vc.cv'), null);
+test('project addresses as in the OOZE lab; sites only over https and never the service itself', () => {
+  assert.deepEqual(projectPath('/anna/site/0123456789/pricing'), { login: 'anna', project: 'site', secret: '0123456789', prefix: '/anna/site/0123456789', rest: '/pricing' });
+  assert.equal(projectPath('/anna/site/0123456789').rest, '/');
+  assert.equal(projectPath('/anna/site/012345678/x'), null);
+  assert.equal(projectPath('/_lab/site/0123456789/x'), null);
+  assert.equal(projectPath('/Anna/site/0123456789/x'), null);
+  assert.equal(siteOf('https://anna.vercel.app/x?y', ['co.vc.cv', 'app.vc.cv']), 'https://anna.vercel.app');
+  assert.equal(siteOf('http://anna.vercel.app', ['co.vc.cv']), null);
+  assert.equal(siteOf('https://co.vc.cv', ['co.vc.cv']), null);
+  assert.equal(siteOf('https://x.app.vc.cv', ['co.vc.cv', 'app.vc.cv']), null);
+  assert.equal(siteOf('https://u:p@anna.vercel.app', ['co.vc.cv']), null);
+  assert.equal(siteOf('https://localhost', ['co.vc.cv']), null);
+  assert.equal(under('/assets/a.css', '/anna/site/0123456789'), '/anna/site/0123456789/assets/a.css');
+  assert.equal(under('/anna/site/0123456789/x', '/anna/site/0123456789'), '/anna/site/0123456789/x');
+  assert.equal(under('//cdn.example.com/a.js', '/anna/site/0123456789'), '//cdn.example.com/a.js');
+  assert.equal(under('about', '/anna/site/0123456789'), 'about');
 });
 
 test("a signed cookie can't be changed, forged or kept past its time", async () => {

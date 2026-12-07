@@ -50,6 +50,8 @@ Everything that works with an agent: the listening pill, agent status and rings,
 
 ## Hosted: co.vc.cv
 
-The same colabit for anyone, with nothing to deploy: [co.vc.cv](https://co.vc.cv). Sign in with GitHub, give your site's address, and it is shown at `<your login>.co.vc.cv`, as it is, with the widget added to every page. Share that address: anyone pins comments, and "Open as its owner" on co.vc.cv lets you resolve and delete there. Each person's site has its own address, so a site's scripts can't act for a visitor on anyone else's pages.
+The same colabit for anyone, with nothing to deploy. Sign in with GitHub on [app.vc.cv](https://app.vc.cv) and add a project: a name and your site's address. Its link, `co.vc.cv/<you>/<project>/<secret>/`, shows the site as it is with the widget on every page (named as in the OOZE lab; the secret keeps it to people who have the link). Share it: anyone with it pins, replies and edits their own pins. You resolve and delete on app.vc.cv, which lists every pin of a project.
 
-It runs on Cloudflare (`co/cf`): one Worker and one Durable Object per page for the comments, running colabit's comments API unchanged. To run your own: set `BASE_HOST` and the routes in `co/cf/wrangler.jsonc` (a wildcard certificate for `*.<BASE_HOST>`, and a proxied `*` DNS record under it), put the four secrets it lists, then `npx wrangler deploy -c co/cf/wrangler.jsonc`.
+Every project's pages share co.vc.cv, so nothing there carries an owner's power: a site's scripts can't resolve or delete anyone's pins. A site built under its link's path works best; otherwise the site's own links (`/…`) are moved under it as the page passes through.
+
+It runs on Cloudflare (`co/cf`): one Worker, and a Durable Object per page for the comments, running colabit's comments API unchanged. To run your own: set `CO_HOST`, `APP_HOST` and the routes in `co/cf/wrangler.jsonc`, put the four secrets it lists, then `npx wrangler deploy -c co/cf/wrangler.jsonc`.
