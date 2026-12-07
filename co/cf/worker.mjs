@@ -28,7 +28,9 @@ import { Buffer } from 'node:buffer';
 import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, unsign } from './auth.mjs';
 
 // data-me: the commenter's name to start from, the visitor's GitHub login when they are signed in here.
-const TAG = (me) => `<script src="/_lab/co.js" data-site="lab"${me ? ` data-me="${esc(me)}"` : ''} defer></script>`;
+// data-labs: where ⌘K reads what they shared (a signed-in visitor only; the page's own fetches carry no cookie, so the
+// address carries who they are, signed, for 12 hours).
+const TAG = (me, labs) => `<script src="/_lab/co.js" data-site="lab"${me ? ` data-me="${esc(me)}"` : ''}${labs ? ` data-labs="${esc(labs)}"` : ''} defer></script>`;
 // First in a shared page: the sandbox takes localStorage away (reading it throws), which broke the page's own scripts
 // and the widget's settings (its comment tool, its name). This keeps both for the visit instead, and opens the page
 // with comments shown and the comment tool on: it is there to be commented on.
@@ -37,7 +39,7 @@ const MAX_PROJECTS = 50;
 const MAX_FILES = 500;
 const MAX_BYTES = 50e6; // one share, all its files
 const KEYS = 10; // computers that can share, per person
-const MAX_LISTED = 50; // pages of a project read for its pins on its owner page
+const MAX_LISTED = 50; // pages of a share listed in ⌘K
 // A project page's sandbox: its scripts, forms, popups and dialogs work; its origin is nobody's.
 const SANDBOX = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
 
@@ -67,8 +69,6 @@ const MARK = FAVICON.replace('<svg ', '<svg width="20" height="20" aria-hidden="
 const STYLE = `.lab form{margin:0}.lab input{font:inherit;color:inherit;border:0;border-radius:var(--lab-corner);background:var(--lab-soft);padding:9px 12px;box-sizing:border-box;outline:none}
 .lab input:focus-visible,.lab-button:focus-visible{outline:2px solid var(--lab-fg);outline-offset:2px}.lab-button{text-decoration:none;display:inline-block}
 .lab-button.go{background:var(--lab-fg);color:var(--lab-bg);box-shadow:none}.lab-button.quiet{box-shadow:none;background:var(--lab-soft);padding:6px 10px}
-.co-row{padding:12px 0;border-top:var(--lab-hair);display:grid;gap:6px}.co-row:first-child{border-top:0;padding-top:0}.co-row:last-child{padding-bottom:0}
-.co-row.done{opacity:.55}.co-line{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .lab main:has(.co-signin){min-height:calc(100svh - 80px);align-content:center;justify-items:center}.lab main:has(.co-signin) .lab-brand{justify-self:center}
 .co-top{display:flex;justify-content:space-between;align-items:center}.co-menu{position:relative}.co-menu summary{list-style:none;cursor:pointer}.co-menu summary::-webkit-details-marker{display:none}
 .co-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:1;display:grid;gap:4px;min-width:12rem;padding:6px}.co-pop a,.co-pop button{display:block;text-align:left;width:100%;padding:8px 10px;border-radius:var(--lab-corner);color:inherit;text-decoration:none;font:inherit;background:none;border:0;cursor:pointer}.co-pop a:hover,.co-pop button:hover{background:var(--lab-soft)}`;
@@ -235,6 +235,7 @@ async function served(request, env, proj) {
   if (!type.startsWith('text/html')) return shown;
   const me = await signedIn(request, env);
   if (me) shown.headers.set('cache-control', 'private, no-cache');
+  const labs = me && `${env.SCHEME || 'https'}://${env.CO_HOST}/_lab/co/shares?${new URLSearchParams({ t: await sign(env.SESSION_SECRET, { login: me, shares: 1 }, 12 * 3600) })}`;
   const fix = (attr) => ({ element: (e) => e.setAttribute(attr, under(e.getAttribute(attr), proj.prefix)) });
   let first = false;
   const before = { element: (e) => void (first || ((first = true), e.prepend(STORAGE, { html: true }))) };
@@ -244,7 +245,7 @@ async function served(request, env, proj) {
     .on('a[href], link[href]', fix('href'))
     .on('script[src], img[src], source[src], video[src], audio[src], iframe[src]', fix('src'))
     .on('form[action]', fix('action'))
-    .on('body', { element: (e) => (before.element(e), e.append(TAG(me), { html: true })) })
+    .on('body', { element: (e) => (before.element(e), e.append(TAG(me, labs), { html: true })) })
     .transform(shown);
 }
 
@@ -323,6 +324,7 @@ async function signedIn(request, env) {
 async function co(request, env, url, redis) {
   const scheme = env.SCHEME || 'https';
   if (url.pathname === '/_lab/co/comments') return comments(request, env, redis, url);
+  if (url.pathname === '/_lab/co/shares') return shares(env, redis, url);
   // Sign-in: GitHub's answer comes back here (the app's callback) and becomes this address's signed cookie.
   const callback = `${scheme}://${env.CO_HOST}/auth/callback`;
   if (url.pathname === '/auth/login') {
@@ -363,18 +365,32 @@ async function co(request, env, url, redis) {
 }
 
 // Pins of a project, every page with comments, read with the owner's key.
-async function pinsOf(env, redis, login, name) {
-  const [flat] = await redis([['HGETALL', `pages:${login}:${name}`]]);
-  const pages = (flat || []).filter((_, i) => i % 2 === 0).slice(0, MAX_LISTED);
-  const out = [];
-  for (const p of pages) {
-    const res = await api('GET', `https://${env.CO_HOST}/_lab/co/comments?page=${encodeURIComponent(p)}`, undefined, '', true, env);
-    const list = res.ok ? (await res.json()).comments || [] : [];
-    for (const c of list) if (!c.parent) out.push({ ...c, page: p, replies: list.filter((r) => r.parent === c.id).length });
-  }
-  return out.sort((a, b) => Number(a.resolved) - Number(b.resolved) || String(b.createdAt).localeCompare(String(a.createdAt)));
+// ⌘K on a shared page (the widget's labs & pages, src/widget/switcher.ts): what this person shared, each share as a lab
+// and its pages (its first page, and every page with pins), with their pins counted.
+async function shares(env, redis, url) {
+  const headers = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
+  const who = await unsign(env.SESSION_SECRET, url.searchParams.get('t') || '');
+  if (!who?.shares || !okLogin(who.login)) return Response.json({ error: 'sign in again' }, { status: 401, headers });
+  const login = who.login;
+  const acct = await accountOf(redis, login);
+  const here = url.searchParams.get('page') || '';
+  const base = `${env.SCHEME || 'https'}://${env.CO_HOST}`;
+  const labs = await Promise.all(Object.entries(acct.projects).map(async ([name, proj]) => {
+    const root = `/${login}/${name}/${proj.secret}`;
+    const [flat] = await redis([['HGETALL', `pages:${login}:${name}`]]);
+    const pinned = (flat || []).filter((_, i) => i % 2 === 0);
+    const pages = await Promise.all([...new Set([root, ...pinned])].slice(0, MAX_LISTED).map(async (p) => {
+      const got = pinned.includes(p) ? await (await api('GET', `${base}/_lab/co/comments?page=${encodeURIComponent(p)}`, undefined, '', true, env)).json().catch(() => null) : null;
+      const list = got?.comments || [];
+      const rel = p.slice(root.length) || '/';
+      return { url: `${base}${p}${p === root ? '/' : ''}`, title: rel === '/' ? name : rel.replace(/^\//, ''), file: '', path: rel, open: list.filter((c) => !c.parent && !c.resolved).length, done: list.filter((c) => !c.parent && c.resolved).length, last: list.map((c) => c.createdAt).sort().pop() || null, edited: proj.updated || proj.at };
+    }));
+    return { name, port: 0, here: here === root || here.startsWith(`${root}/`), mode: '', listening: null, pages, created: proj.at };
+  }));
+  return Response.json({ labs, parked: [], guest: true }, { headers });
 }
 
+const MAC_K = '⌘K';
 const newSecret = () => [...crypto.getRandomValues(new Uint8Array(5))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 // The owner pages: projects, their pins, resolve and delete.
@@ -426,19 +442,6 @@ async function owner(request, env, url, redis) {
       await saveAccount(redis, login, acct);
       return go('/');
     }
-    const act = /^\/p\/([^/]+)\/act$/.exec(url.pathname);
-    if (act && acct.projects[act[1]]) {
-      const proj = acct.projects[act[1]];
-      const pg = String(form.get('page') || '');
-      const action = String(form.get('action') || '');
-      if (pg.startsWith(`/${login}/${act[1]}/${proj.secret}`) && ['resolve', 'reopen', 'delete'].includes(action)) {
-        const id = String(form.get('id') || '');
-        const going = action === 'delete' ? await picturesOf(env, `https://${env.CO_HOST}/_lab/co/comments`, '', pg, id) : [];
-        const res = await api('POST', `https://${env.CO_HOST}/_lab/co/comments`, JSON.stringify({ page: pg, action, id }), '', true, env);
-        if (res.ok && going.length) await env.FILES.delete(going);
-      }
-      return go(`/p/${act[1]}`);
-    }
     return go('/');
   }
 
@@ -456,42 +459,13 @@ async function owner(request, env, url, redis) {
       200,
       NO_FRAME,
     );
-  const one = /^\/p\/([^/]+)$/.exec(url.pathname);
-  if (one && acct.projects[one[1]]) {
-    const name = one[1];
-    const pins = await pinsOf(env, redis, login, name);
-    const row = (c) => `<div class="co-row${c.resolved ? ' done' : ''}"><div><b>${esc(c.name)}</b> <span class="lab-muted lab-small">on <a href="${esc(coBase + c.page)}">${esc(c.page.split('/').slice(4).join('/') || '/')}</a>${c.replies ? ` · ${c.replies} repl${c.replies === 1 ? 'y' : 'ies'}` : ''}</span></div>
-<div>${esc(c.text || '(a drawing or a picture)')}</div>
-<form class="co-line" method="post" action="/p/${esc(name)}/act"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="page" value="${esc(c.page)}"><input type="hidden" name="id" value="${esc(c.id)}">
-<button name="action" value="${c.resolved ? 'reopen' : 'resolve'}" class="lab-button quiet">${c.resolved ? 'Reopen' : 'Resolve'}</button><button name="action" value="delete" class="lab-button quiet">Delete</button></form></div>`;
-    return page(
-      `${name} · colabit`,
-      `<div><p class="lab-small"><a href="/">← Shared</a></p><h1>${esc(name)}</h1><p class="lede"><a href="${esc(linkOf(name))}">${esc(linkOf(name))}</a></p></div>
-<div class="lab-box">${pins.length ? pins.map(row).join('') : '<p class="lab-muted">No comments yet.</p>'}</div>`,
-      200,
-      NO_FRAME,
-      menu,
-    );
-  }
   if (url.pathname !== '/') return /^\/(p|projects)(\/|$)/.test(url.pathname) ? go('/') : notHere();
   const names = Object.keys(acct.projects).sort();
-  const size = (b) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} kB`);
-  const project = (n) => {
-    const p = acct.projects[n];
-    return `<div class="co-row"><div class="co-line"><b><a href="/p/${esc(n)}">${esc(n)}</a></b><span class="lab-muted lab-small">${p.files ? `${p.files} file${p.files === 1 ? '' : 's'} · ${size(p.bytes)} · ` : ''}${esc(String(p.updated || p.at).slice(0, 10))}</span></div>
-<div><a href="${esc(linkOf(n))}">${esc(linkOf(n))}</a></div>
-<form class="co-line" method="post" action="/projects/delete"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="name" value="${esc(n)}"><a class="lab-button quiet" href="/p/${esc(n)}">Comments</a><button class="lab-button quiet">Delete</button></form></div>`;
-  };
-  // Nothing shared yet: the mark and signing out, as the sign-in page (sharing starts from the agent).
+  // Nothing shared yet: the mark and signing out, as the sign-in page (sharing starts from the agent). Once there is: what
+  // was shared is ⌘K on any of its pages (Leo, 7 Dec: "can this be only as cmd+k"), so this stays the mark.
   if (!names.length) return page('colabit', `<a class="lab-button go co-signin" href="/auth/logout">Sign out</a>`, 200, NO_FRAME);
-  return page(
-    'colabit',
-    `<h1>Shared</h1>
-<div class="lab-box">${names.map(project).join('')}</div>`,
-    200,
-    NO_FRAME,
-    menu,
-  );
+  const newest = names.sort((a, b) => String(acct.projects[b].updated || '').localeCompare(String(acct.projects[a].updated || '')))[0];
+  return page('colabit', `<p class="lab-muted">${MAC_K} on <a href="${esc(linkOf(newest))}">a page you shared</a> lists them all.</p>`, 200, NO_FRAME, menu);
 }
 
 /** labit share's sign-in asks: the port its command listens on (this computer) and the state it checks. */

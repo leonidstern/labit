@@ -211,7 +211,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // colabit is one script: the parts it has (drawing, motion, going to a block, the chat, the pins panel, components) are built
   // into it, the board view is beside it (co.vc.cv/_lab/boardview.js); the lab's own (labs & pages, live reload, trying a
   // choice in place) it does without.
-  const part = (name) => (parts[name] ??= globalThis.__LAB_CO__ ? (name === 'draw' ? import('./widget/draw.ts') : name === 'motion' ? import('./widget/motion.ts') : name === 'goto' ? import('./widget/goto.ts') : name === 'chat' ? import('./widget/chat.ts') : name === 'pins' ? import('./widget/pins.ts') : name === 'components' ? import('./widget/components.ts') : name === 'attach' ? import('./widget/attach.ts') : name === 'boardview' ? import(/* @vite-ignore */ new URL('boardview.js', script?.src || location.href).href) : Promise.reject(new Error('not in colabit'))) : import(new URL(`${name}.js`, script?.src || location.href).href));
+  const part = (name) => (parts[name] ??= globalThis.__LAB_CO__ ? (name === 'draw' ? import('./widget/draw.ts') : name === 'motion' ? import('./widget/motion.ts') : name === 'goto' ? import('./widget/goto.ts') : name === 'chat' ? import('./widget/chat.ts') : name === 'pins' ? import('./widget/pins.ts') : name === 'switcher' ? import('./widget/switcher.ts') : name === 'components' ? import('./widget/components.ts') : name === 'attach' ? import('./widget/attach.ts') : name === 'boardview' ? import(/* @vite-ignore */ new URL('boardview.js', script?.src || location.href).href) : Promise.reject(new Error('not in colabit'))) : import(new URL(`${name}.js`, script?.src || location.href).href));
   // Shortcuts, action → key: these defaults, with what a project or you changed (labit.json or your settings.json
   // `shortcuts`, passed by the lab as data-keys; docs/settings.md).
   const KEYS = { toggle: 'm', chat: 't', next: 'w', pause: 'p', slow: 's', draw: 'd', done: 'e', reply: 'r', pinTool: 'c', arrowTool: 'v', fold: 'h' };
@@ -867,7 +867,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     } catch {}
   });
   // Labs & pages (⌘K, src/widget/switcher.ts): local labs only. The menu opens with which lab this is, then the item.
-  const LABS = script?.dataset.live ? script.dataset.live.replace(/live$/, 'labs') : '';
+  // colabit: what the signed-in visitor shared on co.vc.cv (data-labs, the Worker's), each share as a lab.
+  const LABS = globalThis.__LAB_CO__ ? script?.dataset.labs || '' : script?.dataset.live ? script.dataset.live.replace(/live$/, 'labs') : '';
   // Labs & pages is its own file, loaded and set up the first time it is asked for (⌘K, or the ⋯ menu opening); labs:
   // the module, once it is.
   /** @type {any} */
@@ -902,10 +903,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   };
   const pageHeld = heldKeys([['draw', `hold ${KEYS.draw}`], ['comment · use', `${KEYS.pinTool} · ${KEYS.arrowTool}`], ['fold the bar', KEYS.fold], ['the other one', `${MAC ? '⌥' : 'alt'} click`], ['quote words', '⇧ drag']]);
   const boardHeld = heldKeys([['pin', `${MAC ? '⌥' : 'alt'} click`], ['move around', 'hold space'], ['back to the page', '⇧b']]);
-  const labHead = LABS ? el('div', { class: 'lab-head' }, `${script?.dataset.labName || 'lab'} · ${location.port || '80'}`) : null;
+  const labHead = LABS && !globalThis.__LAB_CO__ ? el('div', { class: 'lab-head' }, `${script?.dataset.labName || 'lab'} · ${location.port || '80'}`) : null;
   const labsBtn = LABS ? el('button', { type: 'button' }) : null;
   if (labsBtn) {
-    labsBtn.append('labs & pages', el('kbd', { 'aria-hidden': 'true' }, MAC ? '⌘k' : 'ctrl k'));
+    labsBtn.append(globalThis.__LAB_CO__ ? 'what you shared' : 'labs & pages', el('kbd', { 'aria-hidden': 'true' }, MAC ? '⌘k' : 'ctrl k'));
     // The menu closes without taking the focus back to ⋯ (its own click handler would, after the box opened, and on a
     // phone that blurred the search and bounced the keyboard).
     labsBtn.addEventListener('click', (e) => {
