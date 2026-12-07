@@ -94,8 +94,11 @@ export async function runCommands(storage, commands, now = Date.now) {
       } catch {}
       acct = acct?.projects ? { keys: [], ...acct } : { projects: {}, keys: [] };
       const removed = [];
+      let full = false;
       for (const o of JSON.parse(rest[0])) {
-        if (o.op === 'project') acct.projects[o.name] = { ...(acct.projects[o.name] ? {} : o.init), ...acct.projects[o.name], ...o.set };
+        // (o.max: a new project only while there are fewer; else nothing changes and the answer says full)
+        if (o.op === 'project' && o.max && !acct.projects[o.name] && Object.keys(acct.projects).length >= o.max) full = true;
+        else if (o.op === 'project') acct.projects[o.name] = { ...(acct.projects[o.name] ? {} : o.init), ...acct.projects[o.name], ...o.set };
         else if (o.op === 'unproject') delete acct.projects[o.name];
         else if (o.op === 'key') {
           acct.keys.push(o.hash);
@@ -107,7 +110,7 @@ export async function runCommands(storage, commands, now = Date.now) {
       }
       await storage.put(key, JSON.stringify(acct));
       for (const h of removed) await storage.delete(`key:${h}`);
-      out.push(JSON.stringify({ acct, removed }));
+      out.push(JSON.stringify({ acct, removed, full }));
     } else throw new Error(`unknown command ${cmd}`);
   }
   return out;

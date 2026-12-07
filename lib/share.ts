@@ -3,7 +3,7 @@
 // under the same name replaces the files; the link and its pins stay. The first time, this computer signs in: the
 // browser opens co.vc.cv's GitHub sign-in, and the key it hands back to this command is kept in your config folder.
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -16,6 +16,16 @@ const HOST = process.env.LABIT_CO_HOST || 'co.vc.cv';
 const BASE = `${/^(localhost|127\.[\d.]+|[\w.-]+\.localhost)(:|$)/.test(HOST) ? 'http' : 'https'}://${HOST}`; // (http on this computer only)
 const KEYS = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'labit', 'co.json');
 const SKIP = new Set(['node_modules', '.git', '.lab', '.DS_Store']);
+// What each share last sent (its files' MD5s, by name): sharing again sends only what changed.
+const SENT = path.join(path.dirname(KEYS), 'co-sent.json');
+type Sent = Record<string, Record<string, Record<string, string>>>; // host → share → path → MD5
+const readSent = (): Sent => {
+  try {
+    return JSON.parse(fs.readFileSync(SENT, 'utf8'));
+  } catch {
+    return {};
+  }
+};
 
 const readKey = (): string => {
   try {
@@ -150,6 +160,8 @@ export async function unshare(name: string, die: (m: string) => never): Promise<
   const res = await fetch(`${BASE}/api/share/${encodeURIComponent(name)}`, { method: 'DELETE', headers: { authorization: `Bearer ${key}` } }).catch((e) => die(`Could not reach ${HOST}: ${(e as Error).message}`));
   const body = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) die(body.error || `${HOST} answered ${res.status}`);
+  const sent = readSent();
+  if (sent[HOST]?.[name]) delete sent[HOST][name], fs.writeFileSync(SENT, JSON.stringify(sent));
   console.log(`Deleted "${name}" from ${HOST}: its link opens on nothing now.`);
 }
 
@@ -201,20 +213,36 @@ export async function share(src: string | undefined, name: string, die: (m: stri
   if (board && !process.env.LABIT_CO_LEAVE_PASTED) await takeIn(board.root, board.name, name); // (left on co.vc.cv when set: a share that only updates the page)
   const files: [string, string | Buffer][] = board ? await boardFiles(board.root, board.name, die) : filesOf(path.resolve(src!), die);
   if (!files.length) die(`${src}: nothing to share`);
-  const send = async (key: string) => {
+  const read = files.map(([rel, from]) => {
+    const bytes = typeof from === 'string' ? fs.readFileSync(from) : from;
+    return { rel, bytes, md5: createHash('md5').update(bytes).digest('hex') };
+  });
+  const before = readSent()[HOST]?.[name] || {};
+  // A file the last share sent as it is now goes by its MD5 alone; co.vc.cv keeps its copy (or answers 409: all again).
+  const send = async (key: string, all = false) => {
     const form = new FormData();
-    for (const [rel, from] of files) form.append(`file:${rel}`, new Blob([new Uint8Array(typeof from === 'string' ? fs.readFileSync(from) : from)]), rel);
+    for (const f of read) {
+      if (!all && before[f.rel] === f.md5) form.append(`same:${f.rel}`, f.md5);
+      else form.append(`file:${f.rel}`, new Blob([new Uint8Array(f.bytes)]), f.rel);
+    }
     return fetch(`${BASE}/api/share/${encodeURIComponent(name)}`, { method: 'PUT', headers: { authorization: `Bearer ${key}` }, body: form });
   };
+  const reach = (p: Promise<Response>) => p.catch((e) => die(`Could not reach ${HOST}: ${(e as Error).message}`));
   let key = readKey() || (await signIn(die));
-  let res = await send(key).catch((e) => die(`Could not reach ${HOST}: ${(e as Error).message}`));
+  let res = await reach(send(key));
   if (res.status === 401) {
     saveKey(''); // signed out on co.vc.cv: sign in again, once
     key = await signIn(die);
-    res = await send(key).catch((e) => die(`Could not reach ${HOST}: ${(e as Error).message}`));
+    res = await reach(send(key));
   }
-  const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+  if (res.status === 409) res = await reach(send(key, true));
+  const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string; sent?: number };
   if (!res.ok || !body.url) die(body.error || `${HOST} answered ${res.status}`);
+  const sent = readSent();
+  (sent[HOST] ??= {})[name] = Object.fromEntries(read.map((f) => [f.rel, f.md5]));
+  fs.mkdirSync(path.dirname(SENT), { recursive: true });
+  fs.writeFileSync(SENT, JSON.stringify(sent));
   console.log(body.url);
-  console.log(`Shared ${files.length} file${files.length === 1 ? '' : 's'} as "${name}". Anyone with the link pins comments; you see them on ${BASE}. Share again to update it, same link.`);
+  const kept = body.sent !== undefined && body.sent < files.length ? ` (${body.sent} changed, sent; the rest as they were)` : '';
+  console.log(`Shared ${files.length} file${files.length === 1 ? '' : 's'}${kept} as "${name}". Anyone with the link pins comments; you see them on ${BASE}. Share again to update it, same link.`);
 }

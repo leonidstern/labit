@@ -176,9 +176,9 @@ const remember = (login, acct) => {
 /** The account changed in one step in its object (store.mjs ACCT): what it is now, and the computer keys let go. */
 const changeAccount = async (redis, login, ...ops) => {
   const [raw] = await redis([['ACCT', `acct:${login}`, JSON.stringify(ops)]]);
-  const { acct, removed } = JSON.parse(raw);
+  const { acct, removed, full } = JSON.parse(raw);
   remember(login, acct);
-  return { acct, removed };
+  return { acct, removed, full };
 };
 
 /** The project a page belongs to, when its address names a real one with the right secret. */
@@ -468,6 +468,8 @@ async function share(request, env, redis, url) {
   if (sub !== undefined && sub !== 'frames' && sub !== 'pins') return say('not found', 404);
   if (!['PUT', 'DELETE', ...(sub ? ['GET'] : []), ...(sub === 'pins' ? ['POST'] : [])].includes(request.method)) return say('PUT the files, or DELETE the share', 405);
   const k = /^Bearer (co_[\w-]{20,})$/.exec(request.headers.get('authorization') || '')?.[1];
+  // A share's files are read while its key is looked up (they came in one after the other, ~40 ms more a share).
+  const upload = request.method === 'PUT' && !sub && Number(request.headers.get('content-length') || 0) <= MAX_BYTES + 1e6 ? request.formData().catch(() => null) : null;
   const [who] = k ? await redis([['GET', `key:${await keyHash(k)}`]]) : [null];
   if (!who) return say('Not signed in on this computer, or its key was signed out on co.vc.cv. Run labit share again to sign in.', 401);
   if (!PROJECT.test(name)) return say('A name is letters, digits and dashes, up to 40.', 400);
@@ -492,38 +494,53 @@ async function share(request, env, redis, url) {
     return Response.json({ deleted: name });
   }
   if (Number(request.headers.get('content-length') || 0) > MAX_BYTES + 1e6) return say(`Up to ${MAX_BYTES / 1e6} MB a share.`, 413);
-  let form;
-  try {
-    form = await request.formData();
-  } catch {
-    return say('Send the files as a form.', 400);
-  }
+  const form = await upload;
+  if (!form) return say('Send the files as a form.', 400);
+  // file:<path> is a file sent; same:<path> (its MD5) one labit share sent last time and didn't change: kept as it is
+  // here, if it is (else 409, and labit share sends everything).
   const files = [];
+  const same = new Map();
   let bytes = 0;
   for (const [field, v] of form) {
-    const path = field.startsWith('file:') ? field.slice(5) : null;
-    if (!path || typeof v === 'string' || !okFile(path)) return say(`Not a file path that can be shared: ${field}`, 400);
-    files.push([path, v]);
-    bytes += v.size;
+    const [kind, path] = /^(file|same):(.+)$/.exec(field)?.slice(1) || [];
+    if (!path || !okFile(path) || (kind === 'file') === (typeof v === 'string') || (kind === 'same' && !/^[a-f0-9]{32}$/.test(v))) return say(`Not a file path that can be shared: ${field}`, 400);
+    if (kind === 'same') same.set(path, v);
+    else files.push([path, v]), (bytes += v.size);
   }
-  if (!files.length) return say('No files.', 400);
-  if (files.length > MAX_FILES || bytes > MAX_BYTES) return say(`Up to ${MAX_FILES} files and ${MAX_BYTES / 1e6} MB a share.`, 413);
-  const acct = await accountOf(redis, who, true);
-  if (!acct.projects[name] && Object.keys(acct.projects).length >= MAX_PROJECTS) return say(`Up to ${MAX_PROJECTS} shares. Delete one on co.vc.cv.`, 400);
+  if (!files.length && !same.size) return say('No files.', 400);
+  if (files.length + same.size > MAX_FILES || bytes > MAX_BYTES) return say(`Up to ${MAX_FILES} files and ${MAX_BYTES / 1e6} MB a share.`, 413);
   const base = `${who}/${name}/`;
-  await Promise.all(files.map(([p, f]) => env.FILES.put(base + p, f.stream(), { httpMetadata: { contentType: typeOf(p) } })));
-  // What the last share had and this one doesn't goes.
-  const keep = new Set(files.map(([p]) => base + p));
-  let cursor;
-  do {
-    const list = await env.FILES.list({ prefix: base, cursor });
-    const gone = list.objects.map((o) => o.key).filter((key) => !keep.has(key));
-    if (gone.length) await env.FILES.delete(gone);
-    cursor = list.truncated ? list.cursor : undefined;
-  } while (cursor);
+  // All at once (they were one after another, ~330 ms of a one-page share on co.vc.cv, 7 Dec): the files go in, what is
+  // there is listed, and the account takes the share (refused past MAX_PROJECTS, in the same step).
+  const listAll = async () => {
+    const all = [];
+    let cursor;
+    do {
+      const list = await env.FILES.list({ prefix: base, cursor });
+      all.push(...list.objects);
+      cursor = list.truncated ? list.cursor : undefined;
+    } while (cursor);
+    return all;
+  };
   const now = new Date().toISOString();
-  const { acct: after } = await changeAccount(redis, who, { op: 'project', name, init: { secret: newSecret(), at: now }, set: { updated: now, files: files.length, bytes } });
-  return Response.json({ url: `${env.SCHEME || 'https'}://${env.CO_HOST}/${who}/${name}/${after.projects[name].secret}/`, files: files.length, bytes });
+  const [listed, , { acct: after, full }] = await Promise.all([
+    listAll(),
+    Promise.all(files.map(([p, f]) => env.FILES.put(base + p, f.stream(), { httpMetadata: { contentType: typeOf(p) } }))),
+    changeAccount(redis, who, { op: 'project', name, max: MAX_PROJECTS, init: { secret: newSecret(), at: now }, set: { updated: now, files: files.length + same.size } }),
+  ]);
+  if (full) {
+    if (files.length) await env.FILES.delete(files.map(([p]) => base + p)); // (nothing of a share it didn't take stays)
+    return say(`Up to ${MAX_PROJECTS} shares. Delete one on co.vc.cv.`, 400);
+  }
+  const there = new Map(listed.map((o) => [o.key, o]));
+  const missing = [...same].filter(([p, md5]) => there.get(base + p)?.etag !== md5).map(([p]) => p);
+  if (missing.length) return Response.json({ error: 'Some files changed here since: send them all.', missing }, { status: 409 });
+  // What the last share had and this one doesn't goes.
+  const keep = new Set([...files.map(([p]) => base + p), ...[...same.keys()].map((p) => base + p)]);
+  const gone = listed.map((o) => o.key).filter((key) => !keep.has(key));
+  for (let i = 0; i < gone.length; i += 1000) await env.FILES.delete(gone.slice(i, i + 1000));
+  bytes += [...same.keys()].reduce((n, p) => n + there.get(base + p).size, 0);
+  return Response.json({ url: `${env.SCHEME || 'https'}://${env.CO_HOST}/${who}/${name}/${after.projects[name].secret}/`, files: files.length + same.size, sent: files.length, bytes });
 }
 
 // labit pins: the agent that shared reads its share's pins (GET: every page with pins, as text an agent reads, newest

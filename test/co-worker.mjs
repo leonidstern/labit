@@ -147,6 +147,24 @@ test('labit share and unshare, from the command, on a key it keeps', async () =>
   assert.ok(url, up.stdout + up.stderr);
   const again = await labit('share', 'page.html', '--name', 'from-cli');
   assert.ok((again.stdout + again.stderr).includes(url), 'the same link');
+  assert.match(again.stdout, /0 changed, sent; the rest as they were/, 'nothing changed: nothing sent');
+  // A folder: only the changed file goes again; a copy changed on co.vc.cv since (here: deleted) makes it send all.
+  fs.mkdirSync(path.join(dir, 'site'));
+  fs.writeFileSync(path.join(dir, 'site', 'index.html'), PAGE);
+  fs.writeFileSync(path.join(dir, 'site', 'big.png'), PNG);
+  assert.equal((await labit('share', 'site', '--name', 'folder')).status, 0);
+  fs.writeFileSync(path.join(dir, 'site', 'index.html'), PAGE + '<!-- 2 -->');
+  const changed = await labit('share', 'site', '--name', 'folder');
+  assert.match(changed.stdout, /Shared 2 files \(1 changed/, changed.stdout + changed.stderr);
+  const bucket = await mf.getR2Bucket('FILES');
+  assert.match(await (await bucket.get('leo/folder/index.html')).text(), /<!-- 2 -->/);
+  await bucket.delete('leo/folder/big.png');
+  fs.writeFileSync(path.join(dir, 'site', 'index.html'), PAGE + '<!-- 3 -->');
+  const healed = await labit('share', 'site', '--name', 'folder');
+  assert.equal(healed.status, 0, healed.stderr);
+  assert.match(healed.stdout, /Shared 2 files as/);
+  assert.ok(await bucket.head('leo/folder/big.png'), 'sent again');
+  assert.equal((await labit('unshare', 'folder')).status, 0);
   // labit pins, as an agent runs it: the open pins as text, a reply and resolve by id.
   const { comment: c } = await (await comment({ page: new URL(url).pathname.slice(0, -1), name: 'Anna', text: 'from the command', anchor: pin }, { 'cf-connecting-ip': '7.7.7.7' })).json();
   const listed = await labit('pins', 'from-cli');
@@ -464,6 +482,14 @@ test('limits: a burst of writes, too big a picture, share or storage, too many f
   const files = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`p${i}.html`, 'x']));
   assert.equal((await share(leoKey, 'too-many', files)).status, 413);
   assert.equal((await share(leoKey, 'too-big', { 'index.html': 'x', 'a.bin': Buffer.alloc(51e6) })).status, 413);
+  // At most 50 shares an account: the 51st is refused, and none of its files stay.
+  const capped = await keyOf((await signIn('cap', 77)).cookie);
+  for (let i = 0; i < 50; i++) assert.equal((await share(capped, `n${i}`, { 'index.html': 'x' })).status, 200);
+  const over = await share(capped, 'n50', { 'index.html': 'x' });
+  assert.equal(over.status, 400);
+  assert.match((await over.json()).error, /Up to 50 shares/);
+  assert.equal(await (await mf.getR2Bucket('FILES')).head('cap/n50/index.html'), null);
+  assert.equal((await share(capped, 'n3', { 'index.html': 'y' })).status, 200, 'one it has is still updated');
   const v = '0'.repeat(24);
   assert.equal((await ask('/_lab/co/kept', { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '1.0.0.2' }, body: JSON.stringify({ v, page: new URL(link).pathname, data: { k: 'x'.repeat(65e3) } }) })).status, 413);
 });
