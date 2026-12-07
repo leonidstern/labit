@@ -272,7 +272,7 @@ test('a reply goes in the short thread form only to the session that has its thr
   await post({ page: '/index', name: 'Leo', text: 'and less on mobile', parent: comment.id });
   const b2 = (await again).out;
   assert.match(b2, new RegExp(`^## /index · thread id ${comment.id}$`, 'm'), 'now it has the thread: the short form');
-  assert.match(b2, /^- Leo · .* · id \w+: a bit more$/m, 'earlier words, unmarked');
+  assert.match(b2, /^- Leo · .* · id \w+: a bit more {2}← not answered yet$/m, 'earlier words nobody answered, marked so (7 Dec)');
   assert.match(b2, /^- Leo · .* · id \w+: and less on mobile {2}← new$/m);
   assert.doesNotMatch(b2, /^# New comments/m, 'no heading for comments when there are only replies');
   assert.match(b2, /^Answer each: .* reply <id> --done "what you did" \(or --question\) \[--wait --bg\]; .*as before\.$/m, 'then one short line');
