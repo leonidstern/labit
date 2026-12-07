@@ -99,7 +99,12 @@ test('50 pins sent at the same moment to one page: 50 answers, 50 ids, all in th
   const delta = (await raw(PORT, `/_lab/api/changes?page=/index&since=${rev0}`)).json;
   assert.ok(!delta.full, 'a delta, not "pull the whole list"');
   assert.deepEqual(delta.set.map((c) => c.id).sort(), [...ids].sort(), 'a page that pulls only what changed gets all 50');
-  const md = fs.readFileSync(path.join(DIR, '.lab/comments.md'), 'utf8');
+  // comments.md goes to disk without holding up the lab (7 Dec), a moment after the page's file
+  let md = '';
+  for (let i = 0; i < 60 && !ids.every((id) => md.includes(`· id ${id}`)); i++) {
+    if (i) await sleep(50);
+    md = fs.readFileSync(path.join(DIR, '.lab/comments.md'), 'utf8');
+  }
   for (const id of ids) assert.ok(md.includes(`· id ${id}`), `comments.md has ${id}`);
   assert.equal((await raw(PORT, '/_lab/pages')).json.pages.find((p) => p.path === '/index').open, 50);
 });
