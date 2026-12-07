@@ -4,7 +4,7 @@
 
 /** Which object a key lives in: lab:comments:<page> and lab:nonce:<page>:<nonce> in the page's, co:rate:<ip>:<hour> in the address's. */
 export function home(key) {
-  if (/^(acct|pages|key):/.test(key)) return 'accounts'; // people, their projects, the pages with comments and the computers that share (worker.mjs)
+  if (/^(acct|pages|key|link):/.test(key)) return 'accounts'; // people, their projects, the pages with comments, the computers that share and the short links (worker.mjs)
   const rate = /^co:rate:(.+):\d+$/.exec(key);
   if (rate) return `rate:${rate[1]}`;
   const kept = /^kept:([a-f0-9]{24}):/.exec(key);
@@ -94,9 +94,23 @@ export async function runCommands(storage, commands, now = Date.now) {
       } catch {}
       acct = acct?.projects ? { keys: [], ...acct } : { projects: {}, keys: [] };
       const removed = [];
+      let full = false;
       for (const o of JSON.parse(rest[0])) {
-        if (o.op === 'project') acct.projects[o.name] = { ...(acct.projects[o.name] ? {} : o.init), ...acct.projects[o.name], ...o.set };
-        else if (o.op === 'unproject') delete acct.projects[o.name];
+        // (o.max: a new project only while there are fewer; else nothing changes and the answer says full)
+        if (o.op === 'project' && o.max && !acct.projects[o.name] && Object.keys(acct.projects).length >= o.max) full = true;
+        else if (o.op === 'project') {
+          // A new share's short link (o.link: its secret alone) names it: link:<secret> → <login>/<project>.
+          if (!acct.projects[o.name] && o.link) await storage.put(`link:${o.init.secret}`, `${key.slice('acct:'.length)}/${o.name}`);
+          acct.projects[o.name] = { ...(acct.projects[o.name] ? {} : o.init), ...acct.projects[o.name], ...o.set };
+        } else if (o.op === 'relink' && acct.projects[o.name]) {
+          // A share's new link (New link in its ⋯ menu): the old one names nothing from now on.
+          await storage.delete(`link:${acct.projects[o.name].secret}`);
+          await storage.put(`link:${o.secret}`, `${key.slice('acct:'.length)}/${o.name}`);
+          acct.projects[o.name] = { ...acct.projects[o.name], secret: o.secret };
+        } else if (o.op === 'unproject') {
+          if (acct.projects[o.name]) await storage.delete(`link:${acct.projects[o.name].secret}`);
+          delete acct.projects[o.name];
+        }
         else if (o.op === 'key') {
           acct.keys.push(o.hash);
           removed.push(...acct.keys.splice(0, Math.max(0, acct.keys.length - o.max)));
@@ -107,7 +121,7 @@ export async function runCommands(storage, commands, now = Date.now) {
       }
       await storage.put(key, JSON.stringify(acct));
       for (const h of removed) await storage.delete(`key:${h}`);
-      out.push(JSON.stringify({ acct, removed }));
+      out.push(JSON.stringify({ acct, removed, full }));
     } else throw new Error(`unknown command ${cmd}`);
   }
   return out;

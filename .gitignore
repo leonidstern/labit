@@ -26,3 +26,6 @@ co/.vercel/
 .vercel/
 .env.local
 .README.full.md
+
+# colabit link cards: resvg, fetched by scripts/co-vendor.mjs (npm run build:co)
+co/cf/vendor/

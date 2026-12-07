@@ -7,7 +7,7 @@
   "main": "worker.mjs",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "rules": [{ "type": "Text", "globs": ["**/*.css", "**/*.svg", "**/co.js", "**/boardview.js", "**/pics.js"], "fallthrough": true }],
+  "rules": [{ "type": "Text", "globs": ["**/*.css", "**/*.svg", "**/co.js", "**/boardview.js", "**/pics.js"], "fallthrough": true }, { "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }, { "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }],
   "vars": { "CO_HOST": "co.vc.cv" },
   "routes": [
     { "pattern": "co.vc.cv", "custom_domain": true }

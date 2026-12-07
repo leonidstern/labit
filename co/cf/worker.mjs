@@ -1,7 +1,7 @@
 // The hosted colabit: colabit for anyone, with nothing to deploy, named as in the OOZE lab. All on one address:
 //
 //   co.vc.cv                                   sign in with GitHub: what you shared, its pins, resolve and delete
-//   co.vc.cv/<login>/<project>/<secret>/<page> pages your agent shared (labit share), with the widget on every page
+//   co.vc.cv/<secret>/<page> (or, made before 7 Dec, /<login>/<project>/<secret>/<page>) pages your agent shared (labit share), with the widget on every page
 //   PUT co.vc.cv/api/share/<project>            labit share's upload, with the key this computer got at sign-in
 //   DELETE co.vc.cv/api/share/<project>         labit unshare
 //
@@ -18,10 +18,11 @@ import { DurableObject } from 'cloudflare:workers';
 import { GET, POST, OPTIONS, useRedis } from '../api/comments.mjs';
 import { pagePath } from '../api/_lib/comments-api.mjs';
 import { durableRedis, runCommands } from './store.mjs';
-import { filesFor, okFile, okLogin, PROJECT, projectPath, typeOf, under } from './hosts.mjs';
+import { filesFor, okFile, okLogin, PROJECT, projectPath, rootOf, typeOf, under } from './hosts.mjs';
 import LAB_CSS from '../../src/lab.css';
 import FAVICON from '../../public/_lab/favicon.svg';
 import CO_JS from '../co.js';
+import { cardPng, drawable } from './card.mjs';
 import BOARDVIEW_JS from '../../public/_lab/boardview.js';
 import PICS_JS from '../../public/_lab/pics.js';
 import { imageInfo } from '../api/_lib/images.mjs';
@@ -33,7 +34,7 @@ const fnv = (text) => {
   return (h >>> 0).toString(36);
 };
 // What the widget is: its address changes with each deploy that changes it.
-const CO_JS_V = fnv(CO_JS);
+const CO_JS_V = fnv(CO_JS + BOARDVIEW_JS); // (the board view is loaded with the widget's version: the two change together)
 import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, unsign } from './auth.mjs';
 
 // Only on a share of the signed-in visitor's own: whatever the tag carries, the share's own scripts can read too (they run
@@ -43,8 +44,11 @@ import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, uns
 // are, signed, for OWNER_HOURS).
 // data-admin: their owner's key for this share (signed, OWNER_HOURS): resolve, move and delete anyone's pins there, as the
 // lab's own browser does. The page's fetches send it as x-lab-admin; comments() checks it.
+// data-first: the page's comments as they are now, so its pins show without asking again once the widget runs (a
+// round trip after the widget's: ~180 ms of a board's ~600 ms to its first pin on co.vc.cv, 7 Dec). Later looks ask.
 // The widget's address carries a hash of what it is, so a browser keeps it until a deploy changes it.
-const TAG = (me, labs, admin) => `<script src="/_lab/co.js?v=${CO_JS_V}" data-site="lab"${me ? ` data-me="${esc(me)}"` : ''}${labs ? ` data-labs="${esc(labs)}"` : ''}${admin ? ` data-admin="${esc(admin)}"` : ''} defer></script>`;
+const TAG = (me, labs, admin, first) => `<script src="/_lab/co.js?v=${CO_JS_V}" data-site="lab"${me ? ` data-me="${esc(me)}"` : ''}${labs ? ` data-labs="${esc(labs)}"` : ''}${admin ? ` data-admin="${esc(admin)}"` : ''}${first ? ` data-first="${esc(first)}"` : ''} defer></script>`;
+const PREVIEWS = ['Twitterbot', 'facebookexternalhit', 'LinkedInBot', 'Slackbot', 'Slack-ImgProxy', 'Discordbot', 'WhatsApp', 'TelegramBot'];
 const OWNER_HOURS = 12; // (an open tab keeps resolving for a working day)
 const ownerOf = async (env, request, proj) => {
   const s = await unsign(env.SESSION_SECRET, request.headers.get('x-lab-admin') || '').catch(() => null);
@@ -59,7 +63,14 @@ const STORAGE = (kept, v, page) => `<script>(()=>{const D=[['lab-on','1'],['lab-
 const m=new Map(D);for(const k in K)m.set(k,String(K[k]));let t=0;const save=()=>{clearTimeout(t);t=0;try{fetch('/_lab/co/kept',{method:'POST',keepalive:true,headers:{'content-type':'application/json'},body:JSON.stringify({v:V,page:P,data:Object.fromEntries(m)})}).catch(()=>{})}catch{}};
 const changed=()=>{if(!t)t=setTimeout(save,1200)};addEventListener('pagehide',()=>t&&save());
 const mk=(w)=>({getItem:(k)=>(w.has(String(k))?w.get(String(k)):null),setItem:(k,x)=>{w.set(String(k),String(x));w===m&&changed()},removeItem:(k)=>{w.delete(String(k));w===m&&changed()},clear:()=>{w.clear();w===m&&changed()},key:(i)=>[...w.keys()][i]??null,get length(){return w.size}});
-for(const[n,x]of[['localStorage',mk(m)],['sessionStorage',mk(new Map())]])try{Object.defineProperty(window,n,{value:x,configurable:true})}catch{}})()</script>`;
+for(const[n,x]of[['localStorage',mk(m)],['sessionStorage',mk(new Map())]])try{Object.defineProperty(window,n,{value:x,configurable:true})}catch{}
+const U=(u)=>{try{const x=new URL(u,location.href);if(x.host===location.host&&!x.pathname.startsWith(P)&&!x.pathname.startsWith('/_lab/')){x.pathname=P.slice(0,-1)+x.pathname;return x.href}}catch{}return u};
+const F=window.fetch;window.fetch=function(i,o){return F.call(this,i instanceof Request?(U(i.url)===i.url?i:new Request(U(i.url),i)):U(String(i)),o)};
+const O=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(a,u,...r){return O.call(this,a,U(String(u)),...r)};
+for(const[C,a]of[[HTMLImageElement,'src'],[HTMLScriptElement,'src'],[HTMLIFrameElement,'src'],[HTMLSourceElement,'src'],[HTMLMediaElement,'src'],[HTMLEmbedElement,'src'],[HTMLTrackElement,'src'],[HTMLInputElement,'src'],[HTMLLinkElement,'href'],[HTMLAnchorElement,'href'],[HTMLVideoElement,'poster'],[HTMLObjectElement,'data']]){const d=Object.getOwnPropertyDescriptor(C.prototype,a);d&&d.set&&Object.defineProperty(C.prototype,a,{...d,set(x){d.set.call(this,U(String(x)))}})}
+const S=Element.prototype.setAttribute,N=/^(src|href|poster|data|action)$/i;Element.prototype.setAttribute=function(n,x){return S.call(this,n,N.test(n)&&typeof x==='string'&&x[0]==='/'?U(x):x)}})()</script>`;
+// (A built site's own scripts ask for /data.json, /labit/widget.css, set a picture's or a style's src or href to /x
+// (a Vite build preloads its parts so): the last lines send those under the share too.)
 const KEPT_MAX = 64e3;
 // A visitor's kept storage for one share (STORAGE above): the visitor's id comes from the page it was given to.
 async function keep(request, redis) {
@@ -174,15 +185,23 @@ const remember = (login, acct) => {
 /** The account changed in one step in its object (store.mjs ACCT): what it is now, and the computer keys let go. */
 const changeAccount = async (redis, login, ...ops) => {
   const [raw] = await redis([['ACCT', `acct:${login}`, JSON.stringify(ops)]]);
-  const { acct, removed } = JSON.parse(raw);
+  const { acct, removed, full } = JSON.parse(raw);
   remember(login, acct);
-  return { acct, removed };
+  return { acct, removed, full };
 };
 
 /** The project a page belongs to, when its address names a real one with the right secret. */
+const LINKS = new Map(); // short link → "<login>/<project>" (a link only ever names one share: kept while this Worker runs)
 async function projectOf(redis, pathname) {
   const p = projectPath(pathname);
   if (!p) return null;
+  if (p.short) {
+    const named = LINKS.get(p.secret) ?? (await redis([['GET', `link:${p.secret}`]]))[0];
+    if (!named) return null;
+    if (LINKS.size > 5000) LINKS.clear();
+    LINKS.set(p.secret, named);
+    [p.login, p.project] = named.split('/');
+  }
   const proj = (await accountOf(redis, p.login)).projects[p.project];
   return proj && proj.secret === p.secret ? p : null;
 }
@@ -379,11 +398,20 @@ async function served(request, env, proj, redis) {
     return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, HEAD, OPTIONS', 'access-control-allow-headers': request.headers.get('access-control-request-headers') || '*', 'access-control-max-age': '86400' } });
   if (!['GET', 'HEAD'].includes(request.method)) return new Response('Only reading here.', { status: 405 });
   const headers = { 'x-robots-tag': 'noindex', 'content-security-policy': SHARED_POLICY(`${env.SCHEME || 'https'}://${env.CO_HOST}`), 'access-control-allow-origin': '*', 'cache-control': 'no-cache' };
+  // A page's card (its og:image): its title as the address gives it, drawn once and kept (only under a real share, so it
+  // draws nothing its owner's own page couldn't say).
+  if (proj.rest === '/_og.png') {
+    const t = (new URL(request.url).searchParams.get('t') || '').slice(0, 120);
+    if (!t || !drawable(t)) return new Response('Nothing at this address.', { status: 404, headers });
+    return card(env, `_og/${proj.login}/${proj.project}/${fnv(t)}.png`, t);
+  }
   const tries = filesFor(proj.rest);
   // Every name the address may mean, asked at once (about.html and about/index.html), and for a page, who is asking: a
   // page waited on these one after another (~500 ms on co.vc.cv, 7 Dec).
   const isPage = tries.some((f) => typeOf(f).startsWith('text/html'));
-  const [objs, me] = await Promise.all([Promise.all(tries.map((f) => env.FILES.get(`${proj.login}/${proj.project}/${f}`))), isPage ? signedIn(request, env, redis) : null]);
+  // A part of a file, as a video or a sound is asked for (Safari plays nothing that can't be: 7 Dec).
+  const ranged = !isPage && (request.headers.get('range') || '').startsWith('bytes=') && !typeOf(tries[0] || '').startsWith('text/css');
+  const [objs, me] = await Promise.all([Promise.all(tries.map((f) => env.FILES.get(`${proj.login}/${proj.project}/${f}`, ranged ? { range: request.headers } : undefined).catch(() => null))), isPage ? signedIn(request, env, redis) : null]);
   const at = objs.findIndex(Boolean);
   const found = at < 0 ? null : tries[at];
   const obj = at < 0 ? null : objs[at];
@@ -393,16 +421,29 @@ async function served(request, env, proj, redis) {
   const type = typeOf(found);
   // A share's own files (styles, scripts, pictures) are kept by the browser for a minute and used while it checks again:
   // a new share shows within a minute, and a view doesn't ask R2 for each of them.
-  const out = new Headers({ ...headers, 'content-type': type, ...(!type.startsWith('text/html') && { etag: obj.httpEtag, 'cache-control': 'max-age=60, stale-while-revalidate=3600' }) });
+  const out = new Headers({ ...headers, 'content-type': type, ...(!type.startsWith('text/html') && { etag: obj.httpEtag, 'cache-control': 'max-age=60, stale-while-revalidate=3600', 'accept-ranges': 'bytes' }) });
   if (!type.startsWith('text/html') && request.headers.get('if-none-match') === obj.httpEtag) return new Response(null, { status: 304, headers: out }); // (a page carries the visitor's storage: always sent anew)
   if (type.startsWith('text/css')) {
-    const css = (await obj.text()).replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => `url(${q}${under(u, proj.prefix)}${q})`);
+    const css = cssUnder(await obj.text(), proj.prefix);
     return new Response(css, { headers: out });
+  }
+  if (ranged && obj.range) {
+    const r = obj.range;
+    const from = r.suffix != null ? Math.max(0, obj.size - r.suffix) : r.offset || 0;
+    const length = r.suffix != null ? obj.size - from : (r.length ?? obj.size - from);
+    out.set('content-range', `bytes ${from}-${from + length - 1}/${obj.size}`);
+    out.set('content-length', String(length));
+    return new Response(request.method === 'HEAD' ? null : obj.body, { status: 206, headers: out });
   }
   const shown = new Response(request.method === 'HEAD' ? null : obj.body, { headers: out });
   if (!type.startsWith('text/html')) return shown;
   // What the tag carries is the visitor's own only on their own share (TAG).
   const own = me === proj.login;
+  // The comments, asked now beside what follows: as the widget's own first look would get them (an owner's, on their own share).
+  const page = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
+  const firstList = api('GET', new URL(`/_lab/co/comments?${new URLSearchParams({ page })}`, request.url), undefined, request.headers.get('cf-connecting-ip'), own, env)
+    .then((r) => (r.ok ? r.text() : ''))
+    .catch(() => '');
   const [admin, labs] = own
     ? await Promise.all([
         sign(env.SESSION_SECRET, { login: me, owner: `${proj.login}/${proj.project}` }, OWNER_HOURS * 3600),
@@ -429,15 +470,118 @@ async function served(request, env, proj, redis) {
     held = (kept || old) && JSON.parse(kept || old);
   } catch {}
   const storage = STORAGE(held, v, `${proj.prefix}/`);
-  const before = { element: (e) => void (first || ((first = true), e.prepend(storage, { html: true }))) };
+  const firstText = await firstList;
+  // The storage goes first, before anything of the page's: inside <html>, <head> or <body>, or before whatever comes first
+  // in a page that has none of them (a bit of HTML alone, as a browser shows it). The widget goes last: at the end of the
+  // <body>, or of the page when it has none (such a page had no widget before, 7 Dec).
+  // A link's preview (Slack, iMessage, X, WhatsApp): the page's own title, description and picture, with what it lacks
+  // added (its title or the share's name; labit's card), and its picture's address made whole under the share.
+  const pageUrl = new URL(request.url);
+  const meta = {};
+  let title = '';
+  let previewed = false;
+  const preview = () => {
+    if (previewed) return '';
+    previewed = true;
+    const out = [];
+    const add = (k, v) => !meta[k] && out.push(`<meta ${k.startsWith('og:') ? 'property' : 'name'}="${k}" content="${esc(v)}">`);
+    const named = title.trim().replace(/\s+/g, ' ').slice(0, 120) || proj.project || 'Shared page';
+    add('og:title', named);
+    add('og:description', 'Pin comments on this page.');
+    // Its own card: the title drawn in labit's look (card.mjs), or the plain one for a title Poppins can't draw.
+    add('og:image', drawable(named) ? `${pageUrl.origin}${proj.prefix}/_og.png?${new URLSearchParams({ t: named })}` : `${pageUrl.origin}/_lab/og.png`);
+    add('og:url', pageUrl.origin + pageUrl.pathname);
+    add('og:site_name', 'co.vc.cv');
+    add('twitter:card', 'summary_large_image');
+    return out.join('');
+  };
+  const ogTags = {
+    element: (e) => {
+      const k = (e.getAttribute('property') || e.getAttribute('name') || '').toLowerCase();
+      if (!/^(og:|twitter:)/.test(k)) return;
+      meta[k] = true;
+      if (/^(og:image|twitter:image)$/.test(k) && e.getAttribute('content')) {
+        try {
+          e.setAttribute('content', new URL(under(e.getAttribute('content'), proj.prefix), pageUrl).href);
+        } catch {}
+      }
+    },
+  };
+  let styleText = '';
+  const inlineCss = {
+    text: (t) => {
+      styleText += t.text;
+      if (!t.lastInTextNode) return void t.remove();
+      t.replace(cssUnder(styleText, proj.prefix), { html: true });
+      styleText = '';
+    },
+  };
+  let headless = true;
+  let tagged = false;
+  const TAGGED = () => ((tagged = true), TAG(own ? me : '', labs, admin, firstText));
   return new HTMLRewriter()
-    .on('head', before)
+    .on('*', { element: (e) => void (first || ((first = true), ['html', 'head', 'body'].includes(e.tagName) ? e.prepend(storage, { html: true }) : e.before(storage, { html: true }))) })
+    .on('title', { text: (t) => void (title += t.text) })
+    .on('meta', ogTags)
+    .on('head', { element: (e) => ((headless = false), e.onEndTag((end) => end.before(preview(), { html: true }))) })
+    .on('body', { element: (e) => void (headless && ((headless = false), e.before(preview(), { html: true }))) })
     .on('script[src*="/_lab/co.js"], script[src*="/_lab/comments.js"]', { element: (e) => e.remove() })
     .on('a[href], link[href]', fix('href'))
-    .on('script[src], img[src], source[src], video[src], audio[src], iframe[src]', fix('src'))
+    .on('script[src], img[src], source[src], video[src], audio[src], iframe[src], track[src], embed[src], input[src]', fix('src'))
+    .on('video[poster]', fix('poster'))
+    .on('object[data]', fix('data'))
     .on('form[action]', fix('action'))
-    .on('body', { element: (e) => (before.element(e), e.append(TAG(own ? me : '', labs, admin), { html: true })) })
+    // (SVG's own links: a sprite's <use>, a picture's <image>, with the old xlink: spelling too)
+    .on('use, image', { element: (e) => ['href', 'xlink:href'].forEach((a) => e.hasAttribute(a) && e.setAttribute(a, under(e.getAttribute(a), proj.prefix))) })
+    .on('link[imagesrcset]', { element: (e) => e.setAttribute('imagesrcset', srcsetUnder(e.getAttribute('imagesrcset'), proj.prefix)) })
+    .on('meta[http-equiv]', { element: (e) => /^refresh$/i.test(e.getAttribute('http-equiv')) && e.setAttribute('content', (e.getAttribute('content') || '').replace(/(url\s*=\s*['"]?)([^'"]+)/i, (m, a, u) => a + under(u.trim(), proj.prefix))) })
+    // A built site's own: styles inside the page (Astro and Vite put small ones there), a style="" with a picture, srcset.
+    .on('style', inlineCss)
+    .on('[style*="url("]', { element: (e) => e.setAttribute('style', cssUnder(e.getAttribute('style'), proj.prefix)) })
+    .on('img[srcset], source[srcset]', { element: (e) => e.setAttribute('srcset', srcsetUnder(e.getAttribute('srcset'), proj.prefix)) })
+    .on('body', { element: (e) => e.append(TAGGED(), { html: true }) })
+    .onDocument({ end: (end) => void (end.append(preview(), { html: true }), tagged || end.append(TAGGED(), { html: true })) })
     .transform(shown);
+}
+// New link (the ⋯ menu on a share, for its owner): the share gets a new secret, a short link (hosts.mjs), and the old
+// link opens on nothing. Its pins go with it: each page's comments move to the page's new address.
+async function relink(request, env, redis) {
+  if (request.method === 'OPTIONS') return OPTIONS();
+  if (request.method !== 'POST') return new Response('method', { status: 405 });
+  const body = await request.json().catch(() => null);
+  const proj = typeof body?.page === 'string' && (await projectOf(redis, body.page));
+  if (!proj || !(await ownerOf(env, request, proj))) return Response.json({ error: 'Only the share\'s owner gets it a new link.' }, { status: 403, headers: CORS });
+  const was = rootOf(proj.login, proj.project, proj.secret);
+  const secret = newSecret();
+  await changeAccount(redis, proj.login, { op: 'relink', name: proj.project, secret });
+  LINKS.delete(proj.secret);
+  const now = `/${secret}`;
+  const [flat] = await redis([['HGETALL', `pages:${proj.login}:${proj.project}`]]);
+  const pages = (flat || []).filter((_, i) => i % 2 === 0).filter((p) => p === was || p.startsWith(`${was}/`));
+  for (const p of pages) {
+    const to = now + p.slice(was.length);
+    const [all] = await redis([['HGETALL', `lab:comments:${p}`]]);
+    if (all?.length) await redis([['HSET', `lab:comments:${to}`, ...all]]);
+    if (all?.length) await redis([['HDEL', `lab:comments:${p}`, ...all.filter((_, i) => i % 2 === 0)]]);
+  }
+  if (pages.length) await redis([['HSET', `pages:${proj.login}:${proj.project}`, ...pages.flatMap((p) => [now + p.slice(was.length), '1'])], ['HDEL', `pages:${proj.login}:${proj.project}`, ...pages]]);
+  // (the owner's key names the share, not its link: it keeps working on the new one)
+  return Response.json({ url: `${env.SCHEME || 'https'}://${env.CO_HOST}${now}${proj.rest === '/' ? '/' : proj.rest}` }, { headers: CORS });
+}
+
+/** A style sheet's own /links (url(/x), @import "/x") as the same links under the share. */
+const cssUnder = (css, prefix) => css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => `url(${q}${under(u, prefix)}${q})`).replace(/@import\s+(['"])(\/[^'"]*)\1/g, (m, q, u) => `@import ${q}${under(u, prefix)}${q}`);
+/** A srcset's addresses under the share, each with its size. */
+const srcsetUnder = (set, prefix) => set.split(',').map((part) => part.trim().replace(/^\S+/, (u) => under(u, prefix))).join(', ');
+
+/** A link card (card.mjs), drawn the first time and kept in R2 under key. */
+async function card(env, key, title) {
+  const headers = { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*' };
+  const kept = await env.FILES.get(key);
+  if (kept) return new Response(kept.body, { headers });
+  const png = await cardPng(title);
+  await env.FILES.put(key, png, { httpMetadata: { contentType: 'image/png' } });
+  return new Response(png, { headers });
 }
 /** A visitor's id on one share: the share can't work back to their cookie, or to their id on any other share. */
 const visitorId = async (env, cookieId, share) => hex(await crypto.subtle.sign('HMAC', await hmacKey(env.SESSION_SECRET), new TextEncoder().encode(`visitor\0${cookieId}\0${share}`))).slice(0, 24);
@@ -455,6 +599,8 @@ async function share(request, env, redis, url) {
   if (sub !== undefined && sub !== 'frames' && sub !== 'pins') return say('not found', 404);
   if (!['PUT', 'DELETE', ...(sub ? ['GET'] : []), ...(sub === 'pins' ? ['POST'] : [])].includes(request.method)) return say('PUT the files, or DELETE the share', 405);
   const k = /^Bearer (co_[\w-]{20,})$/.exec(request.headers.get('authorization') || '')?.[1];
+  // A share's files are read while its key is looked up (they came in one after the other, ~40 ms more a share).
+  const upload = request.method === 'PUT' && !sub && Number(request.headers.get('content-length') || 0) <= MAX_BYTES + 1e6 ? request.formData().catch(() => null) : null;
   const [who] = k ? await redis([['GET', `key:${await keyHash(k)}`]]) : [null];
   if (!who) return say('Not signed in on this computer, or its key was signed out on co.vc.cv. Run labit share again to sign in.', 401);
   if (!PROJECT.test(name)) return say('A name is letters, digits and dashes, up to 40.', 400);
@@ -479,38 +625,56 @@ async function share(request, env, redis, url) {
     return Response.json({ deleted: name });
   }
   if (Number(request.headers.get('content-length') || 0) > MAX_BYTES + 1e6) return say(`Up to ${MAX_BYTES / 1e6} MB a share.`, 413);
-  let form;
-  try {
-    form = await request.formData();
-  } catch {
-    return say('Send the files as a form.', 400);
-  }
+  const form = await upload;
+  if (!form) return say('Send the files as a form.', 400);
+  // file:<path> is a file sent; same:<path> (its MD5) one labit share sent last time and didn't change: kept as it is
+  // here, if it is (else 409, and labit share sends everything).
   const files = [];
+  const same = new Map();
   let bytes = 0;
   for (const [field, v] of form) {
-    const path = field.startsWith('file:') ? field.slice(5) : null;
-    if (!path || typeof v === 'string' || !okFile(path)) return say(`Not a file path that can be shared: ${field}`, 400);
-    files.push([path, v]);
-    bytes += v.size;
+    const [kind, path] = /^(file|same):(.+)$/.exec(field)?.slice(1) || [];
+    if (!path || !okFile(path) || (kind === 'file') === (typeof v === 'string') || (kind === 'same' && !/^[a-f0-9]{32}$/.test(v))) return say(`Not a file path that can be shared: ${field}`, 400);
+    if (kind === 'same') same.set(path, v);
+    else {
+      files.push([path, v]);
+      bytes += v.size;
+    }
   }
-  if (!files.length) return say('No files.', 400);
-  if (files.length > MAX_FILES || bytes > MAX_BYTES) return say(`Up to ${MAX_FILES} files and ${MAX_BYTES / 1e6} MB a share.`, 413);
-  const acct = await accountOf(redis, who, true);
-  if (!acct.projects[name] && Object.keys(acct.projects).length >= MAX_PROJECTS) return say(`Up to ${MAX_PROJECTS} shares. Delete one on co.vc.cv.`, 400);
+  if (!files.length && !same.size) return say('No files.', 400);
+  if (files.length + same.size > MAX_FILES || bytes > MAX_BYTES) return say(`Up to ${MAX_FILES} files and ${MAX_BYTES / 1e6} MB a share.`, 413);
   const base = `${who}/${name}/`;
-  await Promise.all(files.map(([p, f]) => env.FILES.put(base + p, f.stream(), { httpMetadata: { contentType: typeOf(p) } })));
-  // What the last share had and this one doesn't goes.
-  const keep = new Set(files.map(([p]) => base + p));
-  let cursor;
-  do {
-    const list = await env.FILES.list({ prefix: base, cursor });
-    const gone = list.objects.map((o) => o.key).filter((key) => !keep.has(key));
-    if (gone.length) await env.FILES.delete(gone);
-    cursor = list.truncated ? list.cursor : undefined;
-  } while (cursor);
+  // All at once (they were one after another, ~330 ms of a one-page share on co.vc.cv, 7 Dec): the files go in, what is
+  // there is listed, and the account takes the share (refused past MAX_PROJECTS, in the same step).
+  const listAll = async () => {
+    const all = [];
+    let cursor;
+    do {
+      const list = await env.FILES.list({ prefix: base, cursor });
+      all.push(...list.objects);
+      cursor = list.truncated ? list.cursor : undefined;
+    } while (cursor);
+    return all;
+  };
   const now = new Date().toISOString();
-  const { acct: after } = await changeAccount(redis, who, { op: 'project', name, init: { secret: newSecret(), at: now }, set: { updated: now, files: files.length, bytes } });
-  return Response.json({ url: `${env.SCHEME || 'https'}://${env.CO_HOST}/${who}/${name}/${after.projects[name].secret}/`, files: files.length, bytes });
+  const [listed, , { acct: after, full }] = await Promise.all([
+    listAll(),
+    Promise.all(files.map(([p, f]) => env.FILES.put(base + p, f.stream(), { httpMetadata: { contentType: typeOf(p) } }))),
+    changeAccount(redis, who, { op: 'project', name, max: MAX_PROJECTS, link: true, init: { secret: newSecret(), at: now }, set: { updated: now, files: files.length + same.size } }),
+  ]);
+  if (full) {
+    if (files.length) await env.FILES.delete(files.map(([p]) => base + p)); // (nothing of a share it didn't take stays)
+    return say(`Up to ${MAX_PROJECTS} shares. Delete one on co.vc.cv.`, 400);
+  }
+  const there = new Map(listed.map((o) => [o.key, o]));
+  const missing = [...same].filter(([p, md5]) => there.get(base + p)?.etag !== md5).map(([p]) => p);
+  if (missing.length) return Response.json({ error: 'Some files changed here since: send them all.', missing }, { status: 409 });
+  // What the last share had and this one doesn't goes.
+  const keep = new Set([...files.map(([p]) => base + p), ...[...same.keys()].map((p) => base + p)]);
+  const gone = listed.map((o) => o.key).filter((key) => !keep.has(key));
+  for (let i = 0; i < gone.length; i += 1000) await env.FILES.delete(gone.slice(i, i + 1000));
+  bytes += [...same.keys()].reduce((n, p) => n + there.get(base + p).size, 0);
+  return Response.json({ url: `${env.SCHEME || 'https'}://${env.CO_HOST}${rootOf(who, name, after.projects[name].secret)}/`, files: files.length + same.size, sent: files.length, bytes });
 }
 
 // labit pins: the agent that shared reads its share's pins (GET: every page with pins, as text an agent reads, newest
@@ -519,23 +683,29 @@ async function share(request, env, redis, url) {
 async function pinsOf(request, env, redis, url, who, name) {
   const proj = (await accountOf(redis, who, true)).projects[name];
   if (!proj) return Response.json({ error: `Nothing shared as "${name}".` }, { status: 404 });
-  const root = `/${who}/${name}/${proj.secret}`;
+  const root = rootOf(who, name, proj.secret);
   const [flat] = await redis([['HGETALL', `pages:${who}:${name}`]]);
   const pages = (flat || []).filter((_, i) => i % 2 === 0).filter((p) => p === root || p.startsWith(`${root}/`)).sort();
   const base = `${env.SCHEME || 'https'}://${env.CO_HOST}`;
   const read = (p, format) => api('GET', `${base}/_lab/co/comments?${new URLSearchParams({ page: p, ...(format ? { format } : {}) })}`, undefined, '', true, env);
   if (request.method === 'GET') {
-    const said = [];
-    for (const p of pages) {
-      const list = (await (await read(p)).json().catch(() => null))?.comments || [];
-      if (list.some((c) => !c.parent && !c.resolved)) said.push(await (await read(p, 'text')).text());
-    }
+    // Each page's text says how its owner answers here: labit pins (not the public POST anyone may send).
+    const said = (
+      await Promise.all(
+        pages.map(async (p) => {
+          const list = (await (await read(p)).json().catch(() => null))?.comments || [];
+          if (!list.some((c) => !c.parent && !c.resolved)) return '';
+          return (await (await read(p, 'text')).text()).replace(/^to answer: .*$/m, `to answer: labit pins ${name} reply <id> "<what you did>", then labit pins ${name} resolve <id>`);
+        }),
+      )
+    ).filter(Boolean);
     return new Response(said.length ? said.join('\n\n') : `No open pins on "${name}" (${base}${root}/).`, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
   }
   const b = await request.json().catch(() => null);
   if (typeof b?.id !== 'string' || !(['resolve', 'reopen'].includes(b.action) || (typeof b.reply === 'string' && b.reply.trim()))) return Response.json({ error: 'Send { id, action: "resolve" | "reopen" } or { id, reply }.' }, { status: 400 });
   let page = null;
-  for (const p of pages) if (((await (await read(p)).json().catch(() => null))?.comments || []).some((c) => c.id === b.id)) page = p;
+  const lists = await Promise.all(pages.map(async (p) => (await (await read(p)).json().catch(() => null))?.comments || []));
+  for (const [i, p] of pages.entries()) if (lists[i].some((c) => c.id === b.id)) page = p;
   if (!page) return Response.json({ error: `No pin ${b.id} on "${name}".` }, { status: 404 });
   const body = b.reply ? { page, name: b.name || 'agent', text: b.reply, parent: b.id } : { page, action: b.action, id: b.id };
   return api('POST', `${base}/_lab/co/comments`, JSON.stringify(body), request.headers.get('cf-connecting-ip'), true, env);
@@ -548,6 +718,7 @@ async function dropShare(env, redis, login, name) {
   await changeAccount(redis, login, { op: 'unproject', name }); // the link goes first: nothing is served while the rest goes
   await dropFiles(env, `${login}/${name}/`);
   await dropFiles(env, `${VISITOR}${login}/${name}/`);
+  await dropFiles(env, `_og/${login}/${name}/`); // its link cards
   const left = await framesOf(redis, mine);
   if (left.length) await redis([['HDEL', listKey(mine), ...left.map((f) => f.id)]]);
   const [flat] = await redis([['HGETALL', `pages:${login}:${name}`]]);
@@ -646,7 +817,7 @@ async function shares(env, redis, url) {
   const here = url.searchParams.get('page') || '';
   const base = `${env.SCHEME || 'https'}://${env.CO_HOST}`;
   const labs = await Promise.all(Object.entries(acct.projects).map(async ([name, proj]) => {
-    const root = `/${login}/${name}/${proj.secret}`;
+    const root = rootOf(login, name, proj.secret);
     const [flat] = await redis([['HGETALL', `pages:${login}:${name}`]]);
     const pinned = (flat || []).filter((_, i) => i % 2 === 0);
     const pages = await Promise.all([...new Set([root, ...pinned])].slice(0, MAX_LISTED).map(async (p) => {
@@ -660,7 +831,14 @@ async function shares(env, redis, url) {
   return Response.json({ labs, parked: [], guest: true }, { headers });
 }
 
-const newSecret = () => [...crypto.getRandomValues(new Uint8Array(5))].map((b) => b.toString(16).padStart(2, '0')).join('');
+// A link's secret (hosts.mjs SHORT): 11 of 36 small letters and digits, each from a random byte below 252 (36 × 7), so
+// every one is as likely.
+const ABC = 'abcdefghijklmnopqrstuvwxyz0123456789';
+const newSecret = () => {
+  let s = '';
+  while (s.length < 11) for (const b of crypto.getRandomValues(new Uint8Array(16))) if (b < 252 && s.length < 11) s += ABC[b % 36];
+  return s;
+};
 
 // The owner pages: projects, their pins, resolve and delete.
 async function owner(request, env, url, redis) {
@@ -776,15 +954,19 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/_lab/lab.css') return new Response(LAB_CSS, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
     if (url.pathname === '/_lab/favicon.svg') return new Response(FAVICON, { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
-    if (url.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain' } });
+    // Search engines stay out (and each page says noindex); the link previews of chats and posts come in, as some
+    // (X's, LinkedIn's) ask robots.txt first and showed no card.
+    if (url.pathname === '/robots.txt') return new Response(`${PREVIEWS.map((b) => `User-agent: ${b}\nAllow: /\n`).join('\n')}\nUser-agent: *\nDisallow: /\n`, { headers: { 'content-type': 'text/plain' } });
+    if (url.pathname === '/_lab/og.png') return card(env, '_og/default-2.png', 'A shared page');
     if (url.host.toLowerCase() !== env.CO_HOST) return page('Not here', '<p>Nothing at this address.</p>', 404);
     // Cloudflare's rate limit (the POSTS binding, wrangler.jsonc): a burst of writes from one address is turned away here,
     // before any store or R2 work; the hourly counts (comments, pictures) stay behind it.
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && url.pathname !== '/_lab/co/kept' && env.POSTS && !(await env.POSTS.limit({ key: request.headers.get('cf-connecting-ip') || 'unknown' })).success)
       return Response.json({ error: 'Too many at once. Wait a minute and try again.' }, { status: 429, headers: { 'access-control-allow-origin': '*', 'retry-after': '60' } });
-    if (url.pathname === '/_lab/boardview.js') return script(BOARDVIEW_JS);
+    if (url.pathname === '/_lab/boardview.js') return script(BOARDVIEW_JS, url.searchParams.get('v') === CO_JS_V);
     if (url.pathname === '/_lab/api/image') return picture(request, env, redis);
     if (url.pathname === '/_lab/co/kept') return keep(request, redis);
+    if (url.pathname === '/_lab/co/relink') return relink(request, env, redis);
     if (url.pathname === '/_lab/co/frame') return visitorFrame(request, env, redis, url);
     if (url.pathname.startsWith('/_lab/co/frame/')) return visitorPicture(env, url.pathname.slice('/_lab/co/frame/'.length));
     if (url.pathname === '/_lab/pics.js') return script(PICS_JS);
