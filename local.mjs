@@ -27,7 +27,7 @@ import { LEAN_SKIP, pagePath, sameKey } from './lib/comments-api.mjs';
 import { cut } from './lib/cut.mjs';
 import { flatText, sourceLines } from './lib/source-line.mjs';
 import { isNavigation } from './lib/pageload.ts';
-import { loadSettings, changedShortcuts, seedActions, savePersonal, FLAGS } from './lib/settings.ts';
+import { loadSettings, changedShortcuts, seedActions, savePersonal } from './lib/settings.ts';
 import { runCommand } from './lib/commands.ts';
 import { findDevServer, tilde, othersNote } from './lib/devserver.ts';
 import * as B from './lib/board.ts';
@@ -168,7 +168,6 @@ if (pos[0] === 'settings') {
   const changed = changedShortcuts(SET.shortcuts);
   const show = (k, v) =>
     k === 'shortcuts' ? (Object.keys(changed).length ? Object.entries(changed).map(([a, key]) => `${a} ${key}`).join(', ') : 'the defaults')
-      : k === 'flags' ? Object.keys(v).join(', ') || 'none on'
       : k === 'actions' ? v.map((a) => a.name).join(' ') || '(none)'
       : String(v === '' ? '(none)' : v);
   const home = (f) => f.replace(os.homedir(), '~');
@@ -1602,7 +1601,7 @@ stateParts.handed = () => {
 const saveHanded = saveState;
 if (Object.keys(handoff).length) saveHanded();
 for (const [id, mark] of Object.entries(isObj(labState.handed) ? labState.handed : {})) if (Array.isArray(mark)) handoff[id] = mark;
-const state = (local) => JSON.stringify({ ...version, flags: Object.keys(SET.flags), reads: readsRev, mode, heard: heard(), silent: silentNow(), session: session && (local ? session : { name: session.name, agent: session.agent, model: session.model }) });
+const state = (local) => JSON.stringify({ ...version, reads: readsRev, mode, heard: heard(), silent: silentNow(), session: session && (local ? session : { name: session.name, agent: session.agent, model: session.model }) });
 const broadcast = () => {
   for (const c of clients) c.res.write(`data: ${state(c.local)}\n\n`);
 };
@@ -2528,7 +2527,7 @@ const widget = (page, admin, me = '', framed = false, req = null) => {
   if (req && !framed && isNavigation(req.headers)) setErrors(page, deviceOf(req), []);
   return `<script src="/_lab/comments.js" data-live="/_lab/live" data-on="1" data-page="${page}" data-version="${version.files}" data-hot="${version.hot || 0}" data-lab="${version.lab}" data-widget="${version.widget}" data-schema="${SCHEMA}"` +
   `${me ? ` data-me="${esc(me)}"` : ''}` +
-  `${KEYS_ATTR}${actionsAttr()} data-flags='${JSON.stringify(Object.fromEntries(FLAGS.map((f) => [f, !!SET.flags[f]])))}'${LABIT_ATTR}${updateAttr()}${PROXY ? ' data-proxied="1"' : ''} data-lab-name="${esc(LAB_NAME)}"` +
+  `${KEYS_ATTR}${actionsAttr()}${LABIT_ATTR}${updateAttr()}${PROXY ? ' data-proxied="1"' : ''} data-lab-name="${esc(LAB_NAME)}"` +
   `${admin ? ` data-admin="${TOKEN}"` : ''} defer></script>\n`;
 };
 // Before the last </body>, unless that one sits inside a script (a template string); then at the end.
@@ -3008,24 +3007,6 @@ const onInvite = async (req, res, _url, _pathname) => {
   const to = q.get('to');
   const listening = to ? now.all || covers(now.pages, to) : now.all || now.pages.length > 0;
   return answer(res, { name: who, listening, links: hosts.map((h) => `http://${h}:${PORT}/_lab/j/${code}${tail}`) });
-};
-// The ⋯ menu's experiments: a flag turned on or off by the person at this computer (with the lab's key), saved in
-// their own settings so it holds in every lab they run. Every open page hears it on the live stream.
-const onFlags = async (req, res, _url, _pathname) => {
-  if (!isLoopback(req) || !keyOk(req)) return res.writeHead(403).end('forbidden');
-  const { flag, on } = await sent(req);
-  if (!FLAGS.includes(flag) || typeof on !== 'boolean') return res.writeHead(400).end(`flag: ${FLAGS}; on: true or false`);
-  const flags = { ...SET.flags };
-  if (on) flags[flag] = true;
-  else delete flags[flag];
-  try {
-    savePersonal('flags', flags);
-  } catch (e) {
-    return res.writeHead(500).end(`could not save it: ${e.message}`);
-  }
-  SET.flags = flags;
-  broadcast();
-  return answer(res, { flags: Object.keys(flags) });
 };
 // The widget says who you are now, so the next lab on this computer starts out knowing. From this computer only:
 // a guest names themself in their own browser, and never renames this computer.
@@ -3607,7 +3588,6 @@ const ROUTES = [
   { path: '/_lab/live', run: onLive },
   { method: 'POST', path: '/_lab/wifi', run: onWifi },
   { path: '/_lab/invite', run: onInvite },
-  { method: 'POST', path: '/_lab/flags', run: onFlags },
   { path: '/_lab/me', run: onMe },
   { path: '/_lab/errors', run: onErrors },
   { path: '/_lab/bye', run: onBye },
