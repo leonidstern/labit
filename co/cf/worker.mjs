@@ -63,7 +63,11 @@ const STORAGE = (kept, v, page) => `<script>(()=>{const D=[['lab-on','1'],['lab-
 const m=new Map(D);for(const k in K)m.set(k,String(K[k]));let t=0;const save=()=>{clearTimeout(t);t=0;try{fetch('/_lab/co/kept',{method:'POST',keepalive:true,headers:{'content-type':'application/json'},body:JSON.stringify({v:V,page:P,data:Object.fromEntries(m)})}).catch(()=>{})}catch{}};
 const changed=()=>{if(!t)t=setTimeout(save,1200)};addEventListener('pagehide',()=>t&&save());
 const mk=(w)=>({getItem:(k)=>(w.has(String(k))?w.get(String(k)):null),setItem:(k,x)=>{w.set(String(k),String(x));w===m&&changed()},removeItem:(k)=>{w.delete(String(k));w===m&&changed()},clear:()=>{w.clear();w===m&&changed()},key:(i)=>[...w.keys()][i]??null,get length(){return w.size}});
-for(const[n,x]of[['localStorage',mk(m)],['sessionStorage',mk(new Map())]])try{Object.defineProperty(window,n,{value:x,configurable:true})}catch{}})()</script>`;
+for(const[n,x]of[['localStorage',mk(m)],['sessionStorage',mk(new Map())]])try{Object.defineProperty(window,n,{value:x,configurable:true})}catch{}
+const U=(u)=>{try{const x=new URL(u,location.href);if(x.host===location.host&&!x.pathname.startsWith(P)&&!x.pathname.startsWith('/_lab/')){x.pathname=P.slice(0,-1)+x.pathname;return x.href}}catch{}return u};
+const F=window.fetch;window.fetch=function(i,o){return F.call(this,i instanceof Request?(U(i.url)===i.url?i:new Request(U(i.url),i)):U(String(i)),o)};
+const O=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(a,u,...r){return O.call(this,a,U(String(u)),...r)}})()</script>`;
+// (A built site's own scripts ask for /data.json, /labit/widget.css: the last lines send those under the share too.)
 const KEPT_MAX = 64e3;
 // A visitor's kept storage for one share (STORAGE above): the visitor's id comes from the page it was given to.
 async function keep(request, redis) {
@@ -415,7 +419,7 @@ async function served(request, env, proj, redis) {
   const out = new Headers({ ...headers, 'content-type': type, ...(!type.startsWith('text/html') && { etag: obj.httpEtag, 'cache-control': 'max-age=60, stale-while-revalidate=3600' }) });
   if (!type.startsWith('text/html') && request.headers.get('if-none-match') === obj.httpEtag) return new Response(null, { status: 304, headers: out }); // (a page carries the visitor's storage: always sent anew)
   if (type.startsWith('text/css')) {
-    const css = (await obj.text()).replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => `url(${q}${under(u, proj.prefix)}${q})`);
+    const css = cssUnder(await obj.text(), proj.prefix);
     return new Response(css, { headers: out });
   }
   const shown = new Response(request.method === 'HEAD' ? null : obj.body, { headers: out });
@@ -490,6 +494,15 @@ async function served(request, env, proj, redis) {
       }
     },
   };
+  let styleText = '';
+  const inlineCss = {
+    text: (t) => {
+      styleText += t.text;
+      if (!t.lastInTextNode) return void t.remove();
+      t.replace(cssUnder(styleText, proj.prefix), { html: true });
+      styleText = '';
+    },
+  };
   let headless = true;
   let tagged = false;
   const TAGGED = () => ((tagged = true), TAG(own ? me : '', labs, admin, firstText));
@@ -503,6 +516,10 @@ async function served(request, env, proj, redis) {
     .on('a[href], link[href]', fix('href'))
     .on('script[src], img[src], source[src], video[src], audio[src], iframe[src]', fix('src'))
     .on('form[action]', fix('action'))
+    // A built site's own: styles inside the page (Astro and Vite put small ones there), a style="" with a picture, srcset.
+    .on('style', inlineCss)
+    .on('[style*="url("]', { element: (e) => e.setAttribute('style', cssUnder(e.getAttribute('style'), proj.prefix)) })
+    .on('img[srcset], source[srcset]', { element: (e) => e.setAttribute('srcset', srcsetUnder(e.getAttribute('srcset'), proj.prefix)) })
     .on('body', { element: (e) => e.append(TAGGED(), { html: true }) })
     .onDocument({ end: (end) => void (end.append(preview(), { html: true }), tagged || end.append(TAGGED(), { html: true })) })
     .transform(shown);
@@ -532,6 +549,11 @@ async function relink(request, env, redis) {
   // (the owner's key names the share, not its link: it keeps working on the new one)
   return Response.json({ url: `${env.SCHEME || 'https'}://${env.CO_HOST}${now}${proj.rest === '/' ? '/' : proj.rest}` }, { headers: CORS });
 }
+
+/** A style sheet's own /links (url(/x), @import "/x") as the same links under the share. */
+const cssUnder = (css, prefix) => css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => `url(${q}${under(u, prefix)}${q})`).replace(/@import\s+(['"])(\/[^'"]*)\1/g, (m, q, u) => `@import ${q}${under(u, prefix)}${q}`);
+/** A srcset's addresses under the share, each with its size. */
+const srcsetUnder = (set, prefix) => set.split(',').map((part) => part.trim().replace(/^\S+/, (u) => under(u, prefix))).join(', ');
 
 /** A link card (card.mjs), drawn the first time and kept in R2 under key. */
 async function card(env, key, title) {

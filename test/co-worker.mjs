@@ -611,3 +611,28 @@ test('new link: only the owner; the old link opens on nothing, the pins come alo
   assert.match(await (await ask('/api/share/moving/pins', { headers: { authorization: `Bearer ${leoKey}` } })).text(), /comes along/, 'labit pins finds them there');
   assert.equal((await (await share(leoKey, 'moving', { 'index.html': PAGE })).json()).url, `${new URL(url).origin}${now.replace(/\/about$/, '')}/`, 'sharing again keeps the new link');
 });
+
+test('a built site (Astro, Vite): its styles in the page, srcset, style="" and its scripts\' own /requests land under the share', async () => {
+  const site = {
+    'index.html': `<!doctype html><html><head><style>@font-face{font-family:F;src:url(/_astro/f.woff2)}h1{background:url("/_astro/bg.png")}</style></head><body>
+<h1 style="background-image:url(/_astro/bg.png)">x</h1><img srcset="/_astro/a.png 1x, /_astro/b.png 2x" src="/_astro/a.png">
+<script>fetch('/data.json').then((r) => r.json()).then((d) => (document.body.dataset.got = d.ok)); const x = new XMLHttpRequest(); x.open('GET', '/data.json'); x.onload = () => (document.body.dataset.xhr = x.status); x.send();</script></body></html>`,
+    'data.json': '{"ok":"yes"}',
+  };
+  const url = (await (await share(leoKey, 'built', site)).json()).url;
+  const prefix = new URL(url).pathname.slice(0, -1);
+  const html = await (await ask(url)).text();
+  assert.ok(html.includes(`src:url(${prefix}/_astro/f.woff2)`) && html.includes(`url("${prefix}/_astro/bg.png")`), 'the page\'s own styles');
+  assert.ok(html.includes(`style="background-image:url(${prefix}/_astro/bg.png)"`));
+  assert.ok(html.includes(`srcset="${prefix}/_astro/a.png 1x, ${prefix}/_astro/b.png 2x"`));
+  if (!playwright) return;
+  const browser = await playwright.chromium.launch();
+  try {
+    const p = await browser.newPage();
+    await p.goto(url);
+    await p.waitForFunction(() => document.body.dataset.got && document.body.dataset.xhr, null, { timeout: 5000 });
+    assert.deepEqual(await p.evaluate(() => [document.body.dataset.got, document.body.dataset.xhr]), ['yes', '200']);
+  } finally {
+    await browser.close();
+  }
+});
