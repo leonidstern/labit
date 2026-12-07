@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, settle, check, finish } from './harness.mjs';
 
 const pw = playwright({ ciFails: true });
 
@@ -34,7 +34,7 @@ try {
         const p = await ctx.newPage();
         await p.goto(B + '/');
         await p.waitForFunction(() => [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('button.pin')), null, { timeout: 8000 });
-        await sleep(900);
+        await settle(p, 900);
         return [ctx, p];
       };
       const sh = (p, expr) => p.evaluate(`(() => { const r = ${ROOT}; return ${expr}; })()`);
@@ -54,13 +54,13 @@ try {
             const b = await sh(p, `(() => { const q = r.querySelector('.more').getBoundingClientRect(); return [q.x + q.width / 2, q.y + q.height / 2]; })()`);
             await p.mouse.click(b[0], b[1]);
           }
-          await sleep(700);
+          await settle(p, 700);
           return [await p.evaluate('window.__fr'), await p.evaluate('window.__late')];
         };
         const open = async () => {
           const b = await sh(p, `(() => { const q = r.querySelector('.more').getBoundingClientRect(); return [q.x + q.width / 2, q.y + q.height / 2]; })()`);
           await p.mouse.click(b[0], b[1]);
-          await sleep(700);
+          await settle(p, 700);
         };
         for (const how of ['esc', 'button']) {
           await open();
@@ -78,16 +78,16 @@ try {
           // Clicked with the mouse on it: the row keeps its hover grey while the menu fades (Leo, 26 Nov).
           const t = await sh(p, `(() => { const q = r.querySelector('.more-menu .toggle').getBoundingClientRect(); return [q.x + q.width / 2, q.y + q.height / 2]; })()`);
           await p.mouse.move(t[0], t[1]);
-          await sleep(200);
+          await settle(p, 200);
           await sh(p, `(window.__h = []) && (() => { const go = () => { const m = r.querySelector('.more-menu'); if (getComputedStyle(m).display !== 'none' && +getComputedStyle(m).opacity > 0.1) { const row = [...m.querySelectorAll('button')].find((b) => b.textContent.startsWith('hide comments')); window.__h.push([Math.round(m.getBoundingClientRect().height), row ? getComputedStyle(row).backgroundColor : 'none']); requestAnimationFrame(go); } }; requestAnimationFrame(go); })()`);
           await p.mouse.click(t[0], t[1]);
-          await sleep(700);
+          await settle(p, 700);
           const hs = (await p.evaluate('window.__h')).map(([h]) => h);
           const greys = (await p.evaluate('window.__h')).map(([, bg]) => bg);
           check(eng, 'hiding comments from the ⋯ menu: the menu leaves at its own height', hs.length >= 2 && Math.max(...hs) - Math.min(...hs) <= 8, hs.join(' '));
           check(eng, 'and the clicked row keeps its grey until the menu is gone', greys.length >= 2 && new Set(greys).size === 1 && !/rgba\(0, 0, 0, 0\)|transparent/.test(greys[0]), greys.join(' | '));
           await sh(p, `r.querySelector('.bar .toggle').click()`);
-          await sleep(500);
+          await settle(p, 500);
           await open();
           const real = await sh(p, `r.querySelector('.more-menu .toggle') === r.querySelector('.toggle') && r.querySelector('.more-menu .toggle').textContent.startsWith('hide comments')`);
           check(eng, 'the ⋯ menu has its real rows again once comments show', real, String(real));
@@ -99,7 +99,7 @@ try {
           await open();
           const c = await sh(p, `(() => { const q = [...r.querySelectorAll('.more-menu button')].find((b) => b.textContent === 'copy link').getBoundingClientRect(); return [q.x + q.width / 2, q.y + q.height / 2]; })()`);
           await p.mouse.move(c[0], c[1]);
-          await sleep(200);
+          await settle(p, 200);
           await sh(p, `(window.__d = []) && (() => { const go = () => { const m = r.querySelector('.more-menu'); if (getComputedStyle(m).display !== 'none' && +getComputedStyle(m).opacity > 0.3) { window.__d.push(+getComputedStyle(r.querySelector('.more')).backgroundColor.match(/[\\d.]+(?=\\))/)?.[0] || 0); requestAnimationFrame(go); } }; requestAnimationFrame(go); })()`);
           await p.mouse.click(c[0], c[1]);
           await sleep(700);
@@ -111,21 +111,21 @@ try {
         // A click on the page with the menu open only closes it: no new pin, no comment box (Leo, 23 Nov)
         await open();
         await p.mouse.click(300, 300);
-        await sleep(600);
+        await settle(p, 600);
         const after = await sh(p, `({ menu: !r.querySelector('.more-menu').hidden, box: r.querySelectorAll('textarea').length })`);
         check(eng, 'a click on the page with the ⋯ menu open closes it and pins nothing', !after.menu && after.box === 0, JSON.stringify(after));
         await p.mouse.click(300, 300);
-        await sleep(600);
+        await settle(p, 600);
         const again = await sh(p, `r.querySelectorAll('textarea').length`);
         check(eng, 'the next click on the page pins as usual', again === 1, String(again));
         await p.keyboard.press('Escape');
-        await sleep(300);
+        await settle(p, 300);
         await p.evaluate('document.getElementById("cover").style.display = ""');
         // Over the page's own top-layer dialog (non-modal) and a fixed element at the highest z-index: is the menu's first item what a click would hit?
         await p.evaluate('document.getElementById("dlg").show()');
         const b = await sh(p, `(() => { const q = r.querySelector('.more').getBoundingClientRect(); return [q.x + q.width / 2, q.y + q.height / 2]; })()`);
         await p.mouse.click(b[0], b[1]);
-        await sleep(500);
+        await settle(p, 500);
         const hit = await sh(p, `(() => { const m = r.querySelector('.more-menu'); const q = m.querySelector('button').getBoundingClientRect(); const t = document.elementFromPoint(q.x + 5, q.y + 5); return { open: !m.hidden, top: t?.localName + '#' + (t?.id || '') }; })()`);
         console.log(`     ${eng} over a page dialog and a top z-index element: ${JSON.stringify(hit)}`);
         await ctx.close();
@@ -139,38 +139,38 @@ try {
         const state = () => sh(p, `({ card: Boolean(r.querySelector('.card:not(.out)')), chat: !r.querySelector('.chatwin').hidden, menu: (() => { const m = r.querySelector('.more-menu'); return m.matches(':popover-open') || (!m.hidden && !m.classList.contains('out')); })() })`);
         const openCard = async () => {
           await p.evaluate('document.getElementById("p30").scrollIntoView({ block: "center" })');
-          await sleep(500);
+          await settle(p, 500);
           const pin = await at('button.pin');
           await p.mouse.click(pin[0], pin[1]);
-          await sleep(600);
+          await settle(p, 600);
         };
         await openCard();
         const before = await state();
         let b = await at('.more');
         await p.mouse.click(b[0], b[1]);
-        await sleep(600);
+        await settle(p, 600);
         const after = await state();
         check(eng, 'a thread open, one click on ⋯ closes it and opens the menu', before.card && !after.card && after.menu, JSON.stringify([before, after]));
         await p.keyboard.press('Escape');
-        await sleep(400);
+        await settle(p, 400);
         await p.evaluate(() => document.activeElement?.blur());
         await p.keyboard.press('t');
-        await sleep(600);
+        await settle(p, 600);
         const chat = await state();
         b = await at('.more');
         await p.mouse.click(b[0], b[1]);
-        await sleep(600);
+        await settle(p, 600);
         const chat2 = await state();
         check(eng, 'the chat open, one click on ⋯ closes it and opens the menu', chat.chat && !chat2.chat && chat2.menu, JSON.stringify([chat, chat2]));
         // the labit mark at the bar's end closes an open thread too (Leo, 23 Nov: "yes it should")
         await p.keyboard.press('Escape');
-        await sleep(400);
+        await settle(p, 400);
         await openCard();
         const mk1 = await state();
         await sh(p, `(() => { const w = r.querySelector('.listener'); if (w) w.hidden = false; })()`);
         const lb = await at('.listener');
         await p.mouse.click(lb[0], lb[1]);
-        await sleep(600);
+        await settle(p, 600);
         const mk2 = await state();
         check(eng, 'a thread open, a click on the labit mark closes it', mk1.card && !mk2.card, JSON.stringify([mk1, mk2]));
         await ctx.close();
@@ -180,7 +180,7 @@ try {
       {
         const [ctx, p] = await mk({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
         await p.evaluate('document.getElementById("p30").scrollIntoView({ block: "center" })');
-        await sleep(500);
+        await settle(p, 500);
         const pin = await sh(p, `(() => { const q = r.querySelector('button.pin').getBoundingClientRect(); return [q.x + q.width / 2, q.y + q.height / 2]; })()`);
         await p.touchscreen.tap(pin[0], pin[1]);
         await sleep(1000);

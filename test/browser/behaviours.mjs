@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { claimPort } from './port.mjs';
-import { playwright, engines, LAB, tmp, labEnv, startLab, stopLab, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, LAB, tmp, labEnv, startLab, stopLab, sleep, settle, check, finish } from './harness.mjs';
 
 const pw = playwright({ ciFails: true });
 
@@ -70,9 +70,11 @@ for (const [n, eng] of engines().entries()) {
   // The question parts start with labit on, as the page part leaves it.
   if (PART !== 'page') await ctx.addInitScript(() => localStorage.setItem('lab-on', '1'));
   await ctx.addInitScript(() => addEventListener('load', () => fetch('/data.json').catch(() => {}))); // the page uses data.json: a save of it reloads the page
+  await ctx.addInitScript(() => addEventListener('lab-state', () => (window.__heard = 1))); // the live stream's first message (src/widget/live.ts)
   const p = await ctx.newPage();
   let loads = 0;
   p.on('load', () => loads++);
+  const frames = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); // a scroll drawn
   const shadow = (fn, arg) => p.evaluate(([f, a]) => new Function('r', 'a', f)([...document.querySelectorAll('*')].find((n) => n.shadowRoot).shadowRoot, a), [fn.toString().replace(/^[^{]*{|}$/g, ''), arg]);
   const untilShadow = (page, fn, arg, ms) =>
     until(page, ([src, a]) => { const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot)?.shadowRoot; return Boolean(r) && new Function('r', 'a', `return (${src})(r, a)`)(r, a); }, [fn.toString(), arg], ms);
@@ -87,7 +89,7 @@ for (const [n, eng] of engines().entries()) {
   await p.fill('#i', 'kept text');
   await p.evaluate(() => (document.querySelector('#d').open = true));
   await p.mouse.move(5, 5);
-  await sleep(1700);
+  await until(p, () => window.__heard, null, 5000); // a save is heard only once the page has the lab's live stream
   write('s.css', 'h1{color:rgb(0,0,255)} body{margin:30px}');
   await until(p, () => [...document.querySelectorAll('link[rel=stylesheet]')].some((x) => /lab-v=/.test(x.href)), null, 1200);
   check(eng, 'CSS save swaps the stylesheet, no reload', loads === 1 && (await p.$$eval('link[rel=stylesheet]', (l) => l.some((x) => /lab-v=/.test(x.href)))));
@@ -98,7 +100,7 @@ for (const [n, eng] of engines().entries()) {
   check(eng, 'HTML save patches in place, no reload', loads === 1 && st.t === 'T2' && st.cap === 'a caption, changed', JSON.stringify(st));
   check(eng, 'typed text and an open section stay', st.v === 'kept text' && st.open);
   await p.evaluate(() => scrollTo(0, 900));
-  await sleep(300);
+  await until(p, () => scrollY === 900, null, 300);
   const under = () => p.evaluate(() => Math.round(document.querySelector('#p30').getBoundingClientRect().top)); // where a paragraph in view sits on screen
   const was = await under();
   write('index.html', PAGE.replace('<title>T1', '<title>T2').replace('a caption under it', 'a caption, changed').replace('<div id="top"></div>', '<div id="top"><p>new</p><p>new</p><p>new</p><p>new</p></div>'));
@@ -139,7 +141,8 @@ for (const [n, eng] of engines().entries()) {
   const edge = await open();
   check(eng, 'opened from the menu it waits on the left edge at its height', edge.length === 1 && edge[0][0] === '10px' && edge[0][1] === '400px', JSON.stringify(edge));
   write('s.css', 'h1{color:rgb(0,0,255)} body{margin:30px 300px}');
-  await sleep(1300);
+  await until(p, () => getComputedStyle(document.body).marginLeft === '300px', null, 1300);
+  await sleep(100); // the pins place themselves on the frame after the layout change
   const wide = await open();
   check(eng, 'on a page with wide margins it waits beside the content', wide.length > 0 && wide.every(([l]) => l === '270px'), JSON.stringify(wide));
   await p.keyboard.press('Escape');
@@ -149,7 +152,7 @@ for (const [n, eng] of engines().entries()) {
   // Areas
   const img = await p.locator('#pic').boundingBox();
   await p.mouse.click(img.x + img.width + 40, img.y + 60); // a stray click opens an empty comment box
-  await sleep(300);
+  await untilShadow(p, (r) => Boolean(r.querySelector('.float')), null, 300);
   const x = img.x + 10, y = img.y + 10;
   await p.mouse.move(x, y);
   await p.mouse.down();
@@ -194,7 +197,7 @@ for (const [n, eng] of engines().entries()) {
   const sel = await p.evaluate(() => { const g = getSelection(); const n = g.anchorNode; return { text: g.toString(), at: n ? (n.nodeType === 3 ? n.parentElement : n)?.closest('[id]')?.id ?? n.nodeName : null, labShift: document.documentElement.classList.contains('lab-shift'), press: window.__press, selectstart: window.__ss }; });
   check(eng, 'a click right after Shift selects no text', sel.text === '', JSON.stringify(sel));
   await p.keyboard.press('Escape');
-  await sleep(200);
+  await untilShadow(p, (r) => !r.querySelector('.float, .card'), null, 600); // the box has gone
 
   // A Shift-drag from inside a word to inside another quotes both whole words; one inside a single word keeps its letters.
   const quoteOf = async (id, from, to, text) => {
@@ -223,13 +226,13 @@ for (const [n, eng] of engines().entries()) {
     return all.find((c) => c.text === text)?.anchor?.quote?.exact;
   };
   await p.evaluate(() => document.getElementById('p7').scrollIntoView({ block: 'center' }));
-  await sleep(300);
+  await frames();
   const whole = await quoteOf('p7', 2, 18, 'snap whole'); // "ragraph 7 with s"
   check(eng, 'a Shift-drag from inside a word to inside another quotes both whole words', whole === 'paragraph 7 with some', whole);
   const inside = await quoteOf('p9', 2, 6, 'snap inside'); // "ragr"
   check(eng, '…a Shift-drag inside one word keeps its letters', inside === 'ragr', inside);
   await p.keyboard.press('Escape');
-  await sleep(200);
+  await untilShadow(p, (r) => !r.querySelector('.float, .card'), null, 600); // the box has gone
 
   // Keys
   const chatOpen = () => shadow(() => { return !r.querySelector('.chatwin').hidden; });
@@ -237,7 +240,7 @@ for (const [n, eng] of engines().entries()) {
   await untilShadow(p, (r) => !r.querySelector('.chatwin').hidden, null, 300);
   check(eng, 'T opens the chat, on a Cyrillic layout too', await chatOpen());
   await p.keyboard.press('Escape');
-  await sleep(200);
+  await untilShadow(p, (r) => r.querySelector('.chatwin').hidden, null, 600);
   // One way to pin (Leo, 20 Nov): no comment/pointer switch in the bar, and 1, 2, 3 and C do nothing; a click pins.
   await p.keyboard.press('1');
   await p.keyboard.press('2');
@@ -246,11 +249,11 @@ for (const [n, eng] of engines().entries()) {
   await sleep(100);
   const noSwitch = await shadow(() => { return !r.querySelector('.go-btn') && !r.querySelector('.over-btn'); });
   await p.mouse.click(500, 400);
-  await sleep(400);
+  await untilShadow(p, (r) => Boolean(r.querySelector('.float')), null, 400);
   const pinnedPlain = await shadow(() => { return Boolean(r.querySelector('.float')); });
   check(eng, 'there is no pointer mode: no switch in the bar, keys 1, 2, 3 and C do nothing, and a click pins', noSwitch && pinnedPlain && !(await chatOpen()), JSON.stringify({ noSwitch, pinnedPlain }));
   await p.keyboard.press('Escape');
-  await sleep(300);
+  await untilShadow(p, (r) => !r.querySelector('.float, .card'), null, 600); // the box has gone
 
   // A "go" comment is a pin like any other: your initial, and the tick once resolved.
   const page = await p.evaluate(() => document.querySelector('script[src*="comments.js"]').dataset.page);
@@ -295,20 +298,20 @@ for (const [n, eng] of engines().entries()) {
   // With the pin (a lab page's start, Leo 26 Nov): a plain click on a summary pins on it and the details stay as they were;
   // option-click is the page's, it opens or closes them and pins nothing (the arrow's side: test/browser/pointerswitch.mjs).
   await p.keyboard.press('Escape');
-  await sleep(300);
+  await untilShadow(p, (r) => !r.querySelector('.float, .card'), null, 600); // the box has gone
   const before = await p.evaluate(() => document.querySelector('#d').open);
   const sum = await p.locator('#d summary').boundingBox();
   await p.mouse.move(sum.x + 8, sum.y + 6);
   await p.mouse.click(sum.x + 10, sum.y + 7);
-  await sleep(400);
+  await untilShadow(p, (r) => Boolean(r.querySelector('.float')), null, 400);
   const plain = await shadow(() => { return { pin: Boolean(r.querySelector('.float')), open: document.querySelector('#d').open }; });
   await p.keyboard.down('Alt');
   await p.mouse.click(sum.x + 10, sum.y + 7);
   await p.keyboard.up('Alt');
-  await sleep(400);
+  await until(p, (b) => document.querySelector('#d').open === !b, before, 400); // the page got the click
   const withAlt = await shadow(() => { return { pin: Boolean(r.querySelector('.float')), open: document.querySelector('#d').open }; });
   await p.keyboard.press('Escape');
-  await sleep(300);
+  await untilShadow(p, (r) => !r.querySelector('.float, .card'), null, 600); // the box has gone
   check(eng, 'with the pin, a click on a control pins on it and the page does not get it; option-click goes to the page and pins nothing',
     plain.pin && plain.open === before && !withAlt.pin && withAlt.open === !before, JSON.stringify([before, plain, withAlt]));
 
@@ -316,10 +319,10 @@ for (const [n, eng] of engines().entries()) {
   // the widget, but the pin and its running animation carry on, not start again (Leo, 18 Nov).
   const work = await post({ page, name: 'leo', text: 'keep running', anchor: { kind: 'element', selector: '#p9', x: 0.5, y: 0.5, docX: 0.5, docY: 300, width: 1000, element: '<p id="p9">', text: 'paragraph 9 with some words', section: '' } });
   execFileSync(process.execPath, [LAB, 'reply', work.comment.id, '--on-it', 'Looking'], { cwd: DIR, env, stdio: 'ignore' });
-  await sleep(1500);
+  await untilShadow(p, (r) => [...r.querySelectorAll('.pin')].some((b) => (b.getAttribute('aria-label') || '').includes('agent working on it')), null, 1500);
   // Its paragraph in the middle of the screen, so the pin is in view whatever the fonts' height (taller on Linux).
   await p.evaluate(() => document.getElementById('p9').scrollIntoView({ block: 'center' }));
-  await sleep(200);
+  await frames();
   const mine = (tag) => shadow(() => {
     const pin = [...r.querySelectorAll('.pin')].find((b) => (b.getAttribute('aria-label') || '').includes('agent working on it'));
     if (!pin) return null;
@@ -381,7 +384,7 @@ for (const [n, eng] of engines().entries()) {
     // Opened once the question is there (it reaches an open page too, but that is the live connection's test).
     await q.goto(B + '/ask');
     await until(q, () => [...document.querySelectorAll('*')].find((n) => n.shadowRoot)?.shadowRoot.querySelector('button.pin'), null, 8000);
-    await sleep(300);
+    await settle(p, 300);
     const html = () => q.evaluate(() => document.querySelector('#a').innerHTML);
     const nodes = () => q.evaluate(() => { let n = 0; for (const w = document.createTreeWalker(document.querySelector('#a'), NodeFilter.SHOW_ALL); w.nextNode(); ) n++; return n; });
     const quoteRects = () => q.evaluate(() => {
@@ -401,7 +404,7 @@ for (const [n, eng] of engines().entries()) {
     // Where each pin is drawn (the browser holds most of them: their place is not in their style).
     const pinsAt = () => sq(() => { return [...r.querySelectorAll('button.pin')].map((b) => { const q = b.getBoundingClientRect(); return `${Math.round(q.left + scrollX)}/${Math.round(q.top + scrollY)}`; }).join(' '); });
     await sq(() => { r.querySelector('button.pin').click(); });
-    await sleep(700);
+    await settle(p, 700);
     let c = await card();
     const geo = await quoteRects();
     // Placed as every thread card is (Leo, 25 Nov): below its pin, whole in the window; no margin place of its own.
@@ -417,7 +420,7 @@ for (const [n, eng] of engines().entries()) {
     const tap = (i) => sq(() => { r.querySelectorAll('.choice')[a].dispatchEvent(new PointerEvent('pointerenter')); }, i);
     const answer = (i) => sq(() => { r.querySelectorAll('.choice')[a].click(); }, i);
     await tap(1); // from the words now to the first version, the agent's pick
-    await sleep(250);
+    await settle(p, 250);
     c = await card();
     check(eng, 'pointing at a version tries it and sends nothing', c.on === 0 && !(await (await fetch(`${B}/_lab/api/comments?page=/ask`)).json()).comments.some((x) => x.picked), JSON.stringify([c.on]));
     const tried = await q.evaluate(() => ({ text: document.querySelector('#a').textContent, link: document.querySelector('#lnk') === window.__lnk, linkText: document.querySelector('#lnk')?.textContent, linkIn: document.querySelector('#a').contains(document.querySelector('#lnk')) }));
@@ -426,30 +429,30 @@ for (const [n, eng] of engines().entries()) {
     // from the first try (one settle), then stays.
     const below = await belowAt();
     await tap(3); // the third, much longer: it wraps to more lines
-    await sleep(250);
+    await settle(p, 250);
     const atC = await belowAt();
     await tap(1); // back on the first
-    await sleep(250);
+    await settle(p, 250);
     check(eng, 'stepping to a longer version and back never moves the paragraph below', atC === below && (await belowAt()) === below, `${below} → ${atC} → ${await belowAt()}`);
     check(eng, 'a try adds and removes no node, and moves no pin', pinsBefore.length > 3 && (await nodes()) === countBefore && (await pinsAt()) === pinsBefore, `${countBefore} → ${await nodes()}; ${pinsBefore} → ${await pinsAt()}`);
     // The arrow keys move the ticked row and try it in the page like pointing does (first row: the words as they are now).
     await q.keyboard.press('ArrowDown');
-    await sleep(300);
+    await settle(p, 300);
     c = await card();
     const viaKey = await q.evaluate(() => document.querySelector('#a').textContent);
     check(eng, 'ArrowDown ticks the next row and tries it in the page', c.on === 1 && /labit puts this short guide on the page, not in chat/.test(viaKey) && !(await (await fetch(`${B}/_lab/api/comments?page=/ask`)).json()).comments.some((x) => x.picked), JSON.stringify([c.on, viaKey.slice(0, 60)]));
     await q.keyboard.press('ArrowUp');
-    await sleep(300);
+    await settle(p, 300);
     c = await card();
     check(eng, 'ArrowUp ticks the row before and the page shows its words again', c.on === 0 && /labit puts the full guide on the page, not in chat/.test(await q.evaluate(() => document.querySelector('#a').textContent)), String(c.on));
     await tap(1); // the first version tried again for the check below
-    await sleep(250);
+    await settle(p, 250);
     // A script error on the page leaves a try as it is.
     await q.evaluate(() => setTimeout(() => { throw new Error('boom'); }, 0));
-    await sleep(200);
+    await settle(p, 200);
     check(eng, 'a script error elsewhere does not drop the try', /this short guide/.test(await q.evaluate(() => document.querySelector('#a').textContent)));
     await q.keyboard.press('Escape');
-    await sleep(400);
+    await settle(p, 400);
     check(eng, 'Escape puts the paragraph back exactly, and closes the card', (await html()) === original && (await card()) === null, (await html()).slice(0, 120));
 
 
@@ -457,7 +460,7 @@ for (const [n, eng] of engines().entries()) {
     // not immediate", it waited 5 s for an undo): in the same moment as the tap, before the lab answers, the reply is in the
     // thread and the rows are answered ("kept as it was").
     await sq(() => { r.querySelector('button.pin').click(); });
-    await sleep(600);
+    await settle(p, 600);
     const picksNow = async () => (await (await fetch(`${B}/_lab/api/comments?page=/ask`)).json()).comments.filter((x) => x.picked);
     const sameTick = await sq(() => {
       r.querySelectorAll('.choice')[0].click();
@@ -471,14 +474,14 @@ for (const [n, eng] of engines().entries()) {
     check(eng, 'the pick is sent at once (no wait), shown once; a tap on the page\'s own words keeps them as they are', asIs.length === 1 && asIs[0].picked.n === -1 && asIs[0].text.startsWith('Keep as is') && shown === 1 && (await html()) === original, JSON.stringify([asIs.map((x) => [x.picked, x.text]), shown]));
     for (const x of asIs) await post({ page: '/ask', action: 'delete', id: x.id });
     await q.keyboard.press('Escape');
-    await sleep(400);
+    await settle(p, 400);
 
     // The lab refusing a pick: its reply goes again, the rows are back and say so.
     await sq(() => { r.querySelector('button.pin').click(); });
-    await sleep(600);
+    await settle(p, 600);
     await q.route('**/_lab/api/comments', (rt) => (rt.request().method() === 'POST' ? rt.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"no"}' }) : rt.continue()));
     await answer(2);
-    await sleep(400);
+    await settle(p, 400);
     await q.unroute('**/_lab/api/comments');
     c = await card();
     const ghost = await sq(() => { return [...r.querySelectorAll('.msg')].some((m) => /Picked B/.test(m.textContent)); });
@@ -486,81 +489,81 @@ for (const [n, eng] of engines().entries()) {
 
     // Tapped again, B goes; the words are the page's until the agent writes the file.
     await answer(2);
-    await sleep(400);
+    await settle(p, 400);
     const got = await picksNow();
     c = await card();
     check(eng, 'a tap on B sends the pick', got.length === 1 && got[0].picked.of === asked.id && got[0].picked.n === 1 && got[0].text.startsWith('Picked B: ') && (await html()) === original, JSON.stringify(got.map((x) => [x.picked, x.text])));
     check(eng, 'after the pick the rows are disabled and the pick is marked', c && c.disabled && c.picked === 1, JSON.stringify(c && [c.disabled, c.picked, c.cls]));
     await post({ page: '/ask', action: 'delete', id: got[0].id });
     await q.keyboard.press('Escape');
-    await sleep(300);
+    await settle(p, 300);
 
     // A save of the page's file while a choice is tried: the choice is tried again; words gone: rows only.
     await sq(() => { r.querySelector('button.pin').click(); });
-    await sleep(600);
+    await settle(p, 600);
     await tap(1);
-    await sleep(250);
+    await settle(p, 250);
     write('ask.html', body(para.replace('Third paragraph of filler words.', 'Third paragraph, edited.') + fill));
-    await sleep(1800);
+    await settle(p, 1800);
     const after = await q.evaluate(() => ({ text: document.querySelector('#a').textContent, third: document.querySelector('#c').textContent }));
     c = await card();
     check(eng, 'an HTML save mid-try: patch applied, the row pointed at is tried in the new words', /Third paragraph, edited\./.test(after.third) && /this short guide on the page/.test(after.text) && c && c.on === 0, JSON.stringify([after, c?.on]));
     write('ask.html', body(para.replace('labit puts the <a id="lnk" href="#g">full guide</a> on the page, not in chat.', 'Nothing of it is left.') + fill));
-    await sleep(1800);
+    await settle(p, 1800);
     c = await card();
     check(eng, 'words gone after a save: rows only, no "now" row', c && c.rows.length === 3 && !c.rows[0]?.endsWith('now'), JSON.stringify(c));
     await q.keyboard.press('Escape');
     write('ask.html', body(para + fill));
-    await sleep(1800);
+    await settle(p, 1800);
 
     // A pick from elsewhere (another device) while a choice is tried: the words go back, the rows are disabled.
     await sq(() => { r.querySelector('button.pin').click(); });
-    await sleep(600);
+    await settle(p, 600);
     await tap(1);
-    await sleep(200);
+    await settle(p, 200);
     const trying = await q.evaluate(() => document.querySelector('#a').textContent);
     await fetch(B + '/_lab/api/comments', { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ page: '/ask', name: 'Sam', text: 'Picked C: the guide right on the page', parent: asked.id, to: asked.id, picked: 2 }) });
-    await sleep(1200);
+    await settle(p, 1200);
     c = await card();
     check(eng, 'a pick from elsewhere puts the words back', trying !== (await q.evaluate(() => document.querySelector('#a').textContent)) && (await html()) === original && c && c.disabled && c.picked === 2, JSON.stringify(c && [c.disabled, c.picked]));
     await q.keyboard.press('Escape');
-    await sleep(300);
+    await settle(p, 300);
     await post({ page: '/ask', action: 'delete', id: (await (await fetch(`${B}/_lab/api/comments?page=/ask`)).json()).comments.find((x) => x.picked)?.id });
-    await sleep(800);
+    await settle(p, 800);
 
     // Its words by the window's bottom: the card turns over above them as any card does, never off the window (Leo,
     // 25 Nov: "at bottom of screen cant even close it"), and a click on the page closes it. Room above the words lets the
     // page scroll them down there.
     await q.evaluate(() => (document.querySelector('main').style.paddingTop = '700px'));
-    await sleep(400);
+    await settle(p, 400);
     await q.evaluate(() => scrollTo(0, document.querySelector('#lnk').getBoundingClientRect().bottom + scrollY - innerHeight + 40));
-    await sleep(400);
+    await settle(p, 400);
     await sq(() => { r.querySelector('button.pin').click(); });
-    await sleep(800);
+    await settle(p, 800);
     c = await card();
     const low = await quoteRects();
     check(eng, 'a question by the window\'s bottom opens above its words, whole in the window', c && low.link.bottom > 600 && c.top >= 0 && c.bottom <= 700 && c.bottom <= low.link.top + 4, JSON.stringify([c?.top, c?.bottom, low.link]));
     await q.mouse.click(5, 5);
-    await sleep(500);
+    await settle(p, 500);
     check(eng, 'a click on the page closes a question\'s card', (await card()) === null && (await html()) === original);
     await q.evaluate(() => { document.querySelector('main').style.paddingTop = ''; scrollTo(0, 0); });
-    await sleep(400);
+    await settle(p, 400);
 
     // A narrow window: the card stays whole in it, and narrowed with the card open it is placed again.
     await q.setViewportSize({ width: 700, height: 700 });
-    await sleep(300);
+    await settle(p, 300);
     await sq(() => { r.querySelector('button.pin').click(); });
-    await sleep(800);
+    await settle(p, 800);
     c = await card();
     check(eng, 'narrow window: the card whole in it', c && c.left >= 0 && c.right <= 700 && c.bottom <= 700, JSON.stringify([c?.left, c?.right, c?.bottom]));
     await q.keyboard.press('Escape');
-    await sleep(300);
+    await settle(p, 300);
     await q.setViewportSize({ width: 1000, height: 700 });
-    await sleep(300);
+    await settle(p, 300);
     await sq(() => { r.querySelector('button.pin').click(); });
-    await sleep(700);
+    await settle(p, 700);
     await q.setViewportSize({ width: 700, height: 700 });
-    await sleep(900);
+    await settle(p, 900);
     c = await card();
     check(eng, 'the window narrowed with a card open: it stays inside', c && c.right <= 700, JSON.stringify([c?.cls, c?.right]));
     await q.keyboard.press('Escape');
@@ -582,24 +585,24 @@ for (const [n, eng] of engines().entries()) {
     // Opened once the question is there (it reaches an open page too, but that is the live connection's test).
     await q.goto(B + '/ask2');
     await until(q, () => [...document.querySelectorAll('*')].find((n) => n.shadowRoot)?.shadowRoot.querySelector('button.pin'), null, 8000);
-    await sleep(300);
+    await settle(p, 300);
     const mine = () => q.evaluate(() => document.querySelector('#a').innerHTML + document.querySelector('#b').innerHTML);
     const before = await mine();
     await sq(() => { r.querySelector('button.pin').click(); });
-    await sleep(700);
+    await settle(p, 700);
     await sq(() => { r.querySelectorAll('.choice')[1].dispatchEvent(new PointerEvent('pointerenter')); });
-    await sleep(200);
+    await settle(p, 200);
     const row = await sq(() => { return { cls: r.querySelector('.card').className, rows: [...r.querySelectorAll('.choice')].map((x) => x.textContent) }; });
     check(eng, 'a quote across two blocks: rows only, no "now" row, nothing changed in the page', !/margin/.test(row.cls) && row.rows.length === 2 && !row.rows.some((t) => t?.endsWith('now')) && (await mine()) === before, JSON.stringify(row));
     await q.keyboard.press('Escape');
     await post({ page: '/ask2', action: 'delete', id: across.id });
     const text = (await post({ page: '/ask2', name: 'leo', text: 'tags', anchor: { kind: 'text', selector: '#c', x: 0.3, y: 0.2, docX: 0.3, docY: 200, width: 1000, element: '<p id="c">', text: '…Alone [bold] words…', quote: { exact: 'Alone', prefix: '', suffix: ' bold words here' } } })).comment;
     await post({ page: '/ask2', name: 'Claude', text: 'Which?', parent: text.id, choices: ['Alone', '<b>Lonely</b><img src=x onerror="window.__x=1"> שלום'], recommend: 1 });
-    await sleep(1200);
+    await settle(p, 1200);
     await sq(() => { r.querySelector('button.pin').click(); });
-    await sleep(700);
+    await settle(p, 700);
     await sq(() => { r.querySelectorAll('.choice')[1].dispatchEvent(new PointerEvent('pointerenter')); });
-    await sleep(250);
+    await settle(p, 250);
     const raw = await sq(() => { return { tx: [...r.querySelectorAll('.choice .tx')].map((x) => [x.textContent, x.getAttribute('dir'), x.children.length]) }; });
     const inPage = await q.evaluate(() => ({ c: document.querySelector('#c').textContent, imgs: document.querySelectorAll('#c img').length, bs: document.querySelectorAll('#c b').length, x: window.__x }));
     check(eng, 'a choice with tags shows as text, in the row and in the sentence (dir auto)', raw.tx[1][0].startsWith('<b>Lonely</b><img') && raw.tx.every(([, d, k]) => d === 'auto' && k === 0) && inPage.c.startsWith('<b>Lonely</b>') && inPage.imgs === 0 && inPage.bs === 1 && inPage.x === undefined, JSON.stringify([raw, inPage]));
@@ -619,9 +622,9 @@ for (const [n, eng] of engines().entries()) {
     const ask = (await post({ page: '/ask3', name: 'Claude', text: 'Which layout?', parent: pin.id, choices: ['Tabs', 'List', 'Grid'], hints: ['less scrolling', '', 'denser, harder to scan'], recommend: 0 })).comment;
     await q.goto(B + '/ask3'); // opened once the question is there, as above
     await until(q, () => [...document.querySelectorAll('*')].find((n) => n.shadowRoot)?.shadowRoot.querySelector('button.pin'), null, 8000);
-    await sleep(300);
+    await settle(p, 300);
     await sq(() => { r.querySelector('button.pin').click(); });
-    await sleep(700);
+    await settle(p, 700);
     const info = () => sq(() => {
       const rows = [...r.querySelectorAll('.choice')];
       return { hints: rows.map((x) => x.querySelector('.desc')?.textContent || ''), tx: rows.map((x) => x.querySelector('.tx')?.textContent), note: r.querySelector('.choices .note')?.textContent.trim(), disabled: rows.every((x) => x.disabled || x.getAttribute('aria-disabled') === 'true'), on: rows.findIndex((x) => x.classList.contains('on')), focus: r.activeElement?.localName, hintInRow: getComputedStyle(rows[0].querySelector('.desc')).position !== 'fixed' && rows[2].querySelector('.desc').getBoundingClientRect().top > rows[0].querySelector('.desc').getBoundingClientRect().bottom, hintMuted: rows[0].querySelector('.desc') && getComputedStyle(rows[0].querySelector('.desc')).color !== getComputedStyle(rows[0].querySelector('.tx')).color, elseRow: Boolean(r.querySelector('.choice.else')), noteRole: r.querySelector('.choices .note')?.getAttribute('role'), focusUndo: Boolean(r.activeElement?.classList.contains('undo')), ariaRows: rows.every((x) => x.getAttribute('aria-disabled') === 'true' && !x.disabled), noteNowrap: r.querySelector('.choices .note') && getComputedStyle(r.querySelector('.choices .note')).whiteSpace };
@@ -639,21 +642,21 @@ for (const [n, eng] of engines().entries()) {
       el.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, clientX: x, clientY: y + a[1] }));
     }, [i, dy]);
     await touch(1, 30);
-    await sleep(300);
+    await settle(p, 300);
     c = await info();
     check(eng, 'a touch that moved 30 px (a scroll) answers nothing', !c.disabled && c.note === '' && (await picks()).length === 0, JSON.stringify(c));
     await touch(1, 3);
-    await sleep(300);
+    await settle(p, 300);
     c = await info();
     const moved3 = await picks();
     check(eng, 'a touch that moved 3 px answers, at once: the rows answered, the pick sent', c.disabled && moved3.length === 1 && moved3[0].picked.n === 1, JSON.stringify([c, moved3.map((x) => x.picked)]));
     for (const x of moved3) await post({ page: '/ask3', action: 'delete', id: x.id });
-    await sleep(1200); // the question is open again
+    await settle(p, 1200); // the question is open again
     // Words typed in the reply box under an open question are an ordinary reply: no pick, the question stays open.
     await sq(() => { r.querySelector('.card textarea').focus(); });
     await q.keyboard.type('what about a tab bar?');
     await q.keyboard.press('Enter');
-    await sleep(900);
+    await settle(p, 900);
     const all = async () => (await (await fetch(`${B}/_lab/api/comments?page=/ask3`)).json()).comments;
     const typed = (await all()).find((x) => x.text === 'what about a tab bar?');
     c = await info();
@@ -661,13 +664,13 @@ for (const [n, eng] of engines().entries()) {
     // A pick that fails to send (the lab says no) is kept: the card, opened again, offers it again.
     await q.route('**/_lab/api/comments', (route) => (route.request().postData()?.includes('"picked"') ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"nope"}' }) : route.continue()));
     await sq(() => { r.querySelectorAll('.choice')[1].click(); });
-    await sleep(500);
+    await settle(p, 500);
     c = await info();
     check(eng, 'a pick the lab refused: the rows open again, "failed, tap again", its row ticked', c.note === 'failed, tap again' && !c.disabled && c.on === 1 && (await picks()).length === 0, JSON.stringify(c));
     await q.keyboard.press('Escape');
-    await sleep(500);
+    await settle(p, 500);
     await sq(() => { r.querySelector('button.pin').click(); });
-    await sleep(700);
+    await settle(p, 700);
     c = await info();
     check(eng, 'a pick that failed is offered again when the card opens: "failed, tap again", its row ticked', c.note === 'failed, tap again' && !c.disabled && c.on === 1 && (await picks()).length === 0, JSON.stringify(c));
     await q.unroute('**/_lab/api/comments');
@@ -677,9 +680,9 @@ for (const [n, eng] of engines().entries()) {
     // The page chat: the agent's question draws its rows there too; a tap answers at once.
     const root = (await post({ page: '/ask3', name: 'leo', text: 'what about the footer?', anchor: { kind: 'page', width: 1000, height: 700, dpr: 1 } })).comment;
     const chatAsk = (await post({ page: '/ask3', name: 'Claude', text: 'Footer: which?', parent: root.id, choices: ['Dark', 'Light'], hints: ['', 'matches the header'], recommend: 1 })).comment;
-    await sleep(1200);
+    await settle(p, 1200);
     await sq(() => { r.querySelector('.chat-btn, button[aria-label^="chat"]')?.click(); });
-    await sleep(700);
+    await settle(p, 700);
     const chat = () => sq(() => {
       const rows = [...r.querySelectorAll('.msgs .choice')];
       return { rows: rows.map((x) => x.querySelector('.tx')?.textContent), hint: rows[1]?.querySelector('.desc')?.textContent, disabled: rows.every((x) => x.disabled || x.getAttribute('aria-disabled') === 'true'), picked: rows.findIndex((x) => x.classList.contains('picked')), note: r.querySelector('.msgs .choices .note')?.textContent.trim(), other: Boolean(r.querySelector('.msgs .choice.else')) };
@@ -687,7 +690,7 @@ for (const [n, eng] of engines().entries()) {
     c = await chat();
     check(eng, 'the chat draws the question with its rows and hint, no "Something else…"', c.rows?.join('|') === 'Dark|Light' && c.hint === 'matches the header' && !c.other && !c.disabled, JSON.stringify(c));
     await sq(() => { r.querySelectorAll('.msgs .choice')[0].click(); });
-    await sleep(500);
+    await settle(p, 500);
     c = await chat();
     const chatPicks = (await picks()).filter((x) => x.picked.of === chatAsk.id);
     check(eng, 'a tap in the chat answers at once: the rows answered, A ticked, the pick sent', c.disabled && c.picked === 0 && chatPicks.length === 1 && /^Picked A: Dark/.test(chatPicks[0].text), JSON.stringify([c, chatPicks.map((x) => [x.picked, x.text])]));
@@ -722,17 +725,23 @@ for (const [n, eng] of engines().entries()) {
   let sLoads = 0;
   s.on('load', () => sLoads++);
   await s.goto(B + '/scripted');
-  await sleep(800);
+  await until(s, () => window.__heard, null, 5000);
+  const gone = () => new Promise((r) => (server.exitCode !== null ? r() : server.once('exit', r)));
+  await p.evaluate(() => (window.__heard = 0));
+  await s.evaluate(() => (window.__heard = 0));
   server.kill();
-  await sleep(600);
+  await gone();
   start();
   await up();
-  await sleep(5000);
+  // Both pages back on the lab's live stream (a reload, if any, is decided then), and a moment more.
+  await until(p, () => window.__heard, null, 8000);
+  await until(s, () => window.__heard, null, 8000);
+  await sleep(1000);
   check(eng, 'a lab restart does not reload the page', loads === 2, `loads ${loads}`);
   check(eng, 'nor a page with its own script whose file did not change (#428)', sLoads === 1 && (await s.textContent('#s')) === 'built', `loads ${sLoads}`);
   // Its file saved while the lab was down: the page catches up by reloading once the lab is back.
   server.kill();
-  await sleep(600);
+  await gone();
   write('scripted.html', SCRIPTED.replace('<title>S', '<title>S2'));
   start();
   await up();

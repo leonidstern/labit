@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, freshLab, sleep, check, finish, withAlt } from './harness.mjs';
+import { playwright, engines, freshLab, sleep, settle, check, finish, withAlt } from './harness.mjs';
 
 const pw = playwright();
 const PORT = claimPort(8500, 30);
@@ -29,7 +29,7 @@ try {
       const open = async () => {
         await p.goto(`${B}/_lab/board/zones`);
         await p.waitForFunction(() => window.__labBoard?.box?.('a') && [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.scrim')), null, { timeout: 8000 });
-        await sleep(1500);
+        await settle(p, 1500);
       };
       const rect = (id) => p.evaluate((i) => { const r = window.__labBoard.box(i).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }, id);
       const until = async (fn, tries = 40) => { for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await sleep(150); } return false; };
@@ -55,7 +55,7 @@ try {
       // a reload: the outline is over the frame again (the pin's card open)
       await open();
       await p.evaluate((r) => { const pin = new Function(`return ${r}`)().querySelector('button.pin'); pin?.click(); }, widget);
-      await sleep(900);
+      await settle(p, 900);
       const z = await p.evaluate((r) => { const e = new Function(`return ${r}`)().querySelector('.zone'); const b = e?.getBoundingClientRect(); return b ? { x: b.x, y: b.y, w: b.width, h: b.height } : null; }, widget);
       const fa2 = await rect('a');
       check(eng, 'after a reload the area is drawn over the frame at a quarter to three quarters of it', Boolean(z) && Math.abs(z.x - (fa2.x + fa2.w * 0.25)) < 8 && Math.abs(z.w - fa2.w * 0.5) < 10 && Math.abs(z.y - (fa2.y + fa2.h * 0.25)) < 8 && Math.abs(z.h - fa2.h * 0.5) < 10, JSON.stringify([z, fa2]));
@@ -81,7 +81,7 @@ try {
         ['panned', async () => { await p.mouse.move(600, 400); await p.mouse.wheel(60, 40); }],
         ['zoomed', async () => { await p.mouse.move(600, 400); await p.keyboard.down('Meta'); await p.mouse.wheel(0, -30); await p.keyboard.up('Meta'); }],
       ]) {
-        await sleep(1500); // whatever redraws everything has done so
+        await settle(p, 1500); // whatever redraws everything has done so
         const was = await rect('a');
         await move();
         // Pointed at as soon as the board has moved, in the page itself: a later whole drawing would put right what is asked here.
@@ -101,9 +101,9 @@ try {
       }
       await p.mouse.move(5, 790);
       await p.keyboard.press('Shift+Digit1');
-      await sleep(500);
+      await settle(p, 500);
       // a drawing on frame b: a ring
-      await sleep(300);
+      await settle(p, 300);
       const fb = await rect('b');
       const ring = Array.from({ length: 22 }, (_, i) => [fb.x + fb.w * 0.5 + fb.w * 0.25 * Math.cos((i / 20) * 2 * Math.PI), fb.y + fb.h * 0.5 + fb.h * 0.25 * Math.sin((i / 20) * 2 * Math.PI)]);
       await p.keyboard.down('d');
@@ -142,7 +142,7 @@ try {
       await p.keyboard.down('Control');
       for (let i = 0; i < 4; i++) { await p.mouse.wheel(0, -120); await sleep(80); }
       await p.keyboard.up('Control');
-      await sleep(500);
+      await settle(p, 500);
       const after = await share();
       const zb2 = await rect('b');
       check(eng, 'zoomed in, the drawing grows with its frame', zb2.w > zb.w * 1.3 && before > 0 && Math.abs(after - before) / before < 0.05, JSON.stringify({ before, after, w: [zb.w, zb2.w] }));
@@ -174,7 +174,7 @@ try {
       await p.mouse.move(fa3.x + 63, fa3.y + 62);
       await p.mouse.up();
       await p.keyboard.up('d');
-      await sleep(600);
+      await settle(p, 600);
       await p.keyboard.down('d');
       await p.mouse.move(fa3.x + fa3.w * 0.2, fa3.y + fa3.h * 0.6);
       await p.mouse.down();
@@ -196,7 +196,7 @@ try {
       check(eng, 'holding D, the wheel leaves the board where it is', Math.abs(still1.x - still0.x) < 1 && Math.abs(still1.y - still0.y) < 1, JSON.stringify([still0, still1]));
       // #423: a drawing from one frame to the other is on the board itself: it keeps its lines (it was a point pin, the lines
       // lost), goes with the zoom, comes back after a reload, and the agent reads it in the board's px.
-      await sleep(1200);
+      await settle(p, 1200);
       const had3 = (await comments()).length;
       fa3 = await rect('a');
       const fb3 = await rect('b');
@@ -213,7 +213,7 @@ try {
       const t3 = await text();
       check(eng, 'the agent reads a drawing across frames in the board\'s px', /area on the board: -?\d+–-?\d+ px across/.test(t3), t3.split('\n').filter((l) => /area|type:/.test(l)).join(' | '));
       const onA = () => p.evaluate((r) => { const svgs = [...new Function(`return ${r}`)().querySelectorAll('.pin.ink svg')]; const f = window.__labBoard.box('a').getBoundingClientRect(); const q = svgs.map((s) => s.getBoundingClientRect()).sort((x, y) => y.width - x.width)[0]; return q ? [Math.round(((q.x - f.x) / f.width) * 100) / 100, Math.round((q.width / f.width) * 100) / 100] : null; }, widget);
-      await sleep(500);
+      await settle(p, 500);
       const z0 = await onA();
       await p.mouse.move(fb3.x, fb3.y);
       await p.keyboard.down('Control');
@@ -227,7 +227,7 @@ try {
       check(eng, 'after a reload a drawing across frames is drawn again', Boolean(z2) && Math.abs(z2[1] - z0[1]) < 0.03, JSON.stringify({ z0, z2 }));
       // #423: a drawing of many strokes keeps them all (16 were kept, the rest dropped without a word), and each mark in it
       // names the frame it is on (they named the board's dialog).
-      await sleep(1200);
+      await settle(p, 1200);
       const had4 = (await comments()).length;
       const fa4 = await rect('a');
       await p.keyboard.down('d');
@@ -248,7 +248,7 @@ try {
       await fetch(`${B}/_lab/api/board?name=two`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ v: 1, rev: 0, frames: [{ id: 'a', src: '/pricing', w: 1440, h: 900 }] }) });
       await p.goto(`${B}/_lab/board/two`);
       await p.waitForFunction(() => window.__labBoard?.box?.('a') && [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.scrim')), null, { timeout: 8000 });
-      await sleep(1500);
+      await settle(p, 1500);
       const f0 = await rect('a');
       const areas = [[0.1, 0.55, 0.3, 0.85], [0.6, 0.15, 0.7, 0.35]]; // as shares of the frame: left, top, right, bottom
       for (const [x0, y0, x1, y1] of areas) {

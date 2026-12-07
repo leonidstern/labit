@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, freshLab, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, freshLab, sleep, settle, check, finish } from './harness.mjs';
 
 const pw = playwright();
 
@@ -50,7 +50,7 @@ try {
       const cursorAt = (x, y) => p.evaluate(([r, x, y]) => { let e = document.elementFromPoint(x, y); for (let i = 0; i < 3 && e?.shadowRoot && e.matches(r); i++) e = e.shadowRoot.elementFromPoint(x, y) || e; return getComputedStyle(e).cursor; }, [root, x, y]);
       const ready = async () => {
         await p.waitForFunction((r) => document.querySelector(r)?.shadowRoot?.querySelector('#lab-board .f[data-id="c"]'), root, { timeout: 8000 });
-        await sleep(1200);
+        await settle(p, 1200);
       };
       // A drag with the buttons given; the box's width half way is what it returns.
       const drag = async (x0, y0, x1, y1, keys = []) => {
@@ -61,7 +61,7 @@ try {
         const mid = await marq();
         await p.mouse.up();
         for (const k of keys) await p.keyboard.up(k);
-        await sleep(250);
+        await settle(p, 250);
         return mid;
       };
       await put('sel', three(), { of: '/pricing' });
@@ -89,7 +89,7 @@ try {
       // ----- Shift-click adds and takes off
       await p.keyboard.down('Shift');
       await p.mouse.click(C.x + C.w / 2, C.y + C.h / 2);
-      await sleep(200);
+      await settle(p, 200);
       const added = await picked();
       await p.mouse.click(A.x + A.w / 2, A.y + A.h / 2);
       await p.keyboard.up('Shift');
@@ -97,10 +97,10 @@ try {
       check(eng, 'Shift-click adds a frame to the pick, then takes one off', added === 'abc' && (await picked()) === 'bc', JSON.stringify([added, await picked()]));
       // ----- a plain click on a frame picks only it; on the canvas lets go
       await p.mouse.click(A.x + A.w / 2, A.y + A.h / 2);
-      await sleep(200);
+      await settle(p, 200);
       check(eng, 'a plain click on a frame picks only that frame', (await picked()) === 'a', await picked());
       await p.mouse.click(empty.x, empty.y);
-      await sleep(200);
+      await settle(p, 200);
       check(eng, 'a click on the canvas lets go of the pick', (await picked()) === '');
       await drag(empty.x, empty.y, Bb.x + Bb.w - 20, Bb.y + Bb.h / 2);
       await p.keyboard.press('Escape');
@@ -112,7 +112,7 @@ try {
       await p.mouse.down();
       await p.mouse.move(A.x + 102, A.y + 101);
       await p.mouse.up();
-      await sleep(600);
+      await settle(p, 600);
       check(eng, 'a press that moves 2 px picks the frame and moves nothing', (await picked()) === 'a' && places('sel') === start, JSON.stringify([await picked(), places('sel')]));
 
       // ----- drag the two picked frames
@@ -120,7 +120,7 @@ try {
       const [dx, dy] = [30, 70];
       const camBefore = await cam();
       await drag(A.x + 100, A.y + 200, A.x + 100 + dx, A.y + 200 + dy);
-      await sleep(900);
+      await settle(p, 900);
       const f1 = file('sel').frames;
       const near = (f, ox) => Math.abs(f.x - ox - dx / z) <= 1 && Math.abs(f.y - dy / z) <= 1;
       check(eng, 'dragging a picked frame moves both picked frames by the drag, at this zoom', near(f1[0], 0) && near(f1[1], 500) && f1[2].x === 1000 && f1[2].y === 0, JSON.stringify(f1.map((f) => [f.id, f.x, f.y])));
@@ -128,11 +128,11 @@ try {
       check(eng, 'moving frames leaves the camera where it is (no refit)', Math.abs(camAfter.x - camBefore.x) < 1 && Math.abs(camAfter.y - camBefore.y) < 1 && Math.abs(camAfter.z - camBefore.z) < 1e-3, JSON.stringify([camBefore, camAfter]));
       check(eng, 'both stay picked', (await picked()) === 'ab', await picked());
       await p.keyboard.press('Control+KeyZ');
-      await sleep(900);
+      await settle(p, 900);
       check(eng, '⌘Z puts the two back where they were, one step', places('sel') === start, places('sel'));
       // the same again, now left to be read back after a reload
       await drag(Bb.x + 100, Bb.y + 200, Bb.x + 100 + dx, Bb.y + 200 + dy);
-      await sleep(900);
+      await settle(p, 900);
       const moved = places('sel');
       check(eng, 'moved again, the same places as the first time', moved === JSON.stringify(f1.map((f) => [f.id, f.state, f.x, f.y])), moved);
       await p.reload();
@@ -146,7 +146,7 @@ try {
       const f2 = file('sel').frames;
       check(eng, 'dragging a frame that was not picked moves it alone', f2[2].y !== 0 && f2[0].x === f1[0].x && f2[0].y === f1[0].y && (await picked()) === 'c', JSON.stringify([f2.map((f) => [f.id, f.x, f.y]), await picked()]));
       await p.keyboard.press('Control+KeyZ');
-      await sleep(900);
+      await settle(p, 900);
       check(eng, '⌘Z puts that one back', places('sel') === moved, places('sel'));
 
       // ----- Esc in the middle of a drag cancels it: the frame goes back and nothing is written
@@ -169,7 +169,7 @@ try {
       check(eng, 'two picked again', (await picked()) === 'ab', await picked());
       await p.mouse.move(A3.x + 50, A3.y + 50);
       await p.keyboard.press('Delete');
-      await sleep(900);
+      await settle(p, 900);
       const gone = file('sel').frames.map((f) => [f.id, f.state]);
       check(eng, 'Delete archives all the picked frames', JSON.stringify(gone) === JSON.stringify([['a', 'archived'], ['b', 'archived'], ['c', 'live']]), JSON.stringify(gone));
       check(eng, 'the board shows only the third, and nothing is picked', (await shownCount()) === 1 && (await picked()) === '');
@@ -178,18 +178,18 @@ try {
       const once = (route) => (route.request().method() === 'PUT' && !refused++ ? route.fulfill({ status: 409, contentType: 'application/json', body: '{"error":"rev"}' }) : route.fallback());
       await p.route('**/_lab/api/board?*', once);
       await p.keyboard.press('Control+KeyZ');
-      await sleep(900);
+      await settle(p, 900);
       await p.unroute('**/_lab/api/board?*', once);
       check(eng, 'a ⌘Z whose write is refused changes nothing', refused === 1 && (await shownCount()) === 1 && file('sel').frames.filter((f) => f.state === 'archived').length === 2, JSON.stringify([refused, places('sel')]));
       await p.keyboard.press('Control+KeyZ');
-      await sleep(900);
+      await settle(p, 900);
       check(eng, 'one ⌘Z brings both back, in their places (the refused one tried again)', places('sel') === moved, places('sel'));
       check(eng, 'and they are picked again', (await picked()) === 'ab', await picked());
 
       // ----- the hand: Space + drag, the middle button and the wheel pan, and pick nothing
       await p.keyboard.press('Escape');
       await p.keyboard.press('Shift+Digit2'); // 100 %: the board is bigger than the view, so there is room to pan
-      await sleep(400);
+      await settle(p, 400);
       const h0 = await cam();
       await drag(empty.x + 100, 600, empty.x + 40, 560, ['Space']);
       const h1 = await cam();
@@ -205,7 +205,7 @@ try {
       // With the pin tool picked (C) the middle button still pans: only the primary button pins (Leo, 4 Dec: "side mouse buttons
       // and wheel doesnt grab board anymore")
       await p.keyboard.press('c');
-      await sleep(200);
+      await settle(p, 200);
       const pinTool = await p.evaluate(() => window.__labBoardWidget?.pinning());
       await p.mouse.move(300, 600);
       await p.mouse.down({ button: 'middle' });
@@ -246,7 +246,7 @@ try {
       await p.mouse.move(600, 600);
       const w0 = await cam(); // read again here: the side buttons above may have panned it
       await p.mouse.wheel(0, 100);
-      await sleep(250);
+      await settle(p, 250);
       const w1 = await cam();
       check(eng, 'the wheel pans', w1.y !== w0.y, JSON.stringify([w0, w1]));
 
@@ -259,7 +259,7 @@ try {
       if (cdp) {
         const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
         await q.evaluate(() => __labBoard.key({ key: '@', code: 'Digit2', shiftKey: true })); // 100 %: room to pan
-        await sleep(400);
+        await settle(p, 400);
         const t0 = await q.evaluate(() => __labBoard.camera());
         await touch('touchStart', 300, 700);
         for (let i = 1; i <= 8; i++) await touch('touchMove', 300 - i * 25, 700);

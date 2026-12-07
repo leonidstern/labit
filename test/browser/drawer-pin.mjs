@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, settle, check, finish } from './harness.mjs';
 
 const pw = playwright({ ciFails: true });
 
@@ -52,9 +52,9 @@ try {
       await ctx.addInitScript(() => { localStorage.getItem('lab-name') || localStorage.setItem('lab-name', 'leo'); localStorage.setItem('lab-on', '1'); });
       const p = await ctx.newPage();
       await p.goto(B + '/');
-      await sleep(1500);
+      await settle(p, 1500);
       await p.evaluate(() => document.getElementById('more').click()); // (its own pin sits on it)
-      await sleep(800);
+      await settle(p, 800);
       const pins = () => p.evaluate(() => {
         const r = document.querySelector('[data-lab-comments]').shadowRoot;
         return { sy: scrollY, at: [...r.querySelectorAll('button.pin')].map((b) => Math.round(b.getBoundingClientRect().top)) };
@@ -76,9 +76,9 @@ try {
       // drawer was closed as the wrong one and opened again, the page's pins showing in between).
       await p.evaluate((n) => localStorage.setItem('lab-name', n), `fee-${eng}`);
       await p.goto(B + '/fee');
-      await sleep(1500);
+      await settle(p, 1500);
       await p.evaluate(() => document.getElementById('fees').click());
-      await sleep(900);
+      await settle(p, 900);
       const fee = await p.evaluate(async () => {
         const r = document.querySelector('[data-lab-comments]').shadowRoot;
         const shown = () => [...r.querySelectorAll('button.pin')].filter((b) => getComputedStyle(b).visibility !== 'hidden' && b.getClientRects().length).map((b) => b.getAttribute('aria-label').slice(0, 9));
@@ -123,7 +123,7 @@ try {
       // better?"; the thread used to wait for the dialog: 0.4-1.1 s on a slow phone).
       await p.evaluate((n) => localStorage.setItem('lab-name', n), `step-${eng}`);
       await p.goto(B + '/');
-      await sleep(1500);
+      await settle(p, 1500);
       const onBtn = await p.evaluate(() => { const r = document.querySelector('[data-lab-comments]').shadowRoot; const b = [...r.querySelectorAll('button.pin')].find((x) => /^comment 3 /.test(x.getAttribute('aria-label') || '')); const q = b?.getBoundingClientRect(); return q && [q.left + q.width / 2, q.top + q.height / 2]; });
       if (onBtn) {
         await p.touchscreen.tap(onBtn[0], onBtn[1]);
@@ -144,11 +144,11 @@ try {
       // lagging super hard while switching": the page was glided into room added below its end, and the pin stayed down).
       await p.evaluate((n) => localStorage.setItem('lab-name', n), `leo-${eng}`); // (what one engine read is not new to the next)
       await p.goto(B + '/box');
-      await sleep(1500);
+      await settle(p, 1500);
       const top = await p.evaluate(() => { const r = document.querySelector('[data-lab-comments]').shadowRoot; const b = [...r.querySelectorAll('button.pin')].find((x) => /^comment 1 /.test(x.getAttribute('aria-label') || '')); const q = b?.getBoundingClientRect(); return q && [q.left + q.width / 2, q.top + q.height / 2]; });
       if (top) {
         await p.touchscreen.tap(top[0], top[1]);
-        await sleep(700);
+        await settle(p, 700);
         const t0 = Date.now();
         await p.evaluate(() => [...document.querySelector('[data-lab-comments]').shadowRoot.querySelectorAll('.card .row.nav .btn')].find((x) => /new ·/.test(x.textContent))?.click());
         await sleep(1200);
@@ -162,7 +162,7 @@ try {
       // A pin on a sticky row in <main>: as <main> scrolls the row moves up, then sticks; the pin is on it in every frame,
       // held by the browser, not faded out and back (Leo, 29 Nov: "pin on sticky row can be not blinked on scrolling").
       await p.goto(B + '/sticky');
-      await sleep(1500);
+      await settle(p, 1500);
       const steps = await p.evaluate(async () => {
         const r = document.querySelector('[data-lab-comments]').shadowRoot, pin = r.querySelector('button.pin'), tab = document.getElementById('tab');
         const gap = () => { const a = pin.getBoundingClientRect(), b = tab.getBoundingClientRect(); return [Math.round(a.left - b.left), Math.round(a.top - b.top), getComputedStyle(pin).visibility[0], Number(getComputedStyle(pin).opacity) > 0.5 ? 1 : 0]; };
