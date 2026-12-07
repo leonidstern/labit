@@ -1,1 +1,9 @@
-{ "modules": ["./wake.ts"] }
+{
+  "modules": ["./wake.ts"],
+  "hooks": {
+    "AfterTool": [{ "matcher": "*", "hooks": [{ "type": "command", "name": "labit-progress", "command": "node \"${extensionPath}${/}hooks${/}agent.mjs\" progress", "timeout": 5000 }] }],
+    "BeforeTool": [{ "matcher": "run_shell_command", "hooks": [{ "type": "command", "name": "labit-session", "command": "node \"${extensionPath}${/}hooks${/}agent.mjs\" shell", "timeout": 5000 }] }],
+    "BeforeAgent": [{ "hooks": [{ "type": "command", "name": "labit-prompt", "command": "node \"${extensionPath}${/}hooks${/}agent.mjs\" prompt", "timeout": 5000 }] }],
+    "AfterAgent": [{ "hooks": [{ "type": "command", "name": "labit-wake", "command": "node \"${extensionPath}${/}hooks${/}agent.mjs\" wake", "timeout": 5000 }] }]
+  }
+}

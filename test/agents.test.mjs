@@ -137,7 +137,7 @@ test("Codex's sandbox: a blocked call says so and how to get around it", async (
 test('the plugin files agree with the package (name, version)', () => {
   const read = (f) => JSON.parse(fs.readFileSync(fileURLToPath(new URL(`../${f}`, import.meta.url)), 'utf8'));
   const { version } = read('package.json');
-  for (const f of ['plugin.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json']) {
+  for (const f of ['plugin.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', '.antigravity-plugin/plugin.json', 'gemini-extension.json']) {
     assert.equal(read(f).name, 'labit', f);
     assert.equal(read(f).version, version, `${f} is at ${version}`);
   }

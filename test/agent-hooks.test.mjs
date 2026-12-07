@@ -1,4 +1,4 @@
-// labit for Codex, Cursor and opencode (hooks/agent.mjs): the status line of a claimed pin, and the wake for pins nobody
+// labit for Codex, Cursor, Gemini CLI, Antigravity and opencode (hooks/agent.mjs): the status line of a claimed pin, and the wake for pins nobody
 // was handed, against a real lab. Same rules as the Claude Code hook (hooks/wake.ts).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -198,4 +198,66 @@ test('opencode 2: the plugin loads as { id, setup }, and an idle session that li
   assert.match(prompts[0].text, /^labit: .*new pin/);
   off();
   await call('/_lab/wait', { timeout: 1, pages: null }, sid); // hand it over, so later tests start clean
+});
+
+// Gemini CLI (seen on 0.72) and Antigravity: their shells carry no session id, so the before-tool hook puts the session in
+// front of each labit command (LAB_SESSION_ID), and their hooks answer in their own shapes.
+const gemini = (sid, extra = {}) => ({ session_id: sid, cwd: DIR, hook_event_name: 'AfterTool', tool_name: 'run_shell_command', ...extra });
+const agy = (sid, extra = {}) => ({ conversationId: sid, workspacePaths: [DIR], cwd: DIR, hookEventName: 'PostToolUse', ...extra });
+
+test('Gemini CLI and Antigravity: a labit command gets the session in front, and wait signs with it', async () => {
+  const g = JSON.parse(await hook('shell', gemini('gem-1', { hook_event_name: 'BeforeTool', tool_input: { command: 'npx @leonidstern/labit@latest wait --bg' } })));
+  assert.deepEqual(g, { hookSpecificOutput: { hookEventName: 'BeforeTool', tool_input: { command: 'export LAB_SESSION_ID=gem-1; npx @leonidstern/labit@latest wait --bg' } } });
+  assert.equal(await hook('shell', gemini('gem-1', { hook_event_name: 'BeforeTool', tool_input: { command: 'npm test' } })), '', 'other commands stay as they are');
+  assert.equal(await hook('shell', gemini('gem-1', { hook_event_name: 'BeforeTool', tool_input: { command: 'LAB_SESSION_ID=x labit wait' } })), '', 'one that says its session already');
+  const a = JSON.parse(await hook('shell', agy('agy-1', { hookEventName: 'PreToolUse', toolCall: { id: 't1', name: 'run_command', args: { CommandLine: 'node ~/labit/local.mjs reply c1 --done "ok"', WaitMsBeforeAsync: 500 } } })));
+  assert.deepEqual(a, { decision: 'allow', overwrite: { CommandLine: 'export LAB_SESSION_ID=agy-1; node ~/labit/local.mjs reply c1 --done "ok"' } });
+  assert.deepEqual(JSON.parse(await hook('shell', agy('agy-1', { hookEventName: 'PreToolUse', toolCall: { name: 'run_command', args: { CommandLine: 'ls' } } }))), {}, 'Antigravity always gets an answer');
+  assert.equal(await hook('shell', codex('S1', { hook_event_name: 'PreToolUse', tool_input: { command: 'labit wait' } })), '', 'Codex has its own id');
+  const out = await cli(['wait', '--timeout', '1', '--no-open'], { cwd: DIR, env: { ...env, LAB_AGENT: '', GEMINI_CLI: '1', LAB_SESSION_ID: 'gem-1' } });
+  assert.doesNotMatch(out.out, /Error/i);
+  assert.equal((await pending()).last, 'gem-1');
+});
+
+test('Gemini CLI: the person writes, pins come with it; the turn ends, the response is sent back with the wake', async () => {
+  await call('/_lab/wait', { timeout: 1, pages: null }, 'gem-2');
+  await post('left while gemini sat idle', '/other');
+  assert.equal(await hook('wake', gemini('gem-other', { hook_event_name: 'AfterAgent' })), '', 'another session is not woken');
+  const p = JSON.parse(await hook('prompt', gemini('gem-2', { hook_event_name: 'BeforeAgent', prompt: 'hi' })));
+  assert.equal(p.hookSpecificOutput.hookEventName, 'BeforeAgent');
+  assert.match(p.hookSpecificOutput.additionalContext, /^labit: A new pin .*wait --timeout 5/);
+  const w = JSON.parse(await hook('wake', gemini('gem-2', { hook_event_name: 'AfterAgent', prompt: 'hi', prompt_response: 'hello', stop_hook_active: false })));
+  assert.equal(w.decision, 'deny', 'AfterAgent: deny sends the reason as the next prompt');
+  assert.match(w.reason, /^labit: A new pin /);
+  assert.equal(await hook('prompt', gemini('gem-2', { hook_event_name: 'BeforeAgent', prompt: w.reason })), '', 'the turn the wake starts does not get it twice (seen on 0.72)');
+  assert.equal(await hook('progress', gemini('gem-2')), '');
+  await call('/_lab/wait', { timeout: 1, pages: null }, 'gem-2');
+});
+
+test('Antigravity: wakes only a fully idle stop, brings pins once per thing the person wrote, answers every hook', async () => {
+  await call('/_lab/wait', { timeout: 1, pages: null }, 'agy-2');
+  await post('left while antigravity sat idle', '/other');
+  assert.deepEqual(JSON.parse(await hook('progress', agy('agy-2'))), {});
+  assert.deepEqual(JSON.parse(await hook('wake', agy('agy-2', { hookEventName: 'Stop', fullyIdle: false, continuationActive: false }))), {}, 'a wait --bg still running hears it');
+  const w = JSON.parse(await hook('wake', agy('agy-2', { hookEventName: 'Stop', fullyIdle: true, continuationActive: false })));
+  assert.equal(w.decision, 'continue');
+  assert.match(w.reason, /^labit: A new pin /);
+  const p = JSON.parse(await hook('prompt', agy('agy-2', { hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: 'fix the header' })));
+  assert.match(p.injectSteps[0].systemMessage.systemMessage, /^labit: A new pin /);
+  assert.deepEqual(JSON.parse(await hook('prompt', agy('agy-2', { hookEventName: 'PreInvocation', invocationNum: 1, lastUserInput: 'fix the header' }))), {}, 'the next model call of the same turn brings nothing');
+  await call('/_lab/wait', { timeout: 1, pages: null }, 'agy-2');
+});
+
+test('the Gemini CLI extension and the Antigravity plugin point their hooks at agent.mjs', () => {
+  const read = (f) => JSON.parse(fs.readFileSync(fileURLToPath(new URL(`../${f}`, import.meta.url)), 'utf8'));
+  const g = read('hooks/hooks.json');
+  assert.deepEqual(g.modules, ['./wake.ts'], "Claude Code's hook module stays (it skips the Gemini events)");
+  for (const [ev, mode] of [['AfterTool', 'progress'], ['BeforeTool', 'shell'], ['BeforeAgent', 'prompt'], ['AfterAgent', 'wake']])
+    assert.match(g.hooks[ev][0].hooks[0].command, new RegExp(`^node "\\$\\{extensionPath\\}\\$\\{/\\}hooks\\$\\{/\\}agent\\.mjs" ${mode}$`), ev);
+  const a = read('hooks.json').labit;
+  assert.equal(a.PostToolUse[0].hooks[0].command, 'node ./hooks/agent.mjs progress');
+  assert.equal(a.PreToolUse[0].matcher, 'run_command');
+  assert.equal(a.PreToolUse[0].hooks[0].command, 'node ./hooks/agent.mjs shell');
+  assert.equal(a.PreInvocation[0].command, 'node ./hooks/agent.mjs prompt');
+  assert.equal(a.Stop[0].command, 'node ./hooks/agent.mjs wake');
 });
