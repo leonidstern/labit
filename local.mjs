@@ -958,8 +958,11 @@ const lineIndex = (file, src) => {
   if (had && had.src === src) return had;
   const rows = src.split('\n').map(flatText);
   const all = rows.join('\n');
-  const starts = new Array(rows.length);
-  for (let i = 0, at = 0; i < rows.length; i++) (starts[i] = at), (at += rows[i].length + 1);
+  const starts = [];
+  for (let i = 0, at = 0; i < rows.length; i++) {
+    starts.push(at);
+    at += rows[i].length + 1;
+  }
   const lineAt = (pos) => {
     let [lo, hi] = [0, starts.length - 1];
     while (lo < hi) {
