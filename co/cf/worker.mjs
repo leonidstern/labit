@@ -1,7 +1,7 @@
 // The hosted colabit: colabit for anyone, with nothing to deploy, named as in the OOZE lab. All on one address:
 //
 //   co.vc.cv                                   sign in with GitHub: what you shared, its pins, resolve and delete
-//   co.vc.cv/<login>/<project>/<secret>/<page> pages your agent shared (labit share), with the widget on every page
+//   co.vc.cv/<secret>/<page> (or, made before 7 Dec, /<login>/<project>/<secret>/<page>) pages your agent shared (labit share), with the widget on every page
 //   PUT co.vc.cv/api/share/<project>            labit share's upload, with the key this computer got at sign-in
 //   DELETE co.vc.cv/api/share/<project>         labit unshare
 //
@@ -18,7 +18,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { GET, POST, OPTIONS, useRedis } from '../api/comments.mjs';
 import { pagePath } from '../api/_lib/comments-api.mjs';
 import { durableRedis, runCommands } from './store.mjs';
-import { filesFor, okFile, okLogin, PROJECT, projectPath, typeOf, under } from './hosts.mjs';
+import { filesFor, okFile, okLogin, PROJECT, projectPath, rootOf, typeOf, under } from './hosts.mjs';
 import LAB_CSS from '../../src/lab.css';
 import FAVICON from '../../public/_lab/favicon.svg';
 import CO_JS from '../co.js';
@@ -182,9 +182,17 @@ const changeAccount = async (redis, login, ...ops) => {
 };
 
 /** The project a page belongs to, when its address names a real one with the right secret. */
+const LINKS = new Map(); // short link → "<login>/<project>" (a link only ever names one share: kept while this Worker runs)
 async function projectOf(redis, pathname) {
   const p = projectPath(pathname);
   if (!p) return null;
+  if (p.short) {
+    const named = LINKS.get(p.secret) ?? (await redis([['GET', `link:${p.secret}`]]))[0];
+    if (!named) return null;
+    if (LINKS.size > 5000) LINKS.clear();
+    LINKS.set(p.secret, named);
+    [p.login, p.project] = named.split('/');
+  }
   const proj = (await accountOf(redis, p.login)).projects[p.project];
   return proj && proj.secret === p.secret ? p : null;
 }
@@ -529,7 +537,7 @@ async function share(request, env, redis, url) {
   const [listed, , { acct: after, full }] = await Promise.all([
     listAll(),
     Promise.all(files.map(([p, f]) => env.FILES.put(base + p, f.stream(), { httpMetadata: { contentType: typeOf(p) } }))),
-    changeAccount(redis, who, { op: 'project', name, max: MAX_PROJECTS, init: { secret: newSecret(), at: now }, set: { updated: now, files: files.length + same.size } }),
+    changeAccount(redis, who, { op: 'project', name, max: MAX_PROJECTS, link: true, init: { secret: newSecret(), at: now }, set: { updated: now, files: files.length + same.size } }),
   ]);
   if (full) {
     if (files.length) await env.FILES.delete(files.map(([p]) => base + p)); // (nothing of a share it didn't take stays)
@@ -543,7 +551,7 @@ async function share(request, env, redis, url) {
   const gone = listed.map((o) => o.key).filter((key) => !keep.has(key));
   for (let i = 0; i < gone.length; i += 1000) await env.FILES.delete(gone.slice(i, i + 1000));
   bytes += [...same.keys()].reduce((n, p) => n + there.get(base + p).size, 0);
-  return Response.json({ url: `${env.SCHEME || 'https'}://${env.CO_HOST}/${who}/${name}/${after.projects[name].secret}/`, files: files.length + same.size, sent: files.length, bytes });
+  return Response.json({ url: `${env.SCHEME || 'https'}://${env.CO_HOST}${rootOf(who, name, after.projects[name].secret)}/`, files: files.length + same.size, sent: files.length, bytes });
 }
 
 // labit pins: the agent that shared reads its share's pins (GET: every page with pins, as text an agent reads, newest
@@ -552,7 +560,7 @@ async function share(request, env, redis, url) {
 async function pinsOf(request, env, redis, url, who, name) {
   const proj = (await accountOf(redis, who, true)).projects[name];
   if (!proj) return Response.json({ error: `Nothing shared as "${name}".` }, { status: 404 });
-  const root = `/${who}/${name}/${proj.secret}`;
+  const root = rootOf(who, name, proj.secret);
   const [flat] = await redis([['HGETALL', `pages:${who}:${name}`]]);
   const pages = (flat || []).filter((_, i) => i % 2 === 0).filter((p) => p === root || p.startsWith(`${root}/`)).sort();
   const base = `${env.SCHEME || 'https'}://${env.CO_HOST}`;
@@ -685,7 +693,7 @@ async function shares(env, redis, url) {
   const here = url.searchParams.get('page') || '';
   const base = `${env.SCHEME || 'https'}://${env.CO_HOST}`;
   const labs = await Promise.all(Object.entries(acct.projects).map(async ([name, proj]) => {
-    const root = `/${login}/${name}/${proj.secret}`;
+    const root = rootOf(login, name, proj.secret);
     const [flat] = await redis([['HGETALL', `pages:${login}:${name}`]]);
     const pinned = (flat || []).filter((_, i) => i % 2 === 0);
     const pages = await Promise.all([...new Set([root, ...pinned])].slice(0, MAX_LISTED).map(async (p) => {
@@ -699,11 +707,12 @@ async function shares(env, redis, url) {
   return Response.json({ labs, parked: [], guest: true }, { headers });
 }
 
-// A link's secret: 7 of 62 letters and digits, each from a random byte below 248 (62 × 4), so every one is as likely.
-const ABC = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+// A link's secret (hosts.mjs SHORT): 11 of 36 small letters and digits, each from a random byte below 252 (36 × 7), so
+// every one is as likely.
+const ABC = 'abcdefghijklmnopqrstuvwxyz0123456789';
 const newSecret = () => {
   let s = '';
-  while (s.length < 7) for (const b of crypto.getRandomValues(new Uint8Array(16))) if (b < 248 && s.length < 7) s += ABC[b % 62];
+  while (s.length < 11) for (const b of crypto.getRandomValues(new Uint8Array(16))) if (b < 252 && s.length < 11) s += ABC[b % 36];
   return s;
 };
 

@@ -1,17 +1,25 @@
 // Addresses of the hosted colabit (co/cf/worker.mjs), named as in the OOZE lab: co.vc.cv/<login>/<project>/<secret>/<page>.
-// A project is pages someone's agent shared (labit share); its secret keeps them to the people who have the link: 7
-// letters and digits (about 2^41, Leo 7 Dec: shorter), or 10 hex digits for a share made before (2^40).
+// A project is pages someone's agent shared (labit share); its secret keeps them to the people who have the link.
+// Its link is co.vc.cv/<secret>/<page>: 11 small letters and digits, about 2^57, so the secret alone is enough (Leo
+// 7 Dec: "can short more"; small letters, as page addresses take no capital first). A share made before has 10 hex
+// digits (2^40) behind its login and name, and keeps that link: co.vc.cv/<login>/<project>/<secret>/<page>.
 
 // Logins that can't have projects: the service's own first path parts.
 const RESERVED = new Set(['_lab', '_colabit', 'auth', 'api', 'mcp', 'admin', 'app', 'static', 'p', 'projects', 'robots.txt', 'favicon.ico']);
 const LOGIN = /^[a-z0-9](?:[a-z0-9-]{0,38})$/;
 export const PROJECT = /^[a-z0-9](?:[a-z0-9-]{0,39})$/;
 
-/** The parts of a project page's address, or null: /<login>/<project>/<secret>[/<rest>]. */
+export const SHORT = /^[a-z0-9]{11}$/;
+/** A share's own address, with no slash at the end: /<secret>, or /<login>/<project>/<secret> for one made before. */
+export const rootOf = (login, project, secret) => (SHORT.test(secret) ? `/${secret}` : `/${login}/${project}/${secret}`);
+
+/** The parts of a project page's address, or null: /<login>/<project>/<secret>[/<rest>], or /<secret>[/<rest>] with
+ * short (the secret alone: its login and project are looked up). */
 export function projectPath(pathname) {
-  const m = /^\/([^/]+)\/([^/]+)\/([a-f0-9]{10}|[A-Za-z0-9]{7})(\/.*)?$/.exec(pathname);
-  if (!m || !LOGIN.test(m[1]) || RESERVED.has(m[1]) || !PROJECT.test(m[2])) return null;
-  return { login: m[1], project: m[2], secret: m[3], prefix: `/${m[1]}/${m[2]}/${m[3]}`, rest: m[4] || '/' };
+  const m = /^\/([^/]+)\/([^/]+)\/([a-f0-9]{10})(\/.*)?$/.exec(pathname);
+  if (m && LOGIN.test(m[1]) && !RESERVED.has(m[1]) && PROJECT.test(m[2])) return { login: m[1], project: m[2], secret: m[3], prefix: `/${m[1]}/${m[2]}/${m[3]}`, rest: m[4] || '/' };
+  const s = /^\/([^/]+)(\/.*)?$/.exec(pathname);
+  return s && SHORT.test(s[1]) ? { short: true, secret: s[1], prefix: `/${s[1]}`, rest: s[2] || '/' } : null;
 }
 
 export const okLogin = (login) => LOGIN.test(login) && !RESERVED.has(login);

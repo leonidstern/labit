@@ -143,7 +143,7 @@ test('labit share and unshare, from the command, on a key it keeps', async () =>
     new Promise((done) => execFile(process.execPath, [path.join(root, 'local.mjs'), ...args], { cwd: dir, env: { ...process.env, LABIT_CO_HOST: HOST, XDG_CONFIG_HOME: config } }, (e, stdout, stderr) => done({ status: e ? e.code || 1 : 0, stdout, stderr })));
   const up = await labit('share', 'page.html', '--name', 'from-cli');
   assert.equal(up.status, 0, up.stderr);
-  const url = /https?:\/\/\S+\/leo\/from-cli\/[A-Za-z0-9]{7}\//.exec(up.stdout + up.stderr)?.[0];
+  const url = /https?:\/\/\S+\/[a-z0-9]{11}\//.exec(up.stdout + up.stderr)?.[0];
   assert.ok(url, up.stdout + up.stderr);
   const again = await labit('share', 'page.html', '--name', 'from-cli');
   assert.ok((again.stdout + again.stderr).includes(url), 'the same link');
@@ -191,7 +191,7 @@ test('share: the link, the files in a sandbox, the widget on each page and its l
   const res = await share(leoKey, 'pricing', { 'index.html': PAGE, 'style.css': 'h1{background:url(/bg.png)}', 'about.html': '<p>about</p>', 'old.html': 'x' });
   assert.equal(res.status, 200, await res.clone().text());
   link = (await res.json()).url;
-  assert.match(link, new RegExp(`^${BASE}/leo/pricing/[A-Za-z0-9]{7}/$`));
+  assert.match(link, new RegExp(`^${BASE}/[a-z0-9]{11}/$`));
   const page = await ask(link);
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy'), /^sandbox allow-scripts/);
@@ -209,7 +209,7 @@ test('share: the link, the files in a sandbox, the widget on each page and its l
   assert.match(css.headers.get('cache-control'), /max-age=60/);
   assert.match(css.headers.get('content-security-policy'), /^sandbox/);
   assert.equal((await ask(`${prefix}/about`)).status, 200);
-  assert.equal((await ask(link.replace(/[A-Za-z0-9]{7}\/$/, 'zzzzzzz/'))).status, 404, 'the wrong secret finds nothing');
+  assert.equal((await ask(link.replace(/[a-z0-9]{11}\/$/, 'zzzzzzzzzzz/'))).status, 404, 'the wrong secret finds nothing');
   // Again under the same name: the same link, and a file left out is gone.
   const again = await (await share(leoKey, 'pricing', { 'index.html': PAGE, 'style.css': 'h1{}', 'about.html': '<p>about</p>' })).json();
   assert.equal(again.url, link);
@@ -538,3 +538,18 @@ for (const engine of ENGINES)
       await browser.close();
     }
   });
+
+test('a share made before short links keeps its long link (login, name, 10 hex digits)', async () => {
+  await share(leoKey, 'older', { 'index.html': PAGE });
+  // As it was stored then: its secret 10 hex digits.
+  const ns = await mf.getDurableObjectNamespace('STORE');
+  const run = (cmds) => ns.get(ns.idFromName('accounts')).fetch('https://store/run', { method: 'POST', body: JSON.stringify(cmds) });
+  assert.equal((await run([['ACCT', 'acct:leo', JSON.stringify([{ op: 'project', name: 'older', set: { secret: '0123456789' } }])]])).status, 200);
+  // Shared again (which also hands this Worker the account as it is now): the same long link, which serves the page.
+  const again = await (await share(leoKey, 'older', { 'index.html': PAGE })).json();
+  assert.equal(again.url, `${BASE}/leo/older/0123456789/`);
+  const page = await ask('/leo/older/0123456789/');
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /<h1>Pricing<\/h1>/);
+  assert.equal((await comment({ page: '/leo/older/0123456789', name: 'A', text: 'still', anchor: pin }, { 'cf-connecting-ip': '3.3.3.3' })).status, 201);
+});
