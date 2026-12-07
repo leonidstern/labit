@@ -354,11 +354,9 @@ async function owner(request, env, url, redis) {
   if (cli)
     return page(
       'Sign in labit · colabit',
-      `<div><h1>Let labit share as ${esc(login)}?</h1><p class="lede">labit on this computer asked to share pages from your agent. Its links go up under co.vc.cv/${esc(login)}/.</p></div>
-<form method="post" class="co-line"><input type="hidden" name="csrf" value="${csrf}"><button class="lab-button go">Yes, sign it in</button><a class="lab-button quiet" href="/">No</a></form>`,
+      `<form method="post"><input type="hidden" name="csrf" value="${csrf}"><button class="lab-button go co-signin">Sign in labit as ${esc(login)}</button></form>`,
       200,
       NO_FRAME,
-      menu,
     );
   const one = /^\/p\/([^/]+)$/.exec(url.pathname);
   if (one && acct.projects[one[1]]) {
