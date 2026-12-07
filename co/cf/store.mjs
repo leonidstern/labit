@@ -102,6 +102,11 @@ export async function runCommands(storage, commands, now = Date.now) {
           // A new share's short link (o.link: its secret alone) names it: link:<secret> → <login>/<project>.
           if (!acct.projects[o.name] && o.link) await storage.put(`link:${o.init.secret}`, `${key.slice('acct:'.length)}/${o.name}`);
           acct.projects[o.name] = { ...(acct.projects[o.name] ? {} : o.init), ...acct.projects[o.name], ...o.set };
+        } else if (o.op === 'relink' && acct.projects[o.name]) {
+          // A share's new link (New link in its ⋯ menu): the old one names nothing from now on.
+          await storage.delete(`link:${acct.projects[o.name].secret}`);
+          await storage.put(`link:${o.secret}`, `${key.slice('acct:'.length)}/${o.name}`);
+          acct.projects[o.name] = { ...acct.projects[o.name], secret: o.secret };
         } else if (o.op === 'unproject') {
           if (acct.projects[o.name]) await storage.delete(`link:${acct.projects[o.name].secret}`);
           delete acct.projects[o.name];

@@ -936,6 +936,18 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // them in it and "new board". The ⋯ menu has "new board" too, for a page with none yet.
   const boardsBtn = /** @type {HTMLButtonElement} */ ($('.boards-btn'));
   const newBoardBtn = el('button', { type: 'button' }, 'new board');
+  // colabit, on the owner's own share (Leo, 7 Dec): a new link for it; the old one stops working, the pins move with it.
+  const newLinkBtn = globalThis.__LAB_CO__ ? el('button', { type: 'button' }, 'new link') : null;
+  if (globalThis.__LAB_CO__ && newLinkBtn)
+    newLinkBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      setMenu(false);
+      if (!confirm('Give this share a new link? The old link stops working for everyone; the pins stay.')) return;
+      const res = await fetch(new URL('co/relink', script?.src || location.href).href, { method: 'POST', headers: headers(), body: JSON.stringify({ page: S.page }) }).catch(() => null);
+      const got = res?.ok ? await res.json().catch(() => null) : null;
+      if (got?.url) location.replace(got.url);
+      else alert('No new link: try again in a moment.');
+    });
   // A board opening keeps the focus off ⋯ (the menu's own click gives it back there), so Esc closes the board.
   newBoardBtn.addEventListener('click', (e) => (e.stopPropagation(), setMenu(false), void newBoard()));
   // On a board, the draw tool (Leo, 27 Nov: "so people with ipads and pencils can draw"): while it is on, a pen or a mouse
@@ -961,7 +973,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   function placeBar() {
     if (S.penTool && !boardShown()) S.penTool = S.dKey = false;
     drawBtn.textContent = S.penTool ? 'stop drawing' : 'draw';
-    const inMenu = !S.on ? [] : S.menuBoards ? (S.menuRows ??= boardRows()) : [...(labHead ? [labHead, labsBtn] : []), ...(boardShown() ? [drawBtn] : []), doneBtn, movedBtn, ...(!globalThis.__LAB_CO__ && !S.board && self === top ? [newBoardBtn] : []), copyBtn, ...(coarse && mo ? [motionBtn] : []), toggleBtn, ...(coarse ? [] : [pageHeld]), ...(versionLine ? [versionLine] : [])];
+    const inMenu = !S.on ? [] : S.menuBoards ? (S.menuRows ??= boardRows()) : [...(labHead ? [labHead, labsBtn] : []), ...(boardShown() ? [drawBtn] : []), doneBtn, movedBtn, ...(!globalThis.__LAB_CO__ && !S.board && self === top ? [newBoardBtn] : []), ...(globalThis.__LAB_CO__ && adminToken && newLinkBtn ? [newLinkBtn] : []), copyBtn, ...(coarse && mo ? [motionBtn] : []), toggleBtn, ...(coarse ? [] : [pageHeld]), ...(versionLine ? [versionLine] : [])];
     // In this order every time: a part that came back (hide comments, after showing them again) went to the end, below
     // the version line.
     if (S.on && (inMenu.some((b, i) => moreMenu.children[i] !== b) || moreMenu.children.length !== inMenu.length)) moreMenu.replaceChildren(...inMenu);

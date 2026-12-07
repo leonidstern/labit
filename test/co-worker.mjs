@@ -585,3 +585,29 @@ test("a shared link's preview: the page's title, its own picture made whole, or 
   assert.match(robots, /User-agent: Twitterbot\nAllow: \//);
   assert.match(robots, /User-agent: \*\nDisallow: \/\n$/);
 });
+
+test('new link: only the owner; the old link opens on nothing, the pins come along, a long link becomes short', async () => {
+  await share(leoKey, 'moving', { 'index.html': PAGE, 'about.html': '<p>about</p>' });
+  // As a share made before short links: its long link.
+  const ns = await mf.getDurableObjectNamespace('STORE');
+  await ns.get(ns.idFromName('accounts')).fetch('https://store/run', { method: 'POST', body: JSON.stringify([['ACCT', 'acct:leo', JSON.stringify([{ op: 'project', name: 'moving', set: { secret: 'abcdef0123' } }])]]) });
+  const old = (await (await share(leoKey, 'moving', { 'index.html': PAGE, 'about.html': '<p>about</p>' })).json()).url;
+  assert.equal(old, `${BASE}/leo/moving/abcdef0123/`);
+  const { comment: c } = await (await comment({ page: '/leo/moving/abcdef0123/about', name: 'Anna', text: 'comes along', anchor: pin }, { 'cf-connecting-ip': '2.2.2.2' })).json();
+  const relink = (admin) => ask('/_lab/co/relink', { method: 'POST', headers: { 'content-type': 'application/json', ...(admin && { 'x-lab-admin': admin }) }, body: JSON.stringify({ page: '/leo/moving/abcdef0123/about' }) });
+  assert.equal((await relink()).status, 403, 'no owner key');
+  const annaAdmin = /data-admin="([^"]+)"/.exec(await (await ask(link, { headers: { cookie: anna } })).text())?.[1];
+  assert.equal(annaAdmin, undefined, 'a visitor has none to try');
+  const admin = /data-admin="([^"]+)"/.exec(await (await ask(old, { headers: { cookie: leo } })).text())[1].replace(/&#(\d+);/g, (m, n) => String.fromCharCode(n));
+  const moved = await relink(admin);
+  assert.equal(moved.status, 200);
+  const { url } = await moved.json();
+  assert.match(url, new RegExp(`^${BASE}/[a-z0-9]{11}/about$`));
+  assert.equal((await ask(old)).status, 404, 'the old link opens on nothing');
+  assert.equal((await ask(url)).status, 200);
+  const now = new URL(url).pathname;
+  assert.deepEqual((await (await ask(`/_lab/co/comments?page=${encodeURIComponent(now)}`)).json()).comments.map((x) => x.id), [c.id]);
+  assert.equal((await ask(`/_lab/co/comments?page=${encodeURIComponent('/leo/moving/abcdef0123/about')}`)).status, 404);
+  assert.match(await (await ask('/api/share/moving/pins', { headers: { authorization: `Bearer ${leoKey}` } })).text(), /comes along/, 'labit pins finds them there');
+  assert.equal((await (await share(leoKey, 'moving', { 'index.html': PAGE })).json()).url, `${new URL(url).origin}${now.replace(/\/about$/, '')}/`, 'sharing again keeps the new link');
+});

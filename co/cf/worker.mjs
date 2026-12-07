@@ -507,6 +507,32 @@ async function served(request, env, proj, redis) {
     .onDocument({ end: (end) => void (end.append(preview(), { html: true }), tagged || end.append(TAGGED(), { html: true })) })
     .transform(shown);
 }
+// New link (the ⋯ menu on a share, for its owner): the share gets a new secret, a short link (hosts.mjs), and the old
+// link opens on nothing. Its pins go with it: each page's comments move to the page's new address.
+async function relink(request, env, redis) {
+  if (request.method === 'OPTIONS') return OPTIONS();
+  if (request.method !== 'POST') return new Response('method', { status: 405 });
+  const body = await request.json().catch(() => null);
+  const proj = typeof body?.page === 'string' && (await projectOf(redis, body.page));
+  if (!proj || !(await ownerOf(env, request, proj))) return Response.json({ error: 'Only the share\'s owner gets it a new link.' }, { status: 403, headers: CORS });
+  const was = rootOf(proj.login, proj.project, proj.secret);
+  const secret = newSecret();
+  await changeAccount(redis, proj.login, { op: 'relink', name: proj.project, secret });
+  LINKS.delete(proj.secret);
+  const now = `/${secret}`;
+  const [flat] = await redis([['HGETALL', `pages:${proj.login}:${proj.project}`]]);
+  const pages = (flat || []).filter((_, i) => i % 2 === 0).filter((p) => p === was || p.startsWith(`${was}/`));
+  for (const p of pages) {
+    const to = now + p.slice(was.length);
+    const [all] = await redis([['HGETALL', `lab:comments:${p}`]]);
+    if (all?.length) await redis([['HSET', `lab:comments:${to}`, ...all]]);
+    if (all?.length) await redis([['HDEL', `lab:comments:${p}`, ...all.filter((_, i) => i % 2 === 0)]]);
+  }
+  if (pages.length) await redis([['HSET', `pages:${proj.login}:${proj.project}`, ...pages.flatMap((p) => [now + p.slice(was.length), '1'])], ['HDEL', `pages:${proj.login}:${proj.project}`, ...pages]]);
+  // (the owner's key names the share, not its link: it keeps working on the new one)
+  return Response.json({ url: `${env.SCHEME || 'https'}://${env.CO_HOST}${now}${proj.rest === '/' ? '/' : proj.rest}` }, { headers: CORS });
+}
+
 /** A link card (card.mjs), drawn the first time and kept in R2 under key. */
 async function card(env, key, title) {
   const headers = { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*' };
@@ -899,6 +925,7 @@ export default {
     if (url.pathname === '/_lab/boardview.js') return script(BOARDVIEW_JS, url.searchParams.get('v') === CO_JS_V);
     if (url.pathname === '/_lab/api/image') return picture(request, env, redis);
     if (url.pathname === '/_lab/co/kept') return keep(request, redis);
+    if (url.pathname === '/_lab/co/relink') return relink(request, env, redis);
     if (url.pathname === '/_lab/co/frame') return visitorFrame(request, env, redis, url);
     if (url.pathname.startsWith('/_lab/co/frame/')) return visitorPicture(env, url.pathname.slice('/_lab/co/frame/'.length));
     if (url.pathname === '/_lab/pics.js') return script(PICS_JS);
