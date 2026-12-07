@@ -266,6 +266,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     queueMicrotask(() => pass === mine && (pass = null));
     return mine;
   };
+  // A sandboxed page (colabit's hosted labs) has no localStorage at all: keep values for this visit instead.
+  const kept = new Map();
   const store = {
     get: (k) => {
       const stored = passNow().stored;
@@ -273,7 +275,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         try {
           stored.set(k, localStorage.getItem(k) || '');
         } catch {
-          return '';
+          return kept.get(k) || '';
         }
       }
       return stored.get(k);
@@ -282,7 +284,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       pass = null;
       try {
         localStorage.setItem(k, v);
-      } catch {}
+      } catch {
+        kept.set(k, v);
+      }
     },
   };
 
