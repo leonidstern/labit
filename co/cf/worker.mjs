@@ -60,12 +60,14 @@ const STYLE = `.lab form{margin:0}.lab input{font:inherit;color:inherit;border:0
 .lab-button.go{background:var(--lab-fg);color:var(--lab-bg);box-shadow:none}.lab-button.quiet{box-shadow:none;background:var(--lab-soft);padding:6px 10px}
 .co-row{padding:12px 0;border-top:var(--lab-hair);display:grid;gap:6px}.co-row:first-child{border-top:0;padding-top:0}.co-row:last-child{padding-bottom:0}
 .co-row.done{opacity:.55}.co-line{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.lab main:has(.co-signin){min-height:calc(100svh - 80px);align-content:center;justify-items:center}.lab main:has(.co-signin) .lab-brand{justify-self:center}`;
-const page = (title, body, status = 200, headers = {}) =>
+.lab main:has(.co-signin){min-height:calc(100svh - 80px);align-content:center;justify-items:center}.lab main:has(.co-signin) .lab-brand{justify-self:center}
+.co-top{display:flex;justify-content:space-between;align-items:center}.co-menu{position:relative}.co-menu summary{list-style:none;cursor:pointer}.co-menu summary::-webkit-details-marker{display:none}
+.co-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:1;display:grid;gap:4px;min-width:12rem;padding:6px}.co-pop a,.co-pop button{display:block;text-align:left;width:100%;padding:8px 10px;border-radius:var(--lab-corner);color:inherit;text-decoration:none;font:inherit;background:none;border:0;cursor:pointer}.co-pop a:hover,.co-pop button:hover{background:var(--lab-soft)}`;
+const page = (title, body, status = 200, headers = {}, menu = '') =>
   new Response(
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>${esc(title)}</title>
 <link rel="icon" href="/_lab/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/_lab/lab.css"><style>${STYLE}</style>
-<body class="lab"><main><a class="lab-brand" href="/">${MARK}colabit</a>${body}</main></body></html>`,
+<body class="lab"><main>${menu ? `<header class="co-top"><a class="lab-brand" href="/">${MARK}colabit</a>${menu}</header>` : `<a class="lab-brand" href="/">${MARK}colabit</a>`}${body}</main></body></html>`,
     { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex', ...headers } },
   );
 const go = (location, headers = {}) => new Response(null, { status: 302, headers: { location, ...headers } });
@@ -345,6 +347,10 @@ async function owner(request, env, url, redis) {
   const acct = await accountOf(redis, login);
   const csrf = esc(await sign(env.SESSION_SECRET, { login, csrf: 1 }, 12 * 3600));
   const linkOf = (name) => `${coBase}/${login}/${name}/${acct.projects[name].secret}/`;
+  // Who is signed in, and signing out, only in this menu.
+  const menu = `<details class="co-menu"><summary class="lab-button quiet">${esc(login)}</summary><div class="lab-box co-pop">${
+    acct.keys.length ? `<form method="post" action="/keys/delete"><input type="hidden" name="csrf" value="${csrf}"><button>Sign out ${acct.keys.length === 1 ? 'the computer' : `the ${acct.keys.length} computers`} that share</button></form>` : ''
+  }<a href="/auth/logout">Sign out</a></div></details>`;
   if (cli)
     return page(
       'Sign in labit · colabit',
@@ -352,6 +358,7 @@ async function owner(request, env, url, redis) {
 <form method="post" class="co-line"><input type="hidden" name="csrf" value="${csrf}"><button class="lab-button go">Yes, sign it in</button><a class="lab-button quiet" href="/">No</a></form>`,
       200,
       NO_FRAME,
+      menu,
     );
   const one = /^\/p\/([^/]+)$/.exec(url.pathname);
   if (one && acct.projects[one[1]]) {
@@ -367,6 +374,7 @@ async function owner(request, env, url, redis) {
 <div class="lab-box">${pins.length ? pins.map(row).join('') : '<p class="lab-muted">No comments yet.</p>'}</div>`,
       200,
       NO_FRAME,
+      menu,
     );
   }
   if (url.pathname !== '/') return /^\/(p|projects)(\/|$)/.test(url.pathname) ? go('/') : notHere();
@@ -380,11 +388,11 @@ async function owner(request, env, url, redis) {
   };
   return page(
     'colabit',
-    `<div><h1>Shared</h1><p class="lede">${esc(login)} · <a href="/auth/logout">Sign out</a></p></div>
-${names.length ? `<div class="lab-box">${names.map(project).join('')}</div>` : `<p class="lab-muted">Nothing yet. Your agent shares a page with <code>npx @leonidstern/labit share page.html</code>, then gives you its link.</p>`}
-${acct.keys.length ? `<form method="post" action="/keys/delete" class="co-line lab-small lab-muted"><input type="hidden" name="csrf" value="${csrf}">${acct.keys.length} computer${acct.keys.length === 1 ? '' : 's'} can share as you. <button class="lab-button quiet">Sign them out</button></form>` : ''}`,
+    `<h1>Shared</h1>
+${names.length ? `<div class="lab-box">${names.map(project).join('')}</div>` : `<p class="lab-muted">Nothing yet. Your agent shares a page with <code>npx @leonidstern/labit share page.html</code>, then gives you its link.</p>`}`,
     200,
     NO_FRAME,
+    menu,
   );
 }
 
