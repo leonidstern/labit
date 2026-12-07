@@ -61,6 +61,7 @@ jobs:
       - run: npm run reuse
       - run: npm run classes
       - run: npm run deadcode
+      - run: npm run test:co # the hosted colabit's Worker as Cloudflare runs it (Miniflare), every route
 
   # Which browser tests this PR needs (ci/affected.mjs): from the files it changes, docs and CI-only PRs run none, a
   # widget module runs the tests that reach it, and src/comments.js, styles, the server, package.json or the build run

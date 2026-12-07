@@ -44,7 +44,7 @@ export const DAY = 86400;
 export const authorizeUrl = (clientId, redirect, state) =>
   `https://github.com/login/oauth/authorize?${new URLSearchParams({ client_id: clientId, redirect_uri: redirect, state, allow_signup: 'true' })}`;
 
-/** The login of whoever signed in, from the code GitHub sent back. */
+/** Who signed in, from the code GitHub sent back: their login, and their account's number (a login can be given up and taken by someone else; the number stays theirs). */
 export async function loginFromCode(env, code, redirect) {
   const tok = await fetch('https://github.com/login/oauth/access_token', {
     method: 'POST',
@@ -53,6 +53,6 @@ export async function loginFromCode(env, code, redirect) {
   }).then((r) => r.json());
   if (!tok.access_token) throw new Error(tok.error_description || 'GitHub said no');
   const user = await fetch('https://api.github.com/user', { headers: { authorization: `Bearer ${tok.access_token}`, 'user-agent': 'colabit', accept: 'application/vnd.github+json' } }).then((r) => r.json());
-  if (!user.login) throw new Error('GitHub gave no login');
-  return String(user.login).toLowerCase();
+  if (!user.login || !Number.isInteger(user.id)) throw new Error('GitHub gave no login');
+  return { login: String(user.login).toLowerCase(), id: user.id };
 }

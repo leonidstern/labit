@@ -26,14 +26,24 @@ import BOARDVIEW_JS from '../../public/_lab/boardview.js';
 import PICS_JS from '../../public/_lab/pics.js';
 import { imageInfo } from '../api/_lib/images.mjs';
 import { Buffer } from 'node:buffer';
+// What the widget is, as a short hash (FNV-1a): its address changes with each deploy that changes it.
+const CO_JS_V = (() => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < CO_JS.length; i++) h = Math.imul(h ^ CO_JS.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
+})();
 import { authorizeUrl, cookie, DAY, loginFromCode, SESSION, setCookie, sign, unsign } from './auth.mjs';
 
-// data-me: the commenter's name to start from, the visitor's GitHub login when they are signed in here.
-// data-labs: where ⌘K reads what they shared (a signed-in visitor only; the page's own fetches carry no cookie, so the
-// address carries who they are, signed, for 12 hours).
-const TAG = (me, labs, admin) => `<script src="/_lab/co.js" data-site="lab"${me ? ` data-me="${esc(me)}"` : ''}${labs ? ` data-labs="${esc(labs)}"` : ''}${admin ? ` data-admin="${esc(admin)}"` : ''} defer></script>`;
-// data-admin: on a share of the signed-in visitor's own, their owner's key for it (signed, 12 hours): resolve, move and
-// delete anyone's pins there, as the lab's own browser does. The page's fetches send it as x-lab-admin; comments() checks it.
+// Only on a share of the signed-in visitor's own: whatever the tag carries, the share's own scripts can read too (they run
+// beside the widget, in the same sandbox), so on anyone else's share it carries nothing of the visitor's.
+// data-me: the commenter's name to start from, their GitHub login.
+// data-labs: where ⌘K reads what they shared (the page's own fetches carry no cookie, so the address carries who they
+// are, signed, for OWNER_HOURS).
+// data-admin: their owner's key for this share (signed, OWNER_HOURS): resolve, move and delete anyone's pins there, as the
+// lab's own browser does. The page's fetches send it as x-lab-admin; comments() checks it.
+// The widget's address carries a hash of what it is, so a browser keeps it until a deploy changes it.
+const TAG = (me, labs, admin) => `<script src="/_lab/co.js?v=${CO_JS_V}" data-site="lab"${me ? ` data-me="${esc(me)}"` : ''}${labs ? ` data-labs="${esc(labs)}"` : ''}${admin ? ` data-admin="${esc(admin)}"` : ''} defer></script>`;
+const OWNER_HOURS = 12; // (an open tab keeps resolving for a working day)
 const ownerOf = async (env, request, proj) => {
   const s = await unsign(env.SESSION_SECRET, request.headers.get('x-lab-admin') || '').catch(() => null);
   return Boolean(proj && s?.owner && s.owner === `${proj.login}/${proj.project}`);
@@ -115,17 +125,34 @@ const page = (title, body, status = 200, headers = {}, menu = '') =>
   );
 const go = (location, headers = {}) => new Response(null, { status: 302, headers: { location, ...headers } });
 
-/** What someone has: { projects: { <name>: { secret, at, files, bytes } }, keys: [<sha-256 of a computer's key>] }. */
-async function accountOf(redis, login) {
+/** What someone has: { projects: { <name>: { secret, at, files, bytes } }, keys: [<sha-256 of a computer's key>], gid: <GitHub account number> }. */
+async function accountOf(redis, login, fresh = false) {
+  const was = ACCOUNTS.get(login);
+  if (!fresh && was && Date.now() - was.at < ACCOUNT_SECONDS * 1000) return structuredClone(was.acct);
   const [raw] = await redis([['GET', `acct:${login}`]]);
+  let acct;
   try {
     const a = raw ? JSON.parse(raw) : null;
-    return a?.projects ? { keys: [], ...a } : { projects: {}, keys: [] };
+    acct = a?.projects ? { keys: [], ...a } : { projects: {}, keys: [] };
   } catch {
-    return { projects: {}, keys: [] };
+    acct = { projects: {}, keys: [] };
   }
+  remember(login, acct);
+  return structuredClone(acct);
 }
-const saveAccount = (redis, login, acct) => redis([['SET', `acct:${login}`, JSON.stringify(acct)]]);
+// Accounts as this Worker last read them, for a few seconds: a shared page, each of its files and each poll of its
+// comments asked the store for its owner's account (one object for everyone). A change made here is seen here at once;
+// a share taken down on another of Cloudflare's machines stops being served within ACCOUNT_SECONDS.
+const ACCOUNTS = new Map();
+const ACCOUNT_SECONDS = 15;
+const remember = (login, acct) => {
+  if (ACCOUNTS.size > 1000) ACCOUNTS.clear();
+  ACCOUNTS.set(login, { acct: structuredClone(acct), at: Date.now() });
+};
+const saveAccount = async (redis, login, acct) => {
+  await redis([['SET', `acct:${login}`, JSON.stringify(acct)]]);
+  remember(login, acct);
+};
 
 /** The project a page belongs to, when its address names a real one with the right secret. */
 async function projectOf(redis, pathname) {
@@ -138,8 +165,8 @@ async function projectOf(redis, pathname) {
 // The widget, from labit's latest release (as every colabit loads it).
 // The widget and the board view as this deploy built them (npm run build:co, npm run build), sent from here: what
 // co.vc.cv runs is what was deployed, not whatever release is newest.
-async function script(js) {
-  return new Response(js, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' } });
+async function script(js, forever = false) {
+  return new Response(js, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': forever ? 'public, max-age=31536000, immutable' : 'public, max-age=300' } });
 }
 
 // colabit's API for a request made here: the pages as their addresses say (data-site "lab"), the visitor's address
@@ -320,14 +347,20 @@ async function served(request, env, proj, redis) {
   if (!['GET', 'HEAD'].includes(request.method)) return new Response('Only reading here.', { status: 405 });
   const headers = { 'x-robots-tag': 'noindex', 'content-security-policy': SANDBOX, 'access-control-allow-origin': '*', 'cache-control': 'no-cache' };
   const tries = filesFor(proj.rest);
-  let found = null;
-  let obj = null;
-  for (const f of tries) if ((obj = await env.FILES.get(`${proj.login}/${proj.project}/${f}`)) && (found = f)) break;
+  // Every name the address may mean, asked at once (about.html and about/index.html), and for a page, who is asking: a
+  // page waited on these one after another (~500 ms on co.vc.cv, 7 Dec).
+  const isPage = tries.some((f) => typeOf(f).startsWith('text/html'));
+  const [objs, me] = await Promise.all([Promise.all(tries.map((f) => env.FILES.get(`${proj.login}/${proj.project}/${f}`))), isPage ? signedIn(request, env) : null]);
+  const at = objs.findIndex(Boolean);
+  const found = at < 0 ? null : tries[at];
+  const obj = at < 0 ? null : objs[at];
   // A folder's page without its slash: sent to it, so the page's own relative links (style.css) resolve inside it.
   if (found?.endsWith('/index.html') && !proj.rest.endsWith('/')) return go(`${proj.prefix}/${found.slice(0, -'index.html'.length)}`);
   if (!obj) return new Response('Nothing at this address.', { status: 404, headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' } });
   const type = typeOf(found);
-  const out = new Headers({ ...headers, 'content-type': type, ...(!type.startsWith('text/html') && { etag: obj.httpEtag }) });
+  // A share's own files (styles, scripts, pictures) are kept by the browser for a minute and used while it checks again:
+  // a new share shows within a minute, and a view doesn't ask R2 for each of them.
+  const out = new Headers({ ...headers, 'content-type': type, ...(!type.startsWith('text/html') && { etag: obj.httpEtag, 'cache-control': 'max-age=60, stale-while-revalidate=3600' }) });
   if (!type.startsWith('text/html') && request.headers.get('if-none-match') === obj.httpEtag) return new Response(null, { status: 304, headers: out }); // (a page carries the visitor's storage: always sent anew)
   if (type.startsWith('text/css')) {
     const css = (await obj.text()).replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => `url(${q}${under(u, proj.prefix)}${q})`);
@@ -335,23 +368,32 @@ async function served(request, env, proj, redis) {
   }
   const shown = new Response(request.method === 'HEAD' ? null : obj.body, { headers: out });
   if (!type.startsWith('text/html')) return shown;
-  const me = await signedIn(request, env);
-  if (me) shown.headers.set('cache-control', 'private, no-cache');
-  const admin = me === proj.login ? await sign(env.SESSION_SECRET, { login: me, owner: `${proj.login}/${proj.project}` }, 12 * 3600) : '';
-  const labs = me && `${env.SCHEME || 'https'}://${env.CO_HOST}/_lab/co/shares?${new URLSearchParams({ t: await sign(env.SESSION_SECRET, { login: me, shares: 1 }, 12 * 3600) })}`;
+  // What the tag carries is the visitor's own only on their own share (TAG).
+  const own = me === proj.login;
+  const [admin, labs] = own
+    ? await Promise.all([
+        sign(env.SESSION_SECRET, { login: me, owner: `${proj.login}/${proj.project}` }, OWNER_HOURS * 3600),
+        sign(env.SESSION_SECRET, { login: me, shares: 1 }, OWNER_HOURS * 3600).then((t) => `${env.SCHEME || 'https'}://${env.CO_HOST}/_lab/co/shares?${new URLSearchParams({ t })}`),
+      ])
+    : ['', ''];
   const fix = (attr) => ({ element: (e) => e.setAttribute(attr, under(e.getAttribute(attr), proj.prefix)) });
   let first = false;
-  // The visitor's own id (a cookie only this address reads), and what their storage held here last time.
-  let v = cookie(request, VISITOR_COOKIE);
-  if (!/^[a-f0-9]{24}$/.test(v || '')) {
-    v = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
-    shown.headers.append('set-cookie', setCookie(VISITOR_COOKIE, v, 400 * 86400));
+  // The visitor (a cookie only this address reads, never written into a page), and their id for this share alone, made
+  // from it: the share's scripts read that id, and it is good for nothing on any other share.
+  let cookieId = cookie(request, VISITOR_COOKIE);
+  const known = /^[a-f0-9]{24}$/.test(cookieId || '');
+  if (!known) {
+    cookieId = hex(crypto.getRandomValues(new Uint8Array(12)));
+    shown.headers.append('set-cookie', setCookie(VISITOR_COOKIE, cookieId, 400 * 86400));
   }
+  const share = `${proj.login}/${proj.project}`;
+  const v = await visitorId(env, cookieId, share);
   shown.headers.set('cache-control', 'private, no-cache');
-  const [kept] = await redis([['GET', `kept:${v}:${proj.login}/${proj.project}`]]).catch(() => [null]);
+  // What their storage held here last time: nothing to read for someone new. (Kept before 7 Dec under the cookie itself.)
+  const [kept, old] = known ? await redis([['GET', `kept:${v}:${share}`], ['GET', `kept:${cookieId}:${share}`]]).catch(() => [null, null]) : [null, null];
   let held = null;
   try {
-    held = kept && JSON.parse(kept);
+    held = (kept || old) && JSON.parse(kept || old);
   } catch {}
   const storage = STORAGE(held, v, `${proj.prefix}/`);
   const before = { element: (e) => void (first || ((first = true), e.prepend(storage, { html: true }))) };
@@ -361,9 +403,13 @@ async function served(request, env, proj, redis) {
     .on('a[href], link[href]', fix('href'))
     .on('script[src], img[src], source[src], video[src], audio[src], iframe[src]', fix('src'))
     .on('form[action]', fix('action'))
-    .on('body', { element: (e) => (before.element(e), e.append(TAG(me, labs, admin), { html: true })) })
+    .on('body', { element: (e) => (before.element(e), e.append(TAG(own ? me : '', labs, admin), { html: true })) })
     .transform(shown);
 }
+/** A visitor's id on one share: the share can't work back to their cookie, or to their id on any other share. */
+const visitorId = async (env, cookieId, share) => hex(await crypto.subtle.sign('HMAC', await hmacKey(env.SESSION_SECRET), new TextEncoder().encode(`visitor\0${cookieId}\0${share}`))).slice(0, 24);
+let hmacKeyOf = null;
+const hmacKey = (secret) => (hmacKeyOf?.secret === secret ? hmacKeyOf.key : (hmacKeyOf = { secret, key: crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']) }).key);
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const keyHash = async (k) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)));
@@ -391,16 +437,11 @@ async function share(request, env, redis, url) {
     return Response.json({ deleted: going.length });
   }
   if (sub) return say('GET or DELETE the frames', 405);
-  // labit unshare: the files and the link go (its pins stay in the store, unreachable).
+  // labit unshare: everything of it goes (dropShare).
   if (request.method === 'DELETE') {
-    const acct = await accountOf(redis, who);
+    const acct = await accountOf(redis, who, true);
     if (!acct.projects[name]) return say(`Nothing shared as "${name}".`, 404);
-    await dropFiles(env, `${who}/${name}/`);
-    await dropFiles(env, `${VISITOR}${who}/${name}/`);
-    const left = await framesOf(redis, mine);
-    if (left.length) await redis([['HDEL', listKey(mine), ...left.map((f) => f.id)]]);
-    delete acct.projects[name];
-    await saveAccount(redis, who, acct);
+    await dropShare(env, redis, who, name, acct);
     return Response.json({ deleted: name });
   }
   if (Number(request.headers.get('content-length') || 0) > MAX_BYTES + 1e6) return say(`Up to ${MAX_BYTES / 1e6} MB a share.`, 413);
@@ -420,7 +461,7 @@ async function share(request, env, redis, url) {
   }
   if (!files.length) return say('No files.', 400);
   if (files.length > MAX_FILES || bytes > MAX_BYTES) return say(`Up to ${MAX_FILES} files and ${MAX_BYTES / 1e6} MB a share.`, 413);
-  const acct = await accountOf(redis, who);
+  const acct = await accountOf(redis, who, true);
   if (!acct.projects[name] && Object.keys(acct.projects).length >= MAX_PROJECTS) return say(`Up to ${MAX_PROJECTS} shares. Delete one on co.vc.cv.`, 400);
   const base = `${who}/${name}/`;
   await Promise.all(files.map(([p, f]) => env.FILES.put(base + p, f.stream(), { httpMetadata: { contentType: typeOf(p) } })));
@@ -437,6 +478,35 @@ async function share(request, env, redis, url) {
   acct.projects[name] = { secret: was?.secret || newSecret(), at: was?.at || new Date().toISOString(), updated: new Date().toISOString(), files: files.length, bytes };
   await saveAccount(redis, who, acct);
   return Response.json({ url: `${env.SCHEME || 'https'}://${env.CO_HOST}/${who}/${name}/${acct.projects[name].secret}/`, files: files.length, bytes });
+}
+
+// A share taken down (labit unshare, or Delete on co.vc.cv): its link, its files, the pictures visitors pasted on it, and
+// its pins with their pictures. Nothing of it is left in R2 or the store.
+async function dropShare(env, redis, login, name, acct) {
+  const mine = { login, project: name };
+  delete acct.projects[name];
+  await saveAccount(redis, login, acct); // the link goes first: nothing is served while the rest goes
+  await dropFiles(env, `${login}/${name}/`);
+  await dropFiles(env, `${VISITOR}${login}/${name}/`);
+  const left = await framesOf(redis, mine);
+  if (left.length) await redis([['HDEL', listKey(mine), ...left.map((f) => f.id)]]);
+  const [flat] = await redis([['HGETALL', `pages:${login}:${name}`]]);
+  const pages = (flat || []).filter((_, i) => i % 2 === 0);
+  for (const p of pages) {
+    const key = `lab:comments:${p}`;
+    const [all] = await redis([['HGETALL', key]]);
+    const ids = (all || []).filter((_, i) => i % 2 === 0);
+    const pics = [];
+    for (let i = 1; i < (all || []).length; i += 2) {
+      try {
+        const c = JSON.parse(all[i]);
+        for (const im of c.images || []) pics.push(`${ATTACH}${c.id}-${im.n}.${im.type}`);
+      } catch {}
+    }
+    for (let i = 0; i < pics.length; i += 1000) await env.FILES.delete(pics.slice(i, i + 1000));
+    if (ids.length) await redis([['HDEL', key, ...ids]]);
+  }
+  if (pages.length) await redis([['HDEL', `pages:${login}:${name}`, ...pages]]);
 }
 
 async function dropFiles(env, base) {
@@ -473,13 +543,18 @@ async function co(request, env, url, redis) {
   if (url.pathname === '/auth/callback') {
     const state = url.searchParams.get('state');
     if (!state || state !== cookie(request, 'co_state')) return page('Sign in', '<p>That sign-in link is old. <a href="/">Try again</a>.</p>', 400);
-    let login;
+    let login, gid;
     try {
-      login = await loginFromCode(env, url.searchParams.get('code'), callback);
+      ({ login, id: gid } = await loginFromCode(env, url.searchParams.get('code'), callback));
     } catch (e) {
       return page('Sign in', `<p>GitHub sign-in failed: ${esc(e.message)}. <a href="/">Try again</a>.</p>`, 400);
     }
     if (!okLogin(login)) return page('Sign in', `<p>The name ${esc(login)} is kept for the service, so it can't have projects.</p>`, 403);
+    // The account is the GitHub account that first signed in under this name, not the name: someone who takes a login
+    // given up on GitHub doesn't get its shares.
+    const acct = await accountOf(redis, login, true);
+    if (acct.gid && acct.gid !== gid) return page('Sign in', `<p>The shares under ${esc(login)} belong to another GitHub account, one that had this name before.</p>`, 403, NO_FRAME);
+    if (!acct.gid) await saveAccount(redis, login, { ...acct, gid });
     let next = '/';
     try {
       next = decodeURIComponent(cookie(request, 'co_next')) || '/';
@@ -491,6 +566,7 @@ async function co(request, env, url, redis) {
     return new Response(null, { status: 302, headers });
   }
   if (url.pathname.startsWith('/api/share/')) return share(request, env, redis, url);
+  if (url.pathname === '/api/key') return keyForCode(request, redis);
   const proj = await projectOf(redis, url.pathname);
   if (proj) return served(request, env, proj, redis);
   return owner(request, env, url, redis);
@@ -549,7 +625,7 @@ async function owner(request, env, url, redis) {
     const token = await unsign(env.SESSION_SECRET, form.get('csrf'));
     const origin = request.headers.get('origin');
     if (!token?.csrf || token.login !== login || (origin && origin !== coBase)) return page('colabit', '<p>That form is old. <a href="/">Back</a></p>', 403, NO_FRAME);
-    const acct = await accountOf(redis, login);
+    const acct = await accountOf(redis, login, true);
     const name = String(form.get('name') || '').toLowerCase();
     // labit share's sign-in, said yes to: a key for that computer, handed to the command waiting on this computer.
     if (cli && request.method === 'POST') {
@@ -557,9 +633,12 @@ async function owner(request, env, url, redis) {
       const h = await keyHash(k);
       const drop = acct.keys.slice(0, Math.max(0, acct.keys.length - KEYS + 1)); // the oldest go past the limit
       acct.keys = [...acct.keys.slice(drop.length), h];
-      await redis([['SET', `key:${h}`, login], ...drop.map((d) => ['DEL', `key:${d}`])]);
+      // The browser carries a one-time code to the command, not the key: an address stays in the browser's history. The
+      // command trades the code for the key (POST /api/key), once, within a minute.
+      const code = hex(crypto.getRandomValues(new Uint8Array(16)));
+      await redis([['SET', `key:${h}`, login], ...drop.map((d) => ['DEL', `key:${d}`]), ['SET', `key:code:${code}`, JSON.stringify({ k, state: cli.state }), 'EX', '60']]);
       await saveAccount(redis, login, acct);
-      return go(`http://127.0.0.1:${cli.port}/done?${new URLSearchParams({ key: k, state: cli.state })}`);
+      return go(`http://127.0.0.1:${cli.port}/done?${new URLSearchParams({ code, state: cli.state })}`);
     }
     if (url.pathname === '/keys/delete') {
       if (acct.keys.length) await redis(acct.keys.map((h) => ['DEL', `key:${h}`]));
@@ -568,9 +647,7 @@ async function owner(request, env, url, redis) {
       return go('/');
     }
     if (url.pathname === '/projects/delete' && acct.projects[name]) {
-      await dropFiles(env, `${login}/${name}/`);
-      delete acct.projects[name];
-      await saveAccount(redis, login, acct);
+      await dropShare(env, redis, login, name, acct);
       return go('/');
     }
     return go('/');
@@ -588,6 +665,21 @@ async function owner(request, env, url, redis) {
   // Signed in: the mark and one button, as the sign-in page (Leo, 7 Dec: "signout same as signin just signout"). What was
   // shared is ⌘K on any of its pages; sharing starts from the agent.
   return page('colabit', `<a class="lab-button go co-signin" href="/auth/logout">Sign out</a>`, 200, NO_FRAME);
+}
+
+// labit share's sign-in, last step: the command, back on this computer with the browser's one-time code and its own
+// state, gets its key. Once: the code is gone as it is read.
+async function keyForCode(request, redis) {
+  if (request.method !== 'POST') return Response.json({ error: 'POST' }, { status: 405 });
+  const b = await request.json().catch(() => null);
+  if (!/^[a-f0-9]{32}$/.test(b?.code || '') || typeof b?.state !== 'string') return Response.json({ error: 'bad code' }, { status: 400 });
+  const [raw] = await redis([['GET', `key:code:${b.code}`], ['DEL', `key:code:${b.code}`]]);
+  let got = null;
+  try {
+    got = raw && JSON.parse(raw);
+  } catch {}
+  if (!got || got.state !== b.state) return Response.json({ error: 'That sign-in is old. Run labit share again.' }, { status: 404 });
+  return Response.json({ key: got.k }, { headers: { 'cache-control': 'no-store' } });
 }
 
 /** labit share's sign-in asks: the port its command listens on (this computer) and the state it checks. */
@@ -617,6 +709,6 @@ export default {
     if (url.pathname.startsWith('/_lab/co/frame/')) return visitorPicture(env, url.pathname.slice('/_lab/co/frame/'.length));
     if (url.pathname === '/_lab/pics.js') return script(PICS_JS);
     if (url.pathname.startsWith('/_lab/attachments/')) return attachment(env, url.pathname.slice('/_lab/attachments/'.length));
-    return url.pathname === '/_lab/co.js' ? script(CO_JS) : co(request, env, url, redis);
+    return url.pathname === '/_lab/co.js' ? script(CO_JS, url.searchParams.get('v') === CO_JS_V) : co(request, env, url, redis);
   },
 };
