@@ -61,7 +61,9 @@ jobs:
       - run: npm run reuse
       - run: npm run classes
       - run: npm run deadcode
-      - run: npm run test:co # the hosted colabit's Worker as Cloudflare runs it (Miniflare), every route
+      - run: npm install --no-save --no-audit --no-fund playwright@1.65.1 && npx playwright install --with-deps chromium # for test:co's one browser check
+      - run: npm run build # the page script (co.js is kept in git; the Worker reads the lab's built files)
+      - run: npm run test:co # the hosted colabit's Worker as Cloudflare runs it (Miniflare), every route, and a shared page in Chromium
 
   # Which browser tests this PR needs (ci/affected.mjs): from the files it changes, docs and CI-only PRs run none, a
   # widget module runs the tests that reach it, and src/comments.js, styles, the server, package.json or the build run

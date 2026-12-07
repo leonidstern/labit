@@ -294,3 +294,67 @@ test('addresses that are not here', async () => {
   assert.equal((await share(leoKey, 'Bad_Name', { 'index.html': 'x' })).status, 400);
   assert.equal((await share(leoKey, 'escape', { '../x.html': 'x' })).status, 400);
 });
+
+test('an open page polling comments with nothing new gets "not changed", not the list', async () => {
+  const page = new URL(link).pathname;
+  const first = await ask(`/_lab/co/comments?page=${encodeURIComponent(page)}`);
+  const tag = first.headers.get('etag');
+  assert.ok(tag);
+  const same = await ask(`/_lab/co/comments?page=${encodeURIComponent(page)}`, { headers: { 'if-none-match': tag } });
+  assert.equal(same.status, 304);
+  await comment({ page, name: 'Anna', text: 'one more', anchor: pin }, { 'cf-connecting-ip': '6.6.6.6' });
+  assert.equal((await ask(`/_lab/co/comments?page=${encodeURIComponent(page)}`, { headers: { 'if-none-match': tag } })).status, 200);
+});
+
+test('shares sent at the same moment all land (an account changes in one step)', async () => {
+  const names = ['a1', 'a2', 'a3', 'a4', 'a5'];
+  const urls = await Promise.all(names.map(async (n) => (await (await share(leoKey, n, { 'index.html': PAGE })).json()).url));
+  for (const u of urls) assert.equal((await ask(u)).status, 200);
+  const own = await (await ask(urls[0], { headers: { cookie: leo } })).text();
+  const labs = /data-labs="([^"]+)"/.exec(own)[1].replace(/&#38;/g, '&');
+  const listed = (await (await ask(labs)).json()).labs.map((l) => l.name);
+  for (const n of names) assert.ok(listed.includes(n), n);
+});
+
+test('signing out ends the sign-in in every browser; a GET can\'t sign anyone out', async () => {
+  const other = (await signIn('leo', 1)).cookie;
+  const home = await (await ask('/', { headers: { cookie: other } })).text();
+  assert.match(home, /Sign out/);
+  assert.equal((await ask('/auth/logout', { headers: { cookie: leo } })).status, 404);
+  const csrf = /name="csrf" value="([^"]+)"/.exec(home)[1].replace(/&#(\d+);/g, (m, n) => String.fromCharCode(n));
+  const out = await ask('/auth/logout', { method: 'POST', headers: { cookie: other, origin: BASE, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ csrf }) });
+  assert.equal(out.status, 302);
+  assert.match(await (await ask('/', { headers: { cookie: leo } })).text(), /Sign in with GitHub/, 'the first browser is signed out too');
+  assert.equal((await share(leoKey, 'still', { 'index.html': PAGE })).status, 200, "a computer's key is not a browser's sign-in");
+  leo = (await signIn('leo', 1)).cookie;
+  assert.match(await (await ask('/', { headers: { cookie: leo } })).text(), /Sign out/);
+});
+
+// A shared page in a real browser: in its sandbox (a nameless origin), the widget's pins on it, and the page's storage
+// kept across a reload. Playwright as the browser tests find it (CI installs it for this job); without it, skipped.
+const playwright = (() => {
+  for (const from of [path.join(root, 'package.json'), ...(process.env.PATH || '').split(path.delimiter).map((d) => path.join(d, '..', 'playwright', 'package.json'))]) {
+    try {
+      return createRequire(from)('playwright');
+    } catch {}
+  }
+  return null;
+})();
+test('in a browser: the page runs sandboxed, shows its pins, and keeps its storage over a reload', { skip: !playwright && 'no Playwright here' }, async () => {
+  const browser = await playwright.chromium.launch();
+  try {
+    const p = await (await browser.newContext()).newPage();
+    await p.goto(link);
+    assert.equal(await p.evaluate(() => window.origin), 'null');
+    const pins = () => p.evaluate(() => document.querySelector('[data-lab-comments]')?.shadowRoot?.querySelectorAll('button.pin').length || 0);
+    let n = 0;
+    for (let i = 0; i < 50 && !n; i++) (n = await pins()) || (await p.waitForTimeout(200));
+    assert.ok(n >= 1, 'the comments show as pins');
+    await p.evaluate(() => localStorage.setItem('probe', 'kept'));
+    await p.waitForTimeout(1800); // (saved a moment after it changes)
+    await p.reload();
+    assert.equal(await p.evaluate(() => localStorage.getItem('probe')), 'kept');
+  } finally {
+    await browser.close();
+  }
+});
