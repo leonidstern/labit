@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { claimPort } from './port.mjs';
-import { playwright, engines, LAB, tmp, labEnv, startLab, labUp, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, LAB, tmp, labEnv, startLab, stopLab, labUp, sleep, check, finish } from './harness.mjs';
 
 const pw = playwright({ ciFails: true });
 
@@ -49,7 +49,7 @@ async function lab(n) {
     const c = await post({ name: i % 2 ? 'Ann' : 'Sam', text: long(i), anchor: chatSpot });
     if (i < 22) seen.push(c.id);
   }
-  return { B, A, seen, post, stop: () => (server.kill(), fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })) };
+  return { B, A, seen, post, stop: async () => (await stopLab(server), fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })) };
 }
 
 for (const [n, eng] of engines().entries()) {
@@ -116,7 +116,7 @@ for (const [n, eng] of engines().entries()) {
     }
   } finally {
     await browser.close();
-    L.stop();
+    await L.stop();
   }
 }
 finish('');

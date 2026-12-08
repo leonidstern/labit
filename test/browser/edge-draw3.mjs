@@ -243,6 +243,6 @@ try {
     await onZoom(p, 'zoomhtml', 'the whole page zoomed 1.5× in its CSS (html)');
   });
 } finally {
-  L.stop();
+  await L.stop();
 }
 done();

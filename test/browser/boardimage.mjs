@@ -43,7 +43,9 @@ try {
 
       // a paste with the pointer over the board: the picture, drawn at 3000 × 2000, is sent smaller and lands under the pointer
       await p.mouse.move(700, 500);
-      await settle(p, 200);
+      // The board still easing to the picked picture (b) moves the world under the pointer: a paste then lands where the
+      // pointer was in the old view (CI's Chromium, 8 Dec: its centre 200 px off). Wait for it to stand still.
+      await settle(p, 3000, 300);
       const before = (await frames(name)).length;
       await p.evaluate(async () => {
         const cv = Object.assign(document.createElement('canvas'), { width: 3000, height: 2000 });

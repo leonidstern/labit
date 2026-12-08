@@ -88,7 +88,7 @@ try {
     note(eng, 'the marks, as read', [dot, long, diag, hook, twice, open, nearly, over, wavy, ripple, drift, drift2, head, ticks, ticksin].map((d) => mark(d.text)).join(' · '));
   });
 } finally {
-  L.stop();
+  await L.stop();
 }
 done();
 void stroke; void until;

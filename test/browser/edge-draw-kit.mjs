@@ -78,7 +78,7 @@ export async function lab(pages, settings = {}) {
     agent: async (page) => (await fetch(`${B}/_lab/agent/${page}`)).text(),
     comments: async (page) => (await (await fetch(`${B}/_lab/api/comments?page=/${page}`)).json()).comments,
     restart: async () => (await stop(), await start()),
-    stop: () => (server.kill(), fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })),
+    stop, // gone before its folder is removed: a lab still writing as it ends left ENOTEMPTY (CI, 8 Dec)
   };
   labs.push(L);
   return L;

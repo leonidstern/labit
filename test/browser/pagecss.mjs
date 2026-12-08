@@ -88,7 +88,10 @@ try {
             const a = document.getElementById('a').getBoundingClientRect();
             const seen = {};
             const parts = [...root.querySelectorAll('*')].filter((n) => !n.closest('.fit')).map((n) => {
-              const key = `${n.localName}.${[...n.classList].join('.')}`;
+              // The drawn pointer (.ptr) is named without its state: it shows or hides with where the mouse was left (the
+              // pin's click), a frame sooner or later, so on a slow runner it was "missing" as .ptr.show (CI, 8 Dec).
+              const cls = n.classList.contains('ptr') ? ['ptr'] : [...n.classList];
+              const key = `${n.localName}.${cls.join('.')}`;
               seen[key] = (seen[key] || 0) + 1;
               const cs = getComputedStyle(n);
               return [`${key}#${seen[key]}`, Object.fromEntries(props.map((q) => [q, cs.getPropertyValue(q)]))];

@@ -148,6 +148,6 @@ try {
     void mark;
   });
 } finally {
-  L.stop();
+  await L.stop();
 }
 done();
