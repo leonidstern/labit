@@ -106,29 +106,24 @@ test('a size or a place that is no number, negative, a fraction or huge is broug
   assert.equal((await get('name=sizes')).json.frames.length, frames.length);
 });
 
-test('500 frames, and 61, are refused; 60 are taken, placed apart, and none may be dropped or doubled afterwards', async () => {
+test('a board has no frame limit: 120 are taken, placed apart, and none may be dropped or doubled afterwards', async () => {
   const many = (n) => Array.from({ length: n }, (_, i) => frame(`f${i}`));
-  for (const n of [500, 61]) {
-    const r = await put('name=many', { v: 1, frames: many(n) });
-    assert.equal(r.status, 422, `${n} frames → ${r.status}`);
-    assert.match(r.json.error, /at most 60 frames/);
-  }
-  const r = await put('name=many', { v: 1, frames: many(60) });
+  const r = await put('name=many', { v: 1, frames: many(120) });
   assert.equal(r.status, 200, r.text.slice(0, 200));
-  assert.equal(r.json.frames.length, 60);
-  assert.equal(new Set(r.json.frames.map((f) => `${f.x},${f.y}`)).size, 60, 'no two frames on one spot');
+  assert.equal(r.json.frames.length, 120);
+  assert.equal(new Set(r.json.frames.map((f) => `${f.x},${f.y}`)).size, 120, 'no two frames on one spot');
   const rev = r.json.rev;
   const tries = [
-    ['one dropped', many(59), /cannot be removed/],
-    ['one twice', [...many(60).slice(0, 59), frame('f0')], /each once/],
-    ['an id in capitals', [...many(59), frame('F59')], /lowercase/],
-    ['an id that starts with a digit', [...many(59), frame('9f')], /lowercase/],
-    ['an id too long', [...many(59), frame('toolong')], /lowercase/],
-    ['an empty id', [...many(59), frame('')], /lowercase/],
-    ['an id called __proto__', [...many(59), frame('__proto__')], /lowercase/],
-    ['an id that is a number', [...many(59), frame(59)], /lowercase/],
-    ['a frame that is null', [...many(59), null], /lowercase/],
-    ['a frame that is a string', [...many(59), 'f59'], /lowercase/],
+    ['one dropped', many(119), /cannot be removed/],
+    ['one twice', [...many(120).slice(0, 119), frame('f0')], /each once/],
+    ['an id in capitals', [...many(119), frame('F59')], /lowercase/],
+    ['an id that starts with a digit', [...many(119), frame('9f')], /lowercase/],
+    ['an id too long', [...many(119), frame('toolong')], /lowercase/],
+    ['an empty id', [...many(119), frame('')], /lowercase/],
+    ['an id called __proto__', [...many(119), frame('__proto__')], /lowercase/],
+    ['an id that is a number', [...many(119), frame(59)], /lowercase/],
+    ['a frame that is null', [...many(119), null], /lowercase/],
+    ['a frame that is a string', [...many(119), 'f59'], /lowercase/],
   ];
   for (const [what, frames, why] of tries) {
     const bad = await put('name=many', { v: 1, rev, frames });
@@ -136,10 +131,9 @@ test('500 frames, and 61, are refused; 60 are taken, placed apart, and none may 
     assert.match(bad.json.error, why, what);
   }
   assert.equal((await get('name=many')).json.rev, rev, 'none of those saved anything');
-  // The agent's add stops at 60 too.
+  // The agent's add goes on past 60 too.
   const add = await post({ action: 'add', name: 'many', target: '/pricing' }, { 'x-lab-admin': lab.keys().agent, 'x-lab-agent': '1' });
-  assert.equal(add.status, 422);
-  assert.match(add.json.error, /at most 60 frames/);
+  assert.equal(add.status, 200, add.text.slice(0, 200));
   await alive();
 });
 

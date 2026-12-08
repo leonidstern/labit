@@ -103,7 +103,7 @@ test('a page that has no board yet gets a clean one, then the picture', async ()
   assert.equal((await post('board=nothing', png(8, 6))).status, 404, 'no board and no page');
 });
 
-test('refused: no key, a foreign origin, svg, a type that is not the bytes, too big, a bad name, the 61st frame', async () => {
+test('refused: no key, a foreign origin, svg, a type that is not the bytes, too big, a bad name', async () => {
   await put('refuse');
   const dir = path.join(DIR, '.lab/boards/refuse');
   const none = () => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
@@ -122,12 +122,6 @@ test('refused: no key, a foreign origin, svg, a type that is not the bytes, too 
   assert.equal(await rawPost({ 'content-length': String(MAX + 1) }, []), 413, 'over 25 MB by its length: refused before a byte is read');
   assert.equal(await rawPost({}, Array.from({ length: 26 }, () => Buffer.alloc(1024 * 1024, 1))), 413, 'over 25 MB as it streams (no length): cut off by the running count');
   assert.deepEqual(none(), [], 'nothing was written');
-  const full = Array.from({ length: 58 }, (_, i) => ({ id: i < 25 ? String.fromCharCode(98 + i) : `z${i - 23}`, src: '/pricing', w: 200, h: 200 }));
-  await put('full', [{ id: 'a', src: '/pricing', w: 200, h: 200 }, ...full]);
-  assert.equal((await post('board=full', png())).status, 200, 'the 60th');
-  const r61 = await post('board=full', png());
-  assert.equal(r61.status, 422, '61st');
-  assert.match((await r61.json()).error, /at most 60 frames/);
 });
 
 test('a PUT cannot point an image frame at another file', async () => {
@@ -188,20 +182,11 @@ test('a pin or an area on a pasted picture says where it is on the file itself, 
   assert.doesNotMatch(await text('/_board/spot'), /x\.png/);
 });
 
-test('an archived picture does not count toward the 60 frames, an archived page does', async () => {
-  const pages = Array.from({ length: 58 }, (_, i) => ({ id: i < 24 ? String.fromCharCode(99 + i) : `z${i - 22}`, src: '/pricing', w: 200, h: 200 }));
-  await put('count', [{ id: 'a', src: '/pricing', w: 200, h: 200 }, ...pages]); // 59
-  assert.equal((await post('board=count', png())).status, 200, 'the 60th frame');
-  assert.equal((await post('board=count', png())).status, 422, 'the 61st');
-  const cur = await board('count');
-  const pic = cur.frames.find((f) => f.kind === 'image');
-  const arch = (id) => fetch(`${B}/_lab/api/board?name=count`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ rev: cur.rev, frames: cur.frames.map((f) => (f.id === id ? { ...f, state: 'archived' } : f)) }) });
-  assert.equal((await arch(pic.id)).status, 200, 'archive the picture');
-  assert.equal((await post('board=count', png())).status, 200, 'a place is free again');
-  const after = await board('count');
-  assert.equal(after.frames.length, 61, 'the board file holds the archived picture too');
-  assert.equal((await fetch(`${B}/_lab/api/board?name=count`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ rev: after.rev, frames: after.frames.map((f) => (f.id === 'c' ? { ...f, state: 'archived' } : f)) }) })).status, 200, 'an archived page frame is still counted: the board stays at its 60 counted');
-  assert.equal((await post('board=count', png())).status, 422);
+test('a board has no frame limit: a picture past 60 frames is taken like the first', async () => {
+  const pages = Array.from({ length: 80 }, (_, i) => ({ id: i < 25 ? String.fromCharCode(98 + i) : `z${i - 23}`, src: '/pricing', w: 200, h: 200 }));
+  await put('many', [{ id: 'a', src: '/pricing', w: 200, h: 200 }, ...pages]);
+  assert.equal((await post('board=many', png())).status, 200, 'the 82nd frame');
+  assert.equal((await board('many')).frames.length, 82);
 });
 
 test('board add reads a picture once, and says so when one is over 25 MB', async () => {
@@ -230,6 +215,12 @@ test('board names: /a/b and /a--b never share one; frames placed by the lab neve
   const board = { v: 1, name: 'x', rev: 1, frames: [{ id: 'a', src: '/a', w: 1280, h: 800, x: 0, y: 999000 }, { id: 'b', src: '/b', w: 1280, h: 800 }] };
   const b = B.place(board).frames[1];
   assert.ok(b.y + b.h <= 999000 - 80, `above it: ${b.y}`);
+});
+
+test('a picture frame with no height keeps its own shape, not a device size', async () => {
+  const B = await import('../lib/board.ts');
+  const b = B.check({ v: 1, frames: [{ id: 'a', src: '/_lab/board/x/a', kind: 'image', file: 'a.png', iw: 3200, ih: 1800, w: 1440 }, { id: 'b', src: '/b', w: 390 }] }, 'x');
+  assert.deepEqual(b.frames.map((f) => [f.w, f.h]), [[1440, 810], [390, 844]]);
 });
 
 test('a picture written again in place gets a new address: no page shows the old one from its cache', async () => {

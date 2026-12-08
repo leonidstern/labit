@@ -38,7 +38,14 @@ export function frames(b: Ctx) {
     const shown = board.frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x));
     // A phone shows each frame at a phone's width, side by side in board order (Leo, 19 Nov: like the sketch on the
     // page). Only how it's drawn here.
-    const next = coarse ? [...shown].sort((p, q) => p.y - q.y || p.x - q.x).map((f, i) => ({ ...f, x: i * (390 + 80), y: 0, w: 390, h: 844, ow: f.w, oh: f.h })) : shown;
+    // A picture keeps its own shape at that width: a wide one in a phone-tall box was a strip in a white page (Leo, 8 Dec).
+    let x = 0;
+    const next = coarse ? [...shown].sort((p, q) => p.y - q.y || p.x - q.x).map((f) => {
+      const h = f.kind === 'image' ? Math.max(1, Math.round((390 * f.h) / f.w)) : 844;
+      const at = { ...f, x, y: 0, w: 390, h, ow: f.w, oh: f.h };
+      x += 390 + 80;
+      return at;
+    }) : shown;
     const old = new Map(b.cards.map((c) => [c.f.id, c]));
     // Each frame is an empty box in the world, never painted (the canvas draws it): what its pins are held to.
     b.cards = next.map((f) => {

@@ -414,22 +414,16 @@ test('a device with a pass puts a picture on a board like the owner (the frame s
   assert.equal(fs.readdirSync(dir).filter((f) => f.endsWith('.png')).length, 2);
 });
 
-test('a guest adds pictures like the owner: more than 20, until the board is at its 60, and an archived picture frees a place', { skip: !lan && 'no local network address to come in on' }, async () => {
+test('a guest adds pictures like the owner, past 60 frames: a board has no frame limit', { skip: !lan && 'no local network address to come in on' }, async () => {
   const cookie = (await wraw(new URL((await invite())[0]).pathname, { host: lan })).cookie.split(';')[0];
   const own = `http://localhost:${WPORT}`;
   const put = (body) => wraw('/_lab/api/board?name=cap', { method: 'PUT', headers: { origin: own, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   assert.equal((await put({ frames: [{ id: 'a', src: '/index', w: 1440, h: 900 }] })).status, 200);
   const send = () => wraw('/_lab/api/image?board=cap', { host: lan, method: 'POST', body: png(), headers: { origin: `http://${lan}:${WPORT}`, 'content-type': 'image/png', cookie } });
-  for (let i = 0; i < 59; i++) assert.equal((await send()).status, 200, `picture ${i + 1}`);
-  const full = await send();
-  assert.equal(full.status, 422, 'the 61st frame');
-  assert.match(JSON.parse(full.text).error, /at most 60 frames/);
+  for (let i = 0; i < 64; i++) assert.equal((await send()).status, 200, `picture ${i + 1}`);
   const board = JSON.parse((await wraw('/_lab/api/board?name=cap')).text);
-  assert.equal(board.frames.length, 60);
+  assert.equal(board.frames.length, 65);
   assert.ok(board.frames.slice(1).every((f) => f.guest === true), "each is marked as a guest's");
-  assert.equal((await put({ rev: board.rev, frames: board.frames.map((f) => (f.id === 'b' ? { ...f, state: 'archived' } : f)) })).status, 200, 'the owner archives one');
-  assert.equal((await send()).status, 200, 'its place is free');
-  assert.equal((await send()).status, 422, 'and the board is full again');
 });
 
 test('a guest with a pass may attach a picture to a comment and see it; without a pass, neither', { skip: !lan && 'no local network address to come in on' }, async () => {
