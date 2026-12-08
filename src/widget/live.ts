@@ -80,7 +80,9 @@ export function startLive() {
     // A reload the lab didn't start (a dev server's own, behind --proxy, or the browser's): the page goes, and what you had
     // open comes back with it, as it does after the lab's.
     addEventListener('pagehide', () => keep(Date.now()));
-    let touchedAt = 0;
+    // When the person last touched the page (null: not yet). Not 0: the first 1.5 s of every page would count as touched,
+    // and a save right after a reload waited those out (a second script save in a row came 1.5 s late).
+    let touchedAt: number | null = null;
     try {
       // The scroll position and the open thread come back after a reload, so an answer shows where you left it. So does
       // what you did to the page itself (pageState). A page that builds itself after it loads is still short then, and
@@ -99,7 +101,7 @@ export function startLive() {
         let tries = 0;
         const go = () => {
           todo = todo.filter((job) => !job());
-          if (todo.length && tries++ < 30 && !touchedAt) setTimeout(go, 100);
+          if (todo.length && tries++ < 30 && touchedAt === null) setTimeout(go, 100);
         };
         if (document.readyState === 'complete') go();
         else addEventListener('load', go);
@@ -117,7 +119,7 @@ export function startLive() {
     const board = Boolean(W.S.board); // exactly /_board/<name>: a variant opened by itself is a page like any other
     const busy = () =>
       W.S.draft || W.S.grabbing || W.S.openId || W.S.chatOpen || W.S.inking || W.S.sendingInk || W.S.drag?.active || (W.coarse && /^(textarea|input)$/.test(W.root.activeElement?.localName || '')) ||
-      [...W.root.querySelectorAll('textarea')].some((t) => t.value.trim()) || performance.now() - touchedAt < 1500;
+      [...W.root.querySelectorAll('textarea')].some((t) => t.value.trim()) || (touchedAt !== null && performance.now() - touchedAt < 1500);
     let reloadWhenShown = false;
     let reloadTimer: any = 0;
     // A held reload is invisible otherwise: the page sits old while you read, then jumps the moment you close the

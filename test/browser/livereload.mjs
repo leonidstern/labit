@@ -75,10 +75,18 @@ try {
       await p.evaluate(() => (window.kept = 1)); // a reload loses it
       save('dep.js', 'document.documentElement.dataset.dep="v2";');
       check(eng, 'saving a module the page imports reloads the page', await until(() => p.evaluate(() => document.documentElement.dataset.dep === 'v2')), await p.evaluate(() => document.documentElement.dataset.dep));
+      // Saved again right after that reload: the page reloads at once. A page under 1.5 s old used to count as just
+      // touched, and held the reload until then.
+      await p.waitForSelector('script[data-live]', { state: 'attached' });
+      await p.waitForFunction(() => window.__heard, null, { timeout: 5000 });
+      const again = Date.now();
+      save('dep.js', 'document.documentElement.dataset.dep="v2b";');
+      const quick = await until(() => p.evaluate(() => document.documentElement.dataset.dep === 'v2b'));
+      check(eng, 'a script saved again right after a reload reloads the page at once', quick && Date.now() - again < 700, `${Date.now() - again} ms`);
       // A script of another page leaves it alone.
       save('other.js', 'x');
       await sleep(1000);
-      check(eng, 'a script this page does not load leaves it alone', await p.evaluate(() => document.documentElement.dataset.dep === 'v2'));
+      check(eng, 'a script this page does not load leaves it alone', await p.evaluate(() => document.documentElement.dataset.dep === 'v2b'));
       await p.evaluate(() => (window.kept = 2));
       save('other.js', 'y');
       await sleep(1000);
