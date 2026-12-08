@@ -64,14 +64,17 @@ export function boardApi(b: Ctx) {
     /** A screen point is on this board (a page's view is less than the window). Its box read now: read as the view slid
      * in, it was still below the screen on a busy machine, and an ⌥-click on the board went to the page. */
     contains: (x: number, y: number) => (b.measure(), b.inBox(x, y)),
-    // Where a point on the screen is on the board: the frame under it (else the nearest), by px from its top left, and the point.
+    // Where a point on the screen is on the board: the frame under it (else, for an area's corner, the nearest), by px from its top left, and the point.
     anchor: (sx: number, sy: number, page = false) => {
       b.measure();
       const { cam, view } = b;
       const [wx, wy] = [Math.round((sx - b.ox) / cam.z - cam.x), Math.round((sy - b.oy) / cam.z - cam.y)];
       const gap = (c: Card) => Math.hypot(Math.max(c.f.x - wx, 0, wx - c.f.x - c.f.w), Math.max(c.f.y - wy, 0, wy - c.f.y - c.f.h));
       const near = [...b.cards].reverse().sort((p, q) => gap(p) - gap(q))[0]; // (a picture over other frames is on top: the newer one wins a tie)
-      const f = near?.f;
+      // A pin (page: the widget's own point) is on a frame only when it is on it: one put in the space beside a picture is on the
+      // board, not held to the picture nearby (Leo, 8 Dec: "pinning outside attaching to the pictures nearby"). An area's corners
+      // still take the nearest frame, so a box drawn a little past a picture's edge stays on the picture.
+      const f = near && (!page || !gap(near)) ? near.f : undefined;
       // A point on a frame is its px of the frame as stored (the same on every device); a phone draws it at 390 wide, so it is scaled up
       // from there, and says it was laid out so (lay).
       const on = f && { frame: f.id, fx: Math.round((wx - f.x) * kx(f)), fy: Math.round((wy - f.y) * ky(f)) };
