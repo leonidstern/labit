@@ -1479,7 +1479,12 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         // Opened by a click: the reply box takes focus (not on touch screens, where it would pop the keyboard).
         // The reply box takes the cursor on a computer. Phones don't (no keyboard popping up over what you came to read,
         // Leo 15 Nov); a keyboard already up while stepping to the next one stays up.
-        const card = threadCard(c, new Set(news.map((x) => x.id)), appear && (coarse ? S.keepKeys : !S.stepping || S.keepKeys));
+        // What was new when it opened stays new while it is open, as the chat's "new" line does (S.newFrom): opening marks
+        // it read, and the next redraw (a tap, a read shared from another device, a reply) lost the "new" line, so the
+        // messages above it slid down by its height (Leo, 8 Dec: tapping his message, it jumped onto the agent's).
+        if (appear || S.openNew?.id !== c.id) S.openNew = { id: c.id, ids: new Set() };
+        for (const x of news) S.openNew.ids.add(x.id);
+        const card = threadCard(c, new Set(S.openNew.ids), appear && (coarse ? S.keepKeys : !S.stepping || S.keepKeys));
         S.openCard = card;
         if (appear && !S.stepping) card.classList.add('in');
         // Reduced motion: the page's scroll to the pin is instant, so the card is drawn again within its fade: it keeps the fade (a fresh node has no class).
