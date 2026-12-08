@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "labit",
   "displayName": "labit",
-  "version": "0.8.10",
+  "version": "0.8.11",
   "description": "Pin comments on pages; your agent reads them as plain text and answers on the pins. Skill: wait, fix, reply on the pin.",
   "logo": "public/_lab/favicon.svg",
   "suggestedPrompts": [
