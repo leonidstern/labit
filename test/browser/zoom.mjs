@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, labUp, check, finish } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, stopLab, labUp, check, finish } from './harness.mjs';
 
 const pw = playwright();
 
@@ -58,6 +58,6 @@ for (const eng of engines()) {
   check(eng, 'the chat opens at its usual size, inside what the screen shows', opened && chat.w > 0 && chat.laid > 0 && Math.abs(chat.w * chat.scale - chat.laid) < 2 && chat.inside, JSON.stringify({ opened, ...chat }));
   await browser.close();
 }
-server.kill();
+await stopLab(server);
 fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 5 });
 finish();

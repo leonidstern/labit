@@ -210,7 +210,7 @@ try {
     check(eng, 'it is a drawing for the agent: circled, with its lines and the words in it', /type: drawing/.test(reText) && /drawn: (circled|box)/.test(reText) && /lines \(px/.test(reText) && /Plans/.test(reText), said(reText));
   });
 } finally {
-  L.stop();
+  await L.stop();
 }
 done();
 void letters;

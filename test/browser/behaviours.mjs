@@ -750,6 +750,6 @@ for (const [n, eng] of engines().entries()) {
   }
   await browser.close();
 }
-server.kill();
+await stopLab(server);
 fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 5 }); // the lab may still be writing as it ends
 finish();

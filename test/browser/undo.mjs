@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, stopLab, labUp, sleep, check, finish } from './harness.mjs';
 
 const pw = playwright();
 
@@ -28,7 +28,7 @@ async function lab(n) {
   const server = startLab(dir, env, { root: '.', port });
   await labUp(B);
   const comments = (page = '/index') => fetch(B + `/_lab/api/comments?page=${page}`).then((r) => r.json()).then((j) => j.comments || []);
-  return { B, comments, stop: () => (server.kill(), fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }), fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 })) };
+  return { B, comments, stop: async () => (await stopLab(server), fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }), fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 })) };
 }
 
 for (const [n, eng] of engines('chromium').entries()) {
@@ -176,7 +176,7 @@ for (const [n, eng] of engines('chromium').entries()) {
     }
   } finally {
     await browser.close();
-    L.stop();
+    await L.stop();
   }
 }
 finish('');

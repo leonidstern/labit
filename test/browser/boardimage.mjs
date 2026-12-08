@@ -34,6 +34,10 @@ try {
       const drawnOf = (id) => p.evaluate((i) => window.__labBoard.drawn().frames.find((f) => f.id === i), id);
       const shown = async (id) => (await drawnOf(id))?.w ?? -1;
       const until = async (fn, tries = 40) => { for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await sleep(150); } return false; };
+      // The page frames' pictures in and drawn first: one arriving later resizes its frame and moves the board under the
+      // pointer, and a paste or a drag then landed off its spot (CI's Linux Chromium, where the shots come slowly, 8 Dec).
+      await until(() => p.evaluate(() => window.__labBoard?.drawn()?.frames.every((f) => f.pic && f.w > 0)), 130);
+      await settle(p, 3000, 300);
 
       // "+ image": the file picker's input
       check(eng, 'a "+ image" button is in the corner cluster', await p.locator('.zm .zi').count() === 1);
@@ -43,7 +47,9 @@ try {
 
       // a paste with the pointer over the board: the picture, drawn at 3000 × 2000, is sent smaller and lands under the pointer
       await p.mouse.move(700, 500);
-      await settle(p, 200);
+      // The board still easing to the picked picture (b) moves the world under the pointer: a paste then lands where the
+      // pointer was in the old view (CI's Chromium, 8 Dec: its centre 200 px off). Wait for it to stand still.
+      await settle(p, 3000, 300);
       const before = (await frames(name)).length;
       await p.evaluate(async () => {
         const cv = Object.assign(document.createElement('canvas'), { width: 3000, height: 2000 });

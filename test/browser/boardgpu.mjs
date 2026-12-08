@@ -51,6 +51,9 @@ try {
         check(as, `drawn with ${want} (WebGPU here: ${has ?? 'none'})`, d?.gpu === want, JSON.stringify(d?.gpu));
         check(as, 'each page frame shows its screenshot', d?.frames.every((f) => f.pic.startsWith('/_lab/shot/')), JSON.stringify(d?.frames));
         check(as, 'a long page\'s frame is as tall as the page', d?.frames.find((f) => f.id === 'r')?.fh > 1000, JSON.stringify(d?.frames));
+        // each picture decoded and on the GPU (its width as drawn), not only named: on CI's Linux Chromium the screen was
+        // still the empty frame 300 ms after the names came (8 Dec)
+        for (let i = 0; i < 70 && !(await p.evaluate(() => window.__labBoard?.drawn()?.frames.every((f) => f.w > 0))); i++) await sleep(150);
         await sleep(300);
         // the canvas itself: red where the red page is, blue where the blue one is (a screenshot of the screen: WebGPU's canvas reads back blank)
         const shot = await p.screenshot();

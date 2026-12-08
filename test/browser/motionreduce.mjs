@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, stopLab, labUp, sleep, check, finish } from './harness.mjs';
 
 const pw = playwright();
 
@@ -222,6 +222,6 @@ for (const eng of engines()) {
     await browser.close();
   }
 }
-server.kill();
+await stopLab(server);
 fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 5 });
 finish();

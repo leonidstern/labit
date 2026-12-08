@@ -10,6 +10,7 @@ import { spawn, execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { claimPort } from './port.mjs';
+import { stopLab } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
 const pw = (() => {
@@ -51,7 +52,7 @@ async function lab(n) {
   }
   // An agent listening, so the rabbit shows.
   const wait = execFile(process.execPath, [LAB, 'wait', '--timeout', '60'], { cwd: dir, env });
-  return { B, stop: () => (wait.kill(), server.kill(), fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })) };
+  return { B, stop: async () => (wait.kill(), await stopLab(server), fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })) }; // gone before its folder is
 }
 
 for (const [n, eng] of (process.env.ENGINES || 'webkit,chromium').split(',').entries()) {
@@ -100,7 +101,7 @@ for (const [n, eng] of (process.env.ENGINES || 'webkit,chromium').split(',').ent
     }
   } finally {
     await browser.close();
-    L.stop();
+    await L.stop();
   }
 }
 process.exit(failed ? 1 : 0);

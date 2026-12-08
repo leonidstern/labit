@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import { claimPort } from './port.mjs';
-import { playwright, engines, tmp, labEnv, startLab, labUp, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, tmp, labEnv, startLab, stopLab, labUp, sleep, check, finish } from './harness.mjs';
 
 const pw = playwright({ ciFails: true });
 
@@ -120,7 +120,7 @@ try {
     }
   }
 } finally {
-  server.kill();
+  await stopLab(server);
   await appDown().catch(() => {});
   await sleep(100);
   fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 5 });

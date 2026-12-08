@@ -34,7 +34,7 @@ try {
       const cam = () => p.evaluate(() => __labBoard.camera());
       const bw = (ms = 2500) => sleep(ms);
       // ----- ten frames: each a picture of its page, no page live in the board
-      const pics = async (n, ms = 15000) => {
+      const pics = async (n, ms = 30000) => {
         for (let t = 0; t < ms; t += 150) {
           const d = await p.evaluate(() => __labBoard.drawn());
           if (d.frames.filter((f) => f.pic).length >= n) return d;
