@@ -12,9 +12,6 @@ export type Board = { v: 1; name: string; rev: number; title?: string; of?: stri
 // (the commands: lib/boardact.ts)
 export const NAME = /^[a-z0-9][a-z0-9_-]{0,79}$/;
 export const FRAME = /^[a-z][a-z0-9]{0,5}$/;
-export const MAX_FRAMES = 60;
-/** The frames that count toward MAX_FRAMES: an archived picture does not (frames can't be taken off a board, and pictures pile up). */
-export const counted = (frames: { kind?: string; state?: string }[]) => frames.filter((f) => !(f?.kind === 'image' && f.state === 'archived')).length;
 export const SIZES: Record<number, number> = { 390: 844, 820: 1180, 1280: 800, 1440: 900 }; // phone, tablet, laptop, desktop
 const GAP = 80;
 const ROW = 4800;
@@ -43,7 +40,6 @@ export const labPath = (s: unknown) => typeof s === 'string' && s.length <= 300 
 /** The board a request describes, or the reason it is refused. `was` is the stored one: no frame may go. */
 export function check(raw: any, name: string, was?: Board | null): Board | string {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.frames)) return 'a board is {"v":1,"frames":[…]}';
-  if (counted(raw.frames) > MAX_FRAMES) return `at most ${MAX_FRAMES} frames`;
   const frames: Frame[] = [];
   for (const f of raw.frames) {
     if (!f || typeof f.id !== 'string' || !FRAME.test(f.id) || frames.some((g) => g.id === f.id)) return `frame ids are lowercase letters and digits, each once (got ${JSON.stringify(f?.id)})`;
@@ -174,7 +170,6 @@ export const imageAt = (file: string) => {
 /** A picture as a new frame of a stored board: its file is written, the frame put (at the given centre or top-left corner, or placed by the lab),
  *  rev and file saved. All of it is synchronous, so nothing can come between the read and the write. */
 export function addImage(root: string, b: Board, bytes: Buffer, info: { ext: string; w: number; h: number }, at?: { x: number; y: number; corner?: boolean }, opts?: { label?: string; after?: string; guest?: boolean; width?: number }): { frame: Frame } | { error: string } {
-  if (counted(b.frames) >= MAX_FRAMES) return { error: `A board holds at most ${MAX_FRAMES} frames.` };
   const dir = path.join(dirOf(root), safeName(b.name));
   const left = (id: string) => { try { return fs.readdirSync(dir).some((n) => n.startsWith(`${id}.`)); } catch { return false; } };
   const id = nextId(b.frames, left);
