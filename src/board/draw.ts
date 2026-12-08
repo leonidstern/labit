@@ -8,7 +8,7 @@
 export type Tex = { w: number; h: number; id: number };
 export type RGBA = readonly [number, number, number, number]; // 0..1, not premultiplied
 /** One rectangle: filled, a picture (uv: the part of it, 0..1), and a line inside its edge, lw px wide; clip: l, t, r, b. */
-export type Item = { x: number; y: number; w: number; h: number; clip?: readonly [number, number, number, number]; fill?: RGBA; tex?: Tex; uv?: readonly [number, number, number, number]; alpha?: number; line?: RGBA; lw?: number; vid?: HTMLVideoElement }; // (vid: a video's current frame, in place of tex)
+export type Item = { x: number; y: number; w: number; h: number; clip?: readonly [number, number, number, number]; fill?: RGBA; tex?: Tex; uv?: readonly [number, number, number, number]; alpha?: number; line?: RGBA; lw?: number; vid?: HTMLVideoElement | HTMLCanvasElement }; // (vid: a video's current frame, in place of tex; in 2D, drawn at its size: videos.ts)
 /** A frame drawn: the box's size and px ratio, its background, the dots (where the board's 0,0 is and its zoom) and the items, back to front. */
 type Scene = { w: number; h: number; dpr: number; bg: RGBA; dots?: { x: number; y: number; z: number; grid: number; color: RGBA }; items: Item[] };
 export type Renderer = {
@@ -197,7 +197,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       list.forEach((it, i) => {
         if (it.vid) {
           try {
-            const ext = device.importExternalTexture({ source: it.vid });
+            const ext = device.importExternalTexture({ source: it.vid as HTMLVideoElement });
             pass.setPipeline(vpipe);
             pass.setBindGroup(0, vshared);
             pass.setBindGroup(1, device.createBindGroup({ layout: vpipe.getBindGroupLayout(1), entries: [{ binding: 0, resource: ext }, { binding: 1, resource: sampler }] }));

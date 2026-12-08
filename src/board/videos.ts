@@ -17,14 +17,14 @@ export function videos(b: Ctx) {
   const box = document.createElement('div');
   box.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
   b.root.append(box);
-  const drop = (c: Pic & { vid?: HTMLVideoElement; vok?: boolean }) => {
+  const drop = (c: Pic & { vid?: HTMLVideoElement; vok?: boolean; vcv?: HTMLCanvasElement }) => {
     const v = c.vid;
     if (!v) return;
     v.pause();
     v.removeAttribute('src');
     v.load(); // (its decoder let go of)
     v.remove();
-    c.vid = undefined;
+    c.vid = c.vcv = undefined;
     c.vok = false;
   };
   const group = (s: string) => b.cards.filter((c) => c.f.sync === s && c.vid);
@@ -51,7 +51,17 @@ export function videos(b: Ctx) {
     const next = () => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(frame) : requestAnimationFrame(frame));
     const frame = () => {
       if (c.vid !== v) return;
-      c.vok = v.readyState >= 2;
+      const ok = v.readyState >= 2;
+      // In 2D the frame is drawn once at the size it is shown (k in 16ths), and each draw of the board takes that: drawing the
+      // whole video scaled down in every draw held WebKit's pans to 42 fps with four phone-sized recordings playing.
+      if (ok && b.gl?.kind === '2d') {
+        const k = Math.min(1, Math.ceil((16 * c.f.w * b.cam.z * devicePixelRatio) / (v.videoWidth || 1)) / 16);
+        const cv = (c.vcv ||= document.createElement('canvas'));
+        const [w, h] = [Math.max(1, Math.round(v.videoWidth * k)), Math.max(1, Math.round(v.videoHeight * k))];
+        if (cv.width !== w || cv.height !== h) Object.assign(cv, { width: w, height: h });
+        cv.getContext('2d')?.drawImage(v, 0, 0, w, h);
+      }
+      c.vok = ok;
       b.paint(); // (one draw a display frame, however many videos have a new frame)
       const l = s && lead(s)?.vid;
       if (l && l !== v && !v.seeking && performance.now() - checked > 500 && l.currentTime < v.duration) {
