@@ -30,23 +30,30 @@ export function videos(b: Ctx) {
   const group = (s: string) => b.cards.filter((c) => c.f.sync === s && c.vid);
   // A group's clock: its longest video.
   const lead = (s: string) => group(s).sort((p, q) => (q.vid!.duration || 0) - (p.vid!.duration || 0))[0];
-  // A group plays once each of its videos can: with the ones playing already, else all from the start.
+  // A group is put in step once each of its videos can play: a new one at the time of the ones already in step, else all from
+  // the start. (Each plays as soon as it is made: iOS loads no more than a video's size until play() is called, so a play
+  // that waited for canplay never came: Leo, 8 Dec, "doesn't play on phone".)
+  const inStep = new WeakSet<HTMLVideoElement>();
   const go = (s: string) => {
     const g = group(s);
     if (g.some((c) => c.vid!.readyState < 3)) return;
-    const on = g.filter((c) => !c.vid!.paused);
-    const t = on.length ? lead(s)!.vid!.currentTime : 0;
+    const had = g.filter((c) => inStep.has(c.vid!));
+    const t = had.length ? had.sort((p, q) => (q.vid!.duration || 0) - (p.vid!.duration || 0))[0].vid!.currentTime : 0;
     for (const c of g) {
-      if (on.includes(c)) continue;
+      if (inStep.has(c.vid!)) continue;
+      inStep.add(c.vid!);
       c.vid!.currentTime = Math.min(t, c.vid!.duration || t);
-      c.vid!.play().catch(() => {});
     }
   };
+  const play = (v: HTMLVideoElement) => void v.play().catch(() => {});
   const start = (c: Card) => {
     const v = (c.vid = document.createElement('video'));
     const s = c.f.sync;
-    Object.assign(v, { muted: true, playsInline: true, loop: !s, preload: 'auto', src: `${c.f.src}?video&v=${c.f.v || ''}` });
+    // muted and playsinline as attributes, before its source: what iOS lets play with no tap, inline
+    for (const a of ['muted', 'playsinline']) v.setAttribute(a, '');
+    Object.assign(v, { muted: true, loop: !s, preload: 'auto', src: `${c.f.src}?video&v=${c.f.v || ''}` });
     box.append(v);
+    play(v);
     let checked = 0;
     const next = () => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(frame) : requestAnimationFrame(frame));
     const frame = () => {
@@ -71,13 +78,13 @@ export function videos(b: Ctx) {
       next();
     };
     next();
-    v.addEventListener('canplay', () => (s ? go(s) : v.play().catch(() => {})), { once: true });
+    if (s) v.addEventListener('canplay', () => go(s), { once: true });
     // The group's longest one ended: all of it starts again (a shorter one waited on its last frame).
     if (s) v.addEventListener('ended', () => {
       if (lead(s)?.vid !== v) return;
       for (const g of group(s)) {
         g.vid!.currentTime = 0;
-        g.vid!.play().catch(() => {});
+        play(g.vid!);
       }
     });
   };
@@ -96,6 +103,8 @@ export function videos(b: Ctx) {
     b.paint();
   };
   still.addEventListener('change', pick, { signal: b.signal });
+  // A touch on the board plays the ones a browser held back till one (iOS in Low Power Mode plays nothing by itself).
+  b.root.addEventListener('pointerdown', () => b.cards.forEach((c) => c.vid?.paused && !c.vid.ended && play(c.vid)), { signal: b.signal });
   // A tap on a video frame with reduced motion: it plays, or stops again.
   const tap = (id: string) => {
     if (!still.matches || !b.find(id)?.f.video) return;
