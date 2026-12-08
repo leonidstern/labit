@@ -1789,6 +1789,8 @@ const linked = (text) => {
         words = u.hash;
       } else href = words = location.origin + u.pathname + u.search + u.hash;
     }
+    // This very page, with a board open over it: the link takes the board away (overlay.ts), not a new tab of the page.
+    const here = !to && u && href.startsWith(location.origin) && route(u.pathname) === route(location.pathname) && !u.hash;
     if (to && !onPage(to)) continue;
     if (m.index > at) out.push(document.createTextNode(text.slice(at, m.index)));
     const a = to
@@ -1796,6 +1798,11 @@ const linked = (text) => {
       : el('a', { href, target: '_blank', rel: 'noopener noreferrer', class: 'link' }, words);
     a.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (here && (window as unknown as { __labBoard?: unknown }).__labBoard && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        dispatchEvent(new CustomEvent('lab-board-leave'));
+        return;
+      }
       if (!to) return;
       e.preventDefault();
       dispatchEvent(new CustomEvent('lab-goto', { detail: to }));
