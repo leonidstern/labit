@@ -309,6 +309,18 @@ try {
         const second = await until(async () => { const d = await look(); return d && d.pic !== first.pic && d; });
         check(eng, 'a picture written again in place shows without a reload, the board file untouched', Boolean(second) && (await (await fetch(`${B}/_lab/api/board?name=${name}`)).json()).rev === rev, JSON.stringify({ first, now: await look() }));
         check(eng, 'in its own shape (a square one is not stretched to the old one), held inside its frame', Boolean(second) && Math.abs(second.w - second.h) <= 1, JSON.stringify(second));
+        // on a phone a picture keeps its own shape at a phone's width: a page frame reflows to 390 × 844, a picture can't
+        // (Leo, 8 Dec: wide shots drawn small in the middle of tall white phone boxes)
+        const wide = (await frames(name)).find((f) => f.kind === 'image' && f.w > f.h * 1.2);
+        if (wide) {
+          const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+          const pp = await phone.newPage();
+          await pp.goto(`${B}/_lab/board/${name}`);
+          await pp.waitForFunction((i) => window.__labBoard?.box?.(i), wide.id, { timeout: 8000 });
+          const r = await pp.evaluate((i) => { const b = window.__labBoard.box(i).getBoundingClientRect(); return { w: b.width, h: b.height }; }, wide.id);
+          check(eng, 'phone: a wide picture keeps its shape (no tall phone box around it)', Math.abs(r.w / r.h - wide.w / wide.h) < 0.03, JSON.stringify({ r, wide: [wide.w, wide.h] }));
+          await phone.close();
+        } else check(eng, 'phone: a wide picture keeps its shape (no wide picture on the board to test)', false, JSON.stringify(await frames(name)));
         const res = await fetch(`${B}/_lab/board/${name}/c-p256`);
         check(eng, 'no preview files: the board serves none and lists none', res.status === 404 && !(await frames(name)).some((f) => 'pv' in f), String(res.status));
       }
