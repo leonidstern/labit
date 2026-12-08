@@ -129,7 +129,11 @@ export function boardApi(b: Ctx) {
     /** …and back to where it was before; done once it is there (at once when it never left). */
     nudgeBack: b.nudgeBack,
     selected: () => b.selected,
+    /** A phone's swipe, as if made (tests): dx 1 the next frame in the row, dy 1 the row below. */
+    swipe: b.swipe,
+    /** A phone's rows: their names and frames (tests). */
+    rows: () => b.rows,
     /** What the board draws now (tests, the bench): with what, and each frame's picture (its address) or its title card. */
-    drawn: () => ({ gpu: b.gl?.kind || '', shown: b.shown, frames: b.cards.map((c) => ({ id: c.f.id, pic: c.v || '', w: c.tex?.w || 0, h: c.tex?.h || 0, near: Boolean(c.near), fh: c.f.h, named: c.f.kind !== 'image' || b.picks.has(c.f.id) || c.f.id === b.pressed, ...(c.f.video && { video: c.vid ? { t: c.vid.currentTime, playing: !c.vid.paused, drawn: Boolean(c.vok) } : null }) })) }),
+    drawn: () => ({ gpu: b.gl?.kind || '', shown: b.shown, frames: b.cards.map((c) => ({ id: c.f.id, pic: c.v || '', w: c.tex?.w || 0, h: c.tex?.h || 0, near: Boolean(c.near), fh: c.f.h, named: c.f.kind !== 'image' || Boolean(c.f.label) || b.picks.has(c.f.id) || c.f.id === b.pressed, ...(c.f.video && { video: c.vid ? { t: c.vid.currentTime, playing: !c.vid.paused, drawn: Boolean(c.vok) } : null }) })) }),
   };
 }

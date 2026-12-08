@@ -85,7 +85,25 @@ export function painter(b: Ctx) {
     return sprite([{ t: first, font: `600 22px ${FONT}`, lh: 33, gap: 6 }, ...rest.map((t) => ({ t, font: `14px ${FONT}`, lh: 21 }))], '#1d1d1b');
   };
 
+  // A name in one line no wider than max px: cut with … (the cut kept by its width in steps of 8 px, so a zoom makes few).
+  const title = (t: string, font: string, max: number) => {
+    if (!measurer || !t) return null;
+    measurer.font = font;
+    const fit = Math.floor(max / 8) * 8 - 2;
+    let cut = t;
+    if (measurer.measureText(t).width > fit) {
+      let [lo, hi] = [0, t.length];
+      while (lo < hi) {
+        const m = (lo + hi + 1) >> 1;
+        if (measurer.measureText(`${t.slice(0, m).trimEnd()}…`).width <= fit) lo = m;
+        else hi = m - 1;
+      }
+      cut = lo ? `${t.slice(0, lo).trimEnd()}…` : '';
+    }
+    return cut ? sprite([{ t: cut, font, lh: 16 }], ink()) : null;
+  };
   const dark = matchMedia('(prefers-color-scheme: dark)');
+  const ink = () => (dark.matches ? '#e9e8e4' : '#1d1d1b');
   dark.addEventListener('change', () => b.paint(), { signal: b.signal });
   // The board as it is now, in one draw: the dots, then each frame on the screen (its white page or title card, its picture,
   // its outline), then the names over them all.
@@ -99,7 +117,6 @@ export function painter(b: Ctx) {
     const [W, H] = [b.view.w, b.view.h];
     const items: Item[] = [];
     const names: Item[] = [];
-    const ink = d ? '#e9e8e4' : '#1d1d1b';
     const ring = b.hovers && !b.root.classList.contains('alt') && !b.root.classList.contains('grab') ? b.hover : '';
     for (const c of b.cards) {
       const f = c.f;
@@ -122,15 +139,25 @@ export function painter(b: Ctx) {
         if (s) items.push({ x: x + 20, y: y + 20, w: s.w, h: s.h, tex: s.tex, clip });
       }
       items.push({ x: x - 1, y: y - 1, w: w + 2, h: h + 2, line: picks.has(f.id) || f.id === ring ? C.ring : C.edge, lw: 1 }); // (outside its edge, as an outline)
-      // A page's name always (Leo, 26 Nov: "show frame names right away"), a picture's only once pressed or picked (Leo, 23 Nov:
-      // "dont show picture names files always"); no size (Leo, 26 Nov: "their resolution no needed to show at all").
-      if (!img || picks.has(f.id) || f.id === b.pressed) {
-        // Below a third of the zoom it shrinks with the board, and under 7 px it goes (Leo, 5 Dec, a far-out board: names at
-        // full size over the row above, "fix that"): it always fits in the gap over its frame.
-        const k = Math.min(1, z / 0.35);
-        const s = 13 * k >= 7 ? sprite([{ t: label(c.s) || '', font: `13px ${FONT}`, lh: 18 }], ink) : null;
-        if (s) names.push({ x, y: y - (4 + s.h) * k, w: s.w * k, h: s.h * k, tex: s.tex, alpha: 0.75, clip: [x, -1e9, x + w, 1e9] });
+      // Every frame's name over it, 12 px on the screen at any zoom (Leo, 8 Dec: "need to show title"), cut with … to the frame's
+      // width, and none once the frame is under 40 px. A picture with no label of its own shows its file's name only once
+      // pressed or picked (Leo, 23 Nov: "dont show picture names files always"); no size (Leo, 26 Nov).
+      if (w >= 40 && (!img || f.label || picks.has(f.id) || f.id === b.pressed)) {
+        const s = title(label(c.s) || '', `12px ${FONT}`, w);
+        if (s) names.push({ x, y: y - 4 - s.h, w: s.w, h: s.h, tex: s.tex, alpha: 0.75 });
       }
+    }
+    // A phone's rows (rows.ts): each one's name over it, bold, held at the left edge while the row is scrolled sideways.
+    const at = new Map(b.cards.map((c) => [c.f.id, c.f]));
+    let below = -1e9; // the row above's bottom: far out, a name that would lie over it is not drawn
+    for (const r of b.rows || []) {
+      const fs = r.ids.map((id) => at.get(id)!).filter(Boolean);
+      if (!r.name || !fs.length) continue;
+      const [l, t, rt, bt] = [Math.min(...fs.map((f) => f.x)), Math.min(...fs.map((f) => f.y)), Math.max(...fs.map((f) => f.x + f.w)), Math.max(...fs.map((f) => f.y + f.h))].map((v, i) => (v + (i % 2 ? cam.y : cam.x)) * z);
+      const s = t - 60 < H && bt > 0 && l < W && rt > 0 ? title(r.name, `600 13px ${FONT}`, W - 16) : null;
+      const ok = s && t - 24 - s.h >= below;
+      below = bt;
+      if (ok) names.push({ x: Math.min(Math.max(l, 8), rt - s.w), y: t - 24 - s.h, w: s.w, h: s.h, tex: s.tex, alpha: 0.9 });
     }
     // The widget's pins, drawn here while a zoom goes (widget/pinghost.ts), over everything as the page has them: each at its spot, scaled from its own corner as the page scales it.
     // (each its own size at this zoom: smaller far out, none when the frames are smaller than a pin)
