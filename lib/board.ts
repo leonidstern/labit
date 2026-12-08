@@ -6,7 +6,7 @@ import path from 'node:path';
 import { putAside, writeAtomic } from './files.ts';
 import { IMAGE_FILE, imageInfo } from './images.mjs';
 
-export type Frame = { id: string; src: string; kind?: 'image'; file?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean };
+export type Frame = { id: string; src: string; kind?: 'image'; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean };
 export type Board = { v: 1; name: string; rev: number; title?: string; of?: string; frames: Frame[] };
 
 // (the commands: lib/boardact.ts)
@@ -14,6 +14,8 @@ export const NAME = /^[a-z0-9][a-z0-9_-]{0,79}$/;
 export const FRAME = /^[a-z][a-z0-9]{0,5}$/;
 export const SIZES: Record<number, number> = { 390: 844, 820: 1180, 1280: 800, 1440: 900 }; // phone, tablet, laptop, desktop
 const GAP = 80;
+export const VIDEO_FILE = /^[a-z0-9-]{1,24}\.(mp4|webm)$/;
+const SYNC = /^[a-z0-9_-]{1,24}$/;
 const ROW = 4800;
 
 /** The name of the board of a page: /a/b is a--b, / is index. The file also says `of`, so the name is never read back.
@@ -50,6 +52,8 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
     const w = px(f.w, 200, 4000) ?? 1280;
     const out: Frame = { id: f.id, src: f.src, w, h: px(f.h, 200, 4000) ?? heightFor(w) };
     if (image) Object.assign(out, { kind: 'image', file: f.file, iw: px(f.iw, 1, 16384), ih: px(f.ih, 1, 16384), ...(f.guest === true ? { guest: true } : {}) });
+    // A video frame is a picture frame (its poster) with the video beside it, <id>.mp4 or .webm; frames of one sync group play together.
+    if (image && typeof f.video === 'string' && VIDEO_FILE.test(f.video) && f.video.split('.')[0] === f.id) Object.assign(out, { video: f.video, ...(typeof f.sync === 'string' && SYNC.test(f.sync) && { sync: f.sync }) });
     const auto = f.auto === true || !Number.isFinite(f.x) || !Number.isFinite(f.y);
     if (!auto) [out.x, out.y] = [px(f.x, -1e6, 1e6)!, px(f.y, -1e6, 1e6)!];
     if (one(f.label, 80)) out.label = one(f.label, 80);
@@ -111,7 +115,7 @@ const fileOf = (root: string, name: string) => path.join(dirOf(root), `${safeNam
 export const frameFile = (root: string, name: string, id: string) => path.join(dirOf(root), safeName(name), `${id}.html`);
 /** An image frame's file, in its board's folder: a plain <id>.<ext> and nothing else. */
 export const imageFile = (root: string, name: string, file: string) => {
-  if (!IMAGE_FILE.test(file)) throw new Error(`not an image file name: ${String(file).slice(0, 40)}`);
+  if (!IMAGE_FILE.test(file) && !VIDEO_FILE.test(file)) throw new Error(`not an image file name: ${String(file).slice(0, 40)}`);
   return path.join(dirOf(root), safeName(name), file);
 };
 const ser = (b: Board) => `{"v":1,"name":${JSON.stringify(b.name)},"rev":${b.rev}${b.title ? `,"title":${JSON.stringify(b.title)}` : ''}${b.of ? `,"of":${JSON.stringify(b.of)}` : ''},\n"frames":[\n${b.frames.map((f) => '  ' + JSON.stringify({ ...f, auto: undefined })).join(',\n')}\n]}\n`;
@@ -169,7 +173,7 @@ export const imageAt = (file: string) => {
 };
 /** A picture as a new frame of a stored board: its file is written, the frame put (at the given centre or top-left corner, or placed by the lab),
  *  rev and file saved. All of it is synchronous, so nothing can come between the read and the write. */
-export function addImage(root: string, b: Board, bytes: Buffer, info: { ext: string; w: number; h: number }, at?: { x: number; y: number; corner?: boolean }, opts?: { label?: string; after?: string; guest?: boolean; width?: number }): { frame: Frame } | { error: string } {
+export function addImage(root: string, b: Board, bytes: Buffer, info: { ext: string; w: number; h: number }, at?: { x: number; y: number; corner?: boolean }, opts?: { label?: string; after?: string; guest?: boolean; width?: number; video?: { from: string; ext: string; sync?: string } }): { frame: Frame } | { error: string } {
   const dir = path.join(dirOf(root), safeName(b.name));
   const left = (id: string) => { try { return fs.readdirSync(dir).some((n) => n.startsWith(`${id}.`)); } catch { return false; } };
   const id = nextId(b.frames, left);
@@ -180,6 +184,12 @@ export function addImage(root: string, b: Board, bytes: Buffer, info: { ext: str
   const h = px(info.h * k, 200, 4000)!;
   const f: Frame = { id, src: `/_lab/board/${b.name}/${id}`, kind: 'image', file, iw: info.w, ih: info.h, w, h, state: 'live', ...(opts?.guest ? { guest: true } : {}), ...(opts?.label ? { label: one(opts.label, 80) } : {}) };
   if (at) [f.x, f.y] = at.corner ? [px(at.x, -1e6, 1e6)!, px(at.y, -1e6, 1e6)!] : [px(at.x - w / 2, -1e6, 1e6)!, px(at.y - h / 2, -1e6, 1e6)!]; // its centre, or (corner) its top left
+  const v = opts?.video;
+  if (v) {
+    Object.assign(f, { video: `${id}.${v.ext}`, ...(v.sync && SYNC.test(v.sync) && { sync: v.sync }) });
+    fs.mkdirSync(dir, { recursive: true });
+    fs.copyFileSync(v.from, imageFile(root, b.name, f.video!));
+  }
   writeAtomic(imageFile(root, b.name, file), bytes);
   insert(b, f, opts?.after);
   b.rev++;
@@ -187,7 +197,7 @@ export function addImage(root: string, b: Board, bytes: Buffer, info: { ext: str
     save(root, b);
   } catch (e) {
     // The board not saved: the picture goes too, and the board is as it was.
-    fs.rmSync(imageFile(root, b.name, file), { force: true });
+    for (const n of [file, f.video]) if (n) fs.rmSync(imageFile(root, b.name, n), { force: true });
     b.frames.splice(b.frames.indexOf(f), 1);
     b.rev--;
     return { error: `could not save the board: ${(e as Error).message}` };

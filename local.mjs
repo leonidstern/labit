@@ -86,7 +86,7 @@ For the agent:
   labit pin <selector> "text" [--page /path] [--at x,y] [--quote words] [--question|--choice …] [--no-check]
   labit pin --file points.json | --board <name> [--frame <id>] <selector|-> "text"
   labit board new topic --of /page [--variants 3|--widths 390,820|--flow /a,/b] | list [board]
-  labit board add <board> <frame|/page|file|image> [--label] [--width] [--after]
+  labit board add <board> <frame|/page|file|image|video> [--label] [--width] [--after] [--sync] [--poster-at]
   labit board move <board> <frame> --after <frame> | pick <board> <frame>
 
 .lab/ holds the comments and state; delete it to start over.`;
@@ -3366,7 +3366,7 @@ const FRAME_PATH = /^\/_lab\/board\/([a-z0-9][a-z0-9_-]{0,79})\/([a-z][a-z0-9]*)
 const onFrame = async (req, res, url, pathname) => {
   const m = FRAME_PATH.exec(pathname);
   const pic = boardGet(m[1])?.frames.find((f) => f.id === m[2] && f.kind === 'image');
-  const file = pic ? B.imageFile(ROOT, m[1], pic.file) : B.frameFile(ROOT, m[1], m[2]);
+  const file = pic ? B.imageFile(ROOT, m[1], (url.searchParams.has('video') && pic.video) || pic.file) : B.frameFile(ROOT, m[1], m[2]); // (?video: a video frame's video, else its poster)
   if (!fs.existsSync(file)) return notFound(req, res, pathname);
   if (pic) return sendFile(req, res, file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': 'inline' });
   return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },

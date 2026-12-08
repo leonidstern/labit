@@ -1,5 +1,6 @@
 // What the board commands do (labit board new / add / move / pick / list), on the stored board.
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { imageInfo, MAX_IMAGE } from './images.mjs';
 import { writeAtomic } from './files.ts';
@@ -32,7 +33,7 @@ export const atTop = (html: string, tag: string) => {
 
 // ---------- what an agent reads ----------
 /** What a frame is called to an agent: a picture says its file, a copy its .html, a page its path. */
-export const shown = (b: Board, f: Frame) => (f.kind === 'image' ? `pasted image .lab/boards/${b.name}/${f.file}${f.guest ? ' from a wifi guest' : ''}` : f.src.startsWith('/_lab/') ? `${f.id}.html` : f.src);
+export const shown = (b: Board, f: Frame) => (f.video ? `video .lab/boards/${b.name}/${f.video} (poster ${f.file}${f.sync ? `, sync ${f.sync}` : ''})` : f.kind === 'image' ? `pasted image .lab/boards/${b.name}/${f.file}${f.guest ? ' from a wifi guest' : ''}` : f.src.startsWith('/_lab/') ? `${f.id}.html` : f.src);
 /** A frame's size: a picture says its file's own pixels first. */
 export const sized = (f: Frame) => `${f.kind === 'image' ? `${f.iw}×${f.ih} px shown at ` : ''}${f.w}×${f.h}`;
 /** Where a board is opened: over its page when it is about one this lab has (one set of pins, the page's), else at its own address. */
@@ -65,7 +66,7 @@ export const frameLine = (b: Board, f: Frame, file?: string | null) => {
   const gonelive = b.frames.some((g) => g.state === 'archived' && live(g));
   const done = 'resolve it with no words (resolve <id>).';
   const put = f.kind === 'image'
-    ? `${f.id} is a pasted image (${shown(b, f).slice('pasted image '.length)}): make ${page} match it, then ${done}`
+    ? `${f.id} is a pasted image (.lab/boards/${b.name}/${f.video || f.file}): make ${page} match it, then ${done}`
     : live(f)
     ? `Keep the ${f.id} branch (?${VARIANT}=${f.id}) in ${page}'s source and remove the ${VARIANT} branching, then ${done}`
     : copy(f) || !others.some((g) => copy(g) || live(g))
@@ -75,8 +76,24 @@ export const frameLine = (b: Board, f: Frame, file?: string | null) => {
   return f.state === 'picked' ? `${line}\npicked: ${gone.length ? `${gone.join(', ')} archived${kept}. ` : ''}${b.of ? put : ''}`.trimEnd() : line;
 };
 
+// ---------- videos ----------
+const MAX_VIDEO = 300 * 1024 * 1024;
+/** What a file's first bytes say: an mp4 (or QuickTime) or a webm video, or nothing (a heic or avif picture is an ftyp file too). */
+export const videoExt = (h: Buffer) => (h.length > 12 && h.toString('latin1', 4, 8) === 'ftyp' && !/^(hei|hev|mif|msf|avi)/.test(h.toString('latin1', 8, 11)) ? 'mp4' : h.length > 4 && h.readUInt32BE(0) === 0x1a45dfa3 ? 'webm' : '');
+/** A video's poster: its frame at `at` seconds (the middle when not given), a jpeg from ffmpeg; or why there is none. */
+export function poster(file: string, at?: number): Buffer | string {
+  const ff = (args: string[]) => spawnSync(process.env.LABIT_FFMPEG || 'ffmpeg', ['-hide_banner', ...args], { maxBuffer: 1 << 26 });
+  const i = ff(['-i', file]);
+  if (i.error) return 'adding a video needs ffmpeg (brew install ffmpeg, or LABIT_FFMPEG=<path>)';
+  const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(String(i.stderr));
+  const len = d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : 0;
+  const t = Math.max(0, Math.min(Number.isFinite(at) ? at! : len / 2, len - 0.05));
+  const out = ff(['-v', 'error', '-ss', t.toFixed(3), '-i', file, '-frames:v', '1', '-q:v', '3', '-f', 'image2', '-c:v', 'mjpeg', 'pipe:1']).stdout;
+  return out?.length ? out : 'ffmpeg found no picture in it';
+}
+
 // ---------- the changes ----------
-type Ask = { name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
+type Ask = { sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
 type Env = { root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean };
 type Done = { text: string; board?: Board; picked?: Frame; error?: string };
 
@@ -180,6 +197,21 @@ export function act(action: string, a: Ask, e: Env): Done {
     // A picture: its bytes say what it is (never the name), read once. The lab copies it into the board's folder as a frame of its own.
     const size = isFile ? fs.statSync(file).size : 0;
     if (isFile && size > MAX_IMAGE && /\.(png|jpe?g|webp|gif)$/i.test(t)) return no(`${t}: a picture is at most ${MAX_IMAGE / 1048576} MB.`);
+    const head = isFile ? Buffer.alloc(16) : null;
+    if (head) {
+      const fd = fs.openSync(file, 'r');
+      fs.readSync(fd, head, 0, 16, 0);
+      fs.closeSync(fd);
+    }
+    const vext = head && videoExt(head);
+    if (vext) {
+      if (size > MAX_VIDEO) return no(`${t}: a video is at most ${MAX_VIDEO / 1048576} MB.`);
+      const jpg = poster(file, a.posterAt === undefined ? undefined : Number(a.posterAt));
+      const info = typeof jpg !== 'string' && imageInfo(jpg);
+      if (!info) return no(`${t}: ${typeof jpg === 'string' ? jpg : 'its poster could not be read'}.`);
+      const added = addImage(e.root, b, jpg as Buffer, info, undefined, { label: a.label, after: a.after, width: w, video: { from: file, ext: vext, sync: one(a.sync, 24) } });
+      return 'error' in added ? no(added.error) : { text: `Added ${added.frame.id} (${shown(b, added.frame)})${a.after ? ` after ${a.after}` : ''}.`, board: b };
+    }
     const bytes = isFile && size <= MAX_IMAGE ? fs.readFileSync(file) : null;
     const pic = bytes && imageInfo(bytes);
     if (bytes && pic) {
@@ -188,7 +220,7 @@ export function act(action: string, a: Ask, e: Env): Done {
     }
     if (labPath(t) && !isFile) f.src = t;
     else {
-      if (!t || !/\.html?$/i.test(file) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return no(`${t || 'nothing'}: give a frame id, a page like /cart, or an .html file to copy in.`);
+      if (!t || !/\.html?$/i.test(file) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return no(`${t || 'nothing'}: give a frame id, a page like /cart, an .html file to copy in, a picture or a video.`);
       copyIn(e, b.name, id, fs.readFileSync(file, 'utf8'));
       f.src = route(b.name, id);
     }
