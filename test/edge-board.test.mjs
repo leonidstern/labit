@@ -106,13 +106,8 @@ test('a size or a place that is no number, negative, a fraction or huge is broug
   assert.equal((await get('name=sizes')).json.frames.length, frames.length);
 });
 
-test('500 frames, and 61, are refused; 60 are taken, placed apart, and none may be dropped or doubled afterwards', async () => {
+test('500 frames are taken (no frame limit), placed apart, and none may be dropped or doubled afterwards', async () => {
   const many = (n) => Array.from({ length: n }, (_, i) => frame(`f${i}`));
-  for (const n of [500, 61]) {
-    const r = await put('name=many', { v: 1, frames: many(n) });
-    assert.equal(r.status, 422, `${n} frames → ${r.status}`);
-    assert.match(r.json.error, /at most 60 frames/);
-  }
   const r = await put('name=many', { v: 1, frames: many(60) });
   assert.equal(r.status, 200, r.text.slice(0, 200));
   assert.equal(r.json.frames.length, 60);
@@ -136,10 +131,12 @@ test('500 frames, and 61, are refused; 60 are taken, placed apart, and none may 
     assert.match(bad.json.error, why, what);
   }
   assert.equal((await get('name=many')).json.rev, rev, 'none of those saved anything');
-  // The agent's add stops at 60 too.
+  // The agent's add goes past 60 too.
   const add = await post({ action: 'add', name: 'many', target: '/pricing' }, { 'x-lab-admin': lab.keys().agent, 'x-lab-agent': '1' });
-  assert.equal(add.status, 422);
-  assert.match(add.json.error, /at most 60 frames/);
+  assert.equal(add.status, 200, add.text.slice(0, 200));
+  const big = await put('name=big', { v: 1, frames: many(500) });
+  assert.equal(big.status, 200, `500 frames → ${big.status} ${big.text.slice(0, 100)}`);
+  assert.equal(big.json.frames.length, 500);
   await alive();
 });
 
@@ -212,7 +209,7 @@ test('names and pages that are none: refused before anything is read or written'
   const all = await get('');
   assert.equal(all.status, 200);
   assert.ok(all.json.boards.every((b) => typeof b.name === 'string' && Number.isInteger(b.frames)));
-  assert.deepEqual(fs.readdirSync(path.join(lab.dir, '.lab/boards')).filter((n) => !/^(srcs|sizes|many|revs|burst|slow)\.json$/.test(n)), [], 'only the boards these tests saved are in .lab/boards');
+  assert.deepEqual(fs.readdirSync(path.join(lab.dir, '.lab/boards')).filter((n) => !/^(srcs|sizes|many|big|revs|burst|slow)\.json$/.test(n)), [], 'only the boards these tests saved are in .lab/boards');
 });
 
 test('a body of the wrong shape is 422 with its reason; a title and a label are cut to a line of 80', async () => {

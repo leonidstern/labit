@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { imageInfo, MAX_IMAGE } from './images.mjs';
 import { writeAtomic } from './files.ts';
-import { MAX_FRAMES, NAME, addImage, check, counted, heightFor, insert, nextId, labPath, names, nameOf, one, read, save, frameFile, type Board, type Frame } from './board.ts';
+import { NAME, addImage, check, heightFor, insert, nextId, labPath, names, nameOf, one, read, save, frameFile, type Board, type Frame } from './board.ts';
 
 const MAX_VARIANTS = 6;
 /** The query parameter that tells a live page which variant it is drawing (boards of a page that cannot be copied). */
@@ -127,7 +127,7 @@ export function act(action: string, a: Ask, e: Env): Done {
       for (const w of ws.sort((x, y) => x - y)) add({ src: page, w });
     } else if (a.flow) {
       const pages = String(a.flow).split(',').map((s) => s.trim()).filter(Boolean);
-      if (!pages.length || pages.length > MAX_FRAMES || pages.some((p) => !labPath(p))) return no('--flow takes pages of this lab in order: --flow /cart,/checkout,/thanks');
+      if (!pages.length || pages.some((p) => !labPath(p))) return no('--flow takes pages of this lab in order: --flow /cart,/checkout,/thanks');
       pages.forEach((p, i) => add({ src: p, w: 1280, label: `${i + 1} ${e.titleOf(p) || p.slice(1) || 'home'}` }));
     } // else it starts empty: the person or agent adds what goes on it (Leo, 24 Nov: a new board "should be empty").
     // Saved only as the reader takes it (a board it would put aside as damaged is never written).
@@ -140,7 +140,7 @@ export function act(action: string, a: Ask, e: Env): Done {
   const b = a.name ? read(e.root, a.name) : null;
   if (!b) return no(a.name ? `No board ${a.name}. See: labit board list` : 'Name the board first: labit board <new|add|move|pick> <board> …');
   const done = (t: string, extra: Partial<Done> = {}): Done => {
-    // Saved only as the reader takes it: no more than MAX_FRAMES counted, no page of the lab's own (/_lab/…).
+    // Saved only as the reader takes it: no page of the lab's own (/_lab/…).
     const bad = check(b, b.name, read(e.root, b.name));
     if (typeof bad === 'string') return no(`Not saved: ${bad}.`);
     b.rev++;
@@ -162,7 +162,6 @@ export function act(action: string, a: Ask, e: Env): Done {
       }
       return done(`Changed ${had.id}.`);
     }
-    if (counted(b.frames) >= MAX_FRAMES) return no(`A board holds at most ${MAX_FRAMES} frames.`);
     const id = nextId(b.frames);
     const f: Frame = { id, src: '', w: w ?? 1280, h: 0, state: 'live', ...(a.label ? { label: one(a.label, 80) } : {}) };
     // /cart is a path on this lab, below the lab's folder (path.resolve would read it from the disk's root: "/" always exists there).

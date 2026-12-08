@@ -125,9 +125,7 @@ test('refused: no key, a foreign origin, svg, a type that is not the bytes, too 
   const full = Array.from({ length: 58 }, (_, i) => ({ id: i < 25 ? String.fromCharCode(98 + i) : `z${i - 23}`, src: '/pricing', w: 200, h: 200 }));
   await put('full', [{ id: 'a', src: '/pricing', w: 200, h: 200 }, ...full]);
   assert.equal((await post('board=full', png())).status, 200, 'the 60th');
-  const r61 = await post('board=full', png());
-  assert.equal(r61.status, 422, '61st');
-  assert.match((await r61.json()).error, /at most 60 frames/);
+  assert.equal((await post('board=full', png())).status, 200, 'the 61st: a board has no frame limit (Leo, 8 Dec)');
 });
 
 test('a PUT cannot point an image frame at another file', async () => {
@@ -186,22 +184,6 @@ test('a pin or an area on a pasted picture says where it is on the file itself, 
   // a file name that is not a pasted picture's, or no board, adds nothing
   await say('odd', at({ fx: 1, fy: 1, imgX: 0.1, imgY: 0.1, file: '../../x.png' }));
   assert.doesNotMatch(await text('/_board/spot'), /x\.png/);
-});
-
-test('an archived picture does not count toward the 60 frames, an archived page does', async () => {
-  const pages = Array.from({ length: 58 }, (_, i) => ({ id: i < 24 ? String.fromCharCode(99 + i) : `z${i - 22}`, src: '/pricing', w: 200, h: 200 }));
-  await put('count', [{ id: 'a', src: '/pricing', w: 200, h: 200 }, ...pages]); // 59
-  assert.equal((await post('board=count', png())).status, 200, 'the 60th frame');
-  assert.equal((await post('board=count', png())).status, 422, 'the 61st');
-  const cur = await board('count');
-  const pic = cur.frames.find((f) => f.kind === 'image');
-  const arch = (id) => fetch(`${B}/_lab/api/board?name=count`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ rev: cur.rev, frames: cur.frames.map((f) => (f.id === id ? { ...f, state: 'archived' } : f)) }) });
-  assert.equal((await arch(pic.id)).status, 200, 'archive the picture');
-  assert.equal((await post('board=count', png())).status, 200, 'a place is free again');
-  const after = await board('count');
-  assert.equal(after.frames.length, 61, 'the board file holds the archived picture too');
-  assert.equal((await fetch(`${B}/_lab/api/board?name=count`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ rev: after.rev, frames: after.frames.map((f) => (f.id === 'c' ? { ...f, state: 'archived' } : f)) }) })).status, 200, 'an archived page frame is still counted: the board stays at its 60 counted');
-  assert.equal((await post('board=count', png())).status, 422);
 });
 
 test('board add reads a picture once, and says so when one is over 25 MB', async () => {
