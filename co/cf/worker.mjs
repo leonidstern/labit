@@ -483,7 +483,10 @@ async function served(request, env, proj, redis) {
   const preview = () => {
     if (previewed) return '';
     previewed = true;
-    const out = [];
+    // A page with no viewport tag opened on a phone as a 980 px desktop page shrunk to 0.41, and its new comment's box
+    // came up beside the pin, half off the screen, once Safari zoomed in on the field (Leo, 8 Dec). The tag goes in, as
+    // the local lab does (#609), so pins land on the same layout here and there.
+    const out = meta.viewport ? [] : ['<meta name="viewport" content="width=device-width, initial-scale=1">'];
     const add = (k, v) => !meta[k] && out.push(`<meta ${k.startsWith('og:') ? 'property' : 'name'}="${k}" content="${esc(v)}">`);
     const named = title.trim().replace(/\s+/g, ' ').slice(0, 120) || proj.project || 'Shared page';
     add('og:title', named);
@@ -498,6 +501,7 @@ async function served(request, env, proj, redis) {
   const ogTags = {
     element: (e) => {
       const k = (e.getAttribute('property') || e.getAttribute('name') || '').toLowerCase();
+      if (k === 'viewport') meta.viewport = true;
       if (!/^(og:|twitter:)/.test(k)) return;
       meta[k] = true;
       if (/^(og:image|twitter:image)$/.test(k) && e.getAttribute('content')) {
