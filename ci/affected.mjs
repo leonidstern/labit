@@ -74,7 +74,7 @@ const REACH = {
   'src/board/api.ts': ['board', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardimage', 'phonepins', 'boardmode', 'boardpins', 'boardzones', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard'],
   'src/board/draw.ts': ['board', 'boardgpu', 'boardframes', 'boardfull', 'boardimage', 'boardcanvas', 'boardview', 'pagecss'],
   'lib/shots.ts': ['board', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard'],
-  'src/board/overlay.ts': ['board', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardimage', 'phonepins', 'boardmode', 'boardpins', 'boardzones', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard'],
+  'src/board/overlay.ts': ['board', 'boardlinkclose', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardimage', 'phonepins', 'boardmode', 'boardpins', 'boardzones', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard'],
   'src/widget/attach.ts': ['attach'],
   'src/widget/attach.css': ['attach'],
   'src/widget/reload.ts': ['livereload', 'hotrace', 'morphstate', 'reloadstate', 'remount', 'boardreload', 'pagecss'],

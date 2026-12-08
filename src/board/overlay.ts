@@ -259,15 +259,27 @@ function close() {
 // Closing leaves the page where it is now, wherever it was scrolled to under the view: never back at the board's section
 // (Leo, 21 Nov: "closing board by clicking on canvas after scrolled a bit should not return to board section").
 let keepY: number | null = null;
+let goingTo = false; // closed by a link to a place on the page: the page goes there, not back to where it was
 function now() {
   if (!cur) return;
-  keepY = scrollY;
+  keepY = goingTo ? null : scrollY;
+  goingTo = false;
   if (cur.pushed && nameInHash() === cur.name) return history.back(); // popstate (below) takes it down
   try {
     history.replaceState(history.state, '', `${location.pathname}${location.search}`);
   } catch {}
   teardown();
 }
+
+// A link to this page in a pin's card or the chat (#queue, or the page's own address), with the board open over it: the
+// board closes and the page shows, at that place for a #link (Leo, 8 Dec: "link to page from board should close board";
+// the link scrolled the page hidden under the board).
+addEventListener('lab-goto', (e) => {
+  if (!cur || lastOpts?.own || !document.getElementById(String((e as CustomEvent).detail))) return;
+  goingTo = true;
+  close();
+});
+addEventListener('lab-board-leave', () => cur && !lastOpts?.own && close());
 
 // Back and forward: the view follows the address's #board=<name>.
 addEventListener('popstate', () => {
