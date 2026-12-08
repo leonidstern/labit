@@ -7,10 +7,10 @@ import type { Renderer, Tex } from './draw.ts';
 import type { Ghost } from '../widget/pinghost.ts';
 
 type Shot = { key: string; v: number; w: number; h: number; iw: number; ih: number; spots?: Record<string, [number, number]> }; // a page's picture (lib/shots.ts): h, the page's height at its width
-export type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot };
+export type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; video?: string; sync?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot };
 export type Board = { rev: number; frames: Frame[]; of?: string; shots?: boolean } & Record<string, unknown>;
 export type Pic = { tex?: Tex; at?: number; job?: number; want?: number; near?: boolean; v?: string; wantV?: string };
-export type Card = Pic & { s: Frame; f: Frame; box: HTMLElement; tall?: boolean }; // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
+export type Card = Pic & { s: Frame; f: Frame; box: HTMLElement; tall?: boolean; vid?: HTMLVideoElement; vok?: boolean }; // (vid: a video frame's video while it plays, vok: it has a frame to draw) // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
 export type Spot = { left: number; top: number; zone: { left: number; top: number; width: number; height: number } | null; clipped?: boolean };
 export type Undo = { items: { id: string; x?: number; y?: number }[]; archived: boolean; at?: number };
 export type FramePin = { frame?: string; fx?: number; fy?: number; selector?: string; zw?: number };
@@ -110,4 +110,6 @@ export type Ctx = {
   step: (by: number) => void;
   press: (e: Key) => boolean;
   spot: (a: FramePin) => Spot; // api.ts
+  videos: () => void; // videos.ts
+  tapped: (id: string) => void;
 };

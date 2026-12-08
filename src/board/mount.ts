@@ -17,6 +17,7 @@ import { input } from './input.ts';
 import { keys } from './keys.ts';
 import { adder } from './add.ts';
 import { boardApi } from './api.ts';
+import { videos } from './videos.ts';
 
 // The boxes are empty and see-through: the canvas under them draws (paintAll). .pick: a selected frame is dragged, with the
 // others selected.
@@ -114,7 +115,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     boxes: () => b.cards.map((c) => c.f),
   });
   const pics = pictures(b);
-  fill({ release: pics.release, pictureOf: pics.pictureOf });
+  const vids = videos(b);
+  fill({ release: (c) => (pics.release(c), vids.drop(c)), pictureOf: pics.pictureOf, videos: vids.pick, tapped: vids.tap });
   const canvas = painter(b);
   fill({ paintNow: canvas.paintNow });
   // ?gpu=2d in the address, or localStorage lab-board-gpu = 2d, draws without WebGPU (to compare).

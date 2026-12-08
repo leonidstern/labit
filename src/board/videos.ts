@@ -1,0 +1,96 @@
+// A board's videos (labit board add <board> clip.mp4): a video frame is a picture frame, its poster, and while it is on the
+// screen and big enough to see, a hidden muted <video> plays and the board draws its frames in the poster's place (draw.ts:
+// an external texture on WebGPU, drawImage in 2D), drawn again on each new frame of it. The ones nearest the middle of the
+// view play, a few at a time; the rest show their posters. Frames of one sync group start together, are put back in step
+// when one drifts a frame off, and start again together when the longest ends. With reduced motion: the poster, a tap plays it.
+// One part of a board (state.ts).
+import { coarse } from './state.ts';
+import type { Card, Ctx, Pic } from './state.ts';
+
+const MIN = 80; // a video smaller than this on the screen (its long side, px) shows its poster
+const STEP = 1 / 30; // a frame: a video of a sync group further off its group's clock than this is put back in step
+
+export function videos(b: Ctx) {
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const tapped = new Set<string>(); // with reduced motion, the videos a tap started
+  // The videos live in the page, hidden: a video in no page may not play (WebKit).
+  const box = document.createElement('div');
+  box.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
+  b.root.append(box);
+  const drop = (c: Pic & { vid?: HTMLVideoElement; vok?: boolean }) => {
+    const v = c.vid;
+    if (!v) return;
+    v.pause();
+    v.removeAttribute('src');
+    v.load(); // (its decoder let go of)
+    v.remove();
+    c.vid = undefined;
+    c.vok = false;
+  };
+  const group = (s: string) => b.cards.filter((c) => c.f.sync === s && c.vid);
+  // A group's clock: its longest video.
+  const lead = (s: string) => group(s).sort((p, q) => (q.vid!.duration || 0) - (p.vid!.duration || 0))[0];
+  // A group plays once each of its videos can: with the ones playing already, else all from the start.
+  const go = (s: string) => {
+    const g = group(s);
+    if (g.some((c) => c.vid!.readyState < 3)) return;
+    const on = g.filter((c) => !c.vid!.paused);
+    const t = on.length ? lead(s)!.vid!.currentTime : 0;
+    for (const c of g) {
+      if (on.includes(c)) continue;
+      c.vid!.currentTime = Math.min(t, c.vid!.duration || t);
+      c.vid!.play().catch(() => {});
+    }
+  };
+  const start = (c: Card) => {
+    const v = (c.vid = document.createElement('video'));
+    const s = c.f.sync;
+    Object.assign(v, { muted: true, playsInline: true, loop: !s, preload: 'auto', src: `${c.f.src}?video&v=${c.f.v || ''}` });
+    box.append(v);
+    let checked = 0;
+    const next = () => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(frame) : requestAnimationFrame(frame));
+    const frame = () => {
+      if (c.vid !== v) return;
+      c.vok = v.readyState >= 2;
+      b.paint(); // (one draw a display frame, however many videos have a new frame)
+      const l = s && lead(s)?.vid;
+      if (l && l !== v && !v.seeking && performance.now() - checked > 500 && l.currentTime < v.duration) {
+        checked = performance.now();
+        if (Math.abs(v.currentTime - l.currentTime) > STEP) v.currentTime = l.currentTime;
+      }
+      next();
+    };
+    next();
+    v.addEventListener('canplay', () => (s ? go(s) : v.play().catch(() => {})), { once: true });
+    // The group's longest one ended: all of it starts again (a shorter one waited on its last frame).
+    if (s) v.addEventListener('ended', () => {
+      if (lead(s)?.vid !== v) return;
+      for (const g of group(s)) {
+        g.vid!.currentTime = 0;
+        g.vid!.play().catch(() => {});
+      }
+    });
+  };
+  // Which videos play now: on the screen, big enough, nearest the middle first, 8 at most (3 on a phone).
+  const pick = () => {
+    if (b.signal.aborted) return;
+    const { cam, view } = b;
+    const want = b.cards.filter((c) => c.f.video).map((c) => {
+      const f = c.f;
+      const [x, y, w, h] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z, f.w * cam.z, f.h * cam.z];
+      const on = x < view.w && y < view.h && x + w > 0 && y + h > 0 && Math.max(w, h) >= MIN && (!still.matches || tapped.has(f.id));
+      return { c, on, d: Math.hypot(x + w / 2 - view.w / 2, y + h / 2 - view.h / 2) };
+    }).filter((o) => o.on).sort((p, q) => p.d - q.d).slice(0, coarse ? 3 : 8).map((o) => o.c);
+    for (const c of b.cards) if (c.vid && !want.includes(c)) drop(c);
+    for (const c of want) if (!c.vid) start(c);
+    b.paint();
+  };
+  still.addEventListener('change', pick, { signal: b.signal });
+  // A tap on a video frame with reduced motion: it plays, or stops again.
+  const tap = (id: string) => {
+    if (!still.matches || !b.find(id)?.f.video) return;
+    if (!tapped.delete(id)) tapped.add(id);
+    pick();
+  };
+  return { pick, tap, drop };
+}

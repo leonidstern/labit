@@ -234,6 +234,7 @@ export function input(b: Ctx) {
     if (widget?.dismiss?.()) return;
     // A click picks the frame under it alone (none: lets go of all); with Shift it adds that frame or takes it off, and on the canvas leaves the rest.
     const { picks } = b;
+    if (d.id) b.tapped(d.id);
     if (!d.hand) b.pickFrames(d.id ? (d.shift ? (picks.has(d.id) ? [...picks].filter((id) => id !== d.id) : [...picks, d.id]) : [d.id]) : d.shift ? picks : []);
     // A double tap or double click opens the frame's page.
     const again = performance.now() - tap.at < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 24;
