@@ -93,6 +93,7 @@ A board shows pages side by side as frames. Use one when the person asks for opt
 - Widths: `--widths 390,820,1280`. A flow: `--flow /a,/b,/c`. These show the real pages; nothing is copied.
 - The lab places frames. Give an order (`--after`), never positions.
 - A pin on a frame names its frame and file: change that frame only.
+- Asked on the board, answered on the board: a pin on the board (`on: the board …`) that asks for something new (a note, a section, more states) gets a new frame, `LAB board add <board> <file.html|image> --label "…"`, never a section in the page under it, where the person doesn't see it. The page and its board are one place: never put the board's frames, or pictures of them, into the page as well.
 - A board made `--of` a page opens over that page, and its pins are that page's (the `url:` it prints). A board with no page has its own address and pins.
 - "Picked b" comes as a pin: put b's change into the real page, then `LAB resolve <id>` with no words (words only if something isn't obvious or you couldn't do it). The lab archives the others. Never delete variant files.
 
