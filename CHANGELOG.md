@@ -4,6 +4,17 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+## 0.8.11 · 2026-12-08
+
+- **Share a page with `labit share`, hosted on co.vc.cv.** When you ask, the agent uploads the page or folder and gives you a link; anyone with it can pin comments, and `labit pins` reads and answers them. Sign in at [co.vc.cv](https://co.vc.cv) with GitHub to see every pin of your shares or add a site by its address. Shared pages can't send what they hold to another site; links show the page's title and a card in Slack, iMessage, WhatsApp, Discord, Telegram and X (#726–#734).
+- **The local lab and co.vc.cv dress pages the same way.** One file decides what labit adds to every page it serves (the viewport tag, labit's tab icon), so a page with no viewport tag opens at phone width on co.vc.cv too, not as a shrunk desktop page with its comment box off the screen (#735, #736).
+- **Boards reopen faster after a lab restart.** A page's picture is kept while nothing on it changed, and the pictures nearest where you look come first. Pictures go to the GPU as bitmaps (#729, #730).
+- **labit for Gemini CLI and Antigravity,** with the skill and hooks, as for Codex, Cursor and opencode (#717).
+- **Hand-offs are clearer.** `labit wait` marks every reply still owed an answer, keeps chat apart from pins, and brings along the chat before a message up to a budget instead of a fixed last 4 (#723, #724).
+- **Pins on identical buttons stay on theirs** when a section moves: a twin's place among its look-alikes in its own section is saved too (#721).
+- **A busy lab answers faster.** Pins find their line through an index, `comments.md` is written once per burst of changes, and the server routes requests through a table (#711, #712, #713, #719, #720).
+- **The walkie-talkie is parked,** off the page, the lab and colabit, to stay under npm's size cap (#725).
+
 ## 0.8.10 · 2026-12-06
 
 - **Boards are drawn with WebGPU from pictures of their pages, with no iframes.** The lab takes a screenshot of each page a board shows in a headless Chrome of the computer (Chrome, Chromium or Edge where they usually are, or `LABIT_CHROME`), keeps it in `.lab/shots/` and takes it again when the page is saved. The board draws them on one canvas with WebGPU, or a 2D canvas where WebGPU is missing (Safari over plain http). Pictures are decoded in a worker and handed to the GPU a strip a frame, so a zoom no longer stalls: Chrome's worst zoom frame went from 15 ms to 4.6 ms (#705, #706).
