@@ -4,6 +4,8 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **A save right after a reload shows at once.** Every page counted as just touched for its first 1.5 s, so a script saved again soon after the page reloaded came 1.5 s late (and the update badge flashed). Now about 100 ms in WebKit and Chrome. `bench/reload.mjs` times live reload from save to screen.
+
 ## 0.8.11 · 2026-12-08
 
 - **Share a page with `labit share`, hosted on co.vc.cv.** When you ask, the agent uploads the page or folder and gives you a link; anyone with it can pin comments, and `labit pins` reads and answers them. Sign in at [co.vc.cv](https://co.vc.cv) with GitHub to see every pin of your shares or add a site by its address. Shared pages can't send what they hold to another site; links show the page's title and a card in Slack, iMessage, WhatsApp, Discord, Telegram and X (#726–#734).
