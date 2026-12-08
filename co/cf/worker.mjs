@@ -26,6 +26,7 @@ import { cardPng, drawable } from './card.mjs';
 import BOARDVIEW_JS from '../../public/_lab/boardview.js';
 import PICS_JS from '../../public/_lab/pics.js';
 import { imageInfo } from '../api/_lib/images.mjs';
+import { headTags, isIconRel, isViewportName } from '../api/_lib/page-head.mjs';
 import { Buffer } from 'node:buffer';
 /** A short hash of a text (FNV-1a), for tags: not for secrets. */
 const fnv = (text) => {
@@ -483,10 +484,8 @@ async function served(request, env, proj, redis) {
   const preview = () => {
     if (previewed) return '';
     previewed = true;
-    // A page with no viewport tag opened on a phone as a 980 px desktop page shrunk to 0.41, and its new comment's box
-    // came up beside the pin, half off the screen, once Safari zoomed in on the field (Leo, 8 Dec). The tag goes in, as
-    // the local lab does (#609), so pins land on the same layout here and there.
-    const out = meta.viewport ? [] : ['<meta name="viewport" content="width=device-width, initial-scale=1">'];
+    // What every page labit serves gets, the same as in the local lab: lib/page-head.mjs (the viewport tag, labit's icon).
+    const out = [headTags(meta)];
     const add = (k, v) => !meta[k] && out.push(`<meta ${k.startsWith('og:') ? 'property' : 'name'}="${k}" content="${esc(v)}">`);
     const named = title.trim().replace(/\s+/g, ' ').slice(0, 120) || proj.project || 'Shared page';
     add('og:title', named);
@@ -501,7 +500,7 @@ async function served(request, env, proj, redis) {
   const ogTags = {
     element: (e) => {
       const k = (e.getAttribute('property') || e.getAttribute('name') || '').toLowerCase();
-      if (k === 'viewport') meta.viewport = true;
+      if (isViewportName(e.getAttribute('name'))) meta.viewport = true;
       if (!/^(og:|twitter:)/.test(k)) return;
       meta[k] = true;
       if (/^(og:image|twitter:image)$/.test(k) && e.getAttribute('content')) {
@@ -527,6 +526,7 @@ async function served(request, env, proj, redis) {
     .on('*', { element: (e) => void (first || ((first = true), ['html', 'head', 'body'].includes(e.tagName) ? e.prepend(storage, { html: true }) : e.before(storage, { html: true }))) })
     .on('title', { text: (t) => void (title += t.text) })
     .on('meta', ogTags)
+    .on('link[rel]', { element: (e) => void (isIconRel(e.getAttribute('rel')) && (meta.icon = true)) })
     .on('head', { element: (e) => ((headless = false), e.onEndTag((end) => end.before(preview(), { html: true }))) })
     .on('body', { element: (e) => void (headless && ((headless = false), e.before(preview(), { html: true }))) })
     .on('script[src*="/_lab/co.js"], script[src*="/_lab/comments.js"]', { element: (e) => e.remove() })

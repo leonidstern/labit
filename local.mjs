@@ -33,6 +33,7 @@ import { findDevServer, tilde, othersNote } from './lib/devserver.ts';
 import * as B from './lib/board.ts';
 import { putAside as moveAside, writeAtomic as writeWhole } from './lib/files.ts';
 import * as act from './lib/boardact.ts';
+import { headTags, pageHas } from './lib/page-head.mjs';
 import { shooter } from './lib/shots.ts';
 import { imageInfo, MAX_IMAGE } from './lib/images.mjs';
 import { IMAGE_TYPES, IMAGES_SAID, imageLine, imageName, imagesOf, MAX_IMAGES, wordsOf } from './lib/schema.mjs';
@@ -2579,29 +2580,27 @@ const inject = (html, tag) => {
 // A lab tab wears labit's mark, unless the page names its own icon or the folder has a favicon.ico: put in the page,
 // so the tab has it from the first paint, not once the widget has loaded and asked.
 // Behind a dev server the widget decides instead (src/widget/live.ts): only the dev server knows what it serves.
-const LAB_ICON = '<link rel="icon" href="/_lab/favicon.svg">';
-const withIcon = (html) => {
-  if (/<link\b[^>]*\brel=["']?(?:[^"'>]*\s)?icon[\s"'>/]/i.test(html) || fs.existsSync(path.join(ROOT, 'favicon.ico'))) return html;
-  return act.atTop(html, LAB_ICON);
+// The tags themselves, and when a page gets them, are lib/page-head.mjs: the same on co.vc.cv. A folder's favicon.ico
+// counts as the page's own icon here (the lab serves it at the top).
+const pageHasHere = (html) => {
+  const has = pageHas(html);
+  return { ...has, icon: has.icon || fs.existsSync(path.join(ROOT, 'favicon.ico')) };
 };
-// A page with no viewport tag opens on a phone 980 px wide and zoomed out, so a pin made there lands on that layout and
-// moves once the page gets the tag (#609). The tag goes in, as the page meant; a missing doctype is only said, once a
-// page: adding one would switch the page out of quirks mode and could change its layout.
-const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">';
-const hasViewport = (html) => /<meta\b[^>]*\bname\s*=\s*["']?viewport\b/i.test(html);
+const withIcon = (html) => act.atTop(html, headTags({ ...pageHasHere(html), viewport: true }));
+// A missing doctype is only said, once a page: adding one would switch the page out of quirks mode and could change its layout.
 const toldBare = new Set();
-const withViewport = (html, file) => {
+// What every lab page gets put in as it is served (lib/page-head.mjs): labit's icon and a viewport tag.
+const dressed = (html, file) => {
+  const has = pageHasHere(html);
   const doctype = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype\b/i.test(html);
-  const viewport = hasViewport(html);
-  if (file && (!doctype || !viewport) && !toldBare.has(file)) {
+  if (file && (!doctype || !has.viewport) && !toldBare.has(file)) {
     toldBare.add(file);
-    const missing = [!doctype && '<!doctype html>', !viewport && '<meta name="viewport">'].filter(Boolean).join(' and ');
-    console.log(`[lab] ${path.relative(ROOT, file) || file} has no ${missing}${viewport ? '' : ' (the lab adds the viewport tag as it serves it)'}${doctype ? '' : '; without a doctype it renders in quirks mode'}. Put ${doctype ? 'it' : 'them'} in the file, so phones lay it out as it is meant.`);
+    const missing = [!doctype && '<!doctype html>', !has.viewport && '<meta name="viewport">'].filter(Boolean).join(' and ');
+    console.log(`[lab] ${path.relative(ROOT, file) || file} has no ${missing}${has.viewport ? '' : ' (the lab adds the viewport tag as it serves it)'}${doctype ? '' : '; without a doctype it renders in quirks mode'}. Put ${doctype ? 'it' : 'them'} in the file, so phones lay it out as it is meant.`);
   }
-  return viewport ? html : act.atTop(html, VIEWPORT);
+  const tags = headTags(has);
+  return tags ? act.atTop(html, tags) : html;
 };
-// What every lab page gets put in as it is served: labit's icon and a viewport tag.
-const dressed = (html, file) => withViewport(withIcon(html), file);
 // A dev server reloads the page as soon as a file changes — under you, mid-sentence. The widget cannot stop it from
 // where it sits: Chrome's location.reload is its own, and cannot be replaced, and by the time the widget loads the
 // dev server's client already holds its socket. So this goes in first, before anything else on the page: it wraps

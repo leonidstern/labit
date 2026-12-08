@@ -583,7 +583,7 @@ test('a share made before short links keeps its long link (login, name, 10 hex d
 });
 
 test("a shared link's preview: the page's title, its own picture made whole, or labit's card; preview bots let in", async () => {
-  const url = (await (await share(leoKey, 'preview', { 'index.html': '<!doctype html><html><head><title>Bold themes</title></head><body><h1>x</h1></body></html>', 'ru.html': '<title>Тёмные темы</title>', 'own.html': '<html><head><meta property="og:image" content="/cover.png"><meta property="og:title" content="Mine"></head><body></body></html>', 'bare.html': '<p>no head</p>', 'vp.html': '<head><meta name="viewport" content="width=1200"></head><p>x</p>' })).json()).url;
+  const url = (await (await share(leoKey, 'preview', { 'index.html': '<!doctype html><html><head><title>Bold themes</title></head><body><h1>x</h1></body></html>', 'ru.html': '<title>Тёмные темы</title>', 'own.html': '<html><head><meta property="og:image" content="/cover.png"><meta property="og:title" content="Mine"></head><body></body></html>', 'bare.html': '<p>no head</p>', 'vp.html': '<head><meta name="viewport" content="width=1200"><link rel="shortcut icon" href="/mine.ico"></head><p>x</p>' })).json()).url;
   const tags = async (u) => Object.fromEntries([...(await (await ask(u)).text()).matchAll(/<meta (?:property|name)="([^"]+)" content="([^"]*)">/g)].map((m) => [m[1], m[2]]));
   const plain = await tags(url);
   assert.equal(plain['og:title'], 'Bold themes');
@@ -608,6 +608,11 @@ test("a shared link's preview: the page's title, its own picture made whole, or 
   assert.deepEqual(await vps(url), ['width=device-width, initial-scale=1']);
   assert.deepEqual(await vps(`${url}bare`), ['width=device-width, initial-scale=1']);
   assert.deepEqual(await vps(`${url}vp`), ['width=1200'], 'its own viewport kept, none added');
+  // labit's icon too, as in the local lab (lib/page-head.mjs), unless the page names its own.
+  const icons = async (u) => [...(await (await ask(u)).text()).matchAll(/<link rel="icon" href="([^"]*)">/g)].map((m) => m[1]);
+  assert.deepEqual(await icons(url), ['/_lab/favicon.svg']);
+  assert.deepEqual(await icons(`${url}vp`), [], 'its own icon kept, none added');
+  assert.equal((await ask('/_lab/favicon.svg')).status, 200);
   const card = await ask('/_lab/og.png');
   assert.equal(card.status, 200);
   assert.equal(card.headers.get('content-type'), 'image/png');

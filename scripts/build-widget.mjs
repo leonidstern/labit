@@ -112,7 +112,7 @@ if (co) {
   // folder deploys on its own: nothing outside it is uploaded.
   const lib = path.join(path.dirname(outfile), 'api/_lib');
   fs.mkdirSync(lib, { recursive: true });
-  for (const f of ['comments-api', 'schema', 'images', 'moment', 'cut', 'status']) fs.copyFileSync(`lib/${f}.mjs`, path.join(lib, `${f}.mjs`));
+  for (const f of ['comments-api', 'schema', 'images', 'moment', 'cut', 'status', 'page-head']) fs.copyFileSync(`lib/${f}.mjs`, path.join(lib, `${f}.mjs`));
   process.exit(0);
 }
 await labCss();
