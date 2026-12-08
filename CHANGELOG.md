@@ -4,6 +4,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **The agent's style, page and picture edits show about 300 ms sooner.** While an agent works, saves that update the page in place no longer wait 400 ms for quiet; a script still does, so a build reloads the page once.
 - **A save right after a reload shows at once.** Every page counted as just touched for its first 1.5 s, so a script saved again soon after the page reloaded came 1.5 s late (and the update badge flashed). Now about 100 ms in WebKit and Chrome. `bench/reload.mjs` times live reload from save to screen.
 
 ## 0.8.11 · 2026-12-08
