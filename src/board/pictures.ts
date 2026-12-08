@@ -3,13 +3,12 @@
 import type { Tex } from './draw.ts';
 import type { Card, Ctx, Frame, Pic } from './state.ts';
 
-// A picture for WebGPU, in a worker (its own source: String(job)): fetched, decoded at the width asked, no side over max, and
-// handed back as its pixels, premultiplied (the GPU takes them a strip a frame: draw.ts). Safari spent 8 to 27 ms of the
-// page's own time taking a decoded picture whole, a frame dropped each time (Leo, 5 Dec: "want 120fps experience"). For the
-// 2D canvas (bm) it comes back as the picture itself: Safari decoded on the page's own thread, 11 to 32 ms a picture, and a
-// zoom decodes many (Leo, 5 Dec: "steel lagging on zoom without pins").
-type Px = { w: number; h: number; d?: Uint8Array; b?: ImageBitmap };
-const job = async ({ data: { id, url, w, max, bm } }: MessageEvent) => {
+// A picture, in a worker (its own source: String(job)): fetched, decoded at the width asked, no side over max, and handed
+// back as an ImageBitmap. Safari decoded on the page's own thread, 11 to 32 ms a picture, and a zoom decodes many (Leo,
+// 5 Dec: "steel lagging on zoom without pins"). WebGPU copies it on the GPU (copyExternalImageToTexture): writing its
+// pixels from the page in strips held Chrome's zoom frames up to 14 ms at 4x CPU, the bitmap 2.7 (bench/boardfps.mjs).
+type Px = { w: number; h: number; b: ImageBitmap };
+const job = async ({ data: { id, url, w, max } }: MessageEvent) => {
   try {
     const b = await (await fetch(url)).blob();
     let bmp: ImageBitmap;
@@ -20,18 +19,13 @@ const job = async ({ data: { id, url, w, max, bm } }: MessageEvent) => {
     }
     const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
     const [W, H] = [Math.max(1, Math.floor(bmp.width * k)), Math.max(1, Math.floor(bmp.height * k))];
-    if (bm && k === 1) return (self as unknown as Worker).postMessage({ id, w: W, h: H, b: bmp }, [bmp]);
+    if (k === 1) return (self as unknown as Worker).postMessage({ id, w: W, h: H, b: bmp }, [bmp]);
     const o = new OffscreenCanvas(W, H);
     const g = o.getContext('2d')!;
     g.drawImage(bmp, 0, 0, W, H);
     bmp.close();
-    if (bm) {
-      const b = o.transferToImageBitmap();
-      return (self as unknown as Worker).postMessage({ id, w: W, h: H, b }, [b]);
-    }
-    const d = g.getImageData(0, 0, W, H).data;
-    for (let i = 3; i < d.length; i += 4) if (d[i] < 255) for (let j = i - 3; j < i; j++) d[j] = (d[j] * d[i]) / 255;
-    (self as unknown as Worker).postMessage({ id, w: W, h: H, d }, [d.buffer]);
+    const b2 = o.transferToImageBitmap();
+    (self as unknown as Worker).postMessage({ id, w: W, h: H, b: b2 }, [b2]);
   } catch {
     (self as unknown as Worker).postMessage({ id });
   }
@@ -66,18 +60,18 @@ export function pictures(b: Ctx) {
   const replies = new Map<number, (p: Px | null) => void>();
   let asks = 0;
   if (worker) {
-    worker.onmessage = ({ data }) => (replies.get(data.id)?.(data.d || data.b ? data : null), replies.delete(data.id));
+    worker.onmessage = ({ data }) => (replies.get(data.id)?.(data.b ? data : null), replies.delete(data.id));
     worker.onerror = () => {
       worker = null;
       for (const f of replies.values()) f(null);
       replies.clear();
     };
   }
-  const inWorker = (url: string, w: number, max: number, bm: boolean) =>
+  const inWorker = (url: string, w: number, max: number) =>
     new Promise<Px | null>((ok) => {
       if (!worker) return ok(null);
       replies.set(++asks, ok);
-      worker.postMessage({ id: asks, url: new URL(url, location.href).href, w, max, bm });
+      worker.postMessage({ id: asks, url: new URL(url, location.href).href, w, max });
     });
   let decoding = 0; // pictures being fetched and decoded (six at a time: over wifi, 60 pictures came in 0.7 s, not 1.3)
   const queued: (() => void)[] = [];
@@ -101,16 +95,10 @@ export function pictures(b: Ctx) {
     const run = async () => {
       try {
         if (c.job !== job || b.signal.aborted || b.gl !== r) return;
-        const px = await inWorker(url, w, r.max, !r.pixels);
+        const px = await inWorker(url, w, r.max);
         if (px?.b) {
           if (!useful()) return void px.b.close();
           return show(r.texture(px.b));
-        }
-        if (px) {
-          free(); // (the next one decodes while this one goes to the GPU)
-          const t = await r.pixels!(px as Px & { d: Uint8Array });
-          if (!useful()) return void r.drop(t);
-          return show(t);
         }
         const res = await fetch(url, { signal: b.signal });
         const blob = res.ok ? await res.blob() : null;

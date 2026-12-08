@@ -18,8 +18,6 @@ export type Renderer = {
   max: number;
   /** Takes the picture (an ImageBitmap is closed once it is on the GPU). */
   texture: (src: ImageBitmap | HTMLCanvasElement) => Tex;
-  /** WebGPU: takes a picture's pixels (premultiplied RGBA) a strip a frame, so no frame waits on a whole picture. */
-  pixels?: (p: { w: number; h: number; d: Uint8Array }) => Promise<Tex>;
   drop: (t: Tex | undefined) => void;
   draw: (s: Scene) => void;
   destroy: () => void;
@@ -154,23 +152,6 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     if (src && 'close' in src) src.close();
     return hold(t, w, h);
   };
-  // A million px a frame (4 MB): a big picture is on the GPU in a few frames, not 50 (Leo, 5 Dec: "see blur on zoom"), and
-  // Chrome still makes 120 Hz (0 to 1 frame missed panning and zooming the stress board).
-  const pixels = ({ w, h, d }: { w: number; h: number; d: Uint8Array }) =>
-    new Promise<Tex>((ok) => {
-      const t = make(w, h);
-      const rows = Math.max(1, Math.floor(1e6 / w));
-      let y = 0;
-      const strip = () => {
-        if (gone) return;
-        const n = Math.min(rows, h - y);
-        device.queue.writeTexture({ texture: t, origin: [0, y] }, d, { offset: y * w * 4, bytesPerRow: w * 4 }, [w, n]);
-        y += n;
-        if (y < h) requestAnimationFrame(strip);
-        else ok(hold(t, w, h));
-      };
-      strip();
-    });
   const white = upload(null); // (an item with no picture samples this)
   const max = Math.min(8192, adapter.limits?.maxTextureDimension2D || 8192);
   return {
@@ -178,7 +159,6 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     canvas,
     max,
     texture: upload,
-    pixels,
     drop: (t) => {
       const h = t && held.get(t.id);
       if (!h || t!.id === white.id) return;
