@@ -8,6 +8,7 @@ import { coarse } from './state.ts';
 import type { Card, Ctx, Pic } from './state.ts';
 
 const MIN = 80; // a video smaller than this on the screen (its long side, px) shows its poster
+const CAP = coarse ? 4 : 8; // the most that play at once (a phone: both pairs of a before/after board)
 const STEP = 1 / 30; // a frame: a video of a sync group further off its group's clock than this is put back in step
 
 export function videos(b: Ctx) {
@@ -88,16 +89,25 @@ export function videos(b: Ctx) {
       }
     });
   };
-  // Which videos play now: on the screen, big enough, nearest the middle first, 8 at most (3 on a phone).
+  // Which videos play now: on the screen, big enough, nearest the middle first, CAP at most, a sync group whole.
   const pick = () => {
     if (b.signal.aborted) return;
     const { cam, view } = b;
-    const want = b.cards.filter((c) => c.f.video).map((c) => {
+    const on = b.cards.filter((c) => c.f.video).map((c) => {
       const f = c.f;
       const [x, y, w, h] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z, f.w * cam.z, f.h * cam.z];
       const on = x < view.w && y < view.h && x + w > 0 && y + h > 0 && Math.max(w, h) >= MIN && (!still.matches || tapped.has(f.id));
       return { c, on, d: Math.hypot(x + w / 2 - view.w / 2, y + h / 2 - view.h / 2) };
-    }).filter((o) => o.on).sort((p, q) => p.d - q.d).slice(0, coarse ? 3 : 8).map((o) => o.c);
+    }).filter((o) => o.on);
+    // A sync group counts whole: all of it plays or none (Leo, 8 Dec), its place by its member nearest the middle.
+    const units = new Map<string, { d: number; cs: Card[] }>();
+    for (const o of on) {
+      const u = units.get(o.c.f.sync || o.c.f.id) || units.set(o.c.f.sync || o.c.f.id, { d: o.d, cs: [] }).get(o.c.f.sync || o.c.f.id)!;
+      u.d = Math.min(u.d, o.d);
+      u.cs.push(o.c);
+    }
+    const want: Card[] = [];
+    for (const u of [...units.values()].sort((p, q) => p.d - q.d)) if (want.length + u.cs.length <= CAP) want.push(...u.cs);
     for (const c of b.cards) if (c.vid && !want.includes(c)) drop(c);
     for (const c of want) if (!c.vid) start(c);
     b.paint();
