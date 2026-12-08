@@ -1747,9 +1747,11 @@ const fileSaved = (file) => {
     // The hot files ride along: a page that decides it doesn't need the reload still gets them swapped in.
     else version = { ...version, files: version.files + 1, changed, ...(hot.length ? { hot: (version.hot || 0) + 1, hotFiles: hot } : {}) };
     broadcast();
-    // While the agent works it often saves several files for one fix: wait for 400 ms of quiet so the page updates
-    // once. A person saving by hand gets it after 80 ms.
-  }, mode === 'working' ? 400 : 80);
+    // How long to wait for quiet. A person's save: 80 ms (macOS hands the watcher one burst in batches up to ~50 ms
+    // apart; less would split it). While the agent works, a burst that reloads the page waits 400 ms (a build writes its
+    // files up to 360 ms apart), so the page reloads once. The agent's CSS, HTML and pictures update in place, where a
+    // second update costs nothing: they get the 80 ms too (they waited 400 ms, most of the time from save to screen).
+  }, mode === 'working' && otherSaved.size ? 400 : 80);
 };
 if (!PROXY) linksOf();
 if (!PROXY) watchTree(ROOT, (event, file) => {

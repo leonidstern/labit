@@ -265,6 +265,32 @@ test('a file saved with the same size and mtime gets a new ETag, and an unchange
   assert.equal(await b.text(), 'var v="BBBB";');
 });
 
+// While the agent works, a save that reloads the page waits 400 ms of quiet (a build's files come up to 360 ms apart), but
+// one that updates in place (CSS, HTML, a picture) is sent as a person's is: it used to wait the 400 ms too.
+test('while the agent works, CSS is sent at once and a script waits for the burst', async () => {
+  await sleep(600); // an earlier test's last save is out
+  await post({ page: '/index', name: 'Leo', text: 'make it blue', anchor: { selector: '#t', x: 0.1, y: 0.5, docX: 0.1, docY: 20, width: 1000, element: '<h1 id="t">' } });
+  const key = serverJson(DIR).agent;
+  const headers = { 'content-type': 'application/json', origin: B, 'x-lab-agent': '1', 'x-lab-admin': key, 'x-lab-session': encodeURIComponent(JSON.stringify({ id: 'hot-working', name: 'hot-working' })) };
+  await (await fetch(B + '/_lab/wait', { method: 'POST', headers, body: JSON.stringify({ timeout: 2 }) })).text();
+  const live = await listen();
+  const first = await live.next(() => true);
+  assert.equal(first.mode, 'working', 'the agent was handed the pin');
+  let t = Date.now();
+  save('s.css', 'h1{color:rgb(1,2,250)}');
+  const css = await live.next((s) => s.hot > (first.hot || 0));
+  const cssMs = Date.now() - t;
+  await sleep(500);
+  const mid = live.states.at(-1);
+  t = Date.now();
+  save('app.js', 'console.log("working")');
+  const js = await live.next((s) => s.files > mid.files);
+  const jsMs = Date.now() - t;
+  live.stop();
+  assert.ok(css && cssMs < 300, `CSS sent after ${cssMs} ms`);
+  assert.ok(js && jsMs >= 380, `a script waits for quiet: ${jsMs} ms`);
+});
+
 test('a restart is a new lab id (pages catch up in place), the widget revision stays', async () => {
   const before = (await (await fetch(B + '/')).text()).match(/data-lab="([^"]+)" data-widget="([^"]+)"/);
   server.kill();
