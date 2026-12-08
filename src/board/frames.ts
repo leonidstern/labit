@@ -97,7 +97,9 @@ export function frames(b: Ctx) {
   let reads = 0;
   const load = async () => {
     const n = ++reads;
-    const res = await fetch(url()).catch(() => null);
+    // Where the view is, once there is one: the lab takes the shots near it first (local.mjs).
+    const at = b.cam && b.view.w ? `&at=${Math.round(b.view.w / 2 / b.cam.z - b.cam.x)},${Math.round(b.view.h / 2 / b.cam.z - b.cam.y)}` : '';
+    const res = await fetch(url(at)).catch(() => null);
     const got = res?.ok ? await res.json().catch(() => null) : null;
     if (b.signal.aborted || n !== reads) return;
     if (!got) {

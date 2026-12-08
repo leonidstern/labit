@@ -1828,6 +1828,7 @@ const watchBoards = () => {
       boardCache.delete(m[1]);
       boardList = null;
       if (m[2]) hot.add(`/_lab/board/${m[1]}/${m[2]}`);
+      if (m[2]) newestSaved = null;
       if (m[2]) shots.stale((src) => src === `/_lab/board/${m[1]}/${m[2]}`); // a variant's copy saved: its picture is out of date
       clearTimeout(timer);
       timer = setTimeout(() => {
@@ -1853,7 +1854,37 @@ const shotPins = (src) => B.names(ROOT).flatMap((n) => {
   return [...new Set([boardHome(b), `/_board/${n}`].filter(Boolean))].flatMap((k) => commentsOf(k)).filter((c) => !c.parent && c.anchor?.kind === 'board' && c.anchor.board === n && ids.has(c.anchor.frame) && c.anchor.selector).map((c) => c.anchor);
 });
 const boardsOf = (src) => B.names(ROOT).filter((n) => boardGet(n)?.frames.some((f) => f.src === src));
+// When a file a page may show was last saved: the served folder (as the watcher sees it) and the boards' own pages. A shot
+// taken after it, by this build, is kept across lab starts. Walked when first asked after a start or a save; a folder
+// too big to walk (over 20,000 entries) says "just now", so its shots are taken again as before.
+let newestSaved = null;
+const newestOf = () => {
+  if (newestSaved !== null) return newestSaved;
+  let n = 0;
+  let seen = 0;
+  const walk = (dir, top) => {
+    let list = [];
+    try {
+      list = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {}
+    for (const d of list) {
+      if (++seen > 20000) return;
+      const full = path.join(dir, d.name);
+      if (top && hidden(path.relative(ROOT, full))) continue;
+      if (d.isDirectory()) walk(full, top);
+      else if (d.isFile() || d.isSymbolicLink()) {
+        try {
+          n = Math.max(n, fs.statSync(full).mtimeMs);
+        } catch {}
+      }
+    }
+  };
+  walk(ROOT, true);
+  walk(path.join(LAB, 'boards'), false);
+  return (newestSaved = seen > 20000 ? Date.now() : n);
+};
 const shots = shooter({
+  kept: () => ({ build: `${VERSION} ${version.widget}`, newest: newestOf() }),
   dir: path.join(LAB, 'shots'),
   url: (src) => `http://127.0.0.1:${PORT}${src}`,
   anchors: shotPins,
@@ -1869,6 +1900,7 @@ process.on('exit', () => shots.close());
 // These files were saved: the pictures of pages they may change are out of date. Only pages are told apart; a stylesheet,
 // a script or a picture can change any page.
 const shotsSaved = (files) => {
+  newestSaved = null;
   const pagesOnly = files && [...files].every((f) => /\.html?$/i.test(f));
   const gone = shots.stale(pagesOnly ? (src) => files.has(`/${(fileFor(boardPage(src.split(/[?#]/)[0])) || '').split(path.sep).join('/')}`) || src.startsWith('/_lab/board/') : null);
   // The boards they are on read themselves again (the timer's broadcast tells them), which asks for the new pictures.
@@ -2840,7 +2872,12 @@ const boardApi = async (req, res, url) => {
     const was = boardGet(name);
     if (was) {
       const out = B.place(boardOut(was));
-      return json(200, { ...out, frames: out.frames.map((f) => (f.state === 'archived' ? f : withShot(f))), exists: true, home: boardHome(was), status: boardStatus(was), shots: shots.can });
+      // The board says where its view is (?at=x,y, the world point at its middle): the frames nearest it are asked for
+      // first, so the shots taken again come in where you are looking, the rest after (Leo, 7 Dec).
+      const [ax, ay] = (url.searchParams.get('at') || '').split(',').map(Number);
+      const far = (f) => (Number.isFinite(ax) && Number.isFinite(ay) ? Math.hypot(f.x + f.w / 2 - ax, f.y + f.h / 2 - ay) : 0);
+      const shown = new Map([...out.frames].sort((p, q) => far(p) - far(q)).map((f) => [f, f.state === 'archived' ? f : withShot(f)]));
+      return json(200, { ...out, frames: out.frames.map((f) => shown.get(f)), exists: true, home: boardHome(was), status: boardStatus(was), shots: shots.can });
     }
     if (!page) return json(404, { error: `no board ${name}` });
     return json(200, { ...B.place(boardFor(name, page)), exists: false });

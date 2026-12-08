@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-type Shot = { v: number; w: number; h: number; iw: number; ih: number; spots?: Record<string, [number, number]> };
+type Shot = { v: number; w: number; h: number; iw: number; ih: number; spots?: Record<string, [number, number]>; at?: number; build?: string };
 type Ask = { src: string; w: number; h: number };
 type Anchor = Record<string, unknown>;
 
@@ -138,8 +138,10 @@ const call = (fn: (...a: never[]) => unknown, ...args: unknown[]) => `(${String(
 /**
  * The lab's screenshots. `url(src)` is a frame's page on the lab; `done(src)` is told when a new picture is written;
  * `anchors(src, w)` are the board pins kept on that page (their elements are found again in each new shot).
+ * `kept()`: labit's build and when a file a page may show was last saved; a shot taken by this build after that is kept
+ * across lab starts, not taken again (Leo, 7 Dec: "its loading like long": 43 shots taken again, 66 s, at each start).
  */
-export function shooter(o: { dir: string; url: (src: string) => string; done: (src: string) => void; anchors: (src: string) => Anchor[]; chrome?: string | null; log?: (m: string) => void }) {
+export function shooter(o: { dir: string; url: (src: string) => string; done: (src: string) => void; anchors: (src: string) => Anchor[]; chrome?: string | null; log?: (m: string) => void; kept?: () => { build: string; newest: number } }) {
   const chrome = o.chrome === undefined ? findChrome() : o.chrome;
   let b: ReturnType<typeof browser> | null = null;
   let idle: ReturnType<typeof setTimeout> | undefined;
@@ -222,9 +224,16 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       try {
         same = bytes.equals(fs.readFileSync(file(key))) && JSON.stringify(was?.spots || {}) === JSON.stringify(spots);
       } catch {}
-      fresh.set(key, Date.now());
-      if (same) return false;
-      const next = { src: a.src, v: Math.max(Date.now(), (was?.v || 0) + 1), w: a.w, h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(Object.keys(spots).length && { spots }) };
+      const at = Date.now();
+      fresh.set(key, at);
+      const build = o.kept?.().build;
+      if (same && was) {
+        const kept = { ...was, at, build };
+        fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(kept));
+        metas.set(key, kept);
+        return false;
+      }
+      const next = { src: a.src, v: Math.max(at, (was?.v || 0) + 1), w: a.w, h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(Object.keys(spots).length && { spots }), at, build };
       fs.mkdirSync(o.dir, { recursive: true });
       fs.writeFileSync(file(key), bytes);
       fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(next));
@@ -241,6 +250,11 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
     get(a: Ask, maxAge = Infinity): (Shot & { key: string }) | null {
       const key = keyOf(a);
       const had = meta(key);
+      // Taken by this build in an earlier run, after the last save of anything a page shows: as good as taken now.
+      if (!fresh.has(key) && had?.at && o.kept && fs.existsSync(file(key))) {
+        const k = o.kept();
+        if (had.build === k.build && had.at > k.newest) fresh.set(key, had.at);
+      }
       const at = fresh.get(key);
       if (chrome && !asked.has(key) && (at === undefined || Date.now() - at > maxAge)) {
         asked.add(key);
