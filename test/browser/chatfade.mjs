@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
 import { execFile } from 'node:child_process';
-import { playwright, engines, LAB, tmp, labEnv, startLab, labUp, sleep, check, finish } from './harness.mjs';
+import { playwright, engines, LAB, tmp, labEnv, startLab, stopLab, labUp, sleep, check, finish } from './harness.mjs';
 
 const pw = playwright({ ciFails: true });
 const chatSpot = { kind: 'page', width: 390, height: 844, dpr: 2 };
@@ -88,7 +88,7 @@ for (const [n, eng] of engines().entries()) {
       near(back.opaqueTo, back.box.top - 32 + down) && near(back.goneAt, back.box.top + 8 + down) && back.goneAt < back.box.bottom, JSON.stringify(back));
   } finally {
     await browser.close();
-    server.kill();
+    await stopLab(server);
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }

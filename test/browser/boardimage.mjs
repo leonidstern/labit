@@ -34,6 +34,10 @@ try {
       const drawnOf = (id) => p.evaluate((i) => window.__labBoard.drawn().frames.find((f) => f.id === i), id);
       const shown = async (id) => (await drawnOf(id))?.w ?? -1;
       const until = async (fn, tries = 40) => { for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await sleep(150); } return false; };
+      // The page frames' pictures in and drawn first: one arriving later resizes its frame and moves the board under the
+      // pointer, and a paste or a drag then landed off its spot (CI's Linux Chromium, where the shots come slowly, 8 Dec).
+      await until(() => p.evaluate(() => window.__labBoard?.drawn()?.frames.every((f) => f.pic && f.w > 0)), 130);
+      await settle(p, 3000, 300);
 
       // "+ image": the file picker's input
       check(eng, 'a "+ image" button is in the corner cluster', await p.locator('.zm .zi').count() === 1);
