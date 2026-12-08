@@ -5,7 +5,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 ## Unreleased
 
 - **A board has no frame limit.** It held at most 60 frames, so a board of a whole app's screens had to be split up or crammed into collages; a board file written past 60 by hand did not open at all.
-- **On a phone, a board's pictures keep their own shape.** A phone drew every frame in a 390 × 844 box, so a wide screenshot was a strip in a tall white page; pages still show at a phone's size. A picture frame stored with no height takes its picture's shape too.
+- **A picture frame stored with no height takes its picture's shape** instead of a device size.
 - **The agent's style, page and picture edits show about 300 ms sooner.** While an agent works, saves that update the page in place no longer wait 400 ms for quiet; a script still does, so a build reloads the page once.
 - **A save right after a reload shows at once.** Every page counted as just touched for its first 1.5 s, so a script saved again soon after the page reloaded came 1.5 s late (and the update badge flashed). Now about 100 ms in WebKit and Chrome. `bench/reload.mjs` times live reload from save to screen.
 
