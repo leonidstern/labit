@@ -37,8 +37,9 @@ export function frames(b: Ctx) {
     if (typeof board.home === 'string' && board.of) b.opts.home?.(board.home, board.of);
     const shown = board.frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x));
     // A phone shows each frame at a phone's width, side by side in board order (Leo, 19 Nov: like the sketch on the
-    // page). Only how it's drawn here.
-    const next = coarse ? [...shown].sort((p, q) => p.y - q.y || p.x - q.x).map((f, i) => ({ ...f, x: i * (390 + 80), y: 0, w: 390, h: 844, ow: f.w, oh: f.h })) : shown;
+    // page). Only how it's drawn here. A picture can't reflow to a phone's width: it keeps its own shape, never a tall
+    // phone box with the picture small in its middle (Leo, 8 Dec: wide shots were white boxes on his phone).
+    const next = coarse ? [...shown].sort((p, q) => p.y - q.y || p.x - q.x).map((f, i) => ({ ...f, x: i * (390 + 80), y: 0, w: 390, h: f.kind === 'image' && f.w > 0 ? Math.round((390 * f.h) / f.w) : 844, ow: f.w, oh: f.h })) : shown;
     const old = new Map(b.cards.map((c) => [c.f.id, c]));
     // Each frame is an empty box in the world, never painted (the canvas draws it): what its pins are held to.
     b.cards = next.map((f) => {
