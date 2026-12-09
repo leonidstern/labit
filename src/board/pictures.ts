@@ -1,6 +1,7 @@
 // The frames' pictures: fetched, decoded at the size they are shown and handed to the renderer (draw.ts), near the view
 // first. One part of a board (state.ts).
 import type { Tex } from './draw.ts';
+import { previewWidth } from '../../lib/images.mjs';
 import type { Card, Ctx, Frame, Pic } from './state.ts';
 
 // A picture, in a worker (its own source: String(job)): fetched, decoded at the width asked, no side over max, and handed
@@ -31,23 +32,31 @@ const job = async ({ data: { id, url, w, max } }: MessageEvent) => {
   }
 };
 
-// A picture is drawn at the size it is shown (Leo, 4 Dec: "Resize in the browser", no preview files): fetched, decoded off
+// A picture is drawn at the size it is shown (Leo, 4 Dec: "Resize in the browser"): fetched, decoded off
 // the main thread at the frame's width on the screen × devicePixelRatio (createImageBitmap's resize) and handed to the
 // renderer, the full-size decode never kept (32 screenshots held whole at 2880 px were 150 megapixels, and Safari lagged:
 // Leo, 4 Dec). A page's picture is the lab's screenshot of it, a pasted one its own file. Only a picture near the view has
 // one (near, from wake()); one far off lets it go once the camera rests. Sizes go in steps, so a zoom decodes a picture
 // again only now and then: a bigger one as soon as the zoom passes a step (the one there is scaled till it comes), a
 // smaller one once the camera rests and it is under half the one drawn. Never over the picture's own width, nor taller than the renderer takes.
+// Shown no wider than its preview (lib/images.mjs previewWidth: 160 to 320 px), a picture is its preview, fetched instead
+// of the whole file: zoomed out on a phone, a shared board of 369 screenshots fetched 39 MB of full pictures for frames
+// 30 px wide, and stood as empty outlines over 5G. Shown bigger, the picture itself, the preview drawn till it is there.
 const STEPS = [256, 512, 1024, 1536, 2048, 3072, 4096];
-const picOf = (f: Frame) => {
-  if (f.kind === 'image') return { url: `${f.src}${f.v ? `?v=${f.v}` : ''}`, iw: f.iw || 0, ih: f.ih || 0 }; // (v: when the picture was written: a new one is fetched anew)
+type Src = { url: string; small: string; pw: number; iw: number; ih: number }; // url: the picture (and which one it is), small: its preview, pw wide
+const picOf = (f: Frame): Src | null => {
+  if (f.kind === 'image') {
+    const [iw, ih] = [f.iw || 0, f.ih || 0];
+    return { url: `${f.src}${f.v ? `?v=${f.v}` : ''}`, small: f.previewSrc || `${f.src}?preview${f.v ? `&v=${f.v}` : ''}`, pw: previewWidth(iw, ih), iw, ih }; // (v: when the picture was written: a new one is fetched anew)
+  }
   const s = f.shot;
-  return s ? { url: `/_lab/shot/${s.key}?v=${s.v}`, iw: s.iw, ih: s.ih } : null;
+  return s ? { url: `/_lab/shot/${s.key}?v=${s.v}`, small: s.preview || `/_lab/shot/${s.key}?preview&v=${s.v}`, pw: previewWidth(s.iw, s.ih), iw: s.iw, ih: s.ih } : null;
 };
 
 export function pictures(b: Ctx) {
-  const widthFor = (fw: number, p: { iw: number; ih: number }, k = 1) => {
+  const widthFor = (fw: number, p: Src, k = 1) => {
     const need = fw * b.cam.z * devicePixelRatio * k;
+    if (need <= p.pw) return p.pw; // (its preview is sharp enough)
     const s = STEPS.find((n) => n >= need) ?? STEPS[STEPS.length - 1];
     const tallest = b.gl && p.iw && p.ih ? Math.floor((b.gl.max * p.iw) / p.ih) : s; // (a long page: as wide as its height lets it be)
     return Math.max(1, Math.min(p.iw || s, s, tallest));
@@ -79,10 +88,13 @@ export function pictures(b: Ctx) {
   let jobs = 0;
   const release = (c: Pic) => {
     b.gl?.drop(c.tex);
-    c.tex = c.v = undefined;
+    c.tex = c.v = c.from = undefined;
     c.at = c.job = 0;
   };
-  const paintPicture = (c: Pic, url: string, w: number, far = false) => {
+  // url says which picture it is (c.v, c.wantV); from is what is fetched: its preview when it is drawn no wider than that.
+  const paintPicture = (c: Pic, p: Src, w: number, far = false) => {
+    const url = p.url;
+    const from = p.pw && w <= p.pw ? p.small : url;
     const job = (c.job = ++jobs);
     c.want = w;
     c.wantV = url;
@@ -95,12 +107,13 @@ export function pictures(b: Ctx) {
     const run = async () => {
       try {
         if (c.job !== job || b.signal.aborted || b.gl !== r) return;
-        const px = await inWorker(url, w, r.max);
+        const px = await inWorker(from, w, r.max);
         if (px?.b) {
           if (!useful()) return void px.b.close();
           return show(r.texture(px.b));
         }
-        const res = await fetch(url, { signal: b.signal });
+        let res = await fetch(from, { signal: b.signal });
+        if (!res.ok && from !== url) res = await fetch(url, { signal: b.signal }); // (no preview there: the picture itself)
         const blob = res.ok ? await res.blob() : null;
         if (!blob || !useful()) return;
         let bmp: ImageBitmap;
@@ -130,6 +143,7 @@ export function pictures(b: Ctx) {
       c.tex = t;
       c.at = w;
       c.v = url;
+      c.from = from;
       if (c.job === job) c.job = 0;
       b.paint();
     };
@@ -141,29 +155,30 @@ export function pictures(b: Ctx) {
   // empty frame, only one getting sharper (Leo, 5 Dec: "and loading/lazyloading"): asked for once the camera rests, after
   // the near ones; a sharp one far off is made small again.
   // ask: the width asked for when one is (zooming in, a step ahead: ahead); want, the one the screen needs now, says when.
-  const keep = (c: Pic, near: boolean | undefined, url: string, want: number, settled: boolean, small = 0, ask = want) => {
+  const keep = (c: Pic, near: boolean | undefined, p: Src, want: number, settled: boolean, small = 0, ask = want) => {
+    const url = p.url;
     c.near = near;
     if (!near) {
       if (!settled) return;
       if (!small) return void ((c.tex || c.job) && release(c));
       const has = c.job ? c.want || 0 : c.at || 0;
-      if (has !== small || (c.job ? c.wantV : c.v) !== url) paintPicture(c, url, small, true);
+      if (has !== small || (c.job ? c.wantV : c.v) !== url) paintPicture(c, p, small, true);
       return;
     }
     const have = c.job ? c.want || 0 : c.at || 0;
-    if (!have) return paintPicture(c, url, ask); // nothing there yet: at once, moving or not
+    if (!have) return paintPicture(c, p, ask); // nothing there yet: at once, moving or not
     // Written again since (a page saved, its screenshot taken anew): drawn again at any size, the old one on the screen till then.
     // A sharper one is asked for mid-zoom, as soon as the one there is a step too small (Leo, 5 Dec: "zoom sometimes is
     // blurry"); a smaller one only once the camera rests.
     const old = (c.job ? c.wantV : c.v) !== url;
-    if (want > have) paintPicture(c, url, Math.max(want, ask));
-    else if (settled && (old || want * 2 <= have)) paintPicture(c, url, want);
+    if (want > have) paintPicture(c, p, Math.max(want, ask));
+    else if (settled && (old || want * 2 <= have)) paintPicture(c, p, want);
   };
   // ahead: zooming in, a step ahead of the zoom, so the sharper one is there as it gets there (move.ts paintCam).
   const pictureOf = (c: Card, settled: boolean, ahead = 1) => {
     const p = picOf(c.f);
     if (!p || !b.gl) return;
-    keep(c, c.near, p.url, widthFor(c.f.w, p), settled, Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(c.f.w, p, ahead));
+    keep(c, c.near, p, widthFor(c.f.w, p), settled, p.pw || Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(c.f.w, p, ahead));
   };
   return { release, pictureOf, stop: () => worker?.terminate() };
 }

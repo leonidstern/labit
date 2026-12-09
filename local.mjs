@@ -35,7 +35,7 @@ import { putAside as moveAside, writeAtomic as writeWhole } from './lib/files.ts
 import * as act from './lib/boardact.ts';
 import { headTags, pageHas } from './lib/page-head.mjs';
 import { shooter } from './lib/shots.ts';
-import { imageInfo, MAX_IMAGE } from './lib/images.mjs';
+import { imageInfo, MAX_IMAGE, previewWidth } from './lib/images.mjs';
 import { IMAGE_TYPES, IMAGES_SAID, imageLine, imageName, imagesOf, MAX_IMAGES, wordsOf } from './lib/schema.mjs';
 import { proxy as makeProxy } from './lib/proxy.ts';
 import { stripTags } from './lib/colabit.ts';
@@ -1900,6 +1900,39 @@ const shots = shooter({
   },
 });
 process.on('exit', () => shots.close());
+// A board picture's preview (lib/images.mjs previewWidth): made by the screenshot browser the first time it is asked for,
+// then kept in .lab/previews under the picture's path, size and time (a picture written again gets a new one). None
+// (no browser here, a picture small already): null, and the picture itself is sent in its place.
+const PREVIEWS = path.join(LAB, 'previews');
+const previewing = new Map();
+const previewOf = (file) => {
+  let st;
+  try {
+    st = fs.statSync(file);
+  } catch {
+    return Promise.resolve(null);
+  }
+  const key = createHash('sha1').update(`${file} ${st.size} ${st.mtimeMs}`).digest('hex').slice(0, 16);
+  const out = path.join(PREVIEWS, `${key}.webp`);
+  if (fs.existsSync(out)) return Promise.resolve(out);
+  if (!previewing.has(key)) {
+    const make = async () => {
+      const info = B.imageAt(file);
+      const w = info ? previewWidth(info.w, info.h) : 0;
+      const bytes = w ? await shots.preview(file, w) : null;
+      if (!bytes?.length) return null;
+      writeWhole(out, bytes);
+      return out;
+    };
+    previewing.set(key, make().catch(() => null).finally(() => previewing.delete(key)));
+  }
+  return previewing.get(key);
+};
+// The file a picture's address sends: with ?preview, its preview when there is one (x-lab-preview says it is: share sends only those).
+const previewed = async (url, file) => {
+  const small = url.searchParams.has('preview') ? await previewOf(file) : null;
+  return small ? { file: small, extra: { 'x-lab-preview': '1' } } : { file, extra: {} };
+};
 // These files were saved: the pictures of pages they may change are out of date. Only pages are told apart; a stylesheet,
 // a script or a picture can change any page.
 const shotsSaved = (files) => {
@@ -3414,7 +3447,10 @@ const onFrame = async (req, res, url, pathname) => {
   const pic = boardGet(m[1])?.frames.find((f) => f.id === m[2] && f.kind === 'image');
   const file = pic ? B.imageFile(ROOT, m[1], (url.searchParams.has('video') && pic.video) || pic.file) : B.frameFile(ROOT, m[1], m[2]); // (?video: a video frame's video, else its poster)
   if (!fs.existsSync(file)) return notFound(req, res, pathname);
-  if (pic) return sendFile(req, res, file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': 'inline' });
+  if (pic) {
+    const send = url.searchParams.has('video') ? { file, extra: {} } : await previewed(url, file);
+    return sendFile(req, res, send.file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': 'inline', ...send.extra });
+  }
   return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
     inject(dressed(fs.readFileSync(file, 'utf8')), widget(`/_board/${m[1]}/${m[2]}`, isLoopback(req), nameFor(req), inFrame(req), req)));
 };
@@ -3441,7 +3477,8 @@ const onBoard = async (req, res, url, pathname) => {
 const onShot = async (req, res, url, pathname) => {
   const file = shots.file(pathname.slice('/_lab/shot/'.length));
   if (!file || !fs.existsSync(file)) return notFound(req, res, pathname);
-  return sendFile(req, res, file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=31536000, immutable' }); // (?v= when it is taken again)
+  const send = await previewed(url, file);
+  return sendFile(req, res, send.file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=31536000, immutable', ...send.extra }); // (?v= when it is taken again)
 };
 const onShotPost = async (req, res, _url, _pathname) => {
   if (!isLoopback(req) && !isDevice(req)) return plain(res, 403, 'forbidden');

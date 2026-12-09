@@ -652,7 +652,12 @@ async function share(request, env, redis, url) {
     }
   }
   if (!files.length && !same.size) return say('No files.', 400);
-  if (files.length + same.size > MAX_FILES || bytes > MAX_BYTES) return say(`Up to ${MAX_FILES} files and ${MAX_BYTES / 1e6} MB a share.`, 413);
+  // A board's previews (p/<id>.webp, a few KB each, one per picture) don't count toward the files, else a board of 300
+  // pictures couldn't be shared with them; they count on their own (as many again at most) and in the bytes.
+  const preview = (path) => /^p\/[\w-]+\.webp$/.test(path);
+  const paths = [...files.map(([path]) => path), ...same.keys()];
+  const shown = paths.filter((path) => !preview(path)).length;
+  if (shown > MAX_FILES || paths.length - shown > MAX_FILES || bytes > MAX_BYTES) return say(`Up to ${MAX_FILES} files and ${MAX_BYTES / 1e6} MB a share.`, 413);
   const base = `${who}/${name}/`;
   // All at once (they were one after another, ~330 ms of a one-page share on co.vc.cv, 7 Dec): the files go in, what is
   // there is listed, and the account takes the share (refused past MAX_PROJECTS, in the same step).
