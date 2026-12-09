@@ -1488,7 +1488,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         // The same thread drawn again while its reply box had the cursor (or was about to: opened a moment ago, the cursor
         // not given yet) keeps it: the box is a new one, and Safari left the cursor nowhere (Leo, 9 Dec: a board's pin
         // opened as the board settled, its camera's redraw came 25 ms after the click).
-        const again = !appear && prev?.classList.contains('card'); // (not appear: the same thread is open)
+        const again = !appear && !openAsk(c) && prev?.classList.contains('card'); // (not appear: the same thread is open; an open question's box takes no cursor: its digits are keys)
         const kept = Boolean(again && (prevTyping || (prev?.hasAttribute('data-focus') && !field(root.activeElement) && performance.now() - (S.inAt || 0) < 500)));
         const focus = (appear && (coarse ? S.keepKeys : !S.stepping || S.keepKeys)) || kept;
         const card = threadCard(c, new Set(S.openNew.ids), focus);
