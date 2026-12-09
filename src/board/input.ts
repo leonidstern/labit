@@ -290,7 +290,7 @@ export function input(b: Ctx) {
       b.go(zoomAt(b.cam, x - b.ox, y - b.oy, b.cam.z * Math.exp(-dy * 0.01), b.boxes(), b.view));
     } else b.go(panBy(b.cam, -(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * unit, e.shiftKey && !e.deltaX ? 0 : -e.deltaY * unit), true, true);
   };
-  on('wheel', (e: WheelEvent) => (mine(e) || overPin(e)) && wheel(e), { passive: false, capture: true });
+  on('wheel', (e: WheelEvent) => (mine(e) || overPin(e) || ((e.ctrlKey || e.metaKey) && b.shown && b.inBox(e.clientX, e.clientY))) && wheel(e), { passive: false, capture: true }); // (a pinch or ⌘ zoom over a comment on the board too: not the page's zoom)
   // Safari's pinch.
   let g0 = 1;
   const pinch0 = (e: Event) => (e.preventDefault(), b.measure(), (g0 = b.cam.z));
@@ -298,8 +298,13 @@ export function input(b: Ctx) {
     e.preventDefault();
     b.go(zoomAt(b.cam, x === undefined ? b.view.w / 2 : x - b.ox, y === undefined ? b.view.h / 2 : y - b.oy, g0 * (e as unknown as { scale: number }).scale, b.boxes(), b.view));
   };
-  on('gesturestart', (e: Event) => mine(e) && pinch0(e), true);
-  on('gesturechange', (e: MouseEvent) => mine(e) && pinchTo(e, e.clientX, e.clientY), true);
+  // Over anything on the board's screen (a pin, an open comment, the bar), not only its own box: a pinch that began over a
+  // pin went to Safari, which zoomed the whole page as a picture, blurred till a reload (Leo, 9 Dec: "sometimes i zoom and
+  // its blurred till reload"). One outside the box (a page with the board shown beside it) zooms nothing, the page neither.
+  const onBoard = (e: Event) => mine(e) || (b.shown && b.inBox((e as MouseEvent).clientX, (e as MouseEvent).clientY));
+  on('gesturestart', (e: Event) => (onBoard(e) ? pinch0(e) : b.shown && e.preventDefault()), true);
+  on('gesturechange', (e: MouseEvent) => (onBoard(e) ? pinchTo(e, e.clientX, e.clientY) : b.shown && e.preventDefault()), true);
+  on('gestureend', (e: Event) => b.shown && e.preventDefault(), true);
 
   // destroy(): the timers, the hold's click and the hand's layer let go of.
   const stop = () => {
