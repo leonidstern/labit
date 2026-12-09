@@ -74,14 +74,15 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   const done = (c) => c.resolved || W.workState(c)[0] === 'done';
   // What the panel lists: done ones only while they are shown (or have something new). The tab's number is that, so it
   // says the rows the panel opens with (Leo, 28 Nov: "pins · 3" over one row, two of them done and hidden).
-  const listed = all.filter((c) => W.S.showDone || !done(c) || W.unread(c).length);
+  const listed = all.filter((c) => W.S.showDone || !done(c) || W.unread(c).length || W.needsReply(c));
   const fresh = all.filter((c) => W.unread(c).length).length;
+  const asks = all.filter(W.needsReply).length; // waiting on the person (list.ts needsReply)
   const gone = all.filter((c) => (!c.resolved || W.S.showDone || W.unread(c).length) && (places.get(c.id) || W.placeOf(c)).moved).length;
   const shown = !W.pinsEl.hidden;
   // (No tab on the window's edge: the panel opens from the ⋯ menu, as on a phone; Leo, 28 Nov: "open from ... remove ear".)
   W.movedBtn.hidden = !W.S.on || !all.length;
   const label = W.el('span'); // one piece: the menu's rows put a second one at their far end (a key)
-  label.append(`${shown ? 'hide pins' : 'pins'} · ${listed.length}`, ...(fresh ? [W.el('b', { class: 'new' }, ` · ${fresh} new`)] : []), gone ? ` · ${gone} lost` : '');
+  label.append(`${shown ? 'hide pins' : 'pins'} · ${listed.length}`, ...(fresh ? [W.el('b', { class: 'new' }, ` · ${fresh} new`)] : []), asks ? ` · ${asks} need reply` : '', gone ? ` · ${gone} lost` : '');
   W.movedBtn.replaceChildren(label);
   if (!W.S.openId) W.pinsEl.classList.remove('aside');
   if (!shown) return;
@@ -111,17 +112,21 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   lw.addEventListener('click', () => (W.store.set('lab-hide-lost', hideLost ? '' : '1'), W.render()));
   // Only the new ones, to read them through (Leo, 28 Nov); shown while there are some, green as new is everywhere.
   const onlyNew = fresh > 0 && W.store.get('lab-pins-new') === '1';
+  // Only the ones waiting on you, the same way (one of the two at a time).
+  const onlyAsks = !onlyNew && asks > 0 && W.store.get('lab-pins-asks') === '1';
   const nw = W.el('button', { type: 'button', class: 'btn new', 'aria-pressed': String(onlyNew) }, onlyNew ? `all · ${all.length}` : `new · ${fresh}`);
-  nw.addEventListener('click', () => (W.store.set('lab-pins-new', onlyNew ? '' : '1'), W.render()));
+  nw.addEventListener('click', () => (W.store.set('lab-pins-new', onlyNew ? '' : '1'), W.store.set('lab-pins-asks', ''), W.render()));
+  const aw = W.el('button', { type: 'button', class: 'btn', 'aria-pressed': String(onlyAsks) }, onlyAsks ? `all · ${all.length}` : `need reply · ${asks}`);
+  aw.addEventListener('click', () => (W.store.set('lab-pins-asks', onlyAsks ? '' : '1'), W.store.set('lab-pins-new', ''), W.render()));
   const ow = W.el('button', { type: 'button', class: 'btn', 'aria-pressed': String(showOther) }, `phone · ${others.length}`);
   ow.addEventListener('click', () => (W.store.set('lab-pins-other', showOther ? '' : '1'), W.render()));
-  W.patchKids(W.$('.tabs', box), [W.el('b', {}, onlyNew ? `new · ${fresh}` : `pins · ${all.length}`), ...(fresh ? [nw] : []), sw, ...(gone ? [lw] : []), ...(others.length ? [ow] : []), ...(W.coarse ? [] : [x])]);
+  W.patchKids(W.$('.tabs', box), [W.el('b', {}, onlyNew ? `new · ${fresh}` : onlyAsks ? `need reply · ${asks}` : `pins · ${all.length}`), ...(fresh && !onlyAsks ? [nw] : []), ...(asks && !onlyNew ? [aw] : []), sw, ...(gone ? [lw] : []), ...(others.length ? [ow] : []), ...(W.coarse ? [] : [x])]);
   // One list in the order they were made, each row saying where its pin is (in a dialog, on another view, hidden now,
   // lost): grouped by place and sorted by where on the page, rows jumped as the page moved and pins came and went
   // (Leo, 28 Nov: "panel glitching pins there jumping, show all there sorted by time").
   const rows: HTMLElement[] = [];
   // (A done one with something new in it is listed, as the page draws it and "new · N" counts it: Leo, 28 Nov.)
-  for (const c of listed.filter((c) => !onlyNew || W.unread(c).length).sort((a, b) => W.numberOf(a) - W.numberOf(b))) {
+  for (const c of listed.filter((c) => (!onlyNew || W.unread(c).length) && (!onlyAsks || W.needsReply(c))).sort((a, b) => W.numberOf(a) - W.numberOf(b))) {
     const at = places.get(c.id) || W.placeOf(c);
     if (at.moved && hideLost) continue;
     rows.push(row(c, at.moved, at.moved ? 'lost' : at.wait ? at.wait.label : at.why === 'hidden' ? 'hidden now' : ''));
@@ -159,7 +164,7 @@ function row(c, lost: boolean, where: string) {
   // Two lines (4c): the number (green when there is something new) · who · when · replies, then the words, narrower
   // than the row; a done one's words faded, as a done pin on the page.
   const who = W.el('small');
-  who.append(W.el('span', { class: n ? 'new' : '' }, String(W.numberOf(c))), ' · ', W.nameLine(c.name), ` · ${ago(c.createdAt)}${replies ? ` · ${replies} repl${replies > 1 ? 'ies' : 'y'}` : ''}${state === 'now' ? ' · agent on it' : state === 'asks' ? ' · agent asks' : ''}`, ...(where ? [' · ', W.el('span', { class: 'at' }, where)] : []));
+  who.append(W.el('span', { class: n ? 'new' : '' }, String(W.numberOf(c))), ' · ', W.nameLine(c.name), ` · ${ago(c.createdAt)}${replies ? ` · ${replies} repl${replies > 1 ? 'ies' : 'y'}` : ''}${state === 'now' ? ' · agent on it' : W.needsReply(c) ? ' · needs your reply' : ''}`, ...(where ? [' · ', W.el('span', { class: 'at' }, where)] : []));
   go.append(who, W.el('span', { class: 't' }, String(c.text || '').replace(/\s+/g, ' ').slice(0, 140)));
   r.append(go);
   // Resolve (or open again) when you may, as the card's text button says it; replies are written in the card.
