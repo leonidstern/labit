@@ -121,6 +121,7 @@ export function input(b: Ctx) {
   on('pointermove', (e: PointerEvent) => {
     const p = pts.get(e.pointerId);
     if (!p) return;
+    boardWidget()?.pointer?.(e); // (the drawn pin pointer still follows the mouse: eaten, it stayed where the pan began)
     eat(e);
     const [dx, dy] = [e.clientX - p.x, e.clientY - p.y];
     if (pts.size === 2) {
@@ -197,6 +198,7 @@ export function input(b: Ctx) {
   let afterClick: (() => void) | null = null; // what the click that follows a hold's lift opens
   const up = (e: PointerEvent) => {
     if (!pts.delete(e.pointerId)) return;
+    boardWidget()?.pointer?.(e); // (and is shown again where the hand let go)
     eat(e);
     pinch = 0;
     const d = b.down;

@@ -2620,7 +2620,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     }
     place(t instanceof Element ? t : null);
   };
-  addEventListener('pointermove', (e) => {
+  // A board's pan takes its moves before anything else hears them (board/input.ts eats them): it hands them here first, so
+  // the drawn pin goes with the mouse through a drag that pans the board, and hides under the hand (Leo, 9 Dec: "when
+  // panning i see pin stuck from cursor": it stayed where the pan started, and came back there once Space was let go).
+  const followMouse = (/** @type {PointerEvent} */ e) => {
     if (e.pointerType !== 'mouse') return;
     S.ptrHold = false;
     ptr.classList.remove('still');
@@ -2630,7 +2633,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     ptr.style.transform = `translate(${e.clientX - 1}px, ${e.clientY - 27}px)`;
     if (!moved) requestAnimationFrame(onMove);
     moved = { clientX: e.clientX, clientY: e.clientY, t: e.composedPath()[0] }; // (a path is empty once the event is over)
-  }, { capture: true, passive: true });
+  };
+  S.followMouse = followMouse;
+  addEventListener('pointermove', followMouse, { capture: true, passive: true });
   addEventListener('scroll', recheck, { capture: true, passive: true });
   addEventListener('keydown', (e) => !e.repeat && recheck(), true); // Shift, Option, D: what the pointer is (a frame later, once the key's state is set)
   addEventListener('keyup', recheck, true);
