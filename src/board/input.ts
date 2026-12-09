@@ -218,6 +218,10 @@ export function input(b: Ctx) {
       const w = boardWidget();
       // After the click the lift still sends (it takes the focus off the comment box that opens, and the box closes on that):
       // the comment is opened by that click (below), or after 150 ms if none comes.
+      // A finger: the box opens in this lift, and the touch's end that follows puts the cursor in it (comments.js, as on a
+      // page): a real iPhone opens its keyboard only for a focus made in the touch (Leo, 8 Dec: "when placing pin input on
+      // mobile should be in focus like on pages"). That touchend also keeps the click that would close the box from coming.
+      if (w?.hold && e.type === 'pointerup' && e.pointerType === 'touch') return void (clearTimeout(late), w.hold(d.x, d.y, true));
       if (w && e.type === 'pointerup') {
         const open = () => ((afterClick = null), clearTimeout(late), b.signal.aborted || (w.hold || w.place)(d.x, d.y));
         late = window.setTimeout(open, 150);

@@ -107,5 +107,6 @@
   "redteam-panel": 90,
   "tuck": 8,
   "boardgpu": 30,
-  "sheetwide": 4
+  "sheetwide": 4,
+  "threadnew": 12
 }
