@@ -511,6 +511,11 @@ test('limits: a burst of writes, too big a picture, share or storage, too many f
   assert.equal((await ask('/_lab/api/image', { method: 'POST', headers: { 'content-type': 'image/png', 'cf-connecting-ip': '1.0.0.1' }, body: big })).status, 413);
   const files = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`p${i}.html`, 'x']));
   assert.equal((await share(leoKey, 'too-many', files)).status, 413);
+  // A board's previews don't count toward the 500 (one per picture), but are capped at as many again.
+  const withPreviews = { ...Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`p${i}.html`, 'x'])), ...Object.fromEntries(Array.from({ length: 369 }, (_, i) => [`p/f${i}.webp`, 'x'])) };
+  assert.notEqual((await share(leoKey, 'with-previews', withPreviews)).status, 413);
+  const previews = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`p/f${i}.webp`, 'x']));
+  assert.equal((await share(leoKey, 'too-many-previews', { 'index.html': 'x', ...previews })).status, 413);
   assert.equal((await share(leoKey, 'too-big', { 'index.html': 'x', 'a.bin': Buffer.alloc(51e6) })).status, 413);
   // At most 50 shares an account: the 51st is refused, and none of its files stay.
   const capped = await keyOf((await signIn('cap', 77)).cookie);
