@@ -30,23 +30,31 @@ export function videos(b: Ctx) {
   const box = document.createElement('div');
   box.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
   b.root.append(box);
+  // A video let go of is kept, empty, and used again: Safari keeps every <video> the page made in its list of media (Now
+  // Playing) until it is collected, and goes through that list on each play, pause and source change. A zoom over a board
+  // of clips started and stopped them by the hundred: a third of Safari's main thread went there (Leo, 9 Dec: lag zooming).
+  const spare: HTMLVideoElement[] = [];
+  const uses = new WeakMap<HTMLVideoElement, AbortController>(); // a video's listeners for the frame it plays now
   const drop = (c: Pic & { vid?: HTMLVideoElement; vok?: boolean; vcv?: HTMLCanvasElement }) => {
     const v = c.vid;
     if (!v) return;
+    uses.get(v)?.abort();
+    inStep.delete(v);
     v.pause();
     v.removeAttribute('src');
     v.load(); // (its decoder let go of)
-    v.remove();
+    if (spare.length < CAP) spare.push(v);
+    else v.remove();
     c.vid = c.vcv = undefined;
     c.vok = false;
   };
+  const inStep = new WeakSet<HTMLVideoElement>();
   const group = (s: string) => b.cards.filter((c) => c.f.sync === s && c.vid);
   // A group's clock: its longest video.
   const lead = (s: string) => group(s).sort((p, q) => (q.vid!.duration || 0) - (p.vid!.duration || 0))[0];
   // A group is put in step once each of its videos can play: a new one at the time of the ones already in step, else all from
   // the start. (Each plays as soon as it is made: iOS loads no more than a video's size until play() is called, so a play
   // that waited for canplay never came: Leo, 8 Dec, "doesn't play on phone".)
-  const inStep = new WeakSet<HTMLVideoElement>();
   const go = (s: string) => {
     const g = group(s);
     if (g.some(isHeld)) return void g.forEach(stay);
@@ -61,7 +69,10 @@ export function videos(b: Ctx) {
   };
   const play = (v: HTMLVideoElement) => void (b.cards.some((c) => c.vid === v && isHeld(c)) || v.play().catch(() => {}));
   const start = (c: Card) => {
-    const v = (c.vid = document.createElement('video'));
+    const v = (c.vid = spare.pop() || document.createElement('video'));
+    const use = new AbortController();
+    uses.set(v, use);
+    const { signal } = use;
     const s = c.f.sync;
     // muted and playsinline as attributes, before its source: what iOS lets play with no tap, inline
     for (const a of ['muted', 'playsinline']) v.setAttribute(a, '');
@@ -69,20 +80,20 @@ export function videos(b: Ctx) {
     // board can't draw their frames (a blank frame where the video plays).
     v.crossOrigin = 'anonymous';
     Object.assign(v, { muted: true, loop: !s, preload: 'auto', src: c.f.videoSrc || `${c.f.src}?video&v=${c.f.v || ''}` });
-    box.append(v);
+    if (!v.isConnected) box.append(v);
     // Held: it plays to load (iOS loads no more than its size till play()), and stops on its moment once it has a frame.
     if (isHeld(c)) {
       void v.play().catch(() => {});
-      v.addEventListener('loadeddata', () => isHeld(c) && stay(c), { once: true });
+      v.addEventListener('loadeddata', () => isHeld(c) && stay(c), { once: true, signal });
     } else play(v);
     // A held one played again (its menu, P): the board lets go of the hold, its group plays with it. (Not the play that
     // loads a new one: it has no frame yet then.)
-    v.addEventListener('play', () => v.readyState > 1 && isHeld(c) && letGo());
+    v.addEventListener('play', () => v.readyState > 1 && isHeld(c) && letGo(), { signal });
     let checked = 0;
     const next = () => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(frame) : requestAnimationFrame(frame));
     // Its frame shown: taken for the board's next draw.
     const show = () => {
-      if (c.vid !== v) return;
+      if (c.vid !== v || signal.aborted) return; // (a video used again: this use's callbacks end)
       const ok = v.readyState >= 2;
       // In 2D the frame is drawn once at the size it is shown (k in 16ths), and each draw of the board takes that: drawing the
       // whole video scaled down in every draw held WebKit's pans to 42 fps with four phone-sized recordings playing.
@@ -97,7 +108,7 @@ export function videos(b: Ctx) {
       b.paint(); // (one draw a display frame, however many videos have a new frame)
     };
     const frame = () => {
-      if (c.vid !== v) return;
+      if (c.vid !== v || signal.aborted) return; // (a video used again: this use's callbacks end)
       show();
       const l = s && lead(s)?.vid;
       if (l && l !== v && !isHeld(c) && !v.seeking && performance.now() - checked > 500 && l.currentTime < v.duration) {
@@ -108,8 +119,8 @@ export function videos(b: Ctx) {
     };
     next();
     // Stopped and moved to a moment (hold): a new frame no frame callback may tell of (Chromium, while paused).
-    v.addEventListener('seeked', () => v.paused && show());
-    if (s) v.addEventListener('canplay', () => go(s), { once: true });
+    v.addEventListener('seeked', () => v.paused && show(), { signal });
+    if (s) v.addEventListener('canplay', () => go(s), { once: true, signal });
     // The group's longest one ended: all of it starts again (a shorter one waited on its last frame).
     if (s) v.addEventListener('ended', () => {
       if (lead(s)?.vid !== v || isHeld(c)) return;
@@ -118,7 +129,7 @@ export function videos(b: Ctx) {
         g.vid!.currentTime = 0;
         play(g.vid!);
       }
-    });
+    }, { signal });
   };
   // Which videos play now: on the screen, big enough, nearest the middle first, CAP at most, a sync group whole.
   const pick = () => {

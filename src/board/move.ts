@@ -141,7 +141,9 @@ export function mover(b: Ctx) {
       if (close || load) c.near = close;
       b.pictureOf(c, load);
     }
-    b.videos();
+    // Videos start and stop once the camera rests, not at each step of a zoom or a pan (each start and stop costs Safari
+    // a pass over all its media: videos.ts).
+    if (load) b.videos();
   }
 
   // The camera's flight in to a pin opened far out (api.look): the zoom grows evenly (each step the same times bigger), and
