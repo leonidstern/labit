@@ -3,7 +3,7 @@
 import { fitAll } from './camera.ts';
 import { coarse, label, text } from './state.ts';
 import { phoneRows } from './rows.ts';
-import type { Board, Ctx, Frame, Undo } from './state.ts';
+import type { Board, Card, Ctx, Frame, Undo } from './state.ts';
 
 export function frames(b: Ctx) {
   // Where each frame is drawn: as stored, as tall as its page (its screenshot: a page is drawn whole, never a box that
@@ -136,7 +136,14 @@ export function frames(b: Ctx) {
 
   // ---------- the frame the camera is on, and opening ----------
   // `selected` is the frame Tab last moved to; the picked ones wear the ring.
-  const find = (id: string) => b.cards.find((c) => c.f.id === id);
+  // (By id, kept per set of cards: each pin's spot finds its frame in every frame of a move, 69 pins × 400 frames on Leo's
+  // board, 9 Dec.)
+  let ids = new Map<string, Card>();
+  let idsOf: Card[] | null = null;
+  const find = (id: string) => {
+    if (idsOf !== b.cards) [idsOf, ids] = [b.cards, new Map(b.cards.map((c) => [c.f.id, c]))];
+    return ids.get(id);
+  };
   // A click on a frame picks it, a click on the canvas lets go, a box drawn on the canvas picks the frames it touches, Shift
   // adds or takes one off; Backspace or Delete then takes them off the board, a drag moves them (Leo, 21 Nov: "Plain drag
   // selects, Space pans", "also moving stuff on board", "deleting them with delete").
