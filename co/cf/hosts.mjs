@@ -24,6 +24,16 @@ export function projectPath(pathname) {
 
 export const okLogin = (login) => LOGIN.test(login) && !RESERVED.has(login);
 
+/** Whether a GitHub account (its number, which stays its own when a login changes hands) may share: SHARERS, account
+ * numbers split by commas or spaces. Unset, everyone may (a colabit of your own); set, only those listed (co.vc.cv). */
+export const mayShare = (sharers, gid) => sharers == null || (Number.isInteger(gid) && String(sharers).split(/[\s,]+/).includes(String(gid)));
+/** What someone not on SHARERS is told, on the sign-in page and by labit share; gid unknown: an account from before it was
+ * kept (7 Dec), which a sign-in with GitHub gives it. */
+export const notInvited = (login, host, gid) =>
+  Number.isInteger(gid)
+    ? `Sharing on ${host} is invite-only for now, and ${login} isn't on the list. Pages shared before stay up; labit unshare still deletes them.`
+    : `${host} doesn't know ${login}'s GitHub account yet: on https://${host} sign out, sign in with GitHub, then share again.`;
+
 /** A shared file's path as it is stored: a/b.css; null for anything that could step out (.., //, \\, a dot folder). */
 // (Letters of any script, as a Mac names a screenshot or a photo, and the marks people put in names: café.png, Снимок
 // экрана.png, it's, & more!.png. Never a dot file, .., \, a control character or one HTML or an address treats as its own.)
