@@ -264,6 +264,17 @@ test('widths copy no file and run narrow to wide; flow keeps its order; add puts
   assert.equal(disk.frames.find((x) => x.id === 'b').h, 844);
 });
 
+test('a frame id whose files are still in the board folder is not given out again (a new frame showed the old picture)', async () => {
+  const r = await put(B, 'name=reused', { v: 1, rev: 0, frames: [{ id: 'a', src: '/pricing', w: 1280, h: 800 }, { id: 'b', src: '/cart', w: 1280, h: 800 }] });
+  assert.equal(r.status, 200);
+  const dir = path.join(DIR, '.lab/boards/reused');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of ['c.png', 'd.jpg', 'd.mp4']) fs.writeFileSync(path.join(dir, f), 'left from a frame taken off');
+  const added = await cli(DIR, 'add', 'reused', '/sub/deep');
+  assert.match(added.out, /Added e \(\/sub\/deep\)\./, added.out);
+  assert.equal(fs.readFileSync(path.join(dir, 'd.jpg'), 'utf8'), 'left from a frame taken off', 'the old files are left alone');
+});
+
 test('add copies a file in as a new variant; list with no name lists boards; the page of a board of a page via board new --of', async () => {
   fs.writeFileSync(path.join(DIR, 'mine.html'), '<!doctype html><title>mine</title><h1>mine</h1>');
   const r = await cli(DIR, 'add', 'pricing-hero', 'mine.html', '--label', 'my take');

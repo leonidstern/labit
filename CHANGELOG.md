@@ -13,6 +13,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 - **A screen's earlier pictures, in its own frame.** A frame whose picture was replaced has ‹ › under it: they show its earlier pictures in the frame itself, with their dates, and back to now.
 - **A screen's earlier pictures, in its own frame.** A frame whose picture was replaced has ‹ › under it: they show its earlier pictures in the frame itself, with their dates, and back to now; with just one, its date toggles it.
 - **Pages come alive on a board when you zoom in.** Zoomed out, a board's pages are pictures. Zoom in till a page can be read (about 75 %) and the three frames nearest the middle become the page itself, scripts and motion running; zoomed out again (under 60 %) or off the screen, they are pictures again. Pins, picking, moving and pinch-zoom work over a live page as over a picture; a click on it hands it the pointer (its buttons, hovers and fields work, the wheel still pans and zooms the board), Esc or a click outside gives it back. A double click still opens the page in the tab. A phone shows one live page, to look at; a shared board (co.vc.cv) stays pictures.
+- **A new frame no longer shows an old one's picture.** `labit board add` gave a new frame the id of one taken off before, whose picture or clip was still in the board's folder, and the new page showed it. Such ids are skipped.
 
 ## 0.8.14 · 2026-12-09
 
