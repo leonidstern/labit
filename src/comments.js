@@ -689,6 +689,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   }
   // Sent once the lab answers: while it can't be reached (restarting, the laptop just woke), the message waits and is
   // tried again every 2 s for up to 5 minutes, instead of failing. Only a lab that answers with an error fails it.
+  // One line in the lab's own log (local.mjs onClientLog): a lab on this computer, not a shared one.
+  const oneWord = (s) => String(s || '').slice(0, 80);
+  const labLog = (line) => !(/** @type {any} */ (globalThis).__LAB_CO__) && fetch('/_lab/api/log', { method: 'POST', headers: headers(), body: JSON.stringify({ page: S.page, line }), keepalive: true }).catch(() => {});
   async function send(payload) {
     let res = null;
     // A new comment or reply carries a nonce, so a retry after a lost answer can't save it twice.
@@ -698,21 +701,34 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     const moment = payload.anchor && !payload.action && !payload.anchor.moment ? mo?.momentFor(payload.anchor) : undefined;
     if (moment) payload = { ...payload, anchor: { ...payload.anchor, moment } };
     if ((S.slow || mo?.anySlow()) && payload.anchor && !payload.action) payload = { ...payload, anchor: { ...payload.anchor, slow: true } }; // at ¼ speed
-    if (payload.anchor?.kind === 'board' && !payload.action && /** @type {any} */ (window).__labBoard?.settled) payload = { ...payload, anchor: await /** @type {any} */ (window).__labBoard.settled(payload.anchor) }; // on a page's frame: what it is on in the page (board/mount.ts)
+    const t0 = performance.now();
+    // On a page's frame: what it is on in the page (board/mount.ts), asked of the lab as the pin went down. Waited for 2 s at
+    // most: on a busy computer the lab's page browser took long, and the comment waited, unsent (Leo, 9 Dec).
+    if (payload.anchor?.kind === 'board' && !payload.action && /** @type {any} */ (window).__labBoard?.settled) {
+      const a = payload.anchor;
+      payload = { ...payload, anchor: await Promise.race([/** @type {any} */ (window).__labBoard.settled(a), new Promise((r) => setTimeout(() => r(a), 2000))]) };
+    }
+    const tSettled = performance.now();
     if (payload.anchor && !payload.action) payload = { ...payload, anchor: lookedUp(payload.anchor) }; // looks left for now (anchorAt)
     if (!payload.action && !payload.nonce) payload = { ...payload, nonce: Math.random().toString(36).slice(2) + Date.now().toString(36) };
     // The page it was written on, for every try: the app may move to another page while it waits to try again.
     const body = JSON.stringify({ page: S.page, ...payload });
+    let sendTries = 0;
     for (let tries = 0; !res; tries++) {
+      sendTries = tries;
       try {
         // A pick (thread.ts) may go as the page is hidden or closed: keepalive lets the request finish.
         res = await fetch(API, { method: 'POST', headers: headers(), body, keepalive: payload.picked !== undefined });
       } catch {
+        if (tries === 3) labLog('the lab did not answer a comment for 6 s: trying again every 2 s');
         if (tries >= 150) throw new Error("couldn't reach the lab; your text is still here");
         await new Promise((r) => setTimeout(r, 2000));
       }
     }
     const data = await res.json().catch(() => ({}));
+    // A send that took seconds, or failed: told to the lab's log, with where the time went (labLog).
+    const ms = performance.now() - t0;
+    if (ms > 2000 || !res.ok) labLog(`${payload.action || (payload.parent ? 'reply' : 'comment')} ${res.ok ? 'saved' : `failed (${res.status} ${oneWord(data.error)})`} in ${Math.round(ms)} ms: ${Math.round(tSettled - t0)} ms waiting for its place on the board, ${Math.round(performance.now() - tSettled)} ms to the lab${sendTries ? `, ${sendTries} tries` : ''}`);
     if (!res.ok) throw new Error(data.error || `could not save (${res.status})`);
     // A new pin or go from this tab can be taken back with Command-Z (the newest first).
     if (data.comment && !payload.parent && !payload.action && payload.anchor?.kind !== 'page') {
