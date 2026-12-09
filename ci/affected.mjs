@@ -35,6 +35,10 @@ const NO_BROWSER = [
   /^test\/[^/]+\.test\.mjs$/, /^test\/harness\.mjs$/, /^test\/setup\.mjs$/, /^test\/phone\//,
   /^ci\/(metrics|reuse|unit-run|pr-check|reach|reach-hook)\.mjs$/, /^ci\/(parts|flaky)\.json$/, /^ci\/[^/]+\.sh$/,
   /^\.github\/workflows\/(?!test\.yml$)/,
+  // The hosted colabit's server (its Worker, its API, its config) and its test: the checks job's test:co runs them, and no
+  // browser test starts it (they run local.mjs). They ran every browser test (Leo, 9 Dec: "cut waste"). co/co.js, the
+  // shared page's script, still runs them.
+  /^co\/(cf|api)\//, /^co\/(dev|memory|colabit)\.mjs$/, /^co\/vercel\.json$/, /^test\/co-worker\.mjs$/,
 ];
 
 // What a widget module reaches, as the test files that exercise it. A module missing here runs everything.
@@ -207,6 +211,7 @@ export function backTo(lines, diff) {
 // lean on that code the most) and the quickest. A change there that breaks it breaks it for all, so a few find it;
 // every test still runs on a release, and a PR can run all by hand ("Run workflow").
 const SHARED = 0.25;
+const NEAR = 40;
 const SAMPLE = { widest: 3, quickest: 2 };
 const lineCount = (text) => (text || '').split(',').reduce((n, part) => {
   if (!part) return n;
@@ -224,9 +229,31 @@ export function reachOf(file, lines, map, tests, times = readTimes(), isCode = (
   const mapped = Object.keys(map.tests).filter((n) => tests.has(n));
   const pick = new Set();
   let reached = false;
+  // A widget line no test ran in Chromium (a branch only WebKit takes, say): the tests that ran the nearest lines above
+  // and below it, NEAR lines at most, stand in for it. Every test ran for it (111 files, 15-20 minutes of the Studio's
+  // WebKit runners) and that was most of CI's time (Leo, 9 Dec: "cut waste"). With no line run near it, every test.
+  const near = (l) => {
+    const by = new Set();
+    for (const step of [-1, 1]) {
+      for (let k = l + step, n = 0; n < NEAR && k > 0; k += step, n++) {
+        const ran = mapped.filter((t) => inRanges(map.tests[t][file], [k]));
+        if (ran.length) {
+          for (const t of ran) by.add(t);
+          break;
+        }
+      }
+    }
+    return [...by];
+  };
   for (const l of lines) {
-    const ran = mapped.filter((n) => inRanges(map.tests[n][file], [l]));
-    if (!ran.length && file.startsWith('src/') && isCode(l)) return null;
+    let ran = mapped.filter((n) => inRanges(map.tests[n][file], [l]));
+    // A blank, comment, import or type line is run by no test, and changes nothing a browser runs: it picks none.
+    if (!ran.length && !isCode(l)) {
+      reached = true;
+      continue;
+    }
+    if (!ran.length && file.startsWith('src/')) ran = near(l);
+    if (!ran.length && file.startsWith('src/')) return null;
     if (!ran.length) continue;
     reached = true;
     for (const n of ran.length > mapped.length * SHARED ? sample(ran, file, map, times) : ran) pick.add(n);
@@ -360,6 +387,18 @@ export function affected(files, { tests = groupTests(), reach = REACH, diffOf = 
       why.push(`${f}: runs ${[t, ...also].join(' ')}`);
       continue;
     }
+    // A browser test file not in the list yet (a new test, or a helper others import): itself, or the tests that import it,
+    // not every test (a new test file ran all 111: Leo, 9 Dec).
+    if (t && readTest(t)) {
+      const by = [...tests].filter((o) => readTest(o).includes(`'./${t}.mjs'`));
+      const run = by.length ? by : [t];
+      for (const n of run) {
+        pick.add(n);
+        first.add(n);
+      }
+      why.push(`${f}: ${by.length ? 'imported by' : 'a new test, runs'} ${run.join(' ')}`);
+      continue;
+    }
     if (f === 'ci/native.mjs') {
       native = true;
       why.push(`${f}: runs the native check`);
@@ -478,9 +517,18 @@ export function reachFor(base, head) {
   // are in no test's lines).
   const isCode = (f) => {
     const text = show(map.commit, f).split('\n');
+    // The lines inside a type or an interface written over several lines (a field of Ctx, say): types too.
+    const typed = new Set();
+    for (let i = 0, depth = 0; i < text.length; i++) {
+      const t = text[i];
+      if (!depth && !/^\s*(export )?(declare )?(type|interface) \w/.test(t)) continue;
+      depth += (t.match(/[{(]/g) || []).length - (t.match(/[})]/g) || []).length;
+      typed.add(i + 1);
+      if (depth <= 0) depth = 0;
+    }
     return (l) => {
       const t = (text[l - 1] || '').trim();
-      return !!t && !/^(\/\/|\/\*|\*|import\b|(export )?(type|interface) )/.test(t);
+      return !!t && !typed.has(l) && !/^(\/\/|\/\*|\*|import\b|(export )?(type|interface) )/.test(t);
     };
   };
   return { map, classesOf, isCode, linesOf: (f) => {
