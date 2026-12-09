@@ -116,7 +116,12 @@ export function boardApi(b: Ctx) {
       const zone = pic && a.zw && a.imgX2 !== undefined ? { left: sx + scrollX, top: sy + scrollY, width: (a.imgX2 - a.imgX!) * pic.w * cam.z, height: ((a.imgY2 ?? a.imgY ?? 0) - (a.imgY || 0)) * pic.h * cam.z }
         : f && p && a.zw ? { left: sx + scrollX, top: sy + scrollY, width: a.zw * f.w * cam.z, height: (a.zh || 0) * c!.s.h * cam.z }
         : !a.frame && a.zw && a.docW ? { left: sx + scrollX, top: sy + scrollY, width: a.docW * cam.z, height: (a.docH || 0) * cam.z } : null;
-      return { left: sx + scrollX + (zone && a.pinX ? zone.width : 0), top: sy + scrollY + (zone && a.pinY ? zone.height : 0), zone, ...((!b.inBox(sx, sy) || !b.shown || !pinScale(cam.z)) && { clipped: true }) }; // (far out, where pins are not shown: camera.ts pinScale)
+      // Out of sight by the pin's own point, not the area's corner: an area's pin sits at the corner where its drag ended, and
+      // zoomed in on a big area its first corner went off the screen, hiding the pin, its box and its card's ring with it
+      // (Leo, 9 Dec: "pin on zoom it disappears", "selection - - - disappears").
+      const [px, py] = [sx + (zone && a.pinX ? zone.width : 0), sy + (zone && a.pinY ? zone.height : 0)];
+      const seen = b.inBox(px, py) || Boolean(zone && sx < b.ox + b.view.w && sy < b.oy + b.view.h && sx + zone.width > b.ox && sy + zone.height > b.oy);
+      return { left: px + scrollX, top: py + scrollY, zone, ...((!seen || !b.shown || !pinScale(cam.z)) && { clipped: true }) }; // (far out, where pins are not shown: camera.ts pinScale)
     },
     /** The board's videos to labit's motion (widget/motion.ts): hold one on a pin's moment (its sync group too) and letGo;
      *  all now, the one drawn at a screen point or in a frame, a video's frame (videos.ts). */
