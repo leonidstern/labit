@@ -18,7 +18,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { GET, POST, OPTIONS, useRedis } from '../api/comments.mjs';
 import { pagePath } from '../api/_lib/comments-api.mjs';
 import { durableRedis, runCommands } from './store.mjs';
-import { filesFor, okFile, okLogin, PROJECT, projectPath, rootOf, typeOf, under } from './hosts.mjs';
+import { filesFor, mayShare, notInvited, okFile, okLogin, PROJECT, projectPath, rootOf, typeOf, under } from './hosts.mjs';
 import LAB_CSS from '../../src/lab.css';
 import FAVICON from '../../public/_lab/favicon.svg';
 import CO_JS from '../co.js';
@@ -611,6 +611,12 @@ async function share(request, env, redis, url) {
   const [who] = k ? await redis([['GET', `key:${await keyHash(k)}`]]) : [null];
   if (!who) return say('Not signed in on this computer, or its key was signed out on co.vc.cv. Run labit share again to sign in.', 401);
   if (!PROJECT.test(name)) return say('A name is letters, digits and dashes, up to 40.', 400);
+  // Only those on SHARERS share (checked here, where every share goes, not in labit share); taking a share down, or the
+  // pictures labit share already took into the board, stays open to all.
+  if (!(request.method === 'DELETE' && sub !== 'pins')) {
+    const { gid } = await accountOf(redis, who);
+    if (!mayShare(env.SHARERS, gid)) return say(notInvited(who, env.CO_HOST, gid), 403);
+  }
   const mine = { login: who, project: name };
   // The pictures visitors put on the shared board: read by labit share, which takes them into the board, then let go here.
   if (sub === 'frames' && request.method === 'GET') return Response.json({ frames: await framesOf(redis, mine) });
@@ -880,6 +886,7 @@ async function owner(request, env, url, redis) {
     const name = String(form.get('name') || '').toLowerCase();
     // labit share's sign-in, said yes to: a key for that computer, handed to the command waiting on this computer.
     if (cli && request.method === 'POST') {
+      if (!mayShare(env.SHARERS, acct.gid)) return page('Sign in labit · colabit', `<p class="co-signin lede">${esc(notInvited(login, env.CO_HOST, acct.gid))}</p>`, 403, NO_FRAME);
       const k = `co_${hex(crypto.getRandomValues(new Uint8Array(24)))}`;
       const h = await keyHash(k);
       // The browser carries a one-time code to the command, not the key: an address stays in the browser's history. The
@@ -906,13 +913,21 @@ async function owner(request, env, url, redis) {
   }
 
   const csrf = esc(await sign(env.SESSION_SECRET, { login, csrf: 1 }, 12 * 3600));
-  if (cli)
+  if (cli) {
+    const { gid } = await accountOf(redis, login);
+    if (!mayShare(env.SHARERS, gid)) {
+      const say = notInvited(login, env.CO_HOST, gid);
+      // The command hears it (and says it in the browser too); one from before, only the browser.
+      if (cli.tell) return go(`http://127.0.0.1:${cli.port}/done?${new URLSearchParams({ state: cli.state, refused: say })}`);
+      return page('Sign in labit · colabit', `<p class="co-signin lede">${esc(say)}</p>`, 403, NO_FRAME);
+    }
     return page(
       'Sign in labit · colabit',
       `<form method="post"><input type="hidden" name="csrf" value="${csrf}"><button class="lab-button go co-signin">Sign in labit as ${esc(login)}</button></form>`,
       200,
       NO_FRAME,
     );
+  }
   if (url.pathname !== '/') return /^\/(p|projects)(\/|$)/.test(url.pathname) ? go('/') : notHere();
   // Signed in: the mark and one button, as the sign-in page (Leo, 7 Dec: "signout same as signin just signout"). What was
   // shared is ⌘K on any of its pages; sharing starts from the agent.
@@ -938,7 +953,8 @@ async function keyForCode(request, redis) {
 function cliAsk(url) {
   const port = Number(url.searchParams.get('port'));
   const state = url.searchParams.get('state') || '';
-  return Number.isInteger(port) && port >= 1024 && port <= 65535 && /^[\w-]{16,64}$/.test(state) ? { port, state } : null;
+  // tell: a labit share that takes a refusal back (refused=<what to say>), so it says so instead of waiting out its sign-in.
+  return Number.isInteger(port) && port >= 1024 && port <= 65535 && /^[\w-]{16,64}$/.test(state) ? { port, state, tell: url.searchParams.get('tell') === '1' } : null;
 }
 
 // Pictures sent for a comment and never used: cleared each hour by the Worker's schedule (wrangler.jsonc crons), not

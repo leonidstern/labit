@@ -54,7 +54,7 @@ before(async () => {
     ],
     compatibilityDate: '2026-07-01',
     compatibilityFlags: ['nodejs_compat'],
-    bindings: { CO_HOST: HOST, SCHEME: 'http', SESSION_SECRET: 's'.repeat(48), LAB_COMMENTS_ADMIN_TOKEN: 'a'.repeat(48), GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'secret' },
+    bindings: { CO_HOST: HOST, SCHEME: 'http', SESSION_SECRET: 's'.repeat(48), LAB_COMMENTS_ADMIN_TOKEN: 'a'.repeat(48), GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'secret', SHARERS: '1, 77' }, // (anna, 2, isn't on it)
     r2Buckets: ['FILES'],
     ratelimits: { POSTS: { namespace_id: '1001', simple: { limit: 30, period: 60 } } }, // (as wrangler.jsonc)
     durableObjects: { STORE: 'Store' },
@@ -132,6 +132,31 @@ test('sign-in: GitHub, a signed cookie only this address reads, and a computer k
   const { to: to2, state: s2 } = await keyFor(leo);
   assert.equal((await trade(to2.searchParams.get('code'), s2)).status, 200);
   assert.equal((await trade(to2.searchParams.get('code'), s2)).status, 404, 'a code works once');
+});
+
+test('only those on SHARERS share: the sign-in says so, and the share API refuses a key of anyone else', async () => {
+  const page = await ask('/auth/cli?port=4999&state=state-of-the-command-1234', { headers: { cookie: anna } });
+  assert.equal(page.status, 403);
+  const text = await page.text();
+  assert.match(text, /invite-only for now, and anna isn&#39;t on the list|invite-only for now, and anna isn't on the list/);
+  assert.doesNotMatch(text, /name="csrf"/, 'no button, no key');
+  // A labit share that takes the refusal back (tell=1) hears it, with its state, and sends the browser back for this page.
+  const told = new URL((await ask('/auth/cli?port=4999&state=state-of-the-command-1234&tell=1', { headers: { cookie: anna } })).headers.get('location'));
+  assert.equal(told.host, '127.0.0.1:4999');
+  assert.equal(told.searchParams.get('state'), 'state-of-the-command-1234');
+  assert.match(told.searchParams.get('refused'), /invite-only for now, and anna isn't on the list/);
+  assert.equal(told.searchParams.get('code'), null);
+  // A key anna got some other way (one from before the list): every share call but taking a share down is refused.
+  const k = `co_${'b'.repeat(48)}`;
+  const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const ns = await mf.getDurableObjectNamespace('STORE');
+  await ns.get(ns.idFromName('accounts')).fetch('https://store/run', { method: 'POST', body: JSON.stringify([['SET', `key:${h}`, 'anna']]) });
+  const up = await share(k, 'nope', { 'index.html': PAGE });
+  assert.equal(up.status, 403);
+  assert.match((await up.json()).error, /invite-only for now, and anna isn't on the list/);
+  assert.equal((await ask('/api/share/nope/pins', { headers: { authorization: `Bearer ${k}` } })).status, 403);
+  assert.equal((await ask('/api/share/nope', { method: 'DELETE', headers: { authorization: `Bearer ${k}` } })).status, 404, 'unshare still answers');
+  assert.equal((await (await mf.getR2Bucket('FILES')).list({ prefix: 'anna/' })).objects.length, 0);
 });
 
 test('labit share and unshare, from the command, on a key it keeps', async () => {
