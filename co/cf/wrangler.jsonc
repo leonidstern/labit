@@ -1,6 +1,8 @@
 // The hosted colabit on Cloudflare (co/cf/worker.mjs). Deploy: npx wrangler deploy -c co/cf/wrangler.jsonc
 // Secrets (npx wrangler secret put <NAME> --name colabit): GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET (a GitHub OAuth app
 // whose callback is https://<CO_HOST>/auth/callback), SESSION_SECRET and LAB_COMMENTS_ADMIN_TOKEN (long random strings).
+// SHARERS: the GitHub account numbers that may share (labit share), split by commas; leave it out to let everyone.
+// 3071502 = leonidstern. A number: api.github.com/users/<login> gives it as "id".
 // Shared files: the R2 bucket below (npx wrangler r2 bucket create colabit-files).
 {
   "name": "colabit",
@@ -8,7 +10,7 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "rules": [{ "type": "Text", "globs": ["**/*.css", "**/*.svg", "**/co.js", "**/boardview.js", "**/pics.js"], "fallthrough": true }, { "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }, { "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }],
-  "vars": { "CO_HOST": "co.vc.cv" },
+  "vars": { "CO_HOST": "co.vc.cv", "SHARERS": "3071502" },
   "routes": [
     { "pattern": "co.vc.cv", "custom_domain": true }
   ],
