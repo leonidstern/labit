@@ -1200,6 +1200,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     if (S.openId !== seekedFor) {
       seekedFor = S.openId;
       const m = S.openId ? S.comments.find((/** @type {any} */ x) => x.id === S.openId)?.anchor?.moment : null;
+      if (!m?.frame) /** @type {any} */ (window).__labBoard?.letGo?.(); // a board video an open pin held plays again
       if (m?.kind === 'video') void loadMotion().then((x) => x?.showMoment(m));
     }
     S.grabbing = false; // a pin being dragged is replaced: its drag ends here

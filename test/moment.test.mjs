@@ -31,3 +31,9 @@ test('a moment on something still moving says "at"', () => {
   assert.equal(cleanMoment({ kind: 'video', at: 1, playing: true }).playing, true);
   assert.equal(cleanMoment({ kind: 'gif', at: 1, playing: true }).playing, undefined);
 });
+
+test('a moment on a board video keeps its frame; nothing else does', () => {
+  assert.equal(cleanMoment({ kind: 'video', at: 1.24, of: 2, frame: 'a' }).frame, 'a');
+  assert.equal('frame' in cleanMoment({ kind: 'loop', at: 1, frame: 'a' }), false);
+  assert.equal('frame' in cleanMoment({ kind: 'video', at: 1 }), false);
+});

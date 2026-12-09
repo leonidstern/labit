@@ -116,4 +116,6 @@ export type Ctx = {
   spot: (a: FramePin) => Spot; // api.ts
   videos: () => void; // videos.ts
   tapped: (id: string) => void;
+  hold: (id: string, at: number) => void; // videos.ts: a pin's moment shown
+  letGo: () => void;
 };

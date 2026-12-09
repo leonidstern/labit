@@ -116,7 +116,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   });
   const pics = pictures(b);
   const vids = videos(b);
-  fill({ release: (c) => (pics.release(c), vids.drop(c)), pictureOf: pics.pictureOf, videos: vids.pick, tapped: vids.tap });
+  fill({ release: (c) => (pics.release(c), vids.drop(c)), pictureOf: pics.pictureOf, videos: vids.pick, tapped: vids.tap, hold: vids.hold, letGo: vids.letGo });
   const canvas = painter(b);
   fill({ paintNow: canvas.paintNow });
   // ?gpu=2d in the address, or localStorage lab-board-gpu = 2d, draws without WebGPU (to compare).

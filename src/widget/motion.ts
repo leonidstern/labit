@@ -124,6 +124,7 @@ const momentOf = (el) => {
 // A pin's moment chip: the page pauses and the thing goes back to that moment, to see what was meant. It stays
 // paused; play it again as usual (the control or the pause key).
 const seekMoment = (m) => {
+  if (m?.frame) return Boolean((window as any).__labBoard?.hold?.(m.frame, m.at) ?? true); // a board's video (board/videos.ts)
   let el = null;
   try {
     el = m?.sel ? document.querySelector(m.sel) : null;
@@ -145,6 +146,7 @@ const seekMoment = (m) => {
 // there to be seen: only that video stops, the rest of the page goes on. Play it again as usual.
 export const showMoment = (m) => {
   if (m?.kind !== 'video') return;
+  if (m.frame) return void (window as any).__labBoard?.hold?.(m.frame, m.at); // on a board: its video frame (board/videos.ts)
   let el = null;
   try {
     el = m.sel ? document.querySelector(m.sel) : null;
