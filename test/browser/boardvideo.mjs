@@ -17,8 +17,8 @@ if (spawnSync('ffmpeg', ['-version']).error) {
 }
 const PORT = claimPort(8860, 30);
 const B = `http://localhost:${PORT}`;
-// A clip: red then blue, each half its length, 320×640 at 30 fps (h264: what both engines play).
-const clip = (file, d) => spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=red:s=320x640:d=${d / 2}:r=30`, '-f', 'lavfi', '-i', `color=c=blue:s=320x640:d=${d / 2}:r=30`, '-filter_complex', '[0][1]concat=n=2', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', file]);
+// A clip: red then blue, each half its length, 640×1280 at 30 fps (h264: what both engines play), a 2x picture: a 320×640 frame.
+const clip = (file, d) => spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=red:s=640x1280:d=${d / 2}:r=30`, '-f', 'lavfi', '-i', `color=c=blue:s=640x1280:d=${d / 2}:r=30`, '-filter_complex', '[0][1]concat=n=2', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', file]);
 const L = freshLab('labit-boardvideo-', (dir) => {
   clip(path.join(dir, 'long.mp4'), 2);
   clip(path.join(dir, 'short.mp4'), 1.2);
