@@ -116,6 +116,7 @@ export type Ctx = {
   spot: (a: FramePin) => Spot; // api.ts
   videos: () => void; // videos.ts
   tapped: (id: string) => void;
-  hold: (id: string, at: number) => void; // videos.ts: a pin's moment shown
+  hold: (id: string, at: number) => HTMLVideoElement | null; // videos.ts: a pin's moment shown
   letGo: () => void;
+  vids: { all: () => HTMLVideoElement[]; at: (sx: number, sy: number) => HTMLVideoElement | null; frameOf: (v: HTMLVideoElement) => { id: string; label?: string } | null };
 };

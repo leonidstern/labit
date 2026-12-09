@@ -116,9 +116,13 @@ export function boardApi(b: Ctx) {
         : !a.frame && a.zw && a.docW ? { left: sx + scrollX, top: sy + scrollY, width: a.docW * cam.z, height: (a.docH || 0) * cam.z } : null;
       return { left: sx + scrollX + (zone && a.pinX ? zone.width : 0), top: sy + scrollY + (zone && a.pinY ? zone.height : 0), zone, ...((!b.inBox(sx, sy) || !b.shown || !pinScale(cam.z)) && { clipped: true }) }; // (far out, where pins are not shown: camera.ts pinScale)
     },
-    /** A pin's moment on a video frame shown: that video (and its sync group) held on that frame; letGo: playing again. */
+    /** A pin's moment on a video frame shown: that video (and its sync group) held on that frame, its video given; letGo: playing again. */
     hold: b.hold,
     letGo: b.letGo,
+    /** The board's videos to labit's motion (widget/motion.ts): all now, the one drawn at a screen point, a video's frame. */
+    videos: () => b.vids.all(),
+    videoAt: (sx: number, sy: number) => (b.measure(), b.vids.at(sx, sy)),
+    frameOf: (v: HTMLVideoElement) => b.vids.frameOf(v),
     camera: () => ({ ...b.cam }),
     /** A pin opened (a click on it, W, a pick in the list): the camera brings its spot into view, at the same zoom, when it is
      *  off the screen; zoomed out past where a page can be read, it flies in to its spot at READ (Leo, 6 Dec: "zoom in

@@ -3,8 +3,9 @@
 // an external texture on WebGPU, drawImage in 2D), drawn again on each new frame of it. The ones nearest the middle of the
 // view play, a few at a time; the rest show their posters. Frames of one sync group start together, are put back in step
 // when one drifts a frame off, and start again together when the longest ends. With reduced motion: the poster, a tap plays it.
-// A pin put on a playing video keeps its moment (api.ts anchor); opening it holds that video, and its sync group, still on
-// that frame, wherever it is and however many play (hold), till the pin closes (letGo).
+// They are a page's videos to labit's motion (widget/motion.ts): its right-click menu, P and S, a pin's moment. A pin put on a
+// playing video keeps its moment (api.ts anchor); opening it holds that video, and its sync group, still on that frame,
+// wherever it is and however many play (hold), till it is played again (letGo, on its play).
 // One part of a board (state.ts).
 import { coarse } from './state.ts';
 import type { Card, Ctx, Pic } from './state.ts';
@@ -18,6 +19,7 @@ export function videos(b: Ctx) {
   const tapped = new Set<string>(); // with reduced motion, the videos a tap started
   let held: { ids: Set<string>; at: number } | null = null; // the videos an open pin holds on its moment
   const isHeld = (c: Card) => Boolean(held?.ids.has(c.f.id));
+  const loading = new WeakSet<HTMLVideoElement>(); // a held one's play to load it, not a play again
   // A held video stopped on the moment (a shorter one of its group on its last frame, as it waits there while playing).
   const stay = (c: Card) => {
     const v = c.vid;
@@ -69,9 +71,12 @@ export function videos(b: Ctx) {
     box.append(v);
     // Held: it plays to load (iOS loads no more than its size till play()), and stops on its moment once it has a frame.
     if (isHeld(c)) {
+      loading.add(v);
       void v.play().catch(() => {});
-      v.addEventListener('loadeddata', () => isHeld(c) && stay(c), { once: true });
+      v.addEventListener('loadeddata', () => (loading.delete(v), isHeld(c) && stay(c)), { once: true });
     } else play(v);
+    // A held one played again (its menu, P): the board lets go of the hold, its group plays with it.
+    v.addEventListener('play', () => !loading.has(v) && isHeld(c) && letGo());
     let checked = 0;
     const next = () => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(frame) : requestAnimationFrame(frame));
     // Its frame shown: taken for the board's next draw.
@@ -108,6 +113,7 @@ export function videos(b: Ctx) {
     if (s) v.addEventListener('ended', () => {
       if (lead(s)?.vid !== v || isHeld(c)) return;
       for (const g of group(s)) {
+        if (g.vid!.paused && !g.vid!.ended) continue; // paused by labit's motion (its menu, P): it stays
         g.vid!.currentTime = 0;
         play(g.vid!);
       }
@@ -138,7 +144,8 @@ export function videos(b: Ctx) {
   };
   still.addEventListener('change', pick, { signal: b.signal });
   // A touch on the board plays the ones a browser held back till one (iOS in Low Power Mode plays nothing by itself).
-  b.root.addEventListener('pointerdown', () => b.cards.forEach((c) => c.vid?.paused && !c.vid.ended && play(c.vid)), { signal: b.signal });
+  // (Only one that never started: one paused by labit's motion stays paused.)
+  b.root.addEventListener('pointerdown', () => b.cards.forEach((c) => c.vid?.paused && !c.vid.ended && !c.vid.played.length && play(c.vid)), { signal: b.signal });
   // A tap on a video frame with reduced motion: it plays, or stops again.
   const tap = (id: string) => {
     if (!still.matches || !b.find(id)?.f.video) return;
@@ -148,10 +155,11 @@ export function videos(b: Ctx) {
   // An open pin's moment: its video, and the rest of its sync group, stopped on that frame (drawn, wherever it is).
   const hold = (id: string, at: number) => {
     const c = b.find(id);
-    if (!c?.f.video || !Number.isFinite(at)) return;
+    if (!c?.f.video || !Number.isFinite(at)) return null;
     held = { ids: new Set(c.f.sync ? b.cards.filter((o) => o.f.sync === c.f.sync).map((o) => o.f.id) : [id]), at };
     for (const o of b.cards) if (isHeld(o)) stay(o);
     pick();
+    return c.vid || null; // (its video: started now, if it wasn't)
   };
   // The pin closed: they play again (back in step as a group does), or go, as pick says.
   const letGo = () => {
@@ -161,5 +169,16 @@ export function videos(b: Ctx) {
     for (const c of was) if (c.vid) play(c.vid);
     pick();
   };
-  return { pick, tap, drop, hold, letGo };
+  // The videos as labit's motion sees them: those playing or paused now, the one drawn at a screen point, the frame of one.
+  const all = () => b.cards.flatMap((c) => (c.vid ? [c.vid] : []));
+  const at = (sx: number, sy: number) => {
+    if (!b.inBox(sx, sy)) return null;
+    const [x, y] = [(sx - b.ox) / b.cam.z - b.cam.x, (sy - b.oy) / b.cam.z - b.cam.y];
+    return b.cards.findLast((c) => x >= c.f.x && x <= c.f.x + c.f.w && y >= c.f.y && y <= c.f.y + c.f.h)?.vid || null;
+  };
+  const frameOf = (v: HTMLVideoElement) => {
+    const f = b.cards.find((c) => c.vid === v)?.f;
+    return f ? { id: f.id, label: f.label } : null;
+  };
+  return { pick, tap, drop, hold, letGo, all, at, frameOf };
 }

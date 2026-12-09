@@ -5,7 +5,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 ## Unreleased
 
 - **Videos on boards.** `labit board add <board> clip.mp4` (or .webm) puts a video on a board with a poster from its middle (`--poster-at <sec>` for another frame; needs ffmpeg). It plays on the board's canvas while it is on the screen, muted and looping, at most 8 at once (3 on a phone), the poster when it is off the screen or tiny or with reduced motion (a tap plays it then). `--sync <group>` keeps before/after clips in step. Pins on a video work as on a picture.
-- **Board videos keep a pin's moment.** A pin put on a playing board video keeps the second it was showing (the thread and the agent see it, as on a page's video). Opening the pin stops that video, and the rest of its sync group, on that frame, even when it is off the screen, past the cap or under reduced motion; closing it plays them again.
+- **Board videos are page videos to labit's motion.** A right-click on a board video opens the same motion menu as a page's (its moment, pause/play, speed ¼ ½ 1, comment at that moment); P and S pause and slow them too. A pin put on a playing board video keeps the second it was showing (the thread and the agent see it). Opening the pin stops that video, and the rest of its sync group, on that frame, even off the screen, past the cap or under reduced motion; it stays paused, as a page's does, till played again (P, its menu).
 
 ## 0.8.12 · 2026-12-08
 

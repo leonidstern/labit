@@ -12,6 +12,10 @@ let S: any; // the widget's state (W.S), read once at startup
 // page, pause all, speed for all); picking a moving thing brings the same sheet for that one. P pauses all, S slows all.
 // The widget's own animations keep moving, and a comment on a moving thing says which second (anchoring.ts).
 const held = new Set<any>(); // the videos and elements labit paused
+// A board's videos (board/videos.ts) are hidden <video>s drawn on its canvas: the same things as a page's videos here, found
+// by the frame they are drawn in, and their moments say that frame (lib/moment.mjs) so a pin finds it again.
+const board = () => (window as any).__labBoard;
+const boardVids = (): HTMLVideoElement[] => board()?.videos?.() || [];
 const LONG_MS = 5000; // an animation that ends counts as motion from this long on
 const pageAnims = () => document.getAnimations().filter((a) => {
   const t = (a.effect as KeyframeEffect | null)?.target;
@@ -30,7 +34,7 @@ const targetOf = (a) => (a.effect as KeyframeEffect).target;
 // An element's own animations first, then those inside it.
 const animsOf = (el) => pageAnims().filter((a) => el.contains(targetOf(a))).sort((a, b) => Number(targetOf(b) === el) - Number(targetOf(a) === el));
 const videosIn = (el) => (el instanceof HTMLVideoElement ? [el] : [...el.querySelectorAll('video')]);
-const moving = () => [...new Set([...document.querySelectorAll('video'), ...held, ...pageAnims().filter((a) => a.playState === 'running').map(targetOf)])].filter((el) => el?.isConnected);
+const moving = () => [...new Set([...document.querySelectorAll('video'), ...boardVids(), ...held, ...pageAnims().filter((a) => a.playState === 'running').map(targetOf)])].filter((el) => el?.isConnected);
 const isStill = (el) => videosIn(el).every((v) => v.paused) && animsOf(el).every((a) => a.playState !== 'running');
 const ours = new WeakSet<object>(); // the videos and animations labit itself paused: "play all" plays only those
 // `mine`: play only what labit paused (play all), not a video the person had paused themselves.
@@ -111,6 +115,8 @@ const momentOf = (el) => {
   const playing = isStill(el) ? undefined : true; // nothing paused: the moment it was showing as the pin went down
   if (el instanceof HTMLVideoElement) {
     if (!Number.isFinite(el.currentTime)) return undefined;
+    const f = board()?.frameOf?.(el); // a board's: its frame, by its label or id
+    if (f) return { kind: 'video', at: el.currentTime, of: Number.isFinite(el.duration) ? el.duration : undefined, what: f.label || f.id, frame: f.id, playing };
     return { kind: 'video', at: el.currentTime, of: Number.isFinite(el.duration) ? el.duration : undefined, what, sel, playing };
   }
   const a = animsOf(el)[0];
@@ -124,7 +130,7 @@ const momentOf = (el) => {
 // A pin's moment chip: the page pauses and the thing goes back to that moment, to see what was meant. It stays
 // paused; play it again as usual (the control or the pause key).
 const seekMoment = (m) => {
-  if (m?.frame) return Boolean((window as any).__labBoard?.hold?.(m.frame, m.at) ?? true); // a board's video (board/videos.ts)
+  if (m?.frame) return (heldOn(m), true); // a board's video (board/videos.ts)
   let el = null;
   try {
     el = m?.sel ? document.querySelector(m.sel) : null;
@@ -142,11 +148,21 @@ const seekMoment = (m) => {
   refresh();
   return true;
 };
+// A board's video on a moment: the board holds it there (started wherever it is, its sync group with it), and labit has
+// paused it, as a page's: play it again as usual (its menu, P), and the board lets it go (board/videos.ts).
+const heldOn = (m) => {
+  const v = board()?.hold?.(m.frame, m.at);
+  if (!v) return;
+  held.add(v);
+  ours.add(v);
+  S.paused = true;
+  refresh();
+};
 // Opening a pin placed on a video takes that video back to the frame it was placed on (Leo, 24 Nov), and holds it
 // there to be seen: only that video stops, the rest of the page goes on. Play it again as usual.
 export const showMoment = (m) => {
   if (m?.kind !== 'video') return;
-  if (m.frame) return void (window as any).__labBoard?.hold?.(m.frame, m.at); // on a board: its video frame (board/videos.ts)
+  if (m.frame) return heldOn(m); // on a board: its video frame (board/videos.ts)
   let el = null;
   try {
     el = m.sel ? document.querySelector(m.sel) : null;
@@ -211,7 +227,7 @@ const applyRates = () => {
     const t = (a.effect as KeyframeEffect | null)?.target;
     if (t && !W.root.contains(t)) set(a, wantRate(t));
   }
-  for (const v of new Set([...document.querySelectorAll('video'), ...slowed])) set(v, v.isConnected ? wantRate(v) : 1); // (it takes the speed again if it comes back)
+  for (const v of new Set([...document.querySelectorAll('video'), ...boardVids(), ...slowed])) set(v, v.isConnected ? wantRate(v) : 1); // (it takes the speed again if it comes back)
 };
 const setRate = (el, r) => {
   if (el) rateOf.set(el, r);
@@ -232,9 +248,11 @@ export const setPause = (on) => {
 // The things a menu can be about: videos, loops, and what labit paused. Under a point: the innermost one that is the
 // element there or holds it (the video under a play button laid over it, too); else the smallest whose box holds the
 // point (a thing that slid out from under it).
-const things = () => [...new Set([...held, ...document.querySelectorAll('video'), ...pageAnims().map(targetOf)])]
+const things = () => [...new Set([...held, ...document.querySelectorAll('video'), ...boardVids(), ...pageAnims().map(targetOf)])]
   .filter((el) => el?.isConnected && el !== document.body && el !== document.documentElement && el !== W.host && !W.root.contains(el));
 const thingAt = (x, y) => {
+  const bv = board()?.videoAt?.(x, y); // a board's video drawn there
+  if (bv) return bv;
   const all = things();
   for (const n of document.elementsFromPoint(x, y)) {
     if (n === W.host) continue;
