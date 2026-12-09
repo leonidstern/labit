@@ -1492,7 +1492,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         const kept = Boolean(again && (prevTyping || !field(root.activeElement)));
         const focus = (appear && (coarse ? S.keepKeys : !S.stepping || S.keepKeys)) || kept;
         const card = threadCard(c, new Set(S.openNew.ids), focus);
-        if (focus) card.setAttribute('data-focus', '');
+        if (focus && !openAsk(c)) card.setAttribute('data-focus', ''); // (an open question's box was not given the cursor)
         S.openCard = card;
         if (appear && !S.stepping) card.classList.add('in');
         // Reduced motion: the page's scroll to the pin is instant, so the card is drawn again within its fade: it keeps the fade (a fresh node has no class).
