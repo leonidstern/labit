@@ -121,18 +121,16 @@ try {
         check(as, 'a video not in the group plays on', st.c?.playing, JSON.stringify(st.c));
         await p.keyboard.press('Escape');
         await p.keyboard.press('Escape');
-        await sleep(500);
-        const still = await vids(p);
-        check(as, 'closed, it stays paused, as a page\'s video does', !still.a?.playing && !still.b?.playing, JSON.stringify(still));
-        await p.mouse.move(5, 5);
-        await p.keyboard.press('p');
         let back;
         for (let i = 0; i < 30; i++) {
           back = await vids(p);
           if (back.a?.playing && back.b?.playing) break;
           await sleep(100);
         }
-        check(as, 'P plays it again, its sync group with it', back.a?.playing && back.b?.playing, JSON.stringify(back));
+        // Left, the pin's video plays again, its sync group with it (Leo, 9 Dec: "when i commented on video and left comment it
+        // should play again"; it used to stay paused).
+        check(as, 'closed, it plays again, its sync group with it', back.a?.playing && back.b?.playing, JSON.stringify(back));
+        await p.mouse.move(5, 5);
         // its right-click menu: a page video's (its moment, pause, speed, comment at that moment)
         const R = '[...document.querySelectorAll("*")].find((n) => n.shadowRoot?.querySelector(".scrim"))?.shadowRoot';
         const menu = () => p.evaluate(`(() => { const m = ${R}?.querySelector('.motion-menu'); return m && !m.hidden ? { head: m.querySelector('.lab-head')?.textContent, rows: [...m.querySelectorAll('button')].map((b) => b.firstChild?.textContent?.trim()) } : null; })()`);

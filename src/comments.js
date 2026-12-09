@@ -1198,6 +1198,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     pauseTry(S.on ? S.openId : null);
     // A pin just opened on a video: the video goes back to the frame the pin was placed on (motion.ts showMoment).
     if (S.openId !== seekedFor) {
+      if (seekedFor) void loadMotion().then((x) => x?.leaveMoment()); // the pin left: its video plays again (motion.ts)
       seekedFor = S.openId;
       const m = S.openId ? S.comments.find((/** @type {any} */ x) => x.id === S.openId)?.anchor?.moment : null;
       if (m?.kind === 'video') void loadMotion().then((x) => x?.showMoment(m));

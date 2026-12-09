@@ -150,8 +150,11 @@ const seekMoment = (m) => {
 // A board's video on a moment: the board holds it there (started wherever it is, its sync group with it), and labit has
 // paused it, as a page's: play it again as usual (its menu, P), and the board lets it go (board/videos.ts).
 const heldOn = (m) => {
+  const was = board()?.videoOf?.(m.frame);
+  const playing = Boolean(was && !was.paused);
   const v = board()?.hold?.(m.frame, m.at);
   if (!v) return;
+  if (playing && !held.has(v)) shown = v;
   held.add(v);
   ours.add(v);
   S.paused = true;
@@ -167,9 +170,21 @@ export const showMoment = (m) => {
     el = m.sel ? document.querySelector(m.sel) : null;
   } catch {}
   if (!(el instanceof HTMLVideoElement) || W.root.contains(el)) return;
-  if (!isStill(el)) setItem(el, true);
+  if (!isStill(el)) {
+    setItem(el, true);
+    shown = el;
+  }
   el.currentTime = m.at;
   refresh();
+};
+// The video an open pin stopped at its moment, if it was playing: leaving the pin (closed, or another opened) plays it
+// again (Leo, 9 Dec: "when i commented on video and left comment it should play again"). One paused or played by hand
+// meanwhile (its menu, P, pause all) is left as it is.
+let shown: HTMLVideoElement | null = null;
+export const leaveMoment = () => {
+  const v = shown;
+  shown = null;
+  if (v?.isConnected && held.has(v) && ours.has(v) && v.paused) setItem(v, false, true);
 };
 // The moment, as a quiet line (Leo, 23 Nov, 4c): under the first message of a thread, beside its time, and above the box
 // of a comment being written; every kind, in the words the agent gets. A button where the page can go back to it (a
@@ -321,6 +336,11 @@ const copyPicture = (url: string) => copyPng(async () => {
   return pngOf(bmp, bmp.width, bmp.height);
 });
 const copyFrame = (v: HTMLVideoElement) => copyPng(() => pngOf(v, v.videoWidth, v.videoHeight));
+const copyLink = (src: string) => {
+  const url = new URL(src, location.href).href.replace(/[?#].*$/, '');
+  if (!navigator.clipboard?.writeText) return void W.say('copy needs https or localhost');
+  navigator.clipboard.writeText(url).then(() => W.say('link copied'), () => W.say("couldn't copy"));
+};
 const hereRows = (rows: HTMLElement[]) => {
   const at = spot;
   const pic = board()?.pictureAt?.(at.x, at.y); // a board's picture there
@@ -357,6 +377,9 @@ const fill = () => {
     rows.push(speedRow(wantRate(target), (v) => setRate(target, v))); // its own, else what holds it, else the page's
     if (said && !under) rows.push(said);
     if (board()?.frameOf?.(target) && target.videoWidth) rows.push(item('copy frame', () => copyFrame(target), false)); // a board's video: the frame it shows
+    // and the video: a browser's clipboard takes no video file, so its link, the whole file at full size (Leo, 9 Dec: "copy
+    // frame + copy video")
+    if (board()?.frameOf?.(target) && /^https?:/.test(target.currentSrc || '')) rows.push(item('copy video link', () => copyLink(target.currentSrc), false));
     if (!W.coarse) rows.push(W.el('hr', {}), item(S.paused ? 'play all motion' : 'pause all motion', () => setPause(!S.paused)));
   }
   if (under && !custom) { // the browser's own menu is a key away
