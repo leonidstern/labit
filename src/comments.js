@@ -2226,7 +2226,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // The right-click menu (Leo, 26 Nov, option 3 of /context-menu): labit's own, its rows from what is under the pointer
   // (motion.ts menuAt). ⌥ or ⇧ right-click, a board (but on its videos: their motion menu, as a page's), full screen or comments hidden: the browser's. Computers only.
   addEventListener('contextmenu', (e) => {
-    if (coarse || !S.on || e.shiftKey || e.altKey || (boardShown() && !(/** @type {any} */ (window).__labBoard?.videoAt?.(e.clientX, e.clientY))) || document.fullscreenElement || e.composedPath().includes(host) || isOff(e)) return;
+    if (coarse || !S.on || e.shiftKey || e.altKey || (boardShown() && !(/** @type {any} */ (window).__labBoard?.videoAt?.(e.clientX, e.clientY) || /** @type {any} */ (window).__labBoard?.pictureAt?.(e.clientX, e.clientY))) || document.fullscreenElement || e.composedPath().includes(host) || isOff(e)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     S.menuAt = Date.now();

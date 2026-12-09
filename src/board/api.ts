@@ -45,6 +45,15 @@ export function boardApi(b: Ctx) {
   };
   return {
     name: b.name,
+    /** The picture drawn at a screen point (a picture's frame, or a page's screenshot; not a video): its file, at full size,
+     *  for the right-click menu's "copy picture" (widget/motion.ts). */
+    pictureAt: (sx: number, sy: number) => {
+      b.measure();
+      const f = b.inBox(sx, sy) ? b.cardAt(sx, sy)?.f : undefined;
+      if (!f || f.video) return null;
+      const url = f.kind === 'image' ? `${f.src}${f.v ? `?v=${f.v}` : ''}` : f.shot ? `/_lab/shot/${f.shot.key}?v=${f.shot.v}` : '';
+      return url ? { url, name: f.label || f.file || f.id } : null;
+    },
     /** The widget's pins drawn by the board (a zoom: widget/pinghost.ts), or not (null); drawn now, in this frame. */
     ghost: (list: Ghost[] | null) => {
       b.ghosts = list;
