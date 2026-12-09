@@ -1485,11 +1485,11 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         // messages above it slid down by its height (Leo, 8 Dec: tapping his message, it jumped onto the agent's).
         if (appear || S.openNew?.id !== c.id) S.openNew = { id: c.id, ids: new Set() };
         for (const x of news) S.openNew.ids.add(x.id);
-        // The same thread drawn again while its reply box had the cursor (or was about to: opened a moment ago, the cursor
-        // not given yet) keeps it: the box is a new one, and Safari left the cursor nowhere (Leo, 9 Dec: a board's pin
-        // opened as the board settled, its camera's redraw came 25 ms after the click).
-        const again = !appear && !openAsk(c) && prev?.classList.contains('card'); // (not appear: the same thread is open; an open question's box takes no cursor: its digits are keys)
-        const kept = Boolean(again && (prevTyping || (prev?.hasAttribute('data-focus') && !field(root.activeElement) && performance.now() - (S.inAt || 0) < 500)));
+        // The same thread drawn again just after it opened with the cursor in its reply box (a board's camera settling, the
+        // thread marked read: within 1.5 s) keeps the cursor there: the box is a new one, and Safari left the cursor nowhere
+        // (Leo, 9 Dec: "clicking in safari on pin then input focus disappearing right away"). Later redraws are as before.
+        const again = !appear && !openAsk(c) && prev?.classList.contains('card') && prev.hasAttribute('data-focus') && performance.now() - (S.inAt || 0) < 1500;
+        const kept = Boolean(again && (prevTyping || !field(root.activeElement)));
         const focus = (appear && (coarse ? S.keepKeys : !S.stepping || S.keepKeys)) || kept;
         const card = threadCard(c, new Set(S.openNew.ids), focus);
         if (focus) card.setAttribute('data-focus', '');
