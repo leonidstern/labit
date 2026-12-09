@@ -9,11 +9,7 @@ export function input(b: Ctx) {
   const focused = () => (b.scope instanceof ShadowRoot ? b.scope.activeElement : document.activeElement) as HTMLElement | null;
   const ours = (e: Event) => b.inside(e, b.zoomBox); // its own clicks (the zoom), not the board's
   // Points are the box's own: the screen's less where the box is.
-  const at = (e: { clientX: number; clientY: number }) => {
-    const x = (e.clientX - b.ox) / b.cam.z - b.cam.x;
-    const y = (e.clientY - b.oy) / b.cam.z - b.cam.y;
-    return b.cards.findLast((c) => x >= c.f.x && x <= c.f.x + c.f.w && y >= c.f.y && y <= c.f.y + c.f.h)?.f.id || '';
-  };
+  const at = (e: { clientX: number; clientY: number }) => b.cardAt(e.clientX, e.clientY)?.f.id || '';
   const mine = (e: Event) => b.inside(e, b.root) || b.inside(e, handLayer);
   const pts = new Map<number, { x: number; y: number }>();
   let holdTimer = 0;

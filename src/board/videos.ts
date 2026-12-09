@@ -19,14 +19,12 @@ export function videos(b: Ctx) {
   const tapped = new Set<string>(); // with reduced motion, the videos a tap started
   let held: { ids: Set<string>; at: number } | null = null; // the videos an open pin holds on its moment
   const isHeld = (c: Card) => Boolean(held?.ids.has(c.f.id));
-  const loading = new WeakSet<HTMLVideoElement>(); // a held one's play to load it, not a play again
   // A held video stopped on the moment (a shorter one of its group on its last frame, as it waits there while playing).
   const stay = (c: Card) => {
     const v = c.vid;
     if (!v || !held) return;
     v.pause();
-    const t = Number.isFinite(v.duration) ? Math.min(held.at, Math.max(0, v.duration - 0.01)) : held.at;
-    if (Math.abs(v.currentTime - t) > 0.01) v.currentTime = t;
+    v.currentTime = Math.min(held.at, v.duration - 0.01 || held.at);
   };
   // The videos live in the page, hidden: a video in no page may not play (WebKit).
   const box = document.createElement('div');
@@ -71,12 +69,12 @@ export function videos(b: Ctx) {
     box.append(v);
     // Held: it plays to load (iOS loads no more than its size till play()), and stops on its moment once it has a frame.
     if (isHeld(c)) {
-      loading.add(v);
       void v.play().catch(() => {});
-      v.addEventListener('loadeddata', () => (loading.delete(v), isHeld(c) && stay(c)), { once: true });
+      v.addEventListener('loadeddata', () => isHeld(c) && stay(c), { once: true });
     } else play(v);
-    // A held one played again (its menu, P): the board lets go of the hold, its group plays with it.
-    v.addEventListener('play', () => !loading.has(v) && isHeld(c) && letGo());
+    // A held one played again (its menu, P): the board lets go of the hold, its group plays with it. (Not the play that
+    // loads a new one: it has no frame yet then.)
+    v.addEventListener('play', () => v.readyState > 1 && isHeld(c) && letGo());
     let checked = 0;
     const next = () => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(frame) : requestAnimationFrame(frame));
     // Its frame shown: taken for the board's next draw.
@@ -170,15 +168,12 @@ export function videos(b: Ctx) {
     pick();
   };
   // The videos as labit's motion sees them: those playing or paused now, the one drawn at a screen point, the frame of one.
-  const all = () => b.cards.flatMap((c) => (c.vid ? [c.vid] : []));
-  const at = (sx: number, sy: number) => {
-    if (!b.inBox(sx, sy)) return null;
-    const [x, y] = [(sx - b.ox) / b.cam.z - b.cam.x, (sy - b.oy) / b.cam.z - b.cam.y];
-    return b.cards.findLast((c) => x >= c.f.x && x <= c.f.x + c.f.w && y >= c.f.y && y <= c.f.y + c.f.h)?.vid || null;
+  const videos = () => b.cards.flatMap((c) => (c.vid ? [c.vid] : []));
+  const api = {
+    hold, letGo, videos,
+    videoAt: (sx: number, sy: number) => (b.measure(), b.inBox(sx, sy) && b.cardAt(sx, sy)?.vid) || null,
+    frameOf: (v: HTMLVideoElement) => b.cards.find((c) => c.vid === v)?.f,
+    videoOf: (id: string) => b.find(id)?.vid,
   };
-  const frameOf = (v: HTMLVideoElement) => {
-    const f = b.cards.find((c) => c.vid === v)?.f;
-    return f ? { id: f.id, label: f.label } : null;
-  };
-  return { pick, tap, drop, hold, letGo, all, at, frameOf };
+  return { pick, tap, drop, api };
 }

@@ -81,6 +81,7 @@ export type Ctx = {
   measure: () => void; // mount.ts
   reveal: () => void;
   inBox: (x: number, y: number) => boolean;
+  cardAt: (x: number, y: number) => Card | undefined; // mount.ts: the frame drawn at a screen point (the top one)
   boxes: () => Box[];
   release: (c: Pic) => void; // pictures.ts
   pictureOf: (c: Card, settled: boolean, ahead?: number) => void;
@@ -116,7 +117,5 @@ export type Ctx = {
   spot: (a: FramePin) => Spot; // api.ts
   videos: () => void; // videos.ts
   tapped: (id: string) => void;
-  hold: (id: string, at: number) => HTMLVideoElement | null; // videos.ts: a pin's moment shown
-  letGo: () => void;
-  vids: { all: () => HTMLVideoElement[]; at: (sx: number, sy: number) => HTMLVideoElement | null; frameOf: (v: HTMLVideoElement) => { id: string; label?: string } | null };
+  vids: ReturnType<typeof import('./videos.ts').videos>['api']; // what labit's motion sees of the videos (api.ts)
 };

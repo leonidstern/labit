@@ -15,13 +15,6 @@ const onPicture = (f: Frame, x: number, y: number) => {
   const share = (v: number) => Math.min(1, Math.max(0, v));
   return { file: f.file, nw: f.iw, nh: f.ih, imgX: share((x - (f.w - dw) / 2) / dw), imgY: share((y - (f.h - dh) / 2) / dh) };
 };
-// A pin on a video frame keeps the moment it was showing, as a pin on a page's video does (lib/moment.mjs), with its frame
-// to find it again (videos.ts hold); none while it shows its poster (it isn't playing then: off the screen, reduced motion).
-const momentOf = (c: Card) => {
-  const v = c.vid;
-  if (!c.f.video || !v || v.readyState < 2 || !Number.isFinite(v.currentTime)) return undefined;
-  return { kind: 'video', at: v.currentTime, of: Number.isFinite(v.duration) ? v.duration : undefined, what: c.f.label || c.f.id, frame: c.f.id, ...(!v.paused && { playing: true }) };
-};
 // A pin on a page's frame keeps what it is on in that page (its element, words, section: what a page's own pin keeps): the
 // lab asks the page as the pin goes down (POST /_lab/api/shot, in the browser it takes the pictures with), and finds that
 // element again each time it takes the page's picture (its spots). Its px in the frame stay, for a page that no longer has it.
@@ -87,7 +80,7 @@ export function boardApi(b: Ctx) {
       const on = f && { frame: f.id, fx: Math.round((wx - f.x) * kx(f)), fy: Math.round((wy - f.y) * ky(f)) };
       // A pin (not an area's corners) on a page's frame: what it is on in the page too, asked for now and taken on as it is sent (settled).
       if (page && on && f.kind !== 'image' && b.latest?.shots && !gap(near)) onPage(near, on.fx, on.fy, askKey(on));
-      return { kind: 'board', board: b.name, ...(on && { ...on, ...(f.ow && { lay: f.w }) }), ...(f?.kind === 'image' && onPicture(f, wx - f.x, wy - f.y)), ...(f?.video && { moment: momentOf(near) }), bx: wx, by: wy, selector: '', x: 0, y: 0, docX: 0, docY: 0, width: view.w, height: view.h };
+      return { kind: 'board', board: b.name, ...(on && { ...on, ...(f.ow && { lay: f.w }) }), ...(f?.kind === 'image' && onPicture(f, wx - f.x, wy - f.y)), bx: wx, by: wy, selector: '', x: 0, y: 0, docX: 0, docY: 0, width: view.w, height: view.h };
     },
     /** A new pin's anchor with what it is on in its frame's page, once the lab has told (anchor(), above): a pin waits for it as it is sent. */
     settled: async <A extends FramePin>(a: A): Promise<A> => {
@@ -116,13 +109,9 @@ export function boardApi(b: Ctx) {
         : !a.frame && a.zw && a.docW ? { left: sx + scrollX, top: sy + scrollY, width: a.docW * cam.z, height: (a.docH || 0) * cam.z } : null;
       return { left: sx + scrollX + (zone && a.pinX ? zone.width : 0), top: sy + scrollY + (zone && a.pinY ? zone.height : 0), zone, ...((!b.inBox(sx, sy) || !b.shown || !pinScale(cam.z)) && { clipped: true }) }; // (far out, where pins are not shown: camera.ts pinScale)
     },
-    /** A pin's moment on a video frame shown: that video (and its sync group) held on that frame, its video given; letGo: playing again. */
-    hold: b.hold,
-    letGo: b.letGo,
-    /** The board's videos to labit's motion (widget/motion.ts): all now, the one drawn at a screen point, a video's frame. */
-    videos: () => b.vids.all(),
-    videoAt: (sx: number, sy: number) => (b.measure(), b.vids.at(sx, sy)),
-    frameOf: (v: HTMLVideoElement) => b.vids.frameOf(v),
+    /** The board's videos to labit's motion (widget/motion.ts): hold one on a pin's moment (its sync group too) and letGo;
+     *  all now, the one drawn at a screen point or in a frame, a video's frame (videos.ts). */
+    ...b.vids,
     camera: () => ({ ...b.cam }),
     /** A pin opened (a click on it, W, a pick in the list): the camera brings its spot into view, at the same zoom, when it is
      *  off the screen; zoomed out past where a page can be read, it flies in to its spot at READ (Leo, 6 Dec: "zoom in

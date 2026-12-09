@@ -115,9 +115,8 @@ const momentOf = (el) => {
   const playing = isStill(el) ? undefined : true; // nothing paused: the moment it was showing as the pin went down
   if (el instanceof HTMLVideoElement) {
     if (!Number.isFinite(el.currentTime)) return undefined;
-    const f = board()?.frameOf?.(el); // a board's: its frame, by its label or id
-    if (f) return { kind: 'video', at: el.currentTime, of: Number.isFinite(el.duration) ? el.duration : undefined, what: f.label || f.id, frame: f.id, playing };
-    return { kind: 'video', at: el.currentTime, of: Number.isFinite(el.duration) ? el.duration : undefined, what, sel, playing };
+    const f = board()?.frameOf?.(el); // a board's: its frame (found by it, named by its label or id)
+    return { kind: 'video', at: el.currentTime, of: Number.isFinite(el.duration) ? el.duration : undefined, what: f ? f.label || f.id : what, sel, frame: f?.id, playing };
   }
   const a = animsOf(el)[0];
   const t = a?.effect?.getComputedTiming();
@@ -191,6 +190,8 @@ const momentLine = (m, seek = false) => {
 // paused thing most in view.
 export const momentFor = (anchor) => {
   if (anchor.shownFor !== undefined) return { kind: 'gif', at: anchor.shownFor };
+  const bv = anchor.kind === 'board' && anchor.frame && board()?.videoOf?.(anchor.frame); // on a board's video frame: its own moment
+  if (bv) return momentOf(bv);
   const el = ownMotion(anchor) || (S.paused ? inView() : null);
   return el ? momentOf(el) : undefined;
 };
