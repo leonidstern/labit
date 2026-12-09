@@ -1205,6 +1205,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     S.grabbing = false; // a pin being dragged is replaced: its drag ends here
     S.dropDrag?.();
     const prev = /** @type {HTMLElement | null} */ (layer.querySelector('.card:not(.out), .float:not(.out)'));
+    const prevTyping = Boolean(prev && field(root.activeElement) && prev.contains(root.activeElement)); // (read now: the layer is cleared below)
     const prevHeight = S.stepping && coarse && prev ? prev.offsetHeight : 0; // stepping on a phone: the sheet's top doesn't drop
     // The same thread drawn again (reopened, resolved, a reply came in): it keeps where its messages were scrolled to.
     const prevBody = prev?.querySelector('.body');
@@ -1484,7 +1485,14 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         // messages above it slid down by its height (Leo, 8 Dec: tapping his message, it jumped onto the agent's).
         if (appear || S.openNew?.id !== c.id) S.openNew = { id: c.id, ids: new Set() };
         for (const x of news) S.openNew.ids.add(x.id);
-        const card = threadCard(c, new Set(S.openNew.ids), appear && (coarse ? S.keepKeys : !S.stepping || S.keepKeys));
+        // The same thread drawn again just after it opened with the cursor in its reply box (a board's camera settling, the
+        // thread marked read: within 1.5 s) keeps the cursor there: the box is a new one, and Safari left the cursor nowhere
+        // (Leo, 9 Dec: "clicking in safari on pin then input focus disappearing right away"). Later redraws are as before.
+        const again = !appear && !openAsk(c) && prev?.classList.contains('card') && prev.hasAttribute('data-focus') && performance.now() - (S.inAt || 0) < 1500;
+        const kept = Boolean(again && (prevTyping || !field(root.activeElement)));
+        const focus = (appear && (coarse ? S.keepKeys : !S.stepping || S.keepKeys)) || kept;
+        const card = threadCard(c, new Set(S.openNew.ids), focus);
+        if (focus && !openAsk(c)) card.setAttribute('data-focus', ''); // (an open question's box was not given the cursor)
         S.openCard = card;
         if (appear && !S.stepping) card.classList.add('in');
         // Reduced motion: the page's scroll to the pin is instant, so the card is drawn again within its fade: it keeps the fade (a fresh node has no class).
