@@ -4,6 +4,15 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+## 0.8.14 · 2026-12-09
+
+- **Big boards load faster and reopen at once.** The pictures in view are fetched and drawn first, nearest the middle; zoomed out, frames load small previews instead of full screenshots, and the full picture only once shown big. Pictures are kept by the browser for good while unchanged, so reopening a board over a 10 Mbps line went from 6.2 s to 0.5 s, and the view's pictures show in 6.3 s instead of 10.8 s (#759, #761).
+- **No more jumps after a drop on a board.** A frame dropped under a page that had grown taller no longer snaps elsewhere a moment later (#761).
+- **Zooming a big board in Safari no longer stutters.** Videos start and stop once the camera rests, and the board reuses at most 8 video elements: Safari spent about a third of its time on the ones it made and dropped at each step of a zoom (#766). Zoomed far out, frame names and pins' frames are worked out once instead of on every draw (#765).
+- **Pasted pictures are drawn at 2x,** half their pixels, so a board of screenshots holds less memory (#763).
+- **A board pin keeps the cursor in its reply box in Safari.** The board's redraw just after the click took it away (#764).
+- **Board shares on co.vc.cv play their clips** (#757).
+
 ## 0.8.13 · 2026-12-09
 
 - **The page no longer says "no agent" while one listens.** A wait that named its page as you see it (`--pages "/Heading options"`, `/Docs/`, a whole address) listened on no page at all, so its pins went nowhere and the page said "no agent on this page"; it now hears the page. And with two sessions listening on their own pages, one whose wait ran out turned its pages to "no agent" at once; they now stay heard for 45 s, as with one session, for its next wait. (#754)
