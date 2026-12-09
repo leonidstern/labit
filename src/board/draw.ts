@@ -8,7 +8,7 @@
 export type Tex = { w: number; h: number; id: number };
 export type RGBA = readonly [number, number, number, number]; // 0..1, not premultiplied
 /** One rectangle: filled, a picture (uv: the part of it, 0..1), and a line inside its edge, lw px wide; clip: l, t, r, b. */
-export type Item = { x: number; y: number; w: number; h: number; clip?: readonly [number, number, number, number]; fill?: RGBA; tex?: Tex; uv?: readonly [number, number, number, number]; alpha?: number; line?: RGBA; lw?: number };
+export type Item = { x: number; y: number; w: number; h: number; clip?: readonly [number, number, number, number]; fill?: RGBA; tex?: Tex; uv?: readonly [number, number, number, number]; alpha?: number; line?: RGBA; lw?: number; vid?: HTMLVideoElement | HTMLCanvasElement }; // (vid: a video's current frame, in place of tex; in 2D, drawn at its size: videos.ts)
 /** A frame drawn: the box's size and px ratio, its background, the dots (where the board's 0,0 is and its zoom) and the items, back to front. */
 type Scene = { w: number; h: number; dpr: number; bg: RGBA; dots?: { x: number; y: number; z: number; grid: number; color: RGBA }; items: Item[] };
 export type Renderer = {
@@ -116,6 +116,14 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     fragment: { module, entryPoint: 'fs', targets: [{ format, blend }] },
     primitive: { topology: 'triangle-strip' },
   });
+  // Videos: the same shader with an external texture, imported from the <video> on each draw (never copied).
+  const vpipe = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: { module, entryPoint: 'vs' },
+    fragment: { module: device.createShaderModule({ code: WGSL.replace('texture_2d<f32>', 'texture_external').replace('textureSampleLevel(tex, smp, v.uv, 0.0)', 'textureSampleBaseClampToEdge(tex, smp, v.uv)') }), entryPoint: 'fs', targets: [{ format, blend }] },
+    primitive: { topology: 'triangle-strip' },
+  });
+  let vshared: any; // eslint-disable-line @typescript-eslint/no-explicit-any
   const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   const uniform = device.createBuffer({ size: 32, usage: USAGE.uniform | USAGE.copyDst });
   let cap = 0;
@@ -128,7 +136,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     store?.destroy();
     store = device.createBuffer({ size: cap * FLOATS * 4, usage: USAGE.storage | USAGE.copyDst });
     data = new Float32Array(cap * FLOATS);
-    shared = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: { buffer: store } }] });
+    [shared, vshared] = [pipeline, vpipe].map((p) => device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: { buffer: store } }] }));
   };
   const held = new Map<number, { t: any; group: any }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
   const make = (w: number, h: number) => device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: USAGE.texBind | USAGE.texCopyDst | USAGE.attach });
@@ -176,7 +184,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
         const uv = it.uv || [0, 0, 1, 1];
         const f = it.fill || [0, 0, 0, 0];
         const l = it.line || [0, 0, 0, 0];
-        data.set([it.x, it.y, it.w, it.h, c[0], c[1], c[2], c[3], uv[0], uv[1], uv[2], uv[3], f[0], f[1], f[2], f[3], l[0], l[1], l[2], l[3], it.line && !(it as { dot?: boolean }).dot ? it.lw || 1 : 0, (it as { dot?: boolean }).dot ? 2 : it.tex ? 1 : 0, it.alpha ?? 1, 0], o);
+        data.set([it.x, it.y, it.w, it.h, c[0], c[1], c[2], c[3], uv[0], uv[1], uv[2], uv[3], f[0], f[1], f[2], f[3], l[0], l[1], l[2], l[3], it.line && !(it as { dot?: boolean }).dot ? it.lw || 1 : 0, (it as { dot?: boolean }).dot ? 2 : it.tex || it.vid ? 1 : 0, it.alpha ?? 1, 0], o);
       });
       const d = s.dots;
       device.queue.writeBuffer(uniform, 0, new Float32Array([s.w, s.h, s.dpr, d?.z || 1, d?.x || 0, d?.y || 0, d?.grid || 1, 0]));
@@ -187,6 +195,18 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       pass.setBindGroup(0, shared);
       let bound = -1;
       list.forEach((it, i) => {
+        if (it.vid) {
+          try {
+            const ext = device.importExternalTexture({ source: it.vid as HTMLVideoElement });
+            pass.setPipeline(vpipe);
+            pass.setBindGroup(0, vshared);
+            pass.setBindGroup(1, device.createBindGroup({ layout: vpipe.getBindGroupLayout(1), entries: [{ binding: 0, resource: ext }, { binding: 1, resource: sampler }] }));
+            pass.draw(4, 1, 0, i);
+          } catch {}
+          pass.setPipeline(pipeline);
+          pass.setBindGroup(0, shared);
+          return void (bound = -1);
+        }
         const id = it.tex && held.has(it.tex.id) ? it.tex.id : white.id;
         if (it.tex && id === white.id) return; // (a picture dropped meanwhile)
         if (id !== bound) pass.setBindGroup(1, held.get((bound = id))!.group);
@@ -258,7 +278,7 @@ function plain(): Renderer {
         x.fillRect(0, 0, s.w, s.h);
       }
       for (const it of s.items) {
-        const src = it.tex && held.get(it.tex.id);
+        const src = it.vid || (it.tex && held.get(it.tex.id));
         if (it.tex && !src) continue;
         x.save();
         if (it.clip) {
@@ -273,7 +293,8 @@ function plain(): Renderer {
         if (src) {
           const uv = it.uv || [0, 0, 1, 1];
           x.globalAlpha = it.alpha ?? 1;
-          x.drawImage(src, uv[0] * src.width, uv[1] * src.height, (uv[2] - uv[0]) * src.width, (uv[3] - uv[1]) * src.height, it.x, it.y, it.w, it.h);
+          if (it.vid) x.drawImage(it.vid, it.x, it.y, it.w, it.h);
+          else x.drawImage(src as ImageBitmap, uv[0] * src.width, uv[1] * src.height, (uv[2] - uv[0]) * src.width, (uv[3] - uv[1]) * src.height, it.x, it.y, it.w, it.h);
           x.globalAlpha = 1;
         }
         if (it.line) {

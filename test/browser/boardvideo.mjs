@@ -1,0 +1,132 @@
+// Videos on a board (board/videos.ts): a video frame plays on the canvas in place of its poster, with WebGPU where the engine
+// has it and in 2D (?gpu=2d); a sync group plays in step; off the screen or too small it shows its poster; with reduced motion
+// only a tap plays it; a pin on it is on its picture, as on a picture frame. Not part of `npm test`.
+// Run: node test/browser/boardvideo.mjs (needs playwright and ffmpeg).
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { claimPort } from './port.mjs';
+import { playwright, engines, freshLab, labEnv, sleep, check, finish, LAB } from './harness.mjs';
+
+const pw = playwright();
+if (spawnSync('ffmpeg', ['-version']).error) {
+  console.log('ffmpeg is not installed: skipped');
+  process.exit(0);
+}
+const PORT = claimPort(8860, 30);
+const B = `http://localhost:${PORT}`;
+// A clip: red then blue, each half its length, 320×640 at 30 fps (h264: what both engines play).
+const clip = (file, d) => spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=red:s=320x640:d=${d / 2}:r=30`, '-f', 'lavfi', '-i', `color=c=blue:s=320x640:d=${d / 2}:r=30`, '-filter_complex', '[0][1]concat=n=2', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', file]);
+const L = freshLab('labit-boardvideo-', (dir) => {
+  clip(path.join(dir, 'long.mp4'), 2);
+  clip(path.join(dir, 'short.mp4'), 1.2);
+  fs.writeFileSync(path.join(dir, 'labit.json'), JSON.stringify({ port: PORT }));
+}, { base: B, env: () => labEnv({ LABIT_CHROME: undefined }) });
+const add = (...args) => spawnSync(process.execPath, [LAB, 'board', 'add', 'vid', ...args], { cwd: L.dir, env: labEnv(), encoding: 'utf8' });
+const drawn = (p) => p.evaluate(() => window.__labBoard?.drawn());
+const vids = async (p) => Object.fromEntries((await drawn(p))?.frames.filter((f) => 'video' in f).map((f) => [f.id, f.video]) || []);
+try {
+  for (const eng of engines()) {
+    await L.up();
+    await fetch(`${B}/_lab/api/board?name=vid`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ frames: [] }) });
+    for (const [f, sync] of [['long.mp4', 'm1'], ['short.mp4', 'm1'], ['long.mp4', '']]) {
+      const r = add(f, ...(sync ? ['--sync', sync] : []));
+      if (r.status) console.log(r.stdout, r.stderr);
+    }
+    const browser = await pw[eng].launch(eng === 'chromium' ? { args: ['--enable-unsafe-webgpu', '--autoplay-policy=no-user-gesture-required'], ...(process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app') && { channel: 'chrome' }) } : {});
+    try {
+      for (const gpu of ['', '2d']) {
+        const as = `${eng}${gpu ? ' 2d' : ''}`;
+        const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+        await ctx.addInitScript(() => { localStorage.setItem('lab-name', 'tester'); localStorage.setItem('lab-on', '1'); });
+        const p = await ctx.newPage();
+        const errors = [];
+        p.on('pageerror', (e) => errors.push(e.message));
+        await p.goto(`${B}/_lab/board/vid${gpu ? '?gpu=2d' : ''}`);
+        let v;
+        for (let i = 0; i < 80; i++) {
+          v = await vids(p);
+          if (Object.values(v).every((x) => x?.playing && x.drawn)) break;
+          await sleep(150);
+        }
+        const kind = (await drawn(p))?.gpu;
+        const has = await p.evaluate(async () => (await navigator.gpu?.requestAdapter().catch(() => null))?.info?.architecture ?? null);
+        check(as, `drawn with ${kind}`, gpu ? kind === '2d' : kind === (has && has !== 'swiftshader' ? 'webgpu' : kind), `WebGPU here: ${has ?? 'none'}`);
+        check(as, 'every video on the screen plays and is drawn', Object.keys(v).length === 3 && Object.values(v).every((x) => x?.playing && x.drawn), JSON.stringify(v));
+        // the canvas shows the video: its colour at a frame's middle changes from red to blue as it plays
+        const colourAt = async (id) => {
+          const shot = await p.screenshot();
+          return p.evaluate(async ([b64, id]) => {
+            const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+            const c = new OffscreenCanvas(img.width, img.height);
+            const x = c.getContext('2d');
+            x.drawImage(img, 0, 0);
+            const k = img.width / innerWidth;
+            const r = (document.querySelector('[data-lab-board-view]')?.shadowRoot || document).querySelector(`#lab-board .f[data-id="${id}"]`).getBoundingClientRect();
+            return [...x.getImageData(Math.round((r.x + r.width / 2) * k), Math.round((r.y + r.height / 2) * k), 1, 1).data].slice(0, 3);
+          }, [shot.toString('base64'), id]);
+        };
+        const seen = new Set();
+        for (let i = 0; i < 30 && seen.size < 2; i++) {
+          const [r, , bl] = await colourAt('c');
+          if (r > 180 && bl < 80) seen.add('red');
+          if (bl > 180 && r < 80) seen.add('blue');
+          await sleep(100);
+        }
+        check(as, 'the canvas draws the video\'s frames (red, then blue)', seen.size === 2, [...seen].join());
+        // a sync group in step: both at the same time (the short one waits on its end while the long one finishes)
+        let worst = 0;
+        for (let i = 0; i < 12; i++) {
+          const g = await vids(p);
+          if (g.a.t < 1.1 && g.b.t < 1.1) worst = Math.max(worst, Math.abs(g.a.t - g.b.t));
+          await sleep(120);
+        }
+        check(as, 'a sync group plays in step', worst < 0.1, `worst ${worst.toFixed(3)} s`);
+        // the group starts again together when its longest ends
+        let wrapped = null;
+        for (let i = 0; i < 40 && !wrapped; i++) {
+          const g = await vids(p);
+          if (g.a.t < 0.3 && g.a.playing) wrapped = g;
+          await sleep(50);
+        }
+        check(as, 'the group loops together', wrapped && Math.abs(wrapped.a.t - wrapped.b.t) < 0.15 && wrapped.b.playing, JSON.stringify(wrapped));
+        // a pin on a video frame is on its picture, as on a picture frame
+        const pin = await p.evaluate(() => { const r = (document.querySelector('[data-lab-board-view]')?.shadowRoot || document).querySelector('#lab-board .f[data-id="a"]').getBoundingClientRect(); return window.__labBoard.anchor(r.x + r.width / 4, r.y + r.height / 2, true); });
+        check(as, 'a pin on a video frame holds to its picture', pin.frame === 'a' && pin.file === 'a.jpg' && Math.abs(pin.imgX - 0.25) < 0.05 && Math.abs(pin.imgY - 0.5) < 0.05, JSON.stringify(pin));
+        // off the screen: stopped and let go of; so small it is a dot: the poster
+        await p.mouse.move(600, 400);
+        await p.keyboard.down('Control');
+        for (let i = 0; i < 60; i++) await p.mouse.wheel(0, 20);
+        await p.keyboard.up('Control');
+        await sleep(600);
+        const far = await p.evaluate(() => ({ z: __labBoard.camera().z, v: __labBoard.drawn().frames.map((f) => f.video) }));
+        check(as, 'zoomed out under 80 px a frame: posters, no video', far.v.every((x) => x === null), JSON.stringify(far));
+        await p.goto(`${B}/_lab/board/vid${gpu ? '?gpu=2d' : ''}#-5000,0,1`);
+        await sleep(1500);
+        const off = await vids(p);
+        check(as, 'off the screen: no video plays', Object.values(off).every((x) => x === null), JSON.stringify(off));
+        check(as, 'no page errors', !errors.length, errors.join(' | '));
+        await ctx.close();
+      }
+      // reduced motion: posters, a tap plays one
+      const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, reducedMotion: 'reduce' });
+      const p = await ctx.newPage();
+      await p.goto(`${B}/_lab/board/vid`);
+      await sleep(2000);
+      const none = await vids(p);
+      check(eng, 'reduced motion: no video plays by itself', Object.values(none).every((x) => x === null), JSON.stringify(none));
+      const r = await p.evaluate(() => { const r = (document.querySelector('[data-lab-board-view]')?.shadowRoot || document).querySelector('#lab-board .f[data-id="c"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+      await p.mouse.click(r[0], r[1]);
+      await sleep(1500);
+      const one = await vids(p);
+      check(eng, 'reduced motion: a tap plays that one', one.c?.playing && one.a === null, JSON.stringify(one));
+      await ctx.close();
+    } finally {
+      await browser.close();
+    }
+  }
+} finally {
+  await L.stop();
+  fs.rmSync(L.dir, { recursive: true, force: true, maxRetries: 5 });
+}
+finish();

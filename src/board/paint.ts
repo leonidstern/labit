@@ -109,10 +109,11 @@ export function painter(b: Ctx) {
       const img = f.kind === 'image';
       const t = c.tex;
       if (!img) items.push({ x, y, w, h, fill: t ? C.page : C.card });
-      if (t && img) {
-        // whole and centred in its frame (onPicture, api.ts, reads a point of it so)
-        const k = Math.min(w / t.w, h / t.h);
-        items.push({ x: x + (w - t.w * k) / 2, y: y + (h - t.h * k) / 2, w: t.w * k, h: t.h * k, tex: t, clip });
+      if ((t || c.vok) && img) {
+        // whole and centred in its frame (onPicture, api.ts, reads a point of it so); a video playing in place of its poster (videos.ts)
+        const [tw, th] = c.vok ? [f.iw || 1, f.ih || 1] : [t!.w, t!.h];
+        const k = Math.min(w / tw, h / th);
+        items.push({ x: x + (w - tw * k) / 2, y: y + (h - th * k) / 2, w: tw * k, h: th * k, ...(c.vok ? { vid: gl.kind === '2d' ? c.vcv : c.vid } : { tex: t }), clip });
       } else if (t) {
         items.push({ x, y, w, h: (w * t.h) / t.w, tex: t, clip }); // a page from its top, as wide as its frame
       }
