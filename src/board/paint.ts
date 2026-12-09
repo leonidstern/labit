@@ -53,7 +53,7 @@ export function painter(b: Ctx) {
     // The GPU went away while drawing (a driver reset): the board goes on in 2D, every picture made again there.
     b.gl?.destroy();
     b.gl = null;
-    for (const c of b.cards) Object.assign(c, { tex: undefined, at: 0, job: 0 });
+    for (const c of b.cards) Object.assign(c, { tex: undefined, at: 0, job: 0, strips: undefined });
     ghostTex.clear();
     sprites.clear();
     dots.clear();
@@ -258,14 +258,20 @@ export function painter(b: Ctx) {
       const clip = [x, y, x + w, y + h] as const;
       const img = f.kind === 'image';
       const t = c.tex;
-      if (!img) items.push({ x, y, w, h, fill: t ? C.page : C.card });
+      const sharp = c.strips?.some((p) => p.tex);
+      if (!img) items.push({ x, y, w, h, fill: t || sharp ? C.page : C.card });
       if ((t || c.vok) && img) {
         // whole and centred in its frame (onPicture, api.ts, reads a point of it so); a video playing in place of its poster (videos.ts)
         const [tw, th] = c.vok ? [f.iw || 1, f.ih || 1] : [t!.w, t!.h];
         const k = Math.min(w / tw, h / th);
         items.push({ x: x + (w - tw * k) / 2, y: y + (h - th * k) / 2, w: tw * k, h: th * k, ...(c.vok ? { vid: gl.kind === '2d' ? c.vcv : c.vid } : { tex: t }), clip });
-      } else if (t) {
-        items.push({ x, y, w, h: (w * t.h) / t.w, tex: t, clip }); // a page from its top, as wide as its frame
+      } else if (t || sharp) {
+        if (t) items.push({ x, y, w, h: (w * t.h) / t.w, tex: t, clip }); // a page from its top, as wide as its frame
+        // its sharp strips over it, each where it is in the page (pictures.ts), while it is shown big
+        const s = f.shot;
+        const tl = s?.tiles;
+        const k = s ? w / s.w : 0;
+        if (s && tl) c.strips?.forEach((p, n) => p.tex && items.push({ x, y: y + n * tl.sh * k, w, h: Math.min(tl.sh, s.h - n * tl.sh) * k, tex: p.tex, clip }));
       }
       else if (!img) {
         const s = cardSprite(c);

@@ -176,6 +176,6 @@ export function boardApi(b: Ctx) {
     /** The pages live in their frames now (tests): live.ts. */
     live: b.live.state,
     /** What the board draws now (tests, the bench): with what, and each frame's picture (its address) or its title card. */
-    drawn: () => ({ gpu: b.gl?.kind || '', shown: b.shown, frames: b.cards.map((c) => ({ id: c.f.id, pic: c.v || '', from: c.from || '', w: c.tex?.w || 0, h: c.tex?.h || 0, near: Boolean(c.near), fh: c.f.h, named: c.f.kind !== 'image' || Boolean(c.f.label) || b.picks.has(c.f.id) || c.f.id === b.pressed, ...(c.f.video && { video: c.vid ? { t: c.vid.currentTime, playing: !c.vid.paused, drawn: Boolean(c.vok) } : null }) })) }),
+    drawn: () => ({ gpu: b.gl?.kind || '', shown: b.shown, frames: b.cards.map((c) => ({ id: c.f.id, pic: c.v || '', from: c.from || '', w: c.tex?.w || 0, h: c.tex?.h || 0, near: Boolean(c.near), fh: c.f.h, strips: c.strips?.map((p) => (p.tex ? [p.tex.w, p.tex.h] : 0)), named: c.f.kind !== 'image' || Boolean(c.f.label) || b.picks.has(c.f.id) || c.f.id === b.pressed, ...(c.f.video && { video: c.vid ? { t: c.vid.currentTime, playing: !c.vid.paused, drawn: Boolean(c.vok) } : null }) })) }),
   };
 }

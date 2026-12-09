@@ -1,8 +1,10 @@
-// A page's frame live (Leo, 9 Dec: "can it be iframe?", "both"): zoomed in till its page can be read (READ: its 13 px
-// text about 10 px on the screen, where an opened pin flies in to), the frames nearest the middle of the view show their
-// page itself in an iframe over its picture, CAP at most: its scripts run, it moves. Zoomed out under OFF, or off the
-// screen, it is its picture again (the canvas still draws it under the iframe, so the swap shows nothing). An iframe comes
-// once the camera rests, never mid-zoom, and shows once its page has loaded.
+// A page's frame live (Leo, 9 Dec: "can it be iframe?", "both"), to use it: zoomed in till its page can be read (READ: its
+// 13 px text about 10 px on the screen, where an opened pin flies in to), the frames nearest the middle of the view have
+// their page loaded in an iframe over the picture, CAP at most, hidden: the picture is what shows, sharp at every zoom
+// (pictures.ts strips), so zooming past READ swaps nothing (Leo, 9 Dec: "why its live page why not webgpu?": the iframe was
+// sharp, the picture not, and each swap jumped). Zoomed out under OFF, or off the screen, the iframe goes. It comes once the
+// camera rests, never mid-zoom, and shows only while it has the pointer (below), laid out as its picture is (grow), so the
+// swap shows nothing.
 // The iframe takes no pointer (pointer-events: none, a shield that costs nothing): the board keeps every press over it, so
 // picking, moving, panning, zooming and pins are as on a picture. A click on a live frame (no double click: that opens the
 // page in the tab, as before) hands the page the pointer and the keys, Figma-prototype style: then a click, a hover, typing
@@ -35,6 +37,24 @@ export function lives(b: Ctx) {
     const s = k(c);
     Object.assign(c.live!.style, { width: `${c.f.w / s}px`, height: `${tall ? c.f.h / s : c.s.oh || c.s.h}px`, transform: s === 1 ? '' : `scale(${s})` });
   };
+  // Light, as its picture is (lib/shots.ts takes it light): the iframe's color-scheme does that in WebKit, but Chrome gives
+  // the page the computer's scheme, and on a dark Mac it was dark over a light picture. Its own sheets' rules for a scheme
+  // are made to match light (a script's matchMedia still sees the computer's). Rules in another origin's sheet can't be read.
+  const light = (doc: Document) => {
+    doc.documentElement.style.colorScheme = 'light';
+    const fix = (rules: CSSRuleList) => {
+      for (const r of rules) {
+        const m = (r as CSSMediaRule).media;
+        if (m && /prefers-color-scheme/i.test(m.mediaText)) m.mediaText = m.mediaText.replace(/prefers-color-scheme\s*:\s*dark/gi, 'max-width: 0px').replace(/prefers-color-scheme\s*:\s*light/gi, 'min-width: 0px');
+        if ((r as CSSGroupingRule).cssRules) fix((r as CSSGroupingRule).cssRules);
+      }
+    };
+    for (const sh of doc.styleSheets) {
+      try {
+        fix(sh.cssRules);
+      } catch {}
+    }
+  };
   // Laid out as its picture was (lib/shots.ts): in its device's height first, then made as tall as the whole page, what grew
   // with it (sized by the window's height: 100vh) held at the height it had in the device, the page itself not scrolling.
   // Else a 100vh hero would stand as tall as the whole page.
@@ -43,12 +63,13 @@ export function lives(b: Ctx) {
     try {
       doc = fr.contentDocument;
     } catch {}
-    const win = doc?.defaultView;
-    const frames = () => new Promise((r) => (win ? win.requestAnimationFrame(() => win.requestAnimationFrame(r)) : r(0)));
+    if (doc) light(doc);
+    // (the board's frames, not the page's: WebKit runs none in an iframe that is not seen, and it is not seen till it has the pointer)
+    const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     size(c, false); // (a page the person went to in it, from a link: laid out in the device's height again first)
+    if (doc) doc.documentElement.style.overflow = 'hidden'; // (first, as the picture's: a scrollbar there made the page narrower as its heights were read)
     await frames();
     const was = doc?.body ? [...doc.body.querySelectorAll<HTMLElement>('*')].map((n) => [n, n.offsetHeight] as const) : [];
-    if (doc) doc.documentElement.style.overflow = 'hidden';
     size(c);
     await frames();
     for (const [n, h] of was) if (n.offsetHeight > h + 1) n.style.cssText += `;height:${h}px!important;min-height:0!important`;
