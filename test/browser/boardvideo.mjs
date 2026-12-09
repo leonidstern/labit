@@ -1,12 +1,14 @@
 // Videos on a board (board/videos.ts): a video frame plays on the canvas in place of its poster, with WebGPU where the engine
 // has it and in 2D (?gpu=2d); a sync group plays in step; off the screen or too small it shows its poster; with reduced motion
-// only a tap plays it; a pin on it is on its picture, as on a picture frame. Not part of `npm test`.
+// only a tap plays it; a pin on it is on its picture, as on a picture frame, and keeps the moment it was put on: opening it
+// holds that video and its sync group on that frame, paused as a page's video is (P plays it again). Its right-click
+// menu is a page video's: pause, play, speed, comment at its moment. Not part of `npm test`.
 // Run: node test/browser/boardvideo.mjs (needs playwright and ffmpeg).
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { claimPort } from './port.mjs';
-import { playwright, engines, freshLab, labEnv, sleep, check, finish, LAB } from './harness.mjs';
+import { playwright, engines, freshLab, labEnv, sleep, check, finish, withAlt, LAB } from './harness.mjs';
 
 const pw = playwright();
 if (spawnSync('ffmpeg', ['-version']).error) {
@@ -93,6 +95,85 @@ try {
         // a pin on a video frame is on its picture, as on a picture frame
         const pin = await p.evaluate(() => { const r = (document.querySelector('[data-lab-board-view]')?.shadowRoot || document).querySelector('#lab-board .f[data-id="a"]').getBoundingClientRect(); return window.__labBoard.anchor(r.x + r.width / 4, r.y + r.height / 2, true); });
         check(as, 'a pin on a video frame holds to its picture', pin.frame === 'a' && pin.file === 'a.jpg' && Math.abs(pin.imgX - 0.25) < 0.05 && Math.abs(pin.imgY - 0.5) < 0.05, JSON.stringify(pin));
+        // a pin put on a playing video keeps its moment; opening it holds the video (and its sync group) on that frame
+        const ra = await p.evaluate(() => { const r = (document.querySelector('[data-lab-board-view]')?.shadowRoot || document).querySelector('#lab-board .f[data-id="a"]').getBoundingClientRect(); return [r.x + r.width / 4, r.y + r.height / 4]; });
+        await withAlt(p, () => p.mouse.click(ra[0], ra[1]));
+        await p.waitForFunction(() => [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('textarea')), null, { timeout: 4000 }).catch(() => {});
+        await p.locator('textarea').first().focus().catch(() => {});
+        await p.keyboard.type(`moment ${as}`);
+        await p.keyboard.press('Enter');
+        let saved;
+        for (let i = 0; i < 30 && !saved; i++) { await sleep(150); saved = (await (await fetch(`${B}/_lab/api/comments?page=/_board/vid`)).json()).comments?.find((x) => x.text === `moment ${as}`); }
+        const m = saved?.anchor?.moment;
+        check(as, 'a pin on a playing video keeps its moment (video, its frame, the second)', m?.kind === 'video' && m.frame === 'a' && m.at >= 0 && m.at <= 2 && m.of === 2 && m.playing === true, JSON.stringify(saved?.anchor));
+        await sleep(700); // (the videos play on past it)
+        await p.evaluate((id) => { for (const n of document.querySelectorAll('*')) for (const pin of n.shadowRoot?.querySelectorAll('.pin:not(.draft)') || []) if (pin.dataset.id === id || pin.closest('[data-id]')?.dataset.id === id) return pin.click(); [...document.querySelectorAll('*')].flatMap((n) => [...(n.shadowRoot?.querySelectorAll('.pin:not(.draft)') || [])]).at(-1)?.click(); }, saved?.id);
+        let st;
+        for (let i = 0; i < 30; i++) {
+          st = await vids(p);
+          if (m && st.a && !st.a.playing && Math.abs(st.a.t - m.at) < 0.05) break;
+          await sleep(100);
+        }
+        await sleep(500);
+        st = await vids(p);
+        check(as, 'opening it holds the video on that frame', m && st.a && !st.a.playing && Math.abs(st.a.t - m.at) < 0.05 && st.a.drawn, JSON.stringify([m?.at, st.a]));
+        check(as, 'and the rest of its sync group with it (a shorter one on its last frame)', m && st.b && !st.b.playing && Math.abs(st.b.t - Math.min(m.at, 1.19)) < 0.06, JSON.stringify([m?.at, st.b]));
+        check(as, 'a video not in the group plays on', st.c?.playing, JSON.stringify(st.c));
+        await p.keyboard.press('Escape');
+        await p.keyboard.press('Escape');
+        await sleep(500);
+        const still = await vids(p);
+        check(as, 'closed, it stays paused, as a page\'s video does', !still.a?.playing && !still.b?.playing, JSON.stringify(still));
+        await p.mouse.move(5, 5);
+        await p.keyboard.press('p');
+        let back;
+        for (let i = 0; i < 30; i++) {
+          back = await vids(p);
+          if (back.a?.playing && back.b?.playing) break;
+          await sleep(100);
+        }
+        check(as, 'P plays it again, its sync group with it', back.a?.playing && back.b?.playing, JSON.stringify(back));
+        // its right-click menu: a page video's (its moment, pause, speed, comment at that moment)
+        const R = '[...document.querySelectorAll("*")].find((n) => n.shadowRoot?.querySelector(".scrim"))?.shadowRoot';
+        const menu = () => p.evaluate(`(() => { const m = ${R}?.querySelector('.motion-menu'); return m && !m.hidden ? { head: m.querySelector('.lab-head')?.textContent, rows: [...m.querySelectorAll('button')].map((b) => b.firstChild?.textContent?.trim()) } : null; })()`);
+        const pickRow = (re) => p.evaluate(`[...${R}.querySelectorAll('.motion-menu button')].find((b) => ${re}.test(b.textContent))?.click()`);
+        // (each run's own spots: a pin "comment at" left sits where its menu was opened, and a right-click on a pin is the pin's menu)
+        const [rc, rc2] = await p.evaluate((k) => { const r = (document.querySelector('[data-lab-board-view]')?.shadowRoot || document).querySelector('#lab-board .f[data-id="c"]').getBoundingClientRect(); return [[r.x + r.width * k, r.y + r.height / 3], [r.x + r.width * k, r.y + r.height * 2 / 3]]; }, gpu ? 0.7 : 0.3);
+        await p.mouse.click(rc[0], rc[1], { button: 'right' });
+        let mn;
+        for (let i = 0; i < 20 && !mn; i++) { await sleep(100); mn = await menu(); }
+        check(as, 'a right-click on a board video opens its motion menu', /^at video 0:0\d\.\d of 0:02$|^video 0:0\d\.\d of 0:02$/.test(mn?.head || '') && mn.rows.includes('pause') && mn.rows.some((r) => /^comment at/.test(r)), JSON.stringify(mn));
+        await pickRow('/^pause/');
+        await sleep(300);
+        const pc = (await vids(p)).c;
+        check(as, 'its pause pauses that video only', pc && !pc.playing && (await vids(p)).a?.playing, JSON.stringify(await vids(p)));
+        await p.mouse.click(rc[0], rc[1], { button: 'right' });
+        await sleep(300);
+        await pickRow('/^½/');
+        await sleep(200);
+        const rate = await p.evaluate(() => window.__labBoard.videos().map((v) => v.playbackRate));
+        check(as, 'its speed slows that video', rate.filter((r) => r === 0.5).length === 1, JSON.stringify(rate));
+        await pickRow('/^comment at/');
+        let draft;
+        for (let i = 0; i < 20; i++) { await sleep(100); draft = await p.evaluate(`Boolean(${R}?.querySelector('textarea'))`); if (draft) break; }
+        await p.keyboard.type(`menu ${as}`);
+        await p.keyboard.press('Enter');
+        let fromMenu;
+        for (let i = 0; i < 30 && !fromMenu; i++) { await sleep(150); fromMenu = (await (await fetch(`${B}/_lab/api/comments?page=/_board/vid`)).json()).comments?.find((x) => x.text === `menu ${as}`); }
+        check(as, '"comment at" pins its moment on that frame', fromMenu?.anchor?.moment?.frame === 'c' && Math.abs(fromMenu.anchor.moment.at - pc.t) < 0.06 && fromMenu.anchor.frame === 'c', JSON.stringify(fromMenu?.anchor));
+        await p.keyboard.press('Escape');
+        await p.mouse.click(rc2[0], rc2[1], { button: 'right' });
+        await sleep(300);
+        await pickRow('/^1$/');
+        await pickRow('/^play$/');
+        await sleep(300);
+        check(as, 'its play plays it again', (await vids(p)).c?.playing, JSON.stringify(await vids(p)));
+        // held by the board itself (the API the widget calls): a video stopped at the second asked
+        await p.evaluate(() => window.__labBoard.hold('c', 1.5));
+        await sleep(400);
+        const hc = (await vids(p)).c;
+        check(as, 'held by the board itself (hold): stopped at the second asked, and drawn', hc && !hc.playing && Math.abs(hc.t - 1.5) < 0.05 && hc.drawn, JSON.stringify(hc));
+        await p.evaluate(() => window.__labBoard.videos().forEach((v) => v.play()));
         // off the screen: stopped and let go of; so small it is a dot: the poster
         await p.mouse.move(600, 400);
         await p.keyboard.down('Control');

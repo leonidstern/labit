@@ -112,11 +112,15 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     },
     // By the box as last measured (its size changing, a press, a gesture starting): asked for every pin in every frame.
     inBox: (x, y) => x >= b.ox && x <= b.ox + b.view.w && y >= b.oy && y <= b.oy + b.view.h,
+    cardAt: (sx, sy) => {
+      const [x, y] = [(sx - b.ox) / b.cam.z - b.cam.x, (sy - b.oy) / b.cam.z - b.cam.y];
+      return b.cards.findLast((c) => x >= c.f.x && x <= c.f.x + c.f.w && y >= c.f.y && y <= c.f.y + c.f.h);
+    },
     boxes: () => b.cards.map((c) => c.f),
   });
   const pics = pictures(b);
   const vids = videos(b);
-  fill({ release: (c) => (pics.release(c), vids.drop(c)), pictureOf: pics.pictureOf, videos: vids.pick, tapped: vids.tap });
+  fill({ release: (c) => (pics.release(c), vids.drop(c)), pictureOf: pics.pictureOf, videos: vids.pick, tapped: vids.tap, vids: vids.api });
   const canvas = painter(b);
   fill({ paintNow: canvas.paintNow });
   // ?gpu=2d in the address, or localStorage lab-board-gpu = 2d, draws without WebGPU (to compare).

@@ -6,6 +6,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 - **The page no longer says "no agent" while one listens.** A wait that named its page as you see it (`--pages "/Heading options"`, `/Docs/`, a whole address) listened on no page at all, so its pins went nowhere and the page said "no agent on this page"; it now hears the page. And with two sessions listening on their own pages, one whose wait ran out turned its pages to "no agent" at once; they now stay heard for 45 s, as with one session, for its next wait.
 - **Videos on boards.** `labit board add <board> clip.mp4` (or .webm) puts a video on a board with a poster from its middle (`--poster-at <sec>` for another frame; needs ffmpeg). It plays on the board's canvas while it is on the screen, muted and looping, at most 8 at once (3 on a phone), the poster when it is off the screen or tiny or with reduced motion (a tap plays it then). `--sync <group>` keeps before/after clips in step. Pins on a video work as on a picture.
+- **Board videos are page videos to labit's motion.** A right-click on a board video opens the same motion menu as a page's (its moment, pause/play, speed ¼ ½ 1, comment at that moment); P and S pause and slow them too. A pin put on a playing board video keeps the second it was showing (the thread and the agent see it). Opening the pin stops that video, and the rest of its sync group, on that frame, even off the screen, past the cap or under reduced motion; it stays paused, as a page's does, till played again (P, its menu).
 
 ## 0.8.12 · 2026-12-08
 

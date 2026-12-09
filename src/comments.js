@@ -2213,9 +2213,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // under it, and the menu's "open" then closed it again: Leo, 26 Nov, "open/resolve doesnt work").
   addEventListener('click', (e) => e.ctrlKey && Date.now() - S.menuAt < 1000 && (e.preventDefault(), e.stopImmediatePropagation()), true);
   // The right-click menu (Leo, 26 Nov, option 3 of /context-menu): labit's own, its rows from what is under the pointer
-  // (motion.ts menuAt). ⌥ or ⇧ right-click, a board, full screen or comments hidden: the browser's. Computers only.
+  // (motion.ts menuAt). ⌥ or ⇧ right-click, a board (but on its videos: their motion menu, as a page's), full screen or comments hidden: the browser's. Computers only.
   addEventListener('contextmenu', (e) => {
-    if (coarse || !S.on || e.shiftKey || e.altKey || boardShown() || document.fullscreenElement || e.composedPath().includes(host) || isOff(e)) return;
+    if (coarse || !S.on || e.shiftKey || e.altKey || (boardShown() && !(/** @type {any} */ (window).__labBoard?.videoAt?.(e.clientX, e.clientY))) || document.fullscreenElement || e.composedPath().includes(host) || isOff(e)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     S.menuAt = Date.now();
