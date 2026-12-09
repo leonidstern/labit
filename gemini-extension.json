@@ -1,5 +1,5 @@
 {
   "name": "labit",
-  "version": "0.8.12",
+  "version": "0.8.13",
   "description": "Pin comments on pages; your agent reads them as plain text and answers on the pins. Skill: wait, fix, reply on the pin."
 }
