@@ -1803,6 +1803,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // canvas closing menu not opening pin"). A popover closes itself (light dismiss); the click is still the page's.
   addEventListener('pointerdown', (e) => {
     S.menuShut = 0;
+    // The right-click menu (motion.ts) closes here, from this early listener: on a board in comment mode a later one takes
+    // the press for a pin and stops it, so the menu's own never heard it (Leo, 9 Dec: a video's menu "stuck").
+    if (S.motionPress?.(e)) return;
     // The pins panel too, for a person's press on the page only (a pin, its card or the bar keep it open beside them); the
     // click it ends pins nothing. Not the press a row sends to a dialog's button (pins.ts reach; Leo, 28 Nov: it closed the panel).
     if (!coarse && S.pinsOpen && !S.openId && e.isTrusted && !e.button && !e.composedPath().includes(host)) return void ((S.pinsOpen = false), (S.menuShut = Date.now() + 1500), render()); // (an open pin first: its card closes, the panel stays; Leo, 28 Nov: "to close pin i need to click twice")
