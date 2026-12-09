@@ -229,7 +229,9 @@ export function input(b: Ctx) {
       }
       return;
     }
-    if (d.far && coarse && b.focus && e.type === 'pointerup' && Math.abs(e.clientX - d.x) > 48 && Math.abs(e.clientX - d.x) > 2 * Math.abs(e.clientY - d.y) ) return b.step(e.clientX < d.x ? 1 : -1); // a swipe on a phone: the next frame
+    // A swipe on a phone, a frame filling the view: the next frame in its row, or the row above or below (keys.ts swipe).
+    const [sx, sy] = [e.clientX - d.x, e.clientY - d.y];
+    if (d.far && coarse && b.focus && e.type === 'pointerup' && Math.max(Math.abs(sx), Math.abs(sy)) > 48 && Math.max(Math.abs(sx), Math.abs(sy)) > 2 * Math.min(Math.abs(sx), Math.abs(sy))) return Math.abs(sx) > Math.abs(sy) ? b.swipe(sx < 0 ? 1 : -1, 0) : b.swipe(0, sy < 0 ? 1 : -1);
     if (d.far && !d.hand) return drop(d, e.type === 'pointercancel'); // a box drawn, or frames moved
     if (d.far || e.type === 'pointercancel') return;
     const widget = boardWidget();
@@ -243,7 +245,9 @@ export function input(b: Ctx) {
     // A double tap or double click opens the frame's page.
     const again = performance.now() - tap.at < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 24;
     tap = { at: performance.now(), x: e.clientX, y: e.clientY };
-    if (again && d.id) b.open(d.id);
+    if (!again || !d.id) return;
+    if (coarse && b.find(d.id)?.f.kind === 'image') b.focusOn(d.id); // (a phone: a picture fills the view)
+    else b.open(d.id);
   };
   on('pointerup', up, true);
   on('pointercancel', up, true);

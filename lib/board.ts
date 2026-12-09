@@ -7,7 +7,7 @@ import { putAside, writeAtomic } from './files.ts';
 import { IMAGE_FILE, imageInfo } from './images.mjs';
 
 export type Frame = { id: string; src: string; kind?: 'image'; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean };
-export type Board = { v: 1; name: string; rev: number; title?: string; of?: string; frames: Frame[] };
+export type Board = { v: 1; name: string; rev: number; title?: string; of?: string; rows?: string[]; frames: Frame[] }; // rows: the names of its rows, top to bottom (a phone shows them over each row)
 
 // (the commands: lib/boardact.ts)
 export const NAME = /^[a-z0-9][a-z0-9_-]{0,79}$/;
@@ -66,6 +66,7 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
   if (gone) return `frame ${gone.id} cannot be removed: archive it (state "archived")`;
   const board: Board = { v: 1, name, rev: (was?.rev ?? 0) + 1, frames };
   if (one(raw.title, 80)) board.title = one(raw.title, 80);
+  if (Array.isArray(raw.rows)) board.rows = raw.rows.slice(0, 500).map((r: unknown) => one(r, 80));
   if (raw.of !== undefined) {
     const of = typeof raw.of === 'string' ? raw.of.split('#')[0] : '';
     if (!labPath(of)) return '"of" is the page the board is about, like /pricing or /pricing#hero';
@@ -118,7 +119,7 @@ export const imageFile = (root: string, name: string, file: string) => {
   if (!IMAGE_FILE.test(file) && !VIDEO_FILE.test(file)) throw new Error(`not an image file name: ${String(file).slice(0, 40)}`);
   return path.join(dirOf(root), safeName(name), file);
 };
-const ser = (b: Board) => `{"v":1,"name":${JSON.stringify(b.name)},"rev":${b.rev}${b.title ? `,"title":${JSON.stringify(b.title)}` : ''}${b.of ? `,"of":${JSON.stringify(b.of)}` : ''},\n"frames":[\n${b.frames.map((f) => '  ' + JSON.stringify({ ...f, auto: undefined })).join(',\n')}\n]}\n`;
+const ser = (b: Board) => `{"v":1,"name":${JSON.stringify(b.name)},"rev":${b.rev}${b.title ? `,"title":${JSON.stringify(b.title)}` : ''}${b.of ? `,"of":${JSON.stringify(b.of)}` : ''}${b.rows ? `,"rows":${JSON.stringify(b.rows)}` : ''},\n"frames":[\n${b.frames.map((f) => '  ' + JSON.stringify({ ...f, auto: undefined })).join(',\n')}\n]}\n`;
 /** The stored board; null when there is none; a file that can't be read is put aside (never overwritten) and counts as none. */
 export function read(root: string, name: string): Board | null {
   if (!NAME.test(name)) return null; // no board has such a name

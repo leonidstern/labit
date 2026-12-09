@@ -5,6 +5,7 @@
 import type { Box, Cam } from './camera.ts';
 import type { Renderer, Tex } from './draw.ts';
 import type { Ghost } from '../widget/pinghost.ts';
+import type { Row } from './rows.ts';
 
 type Shot = { key: string; v: number; w: number; h: number; iw: number; ih: number; spots?: Record<string, [number, number]> }; // a page's picture (lib/shots.ts): h, the page's height at its width
 export type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; video?: string; sync?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot };
@@ -54,6 +55,7 @@ export type Ctx = {
   of: string; // the page the board is about
   latest: Board | null; // the board as last read: its rev and frames, for a change written back (a picture taken off)
   cards: Card[];
+  rows: Row[] | null; // a phone's rows (rows.ts), top to bottom
   edited: Record<string, string>; // page path -> when its file was saved
   cam: Cam;
   view: { w: number; h: number };
@@ -108,6 +110,8 @@ export type Ctx = {
   widget: () => BoardWidget | undefined;
   back: () => void; // keys.ts
   step: (by: number) => void;
+  swipe: (dx: number, dy: number) => void;
+  focusOn: (id: string) => void;
   press: (e: Key) => boolean;
   spot: (a: FramePin) => Spot; // api.ts
   videos: () => void; // videos.ts

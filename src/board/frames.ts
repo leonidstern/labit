@@ -2,6 +2,7 @@
 // (a move, a frame taken off, ⌘Z). One part of a board (state.ts).
 import { fitAll } from './camera.ts';
 import { coarse, label, text } from './state.ts';
+import { phoneRows } from './rows.ts';
 import type { Board, Ctx, Frame, Undo } from './state.ts';
 
 export function frames(b: Ctx) {
@@ -36,10 +37,12 @@ export function frames(b: Ctx) {
     b.of = b.of || (board.of || '').split('#')[0];
     if (typeof board.home === 'string' && board.of) b.opts.home?.(board.home, board.of);
     const shown = board.frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x));
-    // A phone shows each frame at a phone's width, side by side in board order (Leo, 19 Nov: like the sketch on the
-    // page). Only how it's drawn here. A picture can't reflow to a phone's width: it keeps its own shape, never a tall
-    // phone box with the picture small in its middle (Leo, 8 Dec: wide shots were white boxes on his phone).
-    const next = coarse ? [...shown].sort((p, q) => p.y - q.y || p.x - q.x).map((f, i) => ({ ...f, x: i * (390 + 80), y: 0, w: 390, h: f.kind === 'image' && f.w > 0 ? Math.round((390 * f.h) / f.w) : 844, ow: f.w, oh: f.h })) : shown;
+    // A phone shows each frame at a phone's width, side by side in its row, the board's rows kept top to bottom (rows.ts;
+    // Leo, 8 Dec: one strip of 156 was "all one row"). Only how it's drawn here. A picture can't reflow to a phone's width:
+    // it keeps its own shape, never a tall phone box with the picture small in its middle (Leo, 8 Dec).
+    const laid = coarse ? phoneRows(shown, Array.isArray(board.rows) ? board.rows : []) : null;
+    b.rows = laid?.rows || null;
+    const next = laid ? laid.frames : shown;
     const old = new Map(b.cards.map((c) => [c.f.id, c]));
     // Each frame is an empty box in the world, never painted (the canvas draws it): what its pins are held to.
     b.cards = next.map((f) => {

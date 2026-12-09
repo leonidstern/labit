@@ -121,6 +121,39 @@ try {
       const one = await vids(p);
       check(eng, 'reduced motion: a tap plays that one', one.c?.playing && one.a === null, JSON.stringify(one));
       await ctx.close();
+      // A phone (393 wide, touch): the board's rows kept (a, b in one, c under them), each named, a sync group playing whole;
+      // a swipe goes along a row and to the row below; a pin on a frame is on the same spot of its picture.
+      const cur = await (await fetch(`${B}/_lab/api/board?name=vid`)).json();
+      await fetch(`${B}/_lab/api/board?name=vid`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ ...cur, rows: ['Pair'], frames: cur.frames.map((f) => ({ ...f, x: { a: 0, b: 400, c: 0 }[f.id], y: f.id === 'c' ? 1000 : 0, auto: false })) }) });
+      const ph = await browser.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: eng === 'chromium' });
+      const q = await ph.newPage();
+      await q.goto(`${B}/_lab/board/vid`);
+      await q.waitForFunction(() => window.__labBoard?.drawn()?.shown, null, { timeout: 15000 });
+      await sleep(2000);
+      const rows = await q.evaluate(() => window.__labBoard.rows());
+      check(`${eng} phone`, 'the rows are kept: a and b side by side, c under them; named by the board, else by their labels', JSON.stringify(rows?.map((r) => r.ids)) === '[["a","b"],["c"]]' && rows[0].name === 'Pair', JSON.stringify(rows));
+      const boxes = await q.evaluate(() => Object.fromEntries(['a', 'b', 'c'].map((id) => { const s = window.__labBoard.box(id).style; return [id, [parseFloat(s.left), parseFloat(s.top)]]; })));
+      check(`${eng} phone`, 'laid out in rows', boxes.a[1] === boxes.b[1] && boxes.b[0] > boxes.a[0] && boxes.c[1] > boxes.a[1] && boxes.c[0] === boxes.a[0], JSON.stringify(boxes));
+      let pv;
+      for (let i = 0; i < 40; i++) {
+        pv = await vids(q);
+        if (Object.values(pv).every((x) => x?.playing)) break;
+        await sleep(150);
+      }
+      check(`${eng} phone`, 'all three play (a sync group of two and one, under the cap of 4)', Object.values(pv).every((x) => x?.playing), JSON.stringify(pv));
+      const seq = await q.evaluate(() => {
+        const L = window.__labBoard;
+        L.key({ key: 'Tab', code: 'Tab', shiftKey: false, metaKey: false, ctrlKey: false, altKey: false });
+        const out = [L.selected()];
+        for (const [dx, dy] of [[1, 0], [1, 0], [0, 1], [0, 1], [0, -1], [-1, 0]]) out.push((L.swipe(dx, dy), L.selected()));
+        return out;
+      });
+      check(`${eng} phone`, 'swipes: along the row (stopping at its end), to the row below and back', seq.join() === 'a,b,b,c,c,a,a', seq.join());
+      await q.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); // (the world's boxes follow the camera in the next frame)
+      await sleep(300);
+      const pin = await q.evaluate(() => { const r = window.__labBoard.box('a').getBoundingClientRect(); const a = window.__labBoard.anchor(r.x + r.width / 4, r.y + r.height / 2, true); const s = window.__labBoard.spot(a); return { a, back: [s.left - scrollX - r.x, s.top - scrollY - r.y, r.width, r.height] }; });
+      check(`${eng} phone`, 'a pin on a frame is on the same spot of its picture, and drawn back there', Math.abs(pin.a.imgX - 0.25) < 0.02 && Math.abs(pin.a.imgY - 0.5) < 0.02 && Math.abs(pin.back[0] - pin.back[2] / 4) < 2 && Math.abs(pin.back[1] - pin.back[3] / 2) < 2, JSON.stringify(pin));
+      await ph.close();
     } finally {
       await browser.close();
     }

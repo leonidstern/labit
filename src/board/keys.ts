@@ -15,9 +15,27 @@ export function keys(b: Ctx) {
     const { cards } = b;
     if (!cards.length) return;
     const c = cards[(cards.findIndex((o) => o.f.id === b.selected) + by + cards.length) % cards.length];
-    b.selected = c.f.id;
+    focusOn(c.f.id);
+  };
+  // One frame fills the view (Tab, a phone's double tap on a picture, a swipe).
+  const focusOn = (id: string) => {
+    const c = b.find(id);
+    if (!c) return;
+    b.selected = id;
     b.go(fitFrame(c.f, b.view));
     b.focus = true;
+  };
+  // A swipe on a phone with a frame filling the view: sideways the next (dx 1) or previous frame in its row, up or down the
+  // frame of the row below (dy 1) or above nearest it; at a row's end, or past the last row, the frame is fitted again.
+  const swipe = (dx: number, dy: number) => {
+    const cur = b.find(b.selected);
+    const at = cur && b.rows?.findIndex((r) => r.ids.includes(cur.f.id));
+    if (!cur || at === undefined || at < 0) return step(dx || dy);
+    const row = b.rows![at + dy];
+    const mid = cur.f.x + cur.f.w / 2;
+    const near = (ids: string[]) => ids.map((id) => b.find(id)!).filter(Boolean).sort((p, q) => Math.abs(p.f.x + p.f.w / 2 - mid) - Math.abs(q.f.x + q.f.w / 2 - mid))[0];
+    const next = dy ? row && near(row.ids) : b.find(b.rows![at].ids[b.rows![at].ids.indexOf(cur.f.id) + dx]);
+    focusOn((next || cur).f.id);
   };
   const press = (e: Key): boolean => {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
@@ -92,5 +110,5 @@ export function keys(b: Ctx) {
       } else void b.write(b.placed(last.items)).then(keep);
     });
   }
-  return { back, step, press };
+  return { back, step, swipe, focusOn, press };
 }
