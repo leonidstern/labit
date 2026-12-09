@@ -1,6 +1,6 @@
 // The frames' pictures: fetched, decoded at the size they are shown and handed to the renderer (draw.ts), near the view
 // first. One part of a board (state.ts).
-import type { Tex } from './draw.ts';
+import { SAFARI, type Tex } from './draw.ts';
 import { previewWidth } from '../../lib/images.mjs';
 import type { Card, Ctx, Frame, Pic } from './state.ts';
 
@@ -10,11 +10,28 @@ import type { Card, Ctx, Frame, Pic } from './state.ts';
 // pixels from the page in strips held Chrome's zoom frames up to 14 ms at 4x CPU, the bitmap 2.7 (bench/boardfps.mjs).
 // A picture let go of before it came (its frame gone far from the view) is called off: its download stops ({ cancel: id }),
 // and the answer says so (gone), so it isn't fetched again on the page's own thread.
-type Px = { w: number; h: number; b: ImageBitmap };
+// Asked for its pixels (raw: Safari's WebGPU, which takes them far faster than a bitmap: draw.ts upload), it hands back
+// premultiplied RGBA, as copyExternalImageToTexture would have made it, the bitmap closed here.
+type Px = { w: number; h: number; b?: ImageBitmap; px?: ArrayBuffer };
 const job = async ({ data }: MessageEvent) => {
   const asks: Map<number, AbortController> = ((self as unknown as { asks?: Map<number, AbortController> }).asks ||= new Map());
   if (data.cancel) return void asks.get(data.cancel)?.abort();
-  const { id, url, w, max } = data;
+  const { id, url, w, max, raw } = data;
+  const send = (W: number, H: number, bm: ImageBitmap) => {
+    if (!raw) return (self as unknown as Worker).postMessage({ id, w: W, h: H, b: bm }, [bm]);
+    const g = new OffscreenCanvas(W, H).getContext('2d')!;
+    g.drawImage(bm, 0, 0);
+    bm.close();
+    const d = g.getImageData(0, 0, W, H).data;
+    for (let i = 3; i < d.length; i += 4) {
+      const al = d[i];
+      if (al === 255) continue;
+      d[i - 3] = (d[i - 3] * al + 127) / 255;
+      d[i - 2] = (d[i - 2] * al + 127) / 255;
+      d[i - 1] = (d[i - 1] * al + 127) / 255;
+    }
+    (self as unknown as Worker).postMessage({ id, w: W, h: H, px: d.buffer }, [d.buffer]);
+  };
   const a = new AbortController();
   asks.set(id, a);
   try {
@@ -27,13 +44,12 @@ const job = async ({ data }: MessageEvent) => {
     }
     const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
     const [W, H] = [Math.max(1, Math.floor(bmp.width * k)), Math.max(1, Math.floor(bmp.height * k))];
-    if (k === 1) return (self as unknown as Worker).postMessage({ id, w: W, h: H, b: bmp }, [bmp]);
+    if (k === 1) return send(W, H, bmp);
     const o = new OffscreenCanvas(W, H);
     const g = o.getContext('2d')!;
     g.drawImage(bmp, 0, 0, W, H);
     bmp.close();
-    const b2 = o.transferToImageBitmap();
-    (self as unknown as Worker).postMessage({ id, w: W, h: H, b: b2 }, [b2]);
+    send(W, H, o.transferToImageBitmap());
   } catch {
     (self as unknown as Worker).postMessage({ id, gone: a.signal.aborted });
   } finally {
@@ -79,21 +95,36 @@ export function pictures(b: Ctx) {
   let asks = 0;
   const asked = new WeakMap<Pic, number>(); // a frame's picture the worker fetches now (its ask), to call off when let go of
   if (worker) {
-    worker.onmessage = ({ data }) => (replies.get(data.id)?.(data.b ? data : data.gone ? 'gone' : null), replies.delete(data.id));
+    worker.onmessage = ({ data }) => (replies.get(data.id)?.(data.b || data.px ? data : data.gone ? 'gone' : null), replies.delete(data.id));
     worker.onerror = () => {
       worker = null;
       for (const f of replies.values()) f(null);
       replies.clear();
     };
   }
-  const inWorker = (c: Pic, url: string, w: number, max: number) =>
+  const inWorker = (c: Pic, url: string, w: number, max: number, raw: boolean) =>
     new Promise<Px | 'gone' | null>((ok) => {
       if (!worker) return ok(null);
       const id = ++asks;
       asked.set(c, id);
       replies.set(id, (p) => (asked.get(c) === id && asked.delete(c), ok(p)));
-      worker.postMessage({ id, url: new URL(url, location.href).href, w, max });
+      worker.postMessage({ id, url: new URL(url, location.href).href, w, max, raw });
     });
+  // Pictures that came, put on the GPU at the start of a frame, 3 ms of them a frame at most (one at least): a zoom out
+  // brings hundreds at once, and taking them all as they came held a 120 Hz screen's frames (8.3 ms) up to 30 ms.
+  const arrived: (() => void)[] = [];
+  let taking = 0;
+  const take = () => {
+    taking = 0;
+    const t0 = performance.now();
+    do arrived.shift()!();
+    while (arrived.length && performance.now() - t0 < 3);
+    if (arrived.length) taking = requestAnimationFrame(take);
+  };
+  const later = (f: () => void) => {
+    arrived.push(f);
+    taking ||= requestAnimationFrame(take);
+  };
   let decoding = 0; // pictures being fetched and decoded (six at a time: over wifi, 60 pictures came in 0.7 s, not 1.3)
   // The ones waiting for a turn. A turn goes to the one nearest the middle of the view as it is then, the ones in the view
   // before the ones around it, and a far frame's small one after all of those: the newest first fetched frames the view had
@@ -146,11 +177,14 @@ export function pictures(b: Ctx) {
     const run = async () => {
       try {
         if (c.job !== job || b.signal.aborted || b.gl !== r) return;
-        const px = await inWorker(c, from, w, r.max);
+        const px = await inWorker(c, from, w, r.max, SAFARI && r.kind === 'webgpu');
         if (px === 'gone') return;
-        if (px?.b) {
-          if (!useful()) return void px.b.close();
-          return show(r.texture(px.b));
+        if (px?.b || px?.px) {
+          if (!useful()) return void px.b?.close();
+          return later(() => {
+            if (!useful() || b.gl !== r) return void px.b?.close();
+            show(r.texture(px.b || { width: px.w, height: px.h, data: new Uint8Array(px.px!) }));
+          });
         }
         let res = await fetch(from, { signal: b.signal });
         if (!res.ok && from !== url) res = await fetch(url, { signal: b.signal }); // (no preview there: the picture itself)

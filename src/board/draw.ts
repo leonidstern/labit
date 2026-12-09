@@ -6,6 +6,20 @@
 
 /** A picture the renderer holds: a page's, a pasted one's, or a name's. */
 export type Tex = { w: number; h: number; id: number };
+/** A picture's pixels, premultiplied RGBA (pictures.ts, for Safari's WebGPU): written to its texture, never copied from a bitmap. */
+export type Raw = { width: number; height: number; data: Uint8Array | Uint8ClampedArray };
+/** Safari (WebKit, not a Chromium browser that says so too): its WebGPU takes pixels far faster than a bitmap or a canvas. */
+export const SAFARI = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg|FxiOS|OPR/.test(navigator.userAgent);
+/** RGBA as a canvas gives it, made premultiplied (as copyExternalImageToTexture makes it), in place. */
+export function premultiply(d: Uint8Array | Uint8ClampedArray) {
+  for (let i = 3; i < d.length; i += 4) {
+    const a = d[i];
+    if (a === 255) continue;
+    d[i - 3] = (d[i - 3] * a + 127) / 255;
+    d[i - 2] = (d[i - 2] * a + 127) / 255;
+    d[i - 1] = (d[i - 1] * a + 127) / 255;
+  }
+}
 export type RGBA = readonly [number, number, number, number]; // 0..1, not premultiplied
 /** One rectangle: filled, a picture (uv: the part of it, 0..1), and a line inside its edge, lw px wide; clip: l, t, r, b. */
 export type Item = { x: number; y: number; w: number; h: number; clip?: readonly [number, number, number, number]; fill?: RGBA; tex?: Tex; uv?: readonly [number, number, number, number]; alpha?: number; line?: RGBA; lw?: number; vid?: HTMLVideoElement | HTMLCanvasElement }; // (vid: a video's current frame, in place of tex; in 2D, drawn at its size: videos.ts)
@@ -17,7 +31,7 @@ export type Renderer = {
   /** The longest side a picture may have here. */
   max: number;
   /** Takes the picture (an ImageBitmap is closed once it is on the GPU). */
-  texture: (src: ImageBitmap | HTMLCanvasElement) => Tex;
+  texture: (src: ImageBitmap | HTMLCanvasElement | Raw) => Tex;
   drop: (t: Tex | undefined) => void;
   draw: (s: Scene) => void;
   destroy: () => void;
@@ -146,10 +160,19 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     held.set(id, { t, group });
     return { w, h, id };
   };
-  const upload = (src: ImageBitmap | HTMLCanvasElement | null) => {
+  const upload = (src: ImageBitmap | HTMLCanvasElement | Raw | null) => {
     const [w, h] = src ? [Math.max(1, src.width), Math.max(1, src.height)] : [1, 1];
     const t = make(w, h);
     if (!src) device.queue.writeTexture({ texture: t }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4 }, [1, 1]);
+    // Its pixels: queued as they are. Safari's copyExternalImageToTexture waits on its GPU process, 0.2 ms a picture and now
+    // and then 20 to 40 ms, small or big; a zoom out that brought 300 pictures held frames up to 55 ms (Leo, 9 Dec: "120fps").
+    else if ('data' in src) device.queue.writeTexture({ texture: t }, src.data, { bytesPerRow: w * 4 }, [w, h]);
+    // A canvas of ours (a frame's name, a pin while a zoom goes) in Safari: its pixels too, premultiplied.
+    else if (SAFARI && 'getContext' in src && src.getContext('2d')) {
+      const d = src.getContext('2d')!.getImageData(0, 0, w, h).data;
+      premultiply(d);
+      device.queue.writeTexture({ texture: t }, d, { bytesPerRow: w * 4 }, [w, h]);
+    }
     else {
       try {
         device.queue.copyExternalImageToTexture({ source: src }, { texture: t, premultipliedAlpha: true }, [w, h]);
@@ -174,6 +197,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       h.t.destroy();
     },
     draw: (s) => {
+      (window as any).__drT0 = performance.now();
       if (gone) return;
       size(canvas, s);
       const list = s.dots ? [{ x: 0, y: 0, w: s.w, h: s.h, line: s.dots.color, dot: true } as Item & { dot?: boolean }, ...s.items] : s.items;
@@ -189,13 +213,19 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       const d = s.dots;
       device.queue.writeBuffer(uniform, 0, new Float32Array([s.w, s.h, s.dpr, d?.z || 1, d?.x || 0, d?.y || 0, d?.grid || 1, 0]));
       device.queue.writeBuffer(store, 0, data, 0, list.length * FLOATS);
+      const D = ((window as any).__dr ||= { fill: [], tex: [], vid: [], sub: [], n: [], nv: [] });
+      let tq = performance.now();
+      D.fill.push(tq - (window as any).__drT0);
       const enc = device.createCommandEncoder();
-      const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), clearValue: { r: s.bg[0], g: s.bg[1], b: s.bg[2], a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
+      const view0 = ctx.getCurrentTexture().createView();
+      D.tex.push(performance.now() - tq); tq = performance.now(); let vt = 0, nv = 0;
+      const pass = enc.beginRenderPass({ colorAttachments: [{ view: view0, clearValue: { r: s.bg[0], g: s.bg[1], b: s.bg[2], a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, shared);
       let bound = -1;
       list.forEach((it, i) => {
         if (it.vid) {
+          const tv = performance.now(); nv++;
           try {
             const ext = device.importExternalTexture({ source: it.vid as HTMLVideoElement });
             pass.setPipeline(vpipe);
@@ -205,6 +235,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
           } catch {}
           pass.setPipeline(pipeline);
           pass.setBindGroup(0, shared);
+          vt += performance.now() - tv;
           return void (bound = -1);
         }
         const id = it.tex && held.has(it.tex.id) ? it.tex.id : white.id;
@@ -214,6 +245,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       });
       pass.end();
       device.queue.submit([enc.finish()]);
+      D.vid.push(vt); D.nv.push(nv); D.n.push(list.length); D.sub.push(performance.now() - tq - vt);
     },
     destroy: () => {
       gone = true;
@@ -241,6 +273,7 @@ function plain(): Renderer {
     canvas,
     max: 16384,
     texture: (src) => {
+      if ('data' in src) throw new Error('2d: a picture, not its pixels'); // (only WebGPU asks for pixels: pictures.ts)
       const id = ++ids;
       held.set(id, src);
       return { w: src.width, h: src.height, id };

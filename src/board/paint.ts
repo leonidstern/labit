@@ -45,10 +45,16 @@ export function painter(b: Ctx) {
   // Words are drawn once into a small canvas at the screen's size (the canvas's own text) and kept as a picture: a frame's
   // name over it, a title card's lines. Kept by their words, font and colour; once there are many, the ones the last paint
   // did not draw go.
-  type Sprite = { tex: Tex; w: number; h: number; used: number };
+  type Sprite = { tex: Tex; w: number; h: number; used: number; gone?: boolean };
   type Line = { t: string; font: string; lh: number; gap?: number };
   const sprites = new Map<string, Sprite>();
   let paints = 0;
+  // New words' pictures are made 3 ms' worth a paint at most: a zoom out cuts every frame's name to a new width, and making
+  // them all in one frame (a canvas each, its text, its texture: Safari waits on its GPU for each) held frames up to 25 ms
+  // on a 120 Hz screen's 8.3 (Leo, 9 Dec: "120fps smooth"). The rest are made in the frames after; meanwhile a frame's name
+  // is the one it had, held to its width.
+  let spent = 0;
+  let owed = false;
   const measurer = document.createElement('canvas').getContext('2d');
   const sprite = (lines: Line[], color: string): Sprite | null => {
     if (!b.gl || !measurer) return null;
@@ -56,6 +62,8 @@ export function painter(b: Ctx) {
     const key = `${dpr} ${color} ${lines.map((l) => `${l.font}|${l.t}`).join('\n')}`;
     const had = sprites.get(key);
     if (had) return ((had.used = paints), had);
+    if (spent > 3) return ((owed = true), null);
+    const t0 = performance.now();
     let [w, h] = [1, 0];
     for (const l of lines) {
       measurer.font = l.font;
@@ -64,7 +72,8 @@ export function painter(b: Ctx) {
     }
     w = Math.min(2048, Math.ceil(w) + 2);
     const cv = Object.assign(document.createElement('canvas'), { width: Math.ceil(w * dpr), height: Math.ceil(h * dpr) });
-    const x = cv.getContext('2d');
+    // (kept in memory, not on the GPU: Safari handed a GPU canvas to WebGPU in 0.5 ms, and now and then 15; this one in 0.1)
+    const x = cv.getContext('2d', { willReadFrequently: true });
     if (!x) return null;
     x.scale(dpr, dpr);
     x.fillStyle = color;
@@ -77,6 +86,7 @@ export function painter(b: Ctx) {
     }
     const s = { tex: b.gl.texture(cv), w, h, used: paints };
     sprites.set(key, s);
+    spent += performance.now() - t0;
     return s;
   };
   // A title card's words: its name in bold, then the rest (as the card was: 22 px, then 14 px, 20 px in from its corner).
@@ -95,6 +105,8 @@ export function painter(b: Ctx) {
     const key = `${font}|${fit}|${t}`;
     const kept = cuts.get(key);
     if (kept !== undefined) return kept ? sprite([{ t: kept, font, lh: 16 }], ink()) : null;
+    if (spent > 3) return ((owed = true), null); // (measuring is part of making one)
+    const t0 = performance.now();
     measurer.font = font;
     let cut = t;
     if (measurer.measureText(t).width > fit) {
@@ -108,8 +120,11 @@ export function painter(b: Ctx) {
     }
     if (cuts.size > 4000) cuts.clear();
     cuts.set(key, cut);
+    spent += performance.now() - t0;
     return cut ? sprite([{ t: cut, font, lh: 16 }], ink()) : null;
   };
+  const named = new WeakMap<Card, Sprite>(); // each frame's name as last drawn
+  const held = (s: Sprite) => !s.gone && ((s.used = paints), true);
   const dark = matchMedia('(prefers-color-scheme: dark)');
   const ink = () => (dark.matches ? '#e9e8e4' : '#1d1d1b');
   dark.addEventListener('change', () => b.paint(), { signal: b.signal });
@@ -126,6 +141,8 @@ export function painter(b: Ctx) {
     const items: Item[] = [];
     const names: Item[] = [];
     const ring = b.hovers && !b.root.classList.contains('alt') && !b.root.classList.contains('grab') ? b.hover : '';
+    spent = 0;
+    owed = false;
     for (const c of b.cards) {
       const f = c.f;
       const [x, y, w, h] = [(f.x + cam.x) * z, (f.y + cam.y) * z, f.w * z, f.h * z];
@@ -152,7 +169,9 @@ export function painter(b: Ctx) {
       // pressed or picked (Leo, 23 Nov: "dont show picture names files always"); no size (Leo, 26 Nov).
       if (w >= 40 && (!img || f.label || picks.has(f.id) || f.id === b.pressed)) {
         const s = title(label(c.s) || '', `12px ${FONT}`, w);
-        if (s) names.push({ x, y: y - 4 - s.h, w: s.w, h: s.h, tex: s.tex, alpha: 0.75 });
+        const was = s || (owed ? named.get(c) : undefined); // (not made yet: the one it had, no wider than the frame)
+        if (s) named.set(c, s);
+        if (was && (s || held(was))) names.push({ x, y: y - 4 - was.h, w: was.w, h: was.h, tex: was.tex, alpha: 0.75, ...(!s && { clip: [x, -1e9, x + w, 1e9] as const }) });
       }
     }
     // A phone's rows (rows.ts): each one's name over it, bold, held at the left edge while the row is scrolled sideways.
@@ -183,9 +202,11 @@ export function painter(b: Ctx) {
     const fade = Math.max(0, Math.min(1, (z - 0.2) / 0.15));
     const dot = d ? C.dotDark : C.dot;
     gl.draw({ w: W, h: H, dpr: devicePixelRatio || 1, bg: d ? C.bgDark : C.bg, ...(fade > 0 && { dots: { x: cam.x, y: cam.y, z, grid: GRID, color: [dot[0], dot[1], dot[2], dot[3] * fade] as const } }), items: [...items, ...names] });
+    if (owed) b.paint(); // the names not made yet: in the next frame
     if (sprites.size > 300) {
       for (const [k, s] of sprites) {
         if (s.used === paints) continue;
+        s.gone = true;
         gl.drop(s.tex);
         sprites.delete(k);
       }
@@ -193,7 +214,10 @@ export function painter(b: Ctx) {
   };
   // destroy(): the words' pictures let go of.
   const stop = () => {
-    for (const s of sprites.values()) b.gl?.drop(s.tex);
+    for (const s of sprites.values()) {
+      s.gone = true;
+      b.gl?.drop(s.tex);
+    }
     sprites.clear();
   };
   return { start, paintNow, stop };
