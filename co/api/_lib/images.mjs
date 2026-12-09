@@ -47,3 +47,19 @@ export function imageInfo(buf, end = buf) {
   }
   return ext && w > 0 && h > 0 && w <= 16384 && h <= 16384 && w * h <= 50e6 ? { ext, type: `image/${ext === 'jpg' ? 'jpeg' : ext}`, w, h } : null;
 }
+
+// A board shows each picture small most of the time (a board zoomed out to see all of it), so each has a preview: the
+// picture again, 320 px on its long side but never under 160 wide (a long page would be a sliver), as webp. The view
+// draws it until the frame is shown bigger than it can show, then the picture itself: zoomed out on a phone, a board of
+// 369 screenshots was 39 MB of full-size pictures for frames 30 px wide. The lab makes it (lib/shots.ts preview), the view
+// knows its width from the picture's own size (src/board/pictures.ts), `share` sends it beside the picture.
+/**
+ * @param {number} iw the picture's width
+ * @param {number} ih its height
+ * @returns {number} the preview's width; 0 when the picture is small already (none is made: the picture is its own preview)
+ */
+export function previewWidth(iw, ih) {
+  if (!(iw > 0 && ih > 0)) return 0;
+  const w = Math.min(iw, Math.max(160, Math.round((320 * iw) / Math.max(iw, ih))));
+  return w * 1.5 > iw ? 0 : w;
+}

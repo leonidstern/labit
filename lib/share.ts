@@ -116,12 +116,30 @@ async function boardFiles(root: string, name: string, die: (m: string) => never)
     if (shot && fs.existsSync(shot)) out.push([`shots/${f.shot!.key}.webp`, shot]);
     else delete f.shot;
   }
+  // Each picture's preview, made by the lab (local.mjs previewOf), as p/<frame id or shot key>.webp: the view draws it
+  // while the frame is small (src/board/pictures.ts). One the lab can't make (no browser there) isn't sent: the view
+  // fetches the picture itself then.
+  const previews: Record<string, string> = {};
+  if (lab) {
+    const smallOf = async (at: string, as: string) => {
+      const res = await fetch(`http://127.0.0.1:${lab.server.port}${at}`, { headers: { host: `localhost:${lab.server.port}` } }).catch(() => null);
+      if (!res?.ok || !res.headers.get('x-lab-preview')) return;
+      out.push([`p/${as}.webp`, Buffer.from(await res.arrayBuffer())]);
+      previews[as] = `p/${as}.webp`;
+    };
+    // Eight at a time: a board of 369 asked all at once got 44 of them back with no preview (and sent none for those).
+    const asks = (b!.frames as F[]).map((f) => () =>
+      pics[f.id] ? smallOf(`/_lab/board/${encodeURIComponent(name)}/${f.id}?preview`, f.id) : f.shot ? smallOf(`/_lab/shot/${f.shot.key}?preview`, f.shot.key) : null);
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      for (let ask; (ask = asks.shift()); ) await ask();
+    }));
+  }
   const { home: _h, status: _s, of: _o, ...rest } = b as Board & { home?: unknown; status?: unknown };
   out.push(['board.json', Buffer.from(JSON.stringify({ ...rest, exists: true, shots: false }))]);
   // The view asks the lab's addresses (/_lab/api/board, /_lab/shot/<key>, /_lab/pages): here they are this share's files.
   // A picture's address is made in a worker from the key, so the key itself walks back up to this share's folder.
   // The board and its pasted pictures are asked for at once, as the page starts, not after the board view has loaded.
-  const shim = `(()=>{const P=location.pathname.replace(/[^/]*$/,''),F=window.fetch.bind(window),I=${JSON.stringify(pics)},C=${JSON.stringify(clips)},V=()=>F('/_lab/co/frame?page='+encodeURIComponent(P),{cache:'no-store'}).then(r=>r.ok?r.json():null,()=>null);
+  const shim = `(()=>{const P=location.pathname.replace(/[^/]*$/,''),F=window.fetch.bind(window),I=${JSON.stringify(pics)},C=${JSON.stringify(clips)},S=${JSON.stringify(previews)},V=()=>F('/_lab/co/frame?page='+encodeURIComponent(P),{cache:'no-store'}).then(r=>r.ok?r.json():null,()=>null);
 let pre=[F(P+'board.json',{cache:'no-cache'}),V()];
 window.fetch=async(u,o)=>{const p=new URL(typeof u==='string'?u:u.url||String(u),location.href),m=((o&&o.method)||(u&&u.method)||'GET').toUpperCase();
 if(p.pathname==='/_lab/pages')return new Response('{"pages":[]}',{headers:{'content-type':'application/json'}});
@@ -135,7 +153,7 @@ return theirs?new Response('{}',{status:403}):new Response('{}',{headers:{'conte
 if(m!=='GET')return new Response('{}',{status:403});
 const[q,w]=pre||[F(P+'board.json',{cache:'no-cache'}),V()];pre=null;const r=await q;if(!r.ok)return r;const b=await r.json();
 const v=await w;if(v)b.frames.push(...v.frames.map(f=>({...f,v:0,guestHere:1,label:'pasted here'})));
-for(const f of b.frames){f.label=f.label||f.src;if(I[f.id])f.src=P+'f/'+I[f.id];if(C[f.id])f.videoSrc=P+'f/'+C[f.id];if(f.shot){const at=P+'shots/'+f.shot.key+'.webp';f.shot.key='../..'+at;if(f.kind!=='image')f.src=at}}
+for(const f of b.frames){f.label=f.label||f.src;if(I[f.id])f.src=P+'f/'+I[f.id];if(C[f.id])f.videoSrc=P+'f/'+C[f.id];if(S[f.id])f.previewSrc=P+S[f.id];if(f.shot){const at=P+'shots/'+f.shot.key+'.webp';if(S[f.shot.key])f.shot.preview=P+S[f.shot.key];f.shot.key='../..'+at;if(f.kind!=='image')f.src=at}}
 window.__coWas=b.frames.map(f=>({id:f.id,x:f.x,y:f.y,state:f.state,guestHere:f.guestHere}));return new Response(JSON.stringify(b),{headers:{'content-type':'application/json'}})}})()`;
   out.unshift(['index.html', Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><title>${escHtml(b!.title || name)}</title><style>html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#f7f7f7}@media (prefers-color-scheme:dark){html,body{background:#1b1b1a}}</style></head><body><script>${shim}</script><script type="module">import{own}from"/_lab/boardview.js";own(${JSON.stringify(name)},{view:true})</script></body></html>`)]);
   return out;

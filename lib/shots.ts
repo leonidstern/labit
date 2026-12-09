@@ -133,6 +133,17 @@ const anchorAt = async (x: number, y: number) => {
   const k = visualViewport?.scale || 1;
   return w.__labSpot!.anchor(x / k, y / k);
 };
+// A picture (its bytes as base64) drawn w px wide, as webp in base64.
+const shrink = async (b64: string, w: number) => {
+  const blob = await (await fetch(`data:application/octet-stream;base64,${b64}`)).blob();
+  const bmp = await createImageBitmap(blob, { resizeWidth: w, resizeQuality: 'high' });
+  const c = new OffscreenCanvas(bmp.width, bmp.height);
+  c.getContext('2d')!.drawImage(bmp, 0, 0);
+  const out = new Uint8Array(await (await c.convertToBlob({ type: 'image/webp', quality: 0.8 })).arrayBuffer());
+  let s = '';
+  for (let i = 0; i < out.length; i += 32768) s += String.fromCharCode(...out.subarray(i, i + 32768));
+  return btoa(s);
+};
 const call = (fn: (...a: never[]) => unknown, ...args: unknown[]) => `(${String(fn)})(${args.map((a) => JSON.stringify(a)).join()})`;
 
 /**
@@ -164,8 +175,9 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
     return metas.get(key)!;
   };
 
-  /** One page in the browser, one after another. fn gets the page as drawn whole. */
-  const inPage = <T,>(a: Ask, fn: (send: <R = never>(method: string, params?: object) => Promise<R>, h: number, size: (h: number, scale: number) => Promise<unknown>) => Promise<T>): Promise<T> => {
+  type Send = <R = never>(method: string, params?: object) => Promise<R>;
+  /** One tab in the browser, one after another. once(event): the next time the tab says it. */
+  const inTab = <T,>(fn: (send: Send, once: (method: string) => Promise<void>) => Promise<T>): Promise<T> => {
     busy++;
     clearTimeout(idle);
     const run = queue.then(async () => {
@@ -173,23 +185,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       const { targetId } = await b.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
       try {
         const { sessionId } = await b.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
-        const send = <R,>(method: string, params?: object) => b!.send<R>(method, params, sessionId);
-        const size = (h: number, scale: number) => send('Emulation.setDeviceMetricsOverride', { width: a.w, height: h, deviceScaleFactor: scale, mobile: a.w < 500 });
-        const run = async (expression: string) => (await send<{ result: { value: number } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value;
-        await send('Page.enable');
-        await send('Network.enable');
-        await send('Network.setExtraHTTPHeaders', { headers: { 'x-lab-shot': '1' } });
-        await send('Page.addScriptToEvaluateOnNewDocument', { source: MARK });
-        await size(a.h, 1);
-        const loaded = b.once('Page.loadEventFired', sessionId);
-        await send('Page.navigate', { url: o.url(a.src) });
-        await loaded;
-        const clamp = (h: number) => Math.max(a.h, Math.min(30000, Math.ceil(h) || 0));
-        const first = clamp(await run(call(settle)));
-        await size(first, 1);
-        const h = clamp(await run(call(hold)));
-        await size(h, 1);
-        return await fn(send, h, size);
+        return await fn(<R,>(method: string, params?: object) => b!.send<R>(method, params, sessionId), (method) => b!.once(method, sessionId));
       } finally {
         await b.send('Target.closeTarget', { targetId }).catch(() => {});
       }
@@ -203,6 +199,49 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       idle.unref?.();
     });
     return run;
+  };
+  /** One page in the browser, one after another. fn gets the page as drawn whole. */
+  const inPage = <T,>(a: Ask, fn: (send: Send, h: number, size: (h: number, scale: number) => Promise<unknown>) => Promise<T>): Promise<T> =>
+    inTab(async (send, once) => {
+      const size = (h: number, scale: number) => send('Emulation.setDeviceMetricsOverride', { width: a.w, height: h, deviceScaleFactor: scale, mobile: a.w < 500 });
+      const run = async (expression: string) => (await send<{ result: { value: number } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value;
+      await send('Page.enable');
+      await send('Network.enable');
+      await send('Network.setExtraHTTPHeaders', { headers: { 'x-lab-shot': '1' } });
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: MARK });
+      await size(a.h, 1);
+      const loaded = once('Page.loadEventFired');
+      await send('Page.navigate', { url: o.url(a.src) });
+      await loaded;
+      const clamp = (h: number) => Math.max(a.h, Math.min(30000, Math.ceil(h) || 0));
+      const first = clamp(await run(call(settle)));
+      await size(first, 1);
+      const h = clamp(await run(call(hold)));
+      await size(h, 1);
+      return await fn(send, h, size);
+    });
+
+  // Previews (lib/images.mjs previewWidth): the picture drawn smaller in the same browser, as webp. Asked for together (a
+  // board opens and asks for all of them), they go eight at a time in one tab, not a tab each; a shot asked for meanwhile
+  // waits at most 64 of them.
+  const small: { file: string; w: number; ok: (b: Buffer | null) => void }[] = [];
+  let making = false;
+  const make = () => {
+    making = true;
+    void inTab(async (send) => {
+      for (let n = 0; small.length && n < 64; n += 8)
+        await Promise.all(small.splice(0, 8).map(async (t) => {
+          try {
+            const expression = call(shrink, fs.readFileSync(t.file).toString('base64'), t.w);
+            const { result } = await send<{ result: { value?: string } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+            t.ok(result.value ? Buffer.from(result.value, 'base64') : null);
+          } catch {
+            t.ok(null);
+          }
+        }));
+    }).catch(() => {
+      for (const t of small.splice(0)) t.ok(null); // (the browser failed: the pictures themselves are shown, not asked again and again)
+    }).finally(() => (small.length ? make() : (making = false)));
   };
 
   // Where each pin of the page is now: its element found again by the widget in the page (src/widget/frame.ts).
@@ -278,6 +317,14 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         if (src) out.add(src);
       }
       return out; // the pages whose pictures are out of date
+    },
+    /** A picture drawn w px wide as webp (null: no browser here, or it could not be read). */
+    preview(file: string, w: number): Promise<Buffer | null> {
+      if (!chrome) return Promise.resolve(null);
+      return new Promise((ok) => {
+        small.push({ file, w, ok });
+        if (!making) make();
+      });
     },
     /** What a point (page px) of a page is on, as the page's own pin keeps it; null when it can't be told. */
     anchor(a: Ask, x: number, y: number): Promise<Anchor | null> {
