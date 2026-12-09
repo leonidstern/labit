@@ -3107,6 +3107,15 @@ const onErrors = async (req, res, _url, _pathname) => {
   setErrors(page, typeof tab === 'string' && tab ? `tab ${tab.slice(0, 40)}` : deviceOf(req), list.slice(-8).map((e) => oneLine(e, 200)));
   return res.writeHead(204).end();
 };
+// What a page's widget saw go slow or wrong as it sent a comment (seconds to save, the lab not reached): one line in the
+// lab's log beside the server's own (Leo, 9 Dec: "put logs there and investigate").
+const onClientLog = async (req, res, _url, _pathname) => {
+  if (!isLoopback(req) && !isDevice(req)) return plain(res, 403, 'forbidden');
+  const { page, line } = await sent(req);
+  if (typeof line !== 'string' || !line) return plain(res, 400, 'line');
+  console.log(`[lab] widget on ${oneLine(String(page || ''), 120)}: ${oneLine(line, 300)}`);
+  return res.writeHead(204).end();
+};
 const onBye = async (req, res, _url, _pathname) => {
   const { tab } = await sent(req);
   // A bye lets the tab go even if its stream hasn't closed yet: the page closes the stream and says bye at once,
@@ -3716,6 +3725,7 @@ const ROUTES = [
   { path: '/_lab/invite', run: onInvite },
   { path: '/_lab/me', run: onMe },
   { path: '/_lab/errors', run: onErrors },
+  { method: 'POST', path: '/_lab/api/log', run: onClientLog },
   { path: '/_lab/bye', run: onBye },
   { method: 'GET', path: '/_lab/pending', run: onPending },
   { method: 'POST', path: '/_lab/ack', run: onAck },
@@ -3774,6 +3784,10 @@ const handler = async (req, res) => {
     if (pathname.split('/').some((s) => s.startsWith('.'))) return plain(res, 404, 'not found');
 
     const route = ROUTES.find((r) => fits(r, req.method, pathname));
+    // A write that took over a second (a comment saved, a board pin's place in its page asked for) is a line in the log:
+    // what makes a lab slow to send shows there (Leo, 9 Dec: "lots of times cant even send comment").
+    const t0 = req.method === 'POST' && (pathname === '/_lab/api/comments' || pathname === '/_lab/api/shot') ? performance.now() : 0;
+    if (t0) res.once('finish', () => { const ms = performance.now() - t0; if (ms > 1000 || res.statusCode >= 500) console.log(`[lab] slow: POST ${pathname} took ${Math.round(ms)} ms (${res.statusCode})`); });
     // Awaited: what a route throws (a body that is not JSON, or too long) is answered below. Not awaited, it ended the lab.
     return await (route ? route.run : serveFile)(req, res, url, pathname);
   } catch (e) {
