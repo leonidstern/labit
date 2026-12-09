@@ -65,7 +65,7 @@ export function videos(b: Ctx) {
     const s = c.f.sync;
     // muted and playsinline as attributes, before its source: what iOS lets play with no tap, inline
     for (const a of ['muted', 'playsinline']) v.setAttribute(a, '');
-    Object.assign(v, { muted: true, loop: !s, preload: 'auto', src: `${c.f.src}?video&v=${c.f.v || ''}` });
+    Object.assign(v, { muted: true, loop: !s, preload: 'auto', src: c.f.videoSrc || `${c.f.src}?video&v=${c.f.v || ''}` });
     box.append(v);
     // Held: it plays to load (iOS loads no more than its size till play()), and stops on its moment once it has a frame.
     if (isHeld(c)) {
