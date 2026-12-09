@@ -25,7 +25,7 @@ import CO_JS from '../co.js';
 import { cardPng, drawable } from './card.mjs';
 import BOARDVIEW_JS from '../../public/_lab/boardview.js';
 import PICS_JS from '../../public/_lab/pics.js';
-import { imageInfo } from '../api/_lib/images.mjs';
+import { boardScale, imageInfo } from '../api/_lib/images.mjs';
 import { headTags, isIconRel, isViewportName } from '../api/_lib/page-head.mjs';
 import { Buffer } from 'node:buffer';
 /** A short hash of a text (FNV-1a), for tags: not for secrets. */
@@ -372,8 +372,8 @@ async function visitorFrame(request, env, redis, url) {
   if (bytes.length > MAX_PICTURE) return say(`A picture is at most ${MAX_PICTURE / 1e6} MB here.`, 413);
   const info = imageInfo(bytes);
   if (!info || info.type !== request.headers.get('content-type')) return say("That isn't a png, jpeg, webp or gif picture.", 415);
-  // Its size and place as the lab gives a pasted one (lib/board.ts addImage): the long side up to 1440, at the point asked.
-  const k = Math.min(1, 1440 / Math.max(info.w, info.h));
+  // Its size and place as the lab gives a pasted one (lib/board.ts addImage): a 2x picture (boardScale), at the point asked.
+  const k = boardScale(info.w, info.h);
   const [w, h] = [clamp(info.w * k, 200, 4000), clamp(info.h * k, 200, 4000)];
   const [x, y] = [Number(url.searchParams.get('x')) || 0, Number(url.searchParams.get('y')) || 0];
   const corner = url.searchParams.get('corner') === '1';

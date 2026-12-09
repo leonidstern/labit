@@ -64,7 +64,7 @@ test('imageInfo: the type and size come from the first bytes, and nothing else i
 
 test('a picture posted on a board is a frame centred on the point, its bytes kept as they came, and served safely', async () => {
   await put('hero');
-  const bytes = png(400, 300);
+  const bytes = png(800, 600);
   const r = await post('board=hero&x=500&y=300', bytes);
   assert.equal(r.status, 200, await r.clone().text());
   const out = await r.json();
@@ -73,7 +73,7 @@ test('a picture posted on a board is a frame centred on the point, its bytes kep
   assert.match(out.text, /^Added b \(pasted image \.lab\/boards\/hero\/b\.png\)$/);
   const b = await board('hero');
   const f = b.frames.find((g) => g.id === 'b');
-  assert.deepEqual([f.src, f.iw, f.ih, f.w, f.h, f.x + f.w / 2, f.y + f.h / 2, f.state], ['/_lab/board/hero/b', 400, 300, 400, 300, 500, 300, 'live']);
+  assert.deepEqual([f.src, f.iw, f.ih, f.w, f.h, f.x + f.w / 2, f.y + f.h / 2, f.state], ['/_lab/board/hero/b', 800, 600, 400, 300 /* a 2x picture */, 500, 300, 'live']);
   assert.ok(b.rev >= 2);
   assert.ok(fs.readFileSync(path.join(DIR, '.lab/boards/hero/b.png')).equals(bytes));
   const got = await fetch(`${B}/_lab/board/hero/b`);
@@ -86,8 +86,12 @@ test('a picture posted on a board is a frame centred on the point, its bytes kep
   assert.equal((await fetch(`${B}/_lab/board/hero/b`, { headers: { 'if-none-match': got.headers.get('etag') } })).status, 304);
 });
 
-test('a big picture is shown at 1440 on its long side, a banner is held to 200 px tall, the file keeps its own size', async () => {
+test('a picture is shown at half its pixels (2x), at most 1440 on its long side, a banner held to 200 px tall, the file keeps its own size', async () => {
   await put('sizes');
+  const shot = await (await post('board=sizes', png(2000, 1200))).json();
+  assert.deepEqual([shot.frame.iw, shot.frame.ih, shot.frame.w, shot.frame.h], [2000, 1200, 1000, 600]);
+  const small = await (await post('board=sizes', png(400, 300))).json();
+  assert.deepEqual([small.frame.w, small.frame.h], [267, 200], 'a small one only as big as its short side needs to reach 200');
   const big = await (await post('board=sizes', png(3000, 2000))).json();
   assert.deepEqual([big.frame.iw, big.frame.ih, big.frame.w, big.frame.h], [3000, 2000, 1440, 960]);
   const banner = await (await post('board=sizes', png(3000, 150))).json();
@@ -147,12 +151,12 @@ test('the agent adds a picture, reads a pin on it as a frame with its file, and 
   assert.match(added.out, /Added b \(pasted image \.lab\/boards\/agent\/b\.png\)/);
   assert.ok(fs.existsSync(path.join(DIR, '.lab/boards/agent/b.png')));
   const list = (await labit('list', 'agent')).out;
-  assert.match(list, /^b {2}pasted image \.lab\/boards\/agent\/b\.png {2}200×200 {2}"from the agent"$/m, list);
+  assert.match(list, /^b {2}pasted image \.lab\/boards\/agent\/b\.png {2}300×200 {2}"from the agent"$/m, list);
   assert.doesNotMatch(list, /folder:/);
   const c = await fetch(`${B}/_lab/api/comments`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ page: '/_board/agent', name: 'Leo', text: 'crop this', anchor: { kind: 'board', board: 'agent', frame: 'b', fx: 10, fy: 20, bx: 10, by: 20 } }) }).then((r) => r.json());
   assert.ok(c.comment);
   const t = await text('/_board/agent');
-  assert.match(t, /near: frame b "from the agent" \(pasted image \.lab\/boards\/agent\/b\.png at 60×40 px shown at 200×200\)/);
+  assert.match(t, /near: frame b "from the agent" \(pasted image \.lab\/boards\/agent\/b\.png at 60×40 px shown at 300×200\)/);
   const pick = await labit('pick', 'agent', 'a');
   assert.doesNotMatch(pick.out, /Delete|files kept/);
   const pick2 = await labit('pick', 'agent', 'b');
@@ -169,18 +173,18 @@ test('the agent adds a picture, reads a pin on it as a frame with its file, and 
 
 test('a pin or an area on a pasted picture says where it is on the file itself, as one on a page image does', async () => {
   await put('spot');
-  const r = await (await post('board=spot&x=0&y=0', png(2400, 1600))).json(); // shown at 1440 × 960
-  assert.deepEqual([r.frame.w, r.frame.h], [1440, 960]);
+  const r = await (await post('board=spot&x=0&y=0', png(2400, 1600))).json(); // shown at 1200 × 800 (2x)
+  assert.deepEqual([r.frame.w, r.frame.h], [1200, 800]);
   const at = (extra) => ({ kind: 'board', board: 'spot', frame: 'b', file: 'b.png', nw: 2400, nh: 1600, selector: '', x: 0, y: 0, docX: 0, docY: 0, width: 1000, ...extra });
   const say = (text, anchor) => fetch(`${B}/_lab/api/comments`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ page: '/_board/spot', name: 'Leo', text, anchor }) });
-  // the spot 720,480 of the frame (its middle) is the file's pixel 1200,800: shares of the frame times the file's size
-  assert.equal((await say('here', at({ fx: 720, fy: 480, imgX: 0.5, imgY: 0.5 }))).status, 201);
-  // an area from 360,240 to 1080,720 of the frame
-  assert.equal((await say('this part', at({ fx: 360, fy: 240, imgX: 0.25, imgY: 0.25, imgX2: 0.75, imgY2: 0.75 }))).status, 201);
+  // the spot 600,400 of the frame (its middle) is the file's pixel 1200,800: shares of the frame times the file's size
+  assert.equal((await say('here', at({ fx: 600, fy: 400, imgX: 0.5, imgY: 0.5 }))).status, 201);
+  // an area from 300,200 to 900,600 of the frame
+  assert.equal((await say('this part', at({ fx: 300, fy: 200, imgX: 0.25, imgY: 0.25, imgX2: 0.75, imgY2: 0.75 }))).status, 201);
   const t = await text('/_board/spot');
   assert.match(t, /on: image "b\.png" \(pasted onto this board: \.lab\/boards\/spot\/b\.png\)\nspot in original: 50% across, 50% down of 2400×1600 \(pixel 1200,800\)/);
   assert.match(t, /on: image "b\.png" \(pasted onto this board: \.lab\/boards\/spot\/b\.png\)\narea in original: 25%–75% across, 25%–75% down of 2400×1600 \(pixels 600,400 to 1800,1200\)/);
-  assert.match(t, /near: frame b .*pasted image \.lab\/boards\/spot\/b\.png at 2400×1600 px shown at 1440×960\), 720 px right of its left edge, 480 px below its top/, 'the frame line stays');
+  assert.match(t, /near: frame b .*pasted image \.lab\/boards\/spot\/b\.png at 2400×1600 px shown at 1200×800\), 600 px right of its left edge, 400 px below its top/, 'the frame line stays');
   // a file name that is not a pasted picture's, or no board, adds nothing
   await say('odd', at({ fx: 1, fy: 1, imgX: 0.1, imgY: 0.1, file: '../../x.png' }));
   assert.doesNotMatch(await text('/_board/spot'), /x\.png/);
