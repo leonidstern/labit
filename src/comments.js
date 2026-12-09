@@ -33,7 +33,7 @@ import { numberOf as pinNumber } from '../lib/schema.mjs';
 import { flushPins, heldPin, holdPin, letPin, newPass, readPins } from './widget/pinhold.ts';
 import { bindMessages, foldRow, foldStatus, isStatus, stamped, stampOf } from './widget/messages.ts';
 import { afterLeave, backCloses, backFromReveal, bindSheets, fromTap, holdKeyboard, leave, letGo, liftedDraft, revealDraft, roomFor, scrollPageTo, slideAway, startSheets, swipeDown } from './widget/sheets.ts';
-import { bindList, drawList, lineOf, lineUp, noteOpened, ord, stepBack, stepNew, workState } from './widget/list.ts';
+import { bindList, drawList, lineOf, lineUp, needsReply, noteOpened, ord, stepBack, stepNew, workState } from './widget/list.ts';
 import { bindThread, choicesEl, grab, openAsk, moveTicked, pickByKey, pickTicked, placeBeside, placeCard, threadCard } from './widget/thread.ts';
 import { isTrying, pauseTry, relight } from './widget/trial.ts';
 import { bindLive, startLive, MARK_PATHS } from './widget/live.ts';
@@ -118,6 +118,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     get mayResolve() { return mayResolve; },
     toggleResolved,
     workState,
+    needsReply,
     lineUp,
     dlgKit,
     get pinsPart() { return pinsPart; },

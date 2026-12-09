@@ -59,6 +59,16 @@ export const workState = (c) => {
   return answered ? [null, ''] : ['next', lastPerson];
 };
 
+// Waiting on the person: an open thread whose last word is the agent's, and not a status (on it, done): it built
+// something and asks if it's right, proposed something (its own pin), or asked a question. The same rule as a board's
+// "needs your reply" (local.mjs boardStatus). It stays until the person answers or resolves it, read or not (Leo, 9 Dec:
+// pins where the agent built something or asks should be marked, not searched for every time).
+export const needsReply = (c) => {
+  if (c.resolved || W.isPage(c)) return false;
+  const s = workState(c)[0];
+  return s === 'asks' || s === null;
+};
+
 // Where each thread stands with the agent: { s, n, at, line }. s is workState's, but with now → stale when it has shown
 // no sign for 5 minutes (a picked-up one too), and the pins handed over while another is being worked on → wait, n their
 // place in line (1st, 2nd…). With none being worked on, the oldest picked-up one is "got" and the rest wait behind it.
