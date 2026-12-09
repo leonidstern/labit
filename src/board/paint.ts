@@ -86,16 +86,10 @@ export function painter(b: Ctx) {
   };
 
   // A name in one line no wider than max px: cut with … (the cut kept by its width in steps of 8 px, so a zoom makes few).
-  // The cut is kept by its words, font and width: zoomed out on a board of 400 named frames, each draw measured every name
-  // again, and cut each one in a dozen measures (Leo, 9 Dec: "why this page lagging" at 9%).
-  const cuts = new Map<string, string>();
   const title = (t: string, font: string, max: number) => {
     if (!measurer || !t) return null;
-    const fit = Math.floor(max / 8) * 8 - 2;
-    const key = `${font}|${fit}|${t}`;
-    const kept = cuts.get(key);
-    if (kept !== undefined) return kept ? sprite([{ t: kept, font, lh: 16 }], ink()) : null;
     measurer.font = font;
+    const fit = Math.floor(max / 8) * 8 - 2;
     let cut = t;
     if (measurer.measureText(t).width > fit) {
       let [lo, hi] = [0, t.length];
@@ -106,8 +100,6 @@ export function painter(b: Ctx) {
       }
       cut = lo ? `${t.slice(0, lo).trimEnd()}…` : '';
     }
-    if (cuts.size > 4000) cuts.clear();
-    cuts.set(key, cut);
     return cut ? sprite([{ t: cut, font, lh: 16 }], ink()) : null;
   };
   const dark = matchMedia('(prefers-color-scheme: dark)');
