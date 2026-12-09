@@ -3448,8 +3448,13 @@ const onFrame = async (req, res, url, pathname) => {
   const file = pic ? B.imageFile(ROOT, m[1], (url.searchParams.has('video') && pic.video) || pic.file) : B.frameFile(ROOT, m[1], m[2]); // (?video: a video frame's video, else its poster)
   if (!fs.existsSync(file)) return notFound(req, res, pathname);
   if (pic) {
-    const send = url.searchParams.has('video') ? { file, extra: {} } : await previewed(url, file);
-    return sendFile(req, res, send.file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': 'inline', ...send.extra });
+    const video = url.searchParams.has('video');
+    const send = video ? { file, extra: {} } : await previewed(url, file);
+    // A picture asked with its own time (?v=, boardOut: written again, it is asked at a new address) is kept by the browser
+    // for good: a board of 400 pictures asked each one again on every open, 400 "not changed" answers before a frame drew.
+    // (A video's v is its poster's, so it is asked each time still.)
+    const kept = !video && url.searchParams.get('v') === String(Math.round(fs.statSync(file).mtimeMs)) ? { 'cache-control': 'private, max-age=31536000, immutable' } : {};
+    return sendFile(req, res, send.file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': 'inline', ...kept, ...send.extra });
   }
   return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
     inject(dressed(fs.readFileSync(file, 'utf8')), widget(`/_board/${m[1]}/${m[2]}`, isLoopback(req), nameFor(req), inFrame(req), req)));

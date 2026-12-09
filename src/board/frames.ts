@@ -26,7 +26,8 @@ export function frames(b: Ctx) {
       Object.assign(c.box.style, { left: `${c.f.x}px`, top: `${y}px`, width: `${c.f.w}px`, height: `${h}px` });
     }
     if (fit && !b.moved && !b.kept) b.cam = fitAll(b.boxes(), b.view);
-    b.go(b.cam, false);
+    // (No move here: show() moves the camera once it knows where, the address's camera too. Moved to the fit first, the
+    // board asked for the pictures of the whole board fitted, the first turns going to frames the view never showed.)
   };
 
   // ---------- frames in the world ----------
@@ -187,10 +188,15 @@ export function frames(b: Ctx) {
     saving = run.catch(() => {});
     return run;
   };
-  // Every frame as drawn, but the ones in at (their new places).
+  // Every frame where it is drawn, but the ones in at (their new places). A page drawn taller than stored (its picture came in
+  // taller) is written as tall as it is drawn: lay() pushes the frames under a grown one down by what it grew, so a frame
+  // dropped there, or the frames under a page dropped over them, jumped down after the drop (Leo: "auto-snapping").
+  // (Up to the 4000 px a board stores.)
   const placed = (at: { id: string; x?: number; y?: number }[]) => (f: Frame): Partial<Frame> | undefined => {
     const to = at.find((p) => p.id === f.id);
-    return f.state === 'archived' ? undefined : { x: f.x, y: f.y, ...to, auto: false };
+    const c = b.rows ? undefined : find(f.id); // (a phone's rows are its own layout: the stored places stay)
+    const h = c && f.kind !== 'image' && c.f.h > f.h ? { h: Math.min(4000, c.f.h) } : {};
+    return f.state === 'archived' ? undefined : { x: c?.f.x ?? f.x, y: c?.f.y ?? f.y, ...h, ...to, auto: false };
   };
   return { find, pickFrames, open, load, note, write, placed };
 }

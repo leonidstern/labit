@@ -2,7 +2,7 @@
 // box changing size, and where the camera is kept. One part of a board (state.ts); the camera's own sums are camera.ts.
 import { clamp, fitAll } from './camera.ts';
 import type { Cam } from './camera.ts';
-import type { Ctx } from './state.ts';
+import type { Card, Ctx } from './state.ts';
 
 export const READ = 0.75; // a page's words readable: its 13 px text about 10 px on the screen
 
@@ -131,7 +131,10 @@ export function mover(b: Ctx) {
     const { cam, view } = b;
     checked = { ...cam };
     const [mx, my] = [Math.max(200, view.w / 2), Math.max(200, view.h / 2)];
-    for (const c of b.cards) {
+    // Nearest the middle of the view first: the first turns to fetch a picture go to the frames in it, not to the first
+    // frames of the board around it.
+    const mid = (c: Card) => Math.hypot((c.f.x + c.f.w / 2 + cam.x) * cam.z - view.w / 2, (c.f.y + c.f.h / 2 + cam.y) * cam.z - view.h / 2);
+    for (const c of b.cards.map((c) => [mid(c), c] as const).sort((p, q) => p[0] - q[0]).map((o) => o[1])) {
       const f = c.f;
       const [l, t, r, bt] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z, (f.x + f.w + cam.x) * cam.z, (f.y + f.h + cam.y) * cam.z];
       const close = r > -mx && l < view.w + mx && bt > -my && t < view.h + my;

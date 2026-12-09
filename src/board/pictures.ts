@@ -8,10 +8,17 @@ import type { Card, Ctx, Frame, Pic } from './state.ts';
 // back as an ImageBitmap. Safari decoded on the page's own thread, 11 to 32 ms a picture, and a zoom decodes many (Leo,
 // 5 Dec: "steel lagging on zoom without pins"). WebGPU copies it on the GPU (copyExternalImageToTexture): writing its
 // pixels from the page in strips held Chrome's zoom frames up to 14 ms at 4x CPU, the bitmap 2.7 (bench/boardfps.mjs).
+// A picture let go of before it came (its frame gone far from the view) is called off: its download stops ({ cancel: id }),
+// and the answer says so (gone), so it isn't fetched again on the page's own thread.
 type Px = { w: number; h: number; b: ImageBitmap };
-const job = async ({ data: { id, url, w, max } }: MessageEvent) => {
+const job = async ({ data }: MessageEvent) => {
+  const asks: Map<number, AbortController> = ((self as unknown as { asks?: Map<number, AbortController> }).asks ||= new Map());
+  if (data.cancel) return void asks.get(data.cancel)?.abort();
+  const { id, url, w, max } = data;
+  const a = new AbortController();
+  asks.set(id, a);
   try {
-    const b = await (await fetch(url)).blob();
+    const b = await (await fetch(url, { signal: a.signal })).blob();
     let bmp: ImageBitmap;
     try {
       bmp = await createImageBitmap(b, { resizeWidth: w, resizeQuality: 'high' });
@@ -28,7 +35,9 @@ const job = async ({ data: { id, url, w, max } }: MessageEvent) => {
     const b2 = o.transferToImageBitmap();
     (self as unknown as Worker).postMessage({ id, w: W, h: H, b: b2 }, [b2]);
   } catch {
-    (self as unknown as Worker).postMessage({ id });
+    (self as unknown as Worker).postMessage({ id, gone: a.signal.aborted });
+  } finally {
+    asks.delete(id);
   }
 };
 
@@ -66,33 +75,63 @@ export function pictures(b: Ctx) {
   try {
     worker = new Worker(URL.createObjectURL(new Blob([`onmessage=${String(job)}`], { type: 'text/javascript' })));
   } catch {}
-  const replies = new Map<number, (p: Px | null) => void>();
+  const replies = new Map<number, (p: Px | 'gone' | null) => void>();
   let asks = 0;
+  const asked = new WeakMap<Pic, number>(); // a frame's picture the worker fetches now (its ask), to call off when let go of
   if (worker) {
-    worker.onmessage = ({ data }) => (replies.get(data.id)?.(data.b ? data : null), replies.delete(data.id));
+    worker.onmessage = ({ data }) => (replies.get(data.id)?.(data.b ? data : data.gone ? 'gone' : null), replies.delete(data.id));
     worker.onerror = () => {
       worker = null;
       for (const f of replies.values()) f(null);
       replies.clear();
     };
   }
-  const inWorker = (url: string, w: number, max: number) =>
-    new Promise<Px | null>((ok) => {
+  const inWorker = (c: Pic, url: string, w: number, max: number) =>
+    new Promise<Px | 'gone' | null>((ok) => {
       if (!worker) return ok(null);
-      replies.set(++asks, ok);
-      worker.postMessage({ id: asks, url: new URL(url, location.href).href, w, max });
+      const id = ++asks;
+      asked.set(c, id);
+      replies.set(id, (p) => (asked.get(c) === id && asked.delete(c), ok(p)));
+      worker.postMessage({ id, url: new URL(url, location.href).href, w, max });
     });
   let decoding = 0; // pictures being fetched and decoded (six at a time: over wifi, 60 pictures came in 0.7 s, not 1.3)
-  const queued: (() => void)[] = [];
-  const later: (() => void)[] = []; // a far picture's small one: after every one near the view, in board order
+  // The ones waiting for a turn. A turn goes to the one nearest the middle of the view as it is then, the ones in the view
+  // before the ones around it, and a far frame's small one after all of those: the newest first fetched frames the view had
+  // already left (a zoom or a pan asks as it goes), and board order fetched off-screen frames before the ones in view
+  // (a shared board over slow internet, 9 Dec). One let go of meanwhile (far, or asked again) is skipped.
+  const waiting: { c: Card; job: number; far: boolean; go: () => void }[] = [];
+  const rank = (c: Card, far: boolean) => {
+    const { cam, view } = b;
+    const f = c.f;
+    const [l, t, w, h] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z, f.w * cam.z, f.h * cam.z];
+    const off = l > view.w || t > view.h || l + w < 0 || t + h < 0;
+    return (far ? 2e9 : off ? 1e9 : 0) + Math.hypot(l + w / 2 - view.w / 2, t + h / 2 - view.h / 2);
+  };
+  const next = () => {
+    let at = -1;
+    let best = Infinity;
+    for (let i = waiting.length - 1; i >= 0; i--) {
+      const q = waiting[i];
+      if (q.c.job !== q.job) {
+        waiting.splice(i, 1);
+        continue;
+      }
+      const r = rank(q.c, q.far);
+      if (r < best) [best, at] = [r, i];
+    }
+    if (at >= 0) waiting.splice(at, 1)[0].go();
+  };
   let jobs = 0;
   const release = (c: Pic) => {
+    const id = asked.get(c);
+    if (id) worker?.postMessage({ cancel: id }); // (on its way: its download stops)
+    asked.delete(c);
     b.gl?.drop(c.tex);
     c.tex = c.v = c.from = undefined;
     c.at = c.job = 0;
   };
   // url says which picture it is (c.v, c.wantV); from is what is fetched: its preview when it is drawn no wider than that.
-  const paintPicture = (c: Pic, p: Src, w: number, far = false) => {
+  const paintPicture = (c: Card, p: Src, w: number, far = false) => {
     const url = p.url;
     const from = p.pw && w <= p.pw ? p.small : url;
     const job = (c.job = ++jobs);
@@ -100,14 +139,15 @@ export function pictures(b: Ctx) {
     c.wantV = url;
     const r = b.gl!;
     let held = true; // its turn among the three: given up as soon as it is decoded
-    const free = () => held && ((held = false), decoding--, (queued.pop() || later.shift())?.()); // (the newest first: what the view shows now)
+    const free = () => held && ((held = false), decoding--, next());
     // Still worth showing: the one asked for last, or an earlier one sharper than the one there (a fast zoom asks again at
     // each step, and each was thrown away for the next: blurred till the zoom stopped, Leo 5 Dec "blur on fast zoom in").
     const useful = () => b.gl === r && (far || Boolean(c.near)) && (c.job === job || (w > (c.at || 0) && c.wantV === url));
     const run = async () => {
       try {
         if (c.job !== job || b.signal.aborted || b.gl !== r) return;
-        const px = await inWorker(from, w, r.max);
+        const px = await inWorker(c, from, w, r.max);
+        if (px === 'gone') return;
         if (px?.b) {
           if (!useful()) return void px.b.close();
           return show(r.texture(px.b));
@@ -146,16 +186,17 @@ export function pictures(b: Ctx) {
       c.from = from;
       if (c.job === job) c.job = 0;
       b.paint();
+      if (c.f.video && !c.vid) b.videos(); // (its video waited for its poster)
     };
     const go = () => (decoding++, void run());
     if (decoding < 6) go();
-    else (far ? later : queued).push(go);
+    else waiting.push({ c, job, far, go });
   };
   // A page's picture far from the view is still there, small (small: its width, 256 px or less), so a pan never shows an
   // empty frame, only one getting sharper (Leo, 5 Dec: "and loading/lazyloading"): asked for once the camera rests, after
   // the near ones; a sharp one far off is made small again.
   // ask: the width asked for when one is (zooming in, a step ahead: ahead); want, the one the screen needs now, says when.
-  const keep = (c: Pic, near: boolean | undefined, p: Src, want: number, settled: boolean, small = 0, ask = want) => {
+  const keep = (c: Card, near: boolean | undefined, p: Src, want: number, settled: boolean, small = 0, ask = want) => {
     const url = p.url;
     c.near = near;
     if (!near) {
