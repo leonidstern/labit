@@ -2560,6 +2560,21 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     return t;
   };
   const recheck = () => S.mouse && requestAnimationFrame(() => S.mouse && place(under(S.mouse.x, S.mouse.y)));
+  // A board's camera moving under a still mouse (a zoom, a pan) puts other things under it: a pin's hand, a frame's hidden
+  // pointer. Each frame the drawn pin may only go; it comes back once the camera has rested, when the browser has put its own
+  // pointer right too (Safari does that only after the motion): both at once showed for a moment (Leo, 9 Dec: "briefly
+  // cursor with pin on zoom especially on safari").
+  let restCheck = 0;
+  S.ptrRecheck = () => {
+    if (!S.mouse) return;
+    requestAnimationFrame(() => {
+      if (!S.mouse || !ptr.classList.contains('show')) return;
+      const t = under(S.mouse.x, S.mouse.y);
+      if (t && t !== host && !host.contains(t) && getComputedStyle(t).cursor !== 'none') ptr.classList.remove('show');
+    });
+    clearTimeout(restCheck);
+    restCheck = window.setTimeout(recheck, 180);
+  };
   // Safari draws the system pointer again only once the mouse moves: a switch with a still mouse (the pin to the arrow,
   // ⌥) left no pointer at all (Leo, 26 Nov). There the drawn one stays until the first move.
   S.stickyCursor = /AppleWebKit/.test(navigator.userAgent) && !/Chrom|Edg/.test(navigator.userAgent);
