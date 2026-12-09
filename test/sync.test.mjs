@@ -193,6 +193,37 @@ test('pages say which of them are heard: a wait with --pages hears its own, not 
   p.close();
 });
 
+test('two waits on their own pages: when one runs out, its pages stay heard for the next wait, then go (LAB_BETWEEN_MS)', async () => {
+  await drain();
+  const p = await live('ro-1');
+  await until(() => modeOf(p) === 'away', 3000, 'away before the test');
+  const other = wait(['--pages', 'other']);
+  const third = wait(['--pages', 'third'], 1);
+  await until(() => ['/other', '/third'].every((k) => p.last().heard?.pages.includes(k)), 4000, 'both heard');
+  await third.done;
+  await sleep(200);
+  assert.ok(p.last().heard.pages.includes('/third'), 'still heard right after its wait ran out');
+  assert.equal(modeOf(p), 'listening');
+  await until(() => !p.last().heard.pages.includes('/third'), 3000, 'not heard once the grace is over');
+  assert.ok(p.last().heard.pages.includes('/other'), 'the open wait still hears its page');
+  other.kill();
+  await other.done;
+  p.close();
+});
+
+test('a wait names pages as the person sees them: capitals, .html, a slash at the end or a whole address hear the page', async () => {
+  await drain();
+  const p = await live('nm-1');
+  await until(() => modeOf(p) === 'away', 3000, 'away before the test');
+  const w = wait(['--pages', `/Other.html,${B}/third/`]);
+  await until(() => modeOf(p) === 'listening', 4000, 'listening');
+  assert.deepEqual([...p.last().heard.pages].sort(), ['/other', '/third']);
+  await post('for the named page', '/other');
+  const { out } = await w.done;
+  assert.match(out, /for the named page/);
+  p.close();
+});
+
 test('a new wait for the same pages replaces the old one: the old one is told, the pages never show away in between', async () => {
   await drain();
   const p = await live('re-1');

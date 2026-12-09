@@ -2026,8 +2026,17 @@ const heard = () => {
   const all = open.some((w) => !w.pages);
   return { all, pages: [...named], except: all ? [...claimed()].filter((p) => !named.has(p)) : [] };
 };
-const remember = (w) => {
-  recent = [...recent.filter((r) => r.key !== w.key), { key: w.key, pages: w.pages }];
+// ttl: kept only that long (a wait that ran out while another session's stays open: the lab never goes away then, so
+// nothing else would let its pages go once its session doesn't come back).
+const remember = (w, ttl = 0) => {
+  const entry = { key: w.key, pages: w.pages };
+  recent = [...recent.filter((r) => r.key !== w.key), entry];
+  if (ttl)
+    setTimeout(() => {
+      if (!recent.includes(entry)) return;
+      recent = recent.filter((r) => r !== entry);
+      broadcast();
+    }, ttl).unref();
 };
 // Who hears this page right now: a wait that named it, else one that named none. Null means a comment here waits
 // until someone listens -- worth saying out loud on a page that has something waiting.
@@ -3144,10 +3153,41 @@ const onAck = async (req, res, _url, _pathname) => {
   const { id } = await sent(req);
   return res.writeHead(confirmed(String(id || '')) ? 204 : 404).end();
 };
+// A page a wait names, as this lab keys its pages (keyFor: lower case, other characters as _xx, no .html): the agent
+// names it as it sees it (/Heading options, /Spot/SOL, /docs/, a whole address), and a wait on "/Heading options"
+// heard nothing on /heading_20options while the page said "no agent on this page" (Leo, 9 Dec). A name that already
+// is a key stays as it is; boards and the lab's own pages too.
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
+const isKey = (seg) => {
+  if (!/^(?:[a-z0-9-]|_[0-9a-f]{2})*$/.test(seg)) return false;
+  try {
+    const bytes = seg.replace(/_([0-9a-f]{2})|./g, (m, h) => String.fromCharCode(h ? parseInt(h, 16) : m.charCodeAt(0)));
+    const text = UTF8.decode(Uint8Array.from(bytes, (c) => c.charCodeAt(0)));
+    return !text.includes('/') && keyFor(text) === `/${seg}`;
+  } catch {
+    return false;
+  }
+};
+const pageKeyOf = (asked) => {
+  let p = String(asked).trim().replace(/^\/+(?=https?:)/i, '');
+  try {
+    if (/^https?:\/\//i.test(p)) p = new URL(p).pathname;
+  } catch {}
+  try {
+    p = decodeURIComponent(p);
+  } catch {}
+  p = '/' + p.split(/[?#]/)[0].replace(/^\/+/, '');
+  if (/^\/_(board|lab)\//.test(p)) return p;
+  const dir = /\/$/.test(p);
+  const bare = p.replace(/^\/+|\/+$/g, '').replace(/\.html?$/i, '') || 'index';
+  const key = '/' + bare.split('/').map((seg) => (isKey(seg) ? seg : keyFor(seg).slice(1))).join('/');
+  // A folder's page is its index.html: /docs/ is /docs/index here (behind a dev server it is /docs, as the page says).
+  return dir && !PROXY && !findFile(key) && findFile(`${key}/index`) ? `${key}/index` : key;
+};
 const onWait = async (req, res, _url, _pathname) => {
   if (!isAgent(req)) return res.writeHead(403).end('forbidden');
   const { timeout, pages: only, ack } = await sent(req);
-  const want = Array.isArray(only) && only.length ? only.map(String).sort() : null;
+  const want = Array.isArray(only) && only.length ? [...new Set(only.map(pageKeyOf))].sort() : null;
   // A new wait for the same pages replaces the old one (the same session listening again, or another taking over);
   // waits for other pages stay.
   const key = want ? want.join(',') : '*';
@@ -3207,7 +3247,13 @@ const onWait = async (req, res, _url, _pathname) => {
     persist().catch(() => {});
     waitEnded = Date.now();
     res.writeHead(204).end();
-    if (waiters.length) return broadcast();
+    // Its pages stay heard for the next wait to come, as when it was the only one (Leo, 9 Dec: with another session's
+    // wait open, a wait that ran out turned its pages to "no agent on this page" at once, though its agent was about
+    // to listen again).
+    if (waiters.length) {
+      remember(w, BETWEEN_MS);
+      return broadcast();
+    }
     remember(w);
     clearTimeout(betweenTimer);
     betweenTimer = setTimeout(() => !waiters.length && mode === 'listening' && setMode('away'), BETWEEN_MS);
