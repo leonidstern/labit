@@ -83,7 +83,7 @@ try {
       check(eng, 'the box picks the two frames it touches, not the third', (await picked()) === 'ab', await picked());
       check(eng, 'the box is gone when the pointer lifts', (await marq()) === 0);
       check(eng, 'the zoom is as it was', Math.abs(c1.z - z) < 1e-9);
-      check(eng, 'over a picked frame the pointer is the move cursor', (await cursorAt(A.x + A.w / 2, A.y + A.h / 2)) === 'move', await cursorAt(A.x + A.w / 2, A.y + A.h / 2));
+      check(eng, 'over a picked frame the pointer stays the plain arrow (no move cursor: Leo, 9 Dec)', (await cursorAt(A.x + A.w / 2, A.y + A.h / 2)) === 'default', await cursorAt(A.x + A.w / 2, A.y + A.h / 2));
       check(eng, 'over a frame that is not picked it is the plain arrow', (await cursorAt(C.x + C.w / 2, C.y + C.h / 2)) === 'default');
 
       // ----- Shift-click adds and takes off
