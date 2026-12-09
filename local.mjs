@@ -3178,7 +3178,7 @@ const pageKeyOf = (asked) => {
   } catch {}
   p = '/' + p.split(/[?#]/)[0].replace(/^\/+/, '');
   if (/^\/_(board|lab)\//.test(p)) return p;
-  const dir = /\/$/.test(p);
+  const dir = p.endsWith('/');
   const bare = p.replace(/^\/+|\/+$/g, '').replace(/\.html?$/i, '') || 'index';
   const key = '/' + bare.split('/').map((seg) => (isKey(seg) ? seg : keyFor(seg).slice(1))).join('/');
   // A folder's page is its index.html: /docs/ is /docs/index here (behind a dev server it is /docs, as the page says).
