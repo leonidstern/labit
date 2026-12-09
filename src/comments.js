@@ -190,8 +190,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   bindThread(W);
   bindSheets(W);
   const script = /** @type {HTMLScriptElement | null} */ (document.currentScript);
-  // In a page the lab takes a board's picture of (lib/shots.ts), the widget draws nothing and binds nothing (src/widget/frame.ts, its own file beside this script).
-  if (!globalThis.__LAB_CO__ && /** @type {any} */ (window).__labShot === 1) return void import(new URL('frame.js', script?.src || location.href).href).then((m) => m.startFrame({ anchorAt, bindAnchoring, position })); // colabit has no boards
+  // In a page the lab takes a board's picture of (lib/shots.ts), or live in a board's frame (src/board/live.ts names its
+  // iframe lab-live), the widget draws nothing and binds nothing (src/widget/frame.ts, its own file beside this script): the
+  // board has the pins.
+  if (!globalThis.__LAB_CO__ && (/** @type {any} */ (window).__labShot === 1 || (self !== top && window.name === 'lab-live'))) return void import(new URL('frame.js', script?.src || location.href).href).then((m) => m.startFrame({ anchorAt, bindAnchoring, position })); // colabit has no boards
   // colabit (npm run build:co, co/README.md): this widget on a site of your own, with no lab and no
   // agent: anyone on the page comments under a name they type. The owner's link (#lab-admin=<token>) leaves the
   // admin key in this browser: resolve, move and delete anyone's.

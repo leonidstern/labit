@@ -144,8 +144,8 @@ export function frames(b: Ctx) {
     for (const c of b.cards) c.box.classList.toggle('pick', b.picks.has(c.f.id));
     b.paint();
   }
-  // A page's frame opens the page itself, in this tab (Leo, 5 Dec: no page is live inside a board, "i dont like iframes"); the
-  // board keeps its camera for the way back. A picture is only looked at.
+  // A double click on a page's frame opens the page itself, in this tab (Leo, 5 Dec: "i dont like iframes"; 9 Dec: live when
+  // zoomed in, live.ts, and this still opens it); the board keeps its camera for the way back. A picture is only looked at.
   function open(id: string) {
     const c = find(id);
     if (!c || c.f.kind === 'image') return;

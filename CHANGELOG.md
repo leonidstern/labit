@@ -4,6 +4,8 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **Pages come alive on a board when you zoom in.** Zoomed out, a board's pages are pictures. Zoom in till a page can be read (about 75 %) and the three frames nearest the middle become the page itself, scripts and motion running; zoomed out again (under 60 %) or off the screen, they are pictures again. Pins, picking, moving and pinch-zoom work over a live page as over a picture; a click on it hands it the pointer (its buttons, hovers and fields work, the wheel still pans and zooms the board), Esc or a click outside gives it back. A double click still opens the page in the tab. A phone shows one live page, to look at; a shared board (co.vc.cv) stays pictures.
+
 ## 0.8.13 · 2026-12-09
 
 - **The page no longer says "no agent" while one listens.** A wait that named its page as you see it (`--pages "/Heading options"`, `/Docs/`, a whole address) listened on no page at all, so its pins went nowhere and the page said "no agent on this page"; it now hears the page. And with two sessions listening on their own pages, one whose wait ran out turned its pages to "no agent" at once; they now stay heard for 45 s, as with one session, for its next wait. (#754)

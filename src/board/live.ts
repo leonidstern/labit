@@ -1,0 +1,184 @@
+// A page's frame live (Leo, 9 Dec: "can it be iframe?", "both"): zoomed in till its page can be read (READ: its 13 px
+// text about 10 px on the screen, where an opened pin flies in to), the frames nearest the middle of the view show their
+// page itself in an iframe over its picture, CAP at most: its scripts run, it moves. Zoomed out under OFF, or off the
+// screen, it is its picture again (the canvas still draws it under the iframe, so the swap shows nothing). An iframe comes
+// once the camera rests, never mid-zoom, and shows once its page has loaded.
+// The iframe takes no pointer (pointer-events: none, a shield that costs nothing): the board keeps every press over it, so
+// picking, moving, panning, zooming and pins are as on a picture. A click on a live frame (no double click: that opens the
+// page in the tab, as before) hands the page the pointer and the keys, Figma-prototype style: then a click, a hover, typing
+// are the page's. A wheel or pinch over it is still the board's (passed out of the iframe: same origin), unless a box of the
+// page scrolls that way. Esc, a press outside it, the pin or draw tool, or the frame leaving the live ones give it back.
+// The page in it is told by the iframe's name (comments.js): its widget draws nothing, as in a picture's page.
+// Not on a shared board (co.vc.cv: a sandboxed page, its pages another origin): there frames stay pictures.
+// One part of a board (state.ts).
+import { READ } from './move.ts';
+import { coarse, label } from './state.ts';
+import type { Card, Ctx, Pic } from './state.ts';
+
+const CAP = coarse ? 1 : 3; // the most pages live at once (a phone: one, and only to look at: a finger always pans)
+const OFF = 0.6; // a live page stays live down to this scale: no swapping back and forth at READ's edge
+const LIVE_NAME = 'lab-live'; // the iframe's name, which its page's widget reads (comments.js)
+
+type Live = { live?: HTMLIFrameElement };
+
+export function lives(b: Ctx) {
+  const off = Boolean(b.opts.view || (globalThis as { __LAB_CO__?: unknown }).__LAB_CO__);
+  let inside = ''; // the frame whose page has the pointer
+  let soon = 0; // a click's hand-over, after the time a double click would take
+  // The page's own scale: a phone draws a frame 390 wide, its page laid out at its stored width (ow).
+  const k = (c: Card) => (c.f.ow ? c.f.w / c.f.ow : 1);
+  // Which version of the page it shows: a save takes its picture again (shot.v), and the live page loads again with it.
+  const ver = (c: Card) => `${c.f.src}#${c.f.shot?.v ?? ''}`;
+  // Its size in the page's own px: as wide as the page was laid out, and as tall as its whole page (tall: false, its device's
+  // height, as the page first loads).
+  const size = (c: Card, tall = true) => {
+    const s = k(c);
+    Object.assign(c.live!.style, { width: `${c.f.w / s}px`, height: `${tall ? c.f.h / s : c.s.oh || c.s.h}px`, transform: s === 1 ? '' : `scale(${s})` });
+  };
+  // Laid out as its picture was (lib/shots.ts): in its device's height first, then made as tall as the whole page, what grew
+  // with it (sized by the window's height: 100vh) held at the height it had in the device, the page itself not scrolling.
+  // Else a 100vh hero would stand as tall as the whole page.
+  const grow = async (fr: HTMLIFrameElement, c: Card) => {
+    let doc: Document | null = null;
+    try {
+      doc = fr.contentDocument;
+    } catch {}
+    const win = doc?.defaultView;
+    const frames = () => new Promise((r) => (win ? win.requestAnimationFrame(() => win.requestAnimationFrame(r)) : r(0)));
+    size(c, false); // (a page the person went to in it, from a link: laid out in the device's height again first)
+    await frames();
+    const was = doc?.body ? [...doc.body.querySelectorAll<HTMLElement>('*')].map((n) => [n, n.offsetHeight] as const) : [];
+    if (doc) doc.documentElement.style.overflow = 'hidden';
+    size(c);
+    await frames();
+    for (const [n, h] of was) if (n.offsetHeight > h + 1) n.style.cssText += `;height:${h}px!important;min-height:0!important`;
+  };
+
+  const leave = () => {
+    clearTimeout(soon);
+    if (!inside) return;
+    const c = b.find(inside);
+    inside = '';
+    c?.box.classList.remove('in');
+    // (the keys come back to the board: the iframe let go of)
+    if (c?.live && (b.scope.activeElement === c.live || document.activeElement === c.live)) c.live.blur();
+    b.paint();
+  };
+  const enter = (id: string) => {
+    const c = b.find(id);
+    if (off || coarse || !c?.live?.classList.contains('on') || inside === id) return;
+    leave();
+    inside = id;
+    c.box.classList.add('in');
+    c.live.focus(); // its keys: Tab, typing, Esc
+  };
+  // A click on a live frame: handed over once no second click comes (a double click opens the page in the tab).
+  const later = (id: string) => {
+    clearTimeout(soon);
+    if (!b.find(id)?.live) return;
+    soon = window.setTimeout(() => b.picks.size === 1 && b.picks.has(id) && enter(id), 360);
+  };
+
+  const drop = (p: Pic) => {
+    const c = p as Pic & Live & { f?: { id: string } };
+    if (!c.live) return;
+    if (c.f && inside === c.f.id) leave();
+    c.live.remove();
+    c.live = undefined;
+  };
+
+  // Is there a box in the page that this wheel scrolls (the page's own then, not the board's)?
+  const scrolls = (e: WheelEvent, doc: Document) => {
+    const win = doc.defaultView!;
+    const can = (n: Element) => {
+      const s = win.getComputedStyle(n);
+      const y = e.deltaY && /auto|scroll|overlay/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1 && (e.deltaY > 0 ? n.scrollTop + n.clientHeight < n.scrollHeight - 1 : n.scrollTop > 0);
+      const x = e.deltaX && /auto|scroll|overlay/.test(s.overflowX) && n.scrollWidth > n.clientWidth + 1 && (e.deltaX > 0 ? n.scrollLeft + n.clientWidth < n.scrollWidth - 1 : n.scrollLeft > 0);
+      return Boolean(x || y);
+    };
+    // (not the page itself: it is drawn whole, and doesn't scroll: grow)
+    for (let n = e.target as Element | null; n && n.nodeType === 1 && n !== doc.documentElement && n !== doc.body; n = n.parentElement) if (can(n)) return true;
+    return false;
+  };
+  // The page's wheel, pinch and Esc, while it has the pointer: the board's (same origin; another origin's page keeps them).
+  const hook = (fr: HTMLIFrameElement) => {
+    let win: Window | null = null;
+    try {
+      win = fr.contentWindow;
+      void win?.document.documentElement;
+    } catch {
+      return;
+    }
+    if (!win) return;
+    const doc = win.document;
+    const out = (e: { clientX: number; clientY: number }) => {
+      const r = fr.getBoundingClientRect();
+      const s = r.width / (fr.offsetWidth || 1);
+      return { clientX: r.left + e.clientX * s, clientY: r.top + e.clientY * s };
+    };
+    const o = { capture: true, passive: false };
+    win.addEventListener('wheel', (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey && scrolls(e, doc)) return;
+      e.preventDefault();
+      const { deltaX, deltaY, deltaMode, ctrlKey, metaKey, shiftKey } = e;
+      b.root.dispatchEvent(new WheelEvent('wheel', { bubbles: true, composed: true, cancelable: true, ...out(e), deltaX, deltaY, deltaMode, ctrlKey, metaKey, shiftKey }));
+    }, o);
+    // Safari's pinch.
+    for (const t of ['gesturestart', 'gesturechange']) {
+      win.addEventListener(t, (e: Event) => {
+        e.preventDefault();
+        const g = e as unknown as { scale: number; clientX: number; clientY: number };
+        b.root.dispatchEvent(Object.assign(new Event(t, { bubbles: true, composed: true, cancelable: true }), { scale: g.scale, ...out(g) }));
+      }, o);
+    }
+    // An Esc the page didn't use (a menu of its own closing) gives the pointer back.
+    win.addEventListener('keydown', (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && leave());
+  };
+
+  const start = (c: Card) => {
+    const fr = (c.live = document.createElement('iframe'));
+    fr.name = LIVE_NAME;
+    fr.className = 'live';
+    fr.title = label(c.f) || '';
+    fr.tabIndex = -1;
+    fr.dataset.v = ver(c);
+    size(c, false);
+    // Each page it loads (its own, or one a link in it went to): laid out, then shown, its wheel and keys the board's.
+    fr.addEventListener('load', async () => {
+      if (c.live !== fr) return;
+      await grow(fr, c);
+      if (c.live !== fr) return;
+      fr.classList.add('on');
+      hook(fr);
+      b.paint();
+    });
+    fr.src = c.f.src;
+    c.box.prepend(fr); // (under anything else put in the box)
+  };
+
+  // Which pages are live now: a page's frame on the screen and readable, nearest the middle first, CAP at most; the one with
+  // the pointer first, while it is on the screen. Mid-move (load false) a live page only ever goes, never comes.
+  const pick = (load = true) => {
+    if (off || b.signal.aborted) return;
+    const { cam, view } = b;
+    const on = b.cards.filter((c) => c.f.kind !== 'image' && !c.f.video && c.f.src).flatMap((c) => {
+      const f = c.f;
+      const [x, y, w, h] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z, f.w * cam.z, f.h * cam.z];
+      const seen = x < view.w && y < view.h && x + w > 0 && y + h > 0;
+      return seen && cam.z * k(c) >= (c.live ? OFF : READ) ? [{ c, d: c.f.id === inside ? -1 : Math.hypot(Math.max(0, Math.min(x + w, view.w) + Math.max(x, 0)) / 2 - view.w / 2, Math.max(0, Math.min(y + h, view.h) + Math.max(y, 0)) / 2 - view.h / 2) }] : [];
+    });
+    const want = on.sort((p, q) => p.d - q.d).slice(0, CAP).map((o) => o.c);
+    for (const c of b.cards) if (c.live && (!want.includes(c) || c.live.dataset.v !== ver(c))) drop(c);
+    for (const c of want) {
+      if (c.live) size(c);
+      else if (load) start(c);
+    }
+  };
+
+  return {
+    pick, drop, later, leave,
+    inside: () => inside,
+    /** The live pages (tests): each frame's id, loaded, and whether it has the pointer. */
+    state: () => b.cards.flatMap((c) => (c.live ? [{ id: c.f.id, loaded: c.live.classList.contains('on'), inside: inside === c.f.id }] : [])),
+  };
+}

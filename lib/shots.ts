@@ -1,6 +1,7 @@
 // A board's pages as pictures: the lab takes a screenshot of each in a headless Chrome of this computer (no dependency:
 // the browser's own DevTools protocol over a pipe, so it ends with the lab), the whole page at the frame's width. The
-// board draws the picture; no page is ever live inside it (Leo, 5 Dec: "i dont like iframes").
+// board draws the picture; zoomed in, the few frames in the middle of the view are their page live in an iframe over it
+// (src/board/live.ts; Leo, 9 Dec: live when zoomed in).
 // Kept in .lab/shots/<key>.webp. A shot that is out of date is shown until the new one is there.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
