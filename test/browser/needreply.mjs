@@ -76,8 +76,15 @@ try {
       await post({ parent: built.id, text: 'centre it' });
       await sleep(1500);
       check(eng, 'answered, it no longer needs a reply', !/need reply/.test(await menu()), await menu());
+      // Resolved, and then the agent answers and asks (Leo's screenshot, 9 Dec: the tick hid it): it waits on you, and its
+      // pin drops the done look. (It also leaves the thread as the next engine starts with it.)
+      execFileSync(process.execPath, [LAB, 'resolve', built.id], { cwd: DIR, env: { ...env, PORT: String(PORT) }, stdio: 'pipe' });
+      agent(built.id, 'Built (local): centred. Ask: ok now?');
+      await sleep(1500);
+      check(eng, 'resolved before the agent answered, it needs a reply again', / · 1 need reply/.test(await menu()), await menu());
+      const face = await shadow(() => { return [...r.querySelectorAll('button.pin')].map((b) => [b.textContent.trim().slice(0, 1), b.classList.contains('resolved') || b.classList.contains('done')]); });
+      check(eng, 'and its pin has no tick or done look', !face.some(([t, d]) => t === '✓' && !d) && face.filter(([t]) => t === '✓').length === 1, JSON.stringify(face));
       await ctx.close();
-      agent(built.id, 'Built (local): centred. Ask: ok now?'); // back as it was for the next engine
     } finally {
       await browser.close();
     }

@@ -63,10 +63,14 @@ export const workState = (c) => {
 // something and asks if it's right, proposed something (its own pin), or asked a question. The same rule as a board's
 // "needs your reply" (local.mjs boardStatus). It stays until the person answers or resolves it, read or not (Leo, 9 Dec:
 // pins where the agent built something or asks should be marked, not searched for every time).
+// A thread resolved before that answer came (an older lab kept it shut) counts too.
 export const needsReply = (c) => {
-  if (c.resolved || W.isPage(c)) return false;
-  const s = workState(c)[0];
-  return s === 'asks' || s === null;
+  if (W.isPage(c)) return false;
+  const thread = [c, ...W.repliesOf(c.id)];
+  const lastPerson = thread.filter((m) => !m.session).map((m) => m.createdAt).sort().at(-1) || '';
+  const answer = thread.filter((m) => m.session).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1);
+  if (!answer || answer.createdAt <= lastPerson || answer.intent === 'done' || answer.intent === 'working') return false;
+  return !c.resolved || Boolean(c.resolvedAt && answer.createdAt > c.resolvedAt);
 };
 
 // Where each thread stands with the agent: { s, n, at, line }. s is workState's, but with now → stale when it has shown

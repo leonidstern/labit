@@ -74,7 +74,7 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   const done = (c) => c.resolved || W.workState(c)[0] === 'done';
   // What the panel lists: done ones only while they are shown (or have something new). The tab's number is that, so it
   // says the rows the panel opens with (Leo, 28 Nov: "pins · 3" over one row, two of them done and hidden).
-  const listed = all.filter((c) => W.S.showDone || !done(c) || W.unread(c).length);
+  const listed = all.filter((c) => W.S.showDone || !done(c) || W.unread(c).length || W.needsReply(c));
   const fresh = all.filter((c) => W.unread(c).length).length;
   const asks = all.filter(W.needsReply).length; // waiting on the person (list.ts needsReply)
   const gone = all.filter((c) => (!c.resolved || W.S.showDone || W.unread(c).length) && (places.get(c.id) || W.placeOf(c)).moved).length;

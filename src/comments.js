@@ -1307,7 +1307,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     list.forEach((c) => {
       if (isPage(c)) return; // in the chat, not on the page
       // Done pins with nothing new in them step aside when done ones are hidden (D); an open one stays.
-      if (!S.showDone && S.openId !== c.id && (c.resolved || workState(c)[0] === 'done') && !unread(c).length) return;
+      if (!S.showDone && S.openId !== c.id && (c.resolved || workState(c)[0] === 'done') && !unread(c).length && !needsReply(c)) return;
       const { left, top, moved, zone, clipped, why, under } = places.get(c.id) || placeOf(c);
       if (moved || why === 'hidden' || under) lost.add(c.id); // (under a modal: back when it closes)
       // A pin whose spot is gone is off the page: the ⋯ menu lists them ("moved · N"); an open one shows, to drop on a
@@ -1328,6 +1328,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       // opening should become regular").
       const state = sg.s === 'asks' && !news.length ? null : sg.s;
       const tip = coarse || (state !== 'now' && state !== 'stale') ? '' : lineOf(sg); // hovering a working ring says what it is doing
+      const waits = needsReply(c); // the agent's answer waits on you: no done look, even on a thread resolved before it came
       const born = !old.has(c.id);
       const pin = old.get(c.id) || el('button', { type: 'button' });
       const info = pinData.get(pin) || {};
@@ -1335,7 +1336,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       // Its state as classes and words (the ring, the tick and the new dot are only seen). Set one by one: the
       // classes that carry an animation (.in, .swap) are left as they are, so nothing starts again.
       for (const [cls, on] of Object.entries({
-        resolved: c.resolved, done: state === 'done', new: news.length, moved, unsure: why === 'unsure' || why === 'changed',
+        resolved: c.resolved && !waits, done: state === 'done' && !waits, new: news.length, moved, unsure: why === 'unsure' || why === 'changed',
         grab: movable, open: S.openId === c.id, dragging: false,
       })) pin.classList.toggle(cls, Boolean(on));
       pin.classList.add('pin');
@@ -1344,8 +1345,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       else pin.title = `${c.resolved ? '' : `${numberOf(c)} · `}${c.name}${movable ? ' · drag to move' : ''}${!coarse && mayResolve(c) ? ` · option-click to ${c.resolved ? 'open it again' : 'resolve'}` : ''}`;
       pin.setAttribute('aria-label', `comment${c.resolved ? '' : ` ${numberOf(c)}`} by ${c.name}${c.resolved || state === 'done' ? ', done' : SAY[state] ? `, ${SAY[state]}${state === 'wait' ? ` ${ord(sg.n)} in line` : ''}` : ''}${news.length ? `, ${news.length} new` : ''}`);
       // Done wins over every face: a pin that has been answered or resolved wears the tick.
-      const mark = state !== 'done' && !c.resolved && byAgent(c);
-      const key = state === 'done' || c.resolved ? '✓' : mark ? '\0mark' : initial(c.name);
+      const ticked = (state === 'done' || c.resolved) && !waits;
+      const mark = !ticked && byAgent(c);
+      const key = ticked ? '✓' : mark ? '\0mark' : initial(c.name);
       if (info.face !== key) {
         const node = mark ? agentMark() : document.createTextNode(key);
         if (info.node) info.node.replaceWith(node);
