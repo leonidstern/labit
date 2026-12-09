@@ -422,7 +422,10 @@ async function served(request, env, proj, redis) {
   const type = typeOf(found);
   // A share's own files (styles, scripts, pictures) are kept by the browser for a minute and used while it checks again:
   // a new share shows within a minute, and a view doesn't ask R2 for each of them.
-  const out = new Headers({ ...headers, 'content-type': type, ...(!type.startsWith('text/html') && { etag: obj.httpEtag, 'cache-control': 'max-age=60, stale-while-revalidate=3600', 'accept-ranges': 'bytes' }) });
+  // A board's picture asked with its time (?v=: shared again changed, it has a new one) is kept for good: 400 pictures were
+  // asked again a minute later, each a round trip on a slow line.
+  const forever = new URL(request.url).searchParams.has('v') && /^image\//.test(type);
+  const out = new Headers({ ...headers, 'content-type': type, ...(!type.startsWith('text/html') && { etag: obj.httpEtag, 'cache-control': forever ? 'public, max-age=31536000, immutable' : 'max-age=60, stale-while-revalidate=3600', 'accept-ranges': 'bytes' }) });
   if (!type.startsWith('text/html') && request.headers.get('if-none-match') === obj.httpEtag) return new Response(null, { status: 304, headers: out }); // (a page carries the visitor's storage: always sent anew)
   if (type.startsWith('text/css')) {
     const css = cssUnder(await obj.text(), proj.prefix);

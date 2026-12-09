@@ -140,7 +140,9 @@ export function videos(b: Ctx) {
     const want: Card[] = b.cards.filter(isHeld); // (held: shown on its moment, off the screen, past the cap or with reduced motion too)
     for (const u of [...units.values()].sort((p, q) => p.d - q.d)) if (!u.cs.some((c) => want.includes(c)) && want.length + u.cs.length <= CAP) want.push(...u.cs);
     for (const c of b.cards) if (c.vid && !want.includes(c)) drop(c);
-    for (const c of want) if (!c.vid) start(c);
+    // A video starts once its poster is drawn (pictures.ts asks again then): with the posters' fetches it held back the
+    // pictures in view, each one taking its whole file (preload auto). Held: at once.
+    for (const c of want) if (!c.vid && (c.tex || isHeld(c) || !b.gl)) start(c);
     b.paint();
   };
   still.addEventListener('change', pick, { signal: b.signal });
