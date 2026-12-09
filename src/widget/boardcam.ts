@@ -225,6 +225,7 @@ export function bindBoardCam(w: unknown) {
   addEventListener('lab-board-moved', (e) => {
     const d = (e as CustomEvent).detail;
     if (!S.on) return;
+    S.ptrRecheck?.(); // the drawn pin pointer or the browser's, never both, as things slide under a still mouse (comments.js)
     sizePins(d?.camera || [0, 0, theBoard()?.camera?.().z ?? 1]); // (a whole redraw says no camera: the board's)
     // The camera alone: no redraw. (The page's own pins are hidden under the view all at once, by the host's
     // data-board: styles.css, .onp.)
