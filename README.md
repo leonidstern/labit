@@ -26,7 +26,7 @@ It serves your HTML pages itself, or sits in front of your app's running dev ser
   { "actions": [{ "name": "tighter", "prompt": "Less space here, same words." }] }
   ```
 
-- **Boards.** Pages and pictures side by side on one canvas: variants to pick from, a design system to zoom into.
+- **Boards.** Pages and pictures side by side on one canvas: variants to pick from, a design system to zoom into. Zoomed out, each page is a picture; zoom in till it can be read and the pages in the middle come alive (scripts, motion), and a click on one lets you use it. A double click opens it in the tab.
 - **Live reload.** Save a file and the open page changes in place; your scroll and a half-typed comment stay. Behind your dev server, its own hot updates come through, and a full reload waits until you send what you're typing.
 - **Your phone too.** `--wifi` puts the lab on your phone with a one-time link; comment there, your agent answers on both.
 - **Motion.** `P` pauses everything that moves on the page, `S` plays it at ¼ speed, and a pin on a loop or video keeps its moment.

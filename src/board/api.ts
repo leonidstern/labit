@@ -79,6 +79,7 @@ export function boardApi(b: Ctx) {
     /** The widget's pins drawn by the board (a zoom: widget/pinghost.ts), or not (null); drawn now, in this frame. */
     ghost: (list: Ghost[] | null) => {
       b.ghosts = list;
+      b.root.classList.toggle('ghosting', Boolean(list)); // (a live page would hide the pins drawn under it: its picture meanwhile)
       b.paintNow();
     },
     /** A board pin's size at zoom z (1: as on a page, 0: not shown): camera.ts pinScale. */
@@ -172,6 +173,8 @@ export function boardApi(b: Ctx) {
     swipe: b.swipe,
     /** A phone's rows: their names and frames (tests). */
     rows: () => b.rows,
+    /** The pages live in their frames now (tests): live.ts. */
+    live: b.live.state,
     /** What the board draws now (tests, the bench): with what, and each frame's picture (its address) or its title card. */
     drawn: () => ({ gpu: b.gl?.kind || '', shown: b.shown, frames: b.cards.map((c) => ({ id: c.f.id, pic: c.v || '', from: c.from || '', w: c.tex?.w || 0, h: c.tex?.h || 0, near: Boolean(c.near), fh: c.f.h, named: c.f.kind !== 'image' || Boolean(c.f.label) || b.picks.has(c.f.id) || c.f.id === b.pressed, ...(c.f.video && { video: c.vid ? { t: c.vid.currentTime, playing: !c.vid.paused, drawn: Boolean(c.vok) } : null }) })) }),
   };

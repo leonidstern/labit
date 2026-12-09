@@ -1,8 +1,9 @@
 // A board's frames on one canvas you pan and zoom, mounted into a box: the box of a board view (overlay.ts), over the
 // page that links the board (Leo, 19 Nov: "can board be part of same page?") or, at the board's own address
 // (/_lab/board/<name>), over an empty page. The board file and its API come from the lab (lib/board.ts, GET
-// /_lab/api/board). A page's frame is a picture of the page the lab takes and takes again when it is saved (lib/shots.ts):
-// no page is live inside a board (Leo, 5 Dec: "i dont like iframes"); opening a frame goes to the page itself.
+// /_lab/api/board). A page's frame is a picture of the page the lab takes and takes again when it is saved (lib/shots.ts);
+// zoomed in till it can be read, the few frames in the middle of the view are their page itself, live in an iframe (live.ts;
+// Leo, 9 Dec, after 5 Dec's "i dont like iframes": live when zoomed in). A double click opens a frame's page in the tab.
 //
 // Camera: cam = { x, y, z }, box = (world + cam) * z, the box's own px from its top left. What is seen is drawn on one canvas
 // (draw.ts: WebGPU, or 2D where there is none). The world is one element with one transform, a box per frame in it, empty
@@ -18,9 +19,11 @@ import { keys } from './keys.ts';
 import { adder } from './add.ts';
 import { boardApi } from './api.ts';
 import { videos } from './videos.ts';
+import { lives } from './live.ts';
 
 // The boxes are empty and see-through: the canvas under them draws (paintAll). .pick: a selected frame is dragged, with the
-// others selected.
+// others selected. A live page's iframe (live.ts) takes the pointer only in the frame it was handed to (.in), and never
+// under the pin or draw pointer (.alt), the hand (.grab), or while the board draws the pins itself (.ghosting: a zoom).
 const css = `
 #lab-board{position:fixed;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;cursor:default;background:#f7f7f7;color:#1d1d1b;font:13px/1.35 system-ui,-apple-system,sans-serif;overscroll-behavior:none}
 @media (prefers-color-scheme:dark){#lab-board{background:#1b1b1a;color:#e9e8e4}}
@@ -41,6 +44,11 @@ const css = `
 #lab-board .fd input{width:220px;font:400 14px/1.2 system-ui,-apple-system,sans-serif;color:inherit;background:none;border:0;outline:0;padding:6px 8px}
 #lab-board .fd span{opacity:.55;min-width:2.5em;text-align:right}
 @media (prefers-color-scheme:dark){#lab-board .fd{background:#2a2a28}}
+#lab-board .f>iframe.live{position:absolute;left:0;top:0;margin:0;padding:0;border:0;transform-origin:0 0;background:#fff;opacity:0;pointer-events:none}
+#lab-board .f>iframe.live.on{opacity:1}
+#lab-board:not(.alt,.grab,.ghosting) .f.in>iframe.live{pointer-events:auto}
+#lab-board.ghosting .f>iframe.live{visibility:hidden}
+#lab-board:not(.alt,.grab) .f.pick{cursor:move}
 #lab-board .marq{position:absolute;z-index:4;box-sizing:border-box;border:1px solid #1f7a4d;background:color-mix(in srgb,#1f7a4d 8%,transparent);pointer-events:none}
 #lab-board .none{position:absolute;inset:0;display:grid;place-items:center;opacity:.7}
 #lab-hand{position:fixed;z-index:2147483647;cursor:grab;touch-action:none}
@@ -130,7 +138,8 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   });
   const pics = pictures(b);
   const vids = videos(b);
-  fill({ release: (c) => (pics.release(c), vids.drop(c)), pictureOf: pics.pictureOf, videos: vids.pick, tapped: vids.tap, vids: vids.api });
+  const live = lives(b);
+  fill({ release: (c) => (pics.release(c), vids.drop(c), live.drop(c)), pictureOf: pics.pictureOf, videos: vids.pick, tapped: vids.tap, vids: vids.api, live });
   const canvas = painter(b);
   fill({ paintNow: canvas.paintNow });
   // ?gpu=2d in the address, or localStorage lab-board-gpu = 2d, draws without WebGPU (to compare).
