@@ -8,15 +8,15 @@ const reach = { 'src/widget/ink.ts': ['ink', 'selection'], 'src/board/mount.ts':
 const run = (files, diffOf) => affected(files, { tests, reach, diffOf });
 
 test('docs, skills, unit tests and other workflows run no browser test', () => {
-  const r = run(['README.md', 'CHANGELOG.md', 'docs/settings.md', 'skills/labit/SKILL.md', 'test/local.test.mjs', 'test/phone/sim.mjs', '.github/workflows/gates.yml', 'ci/metrics.mjs', 'ci/flaky.json', 'ci/unit-run.mjs', 'ci/pr-check.mjs']);
+  const r = run(['README.md', 'CHANGELOG.md', 'docs/settings.md', 'skills/labit/SKILL.md', 'test/local.test.mjs', 'test/phone/sim.mjs', '.github/workflows/gates.yml', 'ci/metrics.mjs', 'ci/flaky.json', 'ci/unit-run.mjs', 'ci/pr-check.mjs', 'co/cf/worker.mjs', 'co/api/_lib/images.mjs', 'test/co-worker.mjs']);
   assert.equal(r.tests, '');
   assert.equal(r.native, false);
   assert.equal(r.bench, false);
 });
 
-test('a changed browser test runs itself; one CI never runs (a helper) runs everything', () => {
+test('a changed browser test runs itself; a helper, the tests that import it; a new test, itself', () => {
   assert.equal(run(['test/browser/ink.mjs', 'CHANGELOG.md']).tests, 'ink');
-  assert.equal(run(['test/browser/port.mjs']).tests, 'all');
+  assert.equal(run(['test/browser/port.mjs']).tests, 'board boardpins native selection');
 });
 
 test('a mapped widget module runs its tests, and the native check follows', () => {
@@ -106,11 +106,14 @@ test('reach map: a changed line runs the tests that ran it; one no test ran runs
   const on = (files, lines, classes = []) => affected(files, { tests, reach, map, linesOf: () => lines, classesOf: () => classes });
   assert.equal(on(['src/widget/x.ts'], [3]).tests, 'fluid ink'); // ink failed while the map was made: it always runs
   assert.equal(on(['src/widget/x.ts'], [3, 25]).tests, 'board fluid ink');
-  assert.equal(on(['src/widget/x.ts'], [15]).tests, 'all'); // no test ran it: maybe only WebKit does
-  assert.equal(on(['src/widget/x.ts'], [3, 15]).tests, 'all'); // the same beside a line a test ran
-  // A blank or comment line is in no test's lines: it doesn't count.
+  // No test ran it (maybe only WebKit does): the tests that ran the nearest lines above and below it.
+  assert.equal(on(['src/widget/x.ts'], [15]).tests, 'board fluid ink');
+  assert.equal(on(['src/widget/x.ts'], [3, 15]).tests, 'board fluid ink');
+  assert.equal(on(['src/widget/x.ts'], [200]).tests, 'all'); // no line run near it
+  // A blank, comment or type line is in no test's lines: it doesn't count, alone or beside others.
   const comment = (f) => (l) => l !== 15;
   assert.equal(affected(['src/widget/x.ts'], { tests, reach, map, linesOf: () => [3, 15], isCode: comment }).tests, 'fluid ink');
+  assert.equal(affected(['src/widget/x.ts'], { tests, reach, map, linesOf: () => [15], isCode: comment }).tests, 'ink');
   assert.equal(on(['src/widget/x.ts'], null).tests, 'all'); // can't be placed
   assert.equal(on(['local.mjs'], [5]).tests, 'board fluid ink');
   assert.equal(on(['local.mjs'], [100]).tests, ''); // a server line no browser test runs: the unit tests' part
