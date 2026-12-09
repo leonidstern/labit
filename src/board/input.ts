@@ -75,6 +75,9 @@ export function input(b: Ctx) {
 
   on('pointerdown', (e: PointerEvent) => {
     if (!mine(e) || ours(e)) return;
+    // labit's right-click menu open (a video's motion menu): this press only closes it, as on a page. The board's press
+    // listener comes before the widget's, and stopped the press, so the menu stayed (Leo, 9 Dec: "its stuck").
+    if (boardWidget()?.menuPress?.(e)) return void eat(e);
     if (b.zoomBox.classList.contains('open')) b.zoomBox.classList.remove('open');
     b.measure();
     theirs = false;
