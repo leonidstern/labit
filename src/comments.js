@@ -689,9 +689,13 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   }
   // Sent once the lab answers: while it can't be reached (restarting, the laptop just woke), the message waits and is
   // tried again every 2 s for up to 5 minutes, instead of failing. Only a lab that answers with an error fails it.
+  // A try the lab took but never answered (it was restarted mid-request, or the computer was too busy) is given up
+  // after 10 s and made again: one such try held the message forever, under "it goes as soon as the lab is back"
+  // (Leo, 9 Dec: "cant even left pin … its not and this timeouts"). Its nonce keeps a try that did land from saving twice.
   // One line in the lab's own log (local.mjs onClientLog): a lab on this computer, not a shared one.
   const oneWord = (s) => String(s || '').slice(0, 80);
   const labLog = (line) => !(/** @type {any} */ (globalThis).__LAB_CO__) && fetch('/_lab/api/log', { method: 'POST', headers: headers(), body: JSON.stringify({ page: S.page, line }), keepalive: true }).catch(() => {});
+  const TRY_MS = 10000;
   async function send(payload) {
     let res = null;
     // A new comment or reply carries a nonce, so a retry after a lost answer can't save it twice.
@@ -718,7 +722,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       sendTries = tries;
       try {
         // A pick (thread.ts) may go as the page is hidden or closed: keepalive lets the request finish.
-        res = await fetch(API, { method: 'POST', headers: headers(), body, keepalive: payload.picked !== undefined });
+        res = await fetch(API, { method: 'POST', headers: headers(), body, keepalive: payload.picked !== undefined, signal: AbortSignal.timeout(TRY_MS) });
       } catch {
         if (tries === 3) labLog('the lab did not answer a comment for 6 s: trying again every 2 s');
         if (tries >= 150) throw new Error("couldn't reach the lab; your text is still here");

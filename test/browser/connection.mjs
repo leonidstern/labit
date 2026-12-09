@@ -146,6 +146,32 @@ try {
       await p4.goto('about:blank');
       await ctx4.close();
 
+      // ---- a send the lab took but never answered (restarted mid-request, a busy computer): tried again, saved once ----
+      const ctx6 = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+      await ctx6.addInitScript(() => localStorage.setItem('lab-name', 'leo'));
+      const p6 = await ctx6.newPage();
+      let posts = 0;
+      await p6.route('**/_lab/api/comments', async (route) => {
+        if (route.request().method() !== 'POST' || ++posts > 1) return route.continue().catch(() => {});
+        await sleep(40000); // never answered (the page gives up on it first)
+        await route.abort().catch(() => {});
+      });
+      await p6.goto(B + '/');
+      const in6 = (fn, arg) => p6.evaluate(([f, a]) => new Function('r', 'a', f)([...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot, a), [`return (${fn})(r, a)`, arg]);
+      await until(() => in6((r) => r && r.querySelectorAll('button.pin').length > 0));
+      await in6((r) => r.querySelector('button.pin').click());
+      await until(() => in6((r) => Boolean(r.querySelector('.card textarea'))));
+      await in6((r) => r.querySelector('.card textarea').focus());
+      const said = `sent through a hung try in ${eng}`;
+      await p6.keyboard.type(said);
+      const sentAt = Date.now();
+      await p6.keyboard.press('Enter');
+      const shown = await until(() => in6((r, a) => [...r.querySelectorAll('.card .msg')].some((m) => m.textContent.includes(a)), said), 20000);
+      const inLab = (await (await fetch(`${B}/_lab/api/comments?page=/index`)).json()).comments.filter((c) => c.text === said).length;
+      check(eng, 'a send the lab never answered is tried again and saved once', shown && inLab === 1 && posts >= 2, `shown ${shown} after ${Date.now() - sentAt} ms, ${inLab} in the lab, ${posts} tries`);
+      await p6.goto('about:blank');
+      await ctx6.close();
+
       // ---- two "changes since" answers reaching the page the wrong way round (wifi): the newer state stays ----
       // Another client resolves a pin, then opens it again. The page asks twice (once per message); the first answer comes
       // late, the second at once. The pin is open in the lab and must be shown open, not resolved by the late, older answer.
