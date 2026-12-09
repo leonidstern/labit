@@ -608,8 +608,9 @@ async function share(request, env, redis, url) {
   const [who] = k ? await redis([['GET', `key:${await keyHash(k)}`]]) : [null];
   if (!who) return say('Not signed in on this computer, or its key was signed out on co.vc.cv. Run labit share again to sign in.', 401);
   if (!PROJECT.test(name)) return say('A name is letters, digits and dashes, up to 40.', 400);
-  // Only those on SHARERS share (checked here, where every share goes, not in labit share); taking a share down stays open to all.
-  if (!(request.method === 'DELETE' && !sub)) {
+  // Only those on SHARERS share (checked here, where every share goes, not in labit share); taking a share down, or the
+  // pictures labit share already took into the board, stays open to all.
+  if (request.method !== 'DELETE') {
     const { gid } = await accountOf(redis, who);
     if (!mayShare(env.SHARERS, gid)) return say(notInvited(who, env.CO_HOST, gid), 403);
   }
@@ -906,7 +907,12 @@ async function owner(request, env, url, redis) {
   const csrf = esc(await sign(env.SESSION_SECRET, { login, csrf: 1 }, 12 * 3600));
   if (cli) {
     const { gid } = await accountOf(redis, login);
-    if (!mayShare(env.SHARERS, gid)) return page('Sign in labit · colabit', `<p class="co-signin lede">${esc(notInvited(login, env.CO_HOST, gid))}</p>`, 403, NO_FRAME);
+    if (!mayShare(env.SHARERS, gid)) {
+      const say = notInvited(login, env.CO_HOST, gid);
+      // The command hears it (and sends the browser back here, without tell, for this page); one from before, only the browser.
+      if (cli.tell) return go(`http://127.0.0.1:${cli.port}/done?${new URLSearchParams({ state: cli.state, refused: say })}`);
+      return page('Sign in labit · colabit', `<p class="co-signin lede">${esc(say)}</p>`, 403, NO_FRAME);
+    }
     return page(
       'Sign in labit · colabit',
       `<form method="post"><input type="hidden" name="csrf" value="${csrf}"><button class="lab-button go co-signin">Sign in labit as ${esc(login)}</button></form>`,
@@ -939,7 +945,8 @@ async function keyForCode(request, redis) {
 function cliAsk(url) {
   const port = Number(url.searchParams.get('port'));
   const state = url.searchParams.get('state') || '';
-  return Number.isInteger(port) && port >= 1024 && port <= 65535 && /^[\w-]{16,64}$/.test(state) ? { port, state } : null;
+  // tell: a labit share that takes a refusal back (refused=<what to say>), so it says so instead of waiting out its sign-in.
+  return Number.isInteger(port) && port >= 1024 && port <= 65535 && /^[\w-]{16,64}$/.test(state) ? { port, state, tell: url.searchParams.get('tell') === '1' } : null;
 }
 
 // Pictures sent for a comment and never used: cleared each hour by the Worker's schedule (wrangler.jsonc crons), not

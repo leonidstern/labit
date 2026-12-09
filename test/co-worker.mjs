@@ -140,6 +140,12 @@ test('only those on SHARERS share: the sign-in says so, and the share API refuse
   const text = await page.text();
   assert.match(text, /invite-only for now, and anna isn&#39;t on the list|invite-only for now, and anna isn't on the list/);
   assert.doesNotMatch(text, /name="csrf"/, 'no button, no key');
+  // A labit share that takes the refusal back (tell=1) hears it, with its state, and sends the browser back for this page.
+  const told = new URL((await ask('/auth/cli?port=4999&state=state-of-the-command-1234&tell=1', { headers: { cookie: anna } })).headers.get('location'));
+  assert.equal(told.host, '127.0.0.1:4999');
+  assert.equal(told.searchParams.get('state'), 'state-of-the-command-1234');
+  assert.match(told.searchParams.get('refused'), /invite-only for now, and anna isn't on the list/);
+  assert.equal(told.searchParams.get('code'), null);
   // A key anna got some other way (one from before the list): every share call but taking a share down is refused.
   const k = `co_${'b'.repeat(48)}`;
   const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)))].map((b) => b.toString(16).padStart(2, '0')).join('');
