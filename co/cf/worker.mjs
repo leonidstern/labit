@@ -610,7 +610,7 @@ async function share(request, env, redis, url) {
   if (!PROJECT.test(name)) return say('A name is letters, digits and dashes, up to 40.', 400);
   // Only those on SHARERS share (checked here, where every share goes, not in labit share); taking a share down, or the
   // pictures labit share already took into the board, stays open to all.
-  if (request.method !== 'DELETE') {
+  if (!(request.method === 'DELETE' && sub !== 'pins')) {
     const { gid } = await accountOf(redis, who);
     if (!mayShare(env.SHARERS, gid)) return say(notInvited(who, env.CO_HOST, gid), 403);
   }
@@ -909,7 +909,7 @@ async function owner(request, env, url, redis) {
     const { gid } = await accountOf(redis, login);
     if (!mayShare(env.SHARERS, gid)) {
       const say = notInvited(login, env.CO_HOST, gid);
-      // The command hears it (and sends the browser back here, without tell, for this page); one from before, only the browser.
+      // The command hears it (and says it in the browser too); one from before, only the browser.
       if (cli.tell) return go(`http://127.0.0.1:${cli.port}/done?${new URLSearchParams({ state: cli.state, refused: say })}`);
       return page('Sign in labit · colabit', `<p class="co-signin lede">${esc(say)}</p>`, 403, NO_FRAME);
     }

@@ -54,13 +54,9 @@ async function signIn(die: (m: string) => never): Promise<string> {
     const server = http.createServer((req, res) => {
       const u = new URL(req.url || '/', 'http://127.0.0.1');
       const code = u.searchParams.get('code') || '';
-      // co.vc.cv said no (sharing is invite-only): the browser goes back for co.vc.cv's own page saying so, and so does this.
-      const refused = u.searchParams.get('refused');
-      if (u.pathname === '/done' && u.searchParams.get('state') === state && refused) {
-        clearTimeout(timer);
-        const back = `${BASE}/auth/cli?port=${(server.address() as { port: number }).port}&state=${state}`;
-        return void res.writeHead(302, { location: back }).end(() => (server.close(), die(refused.slice(0, 500))));
-      }
+      // co.vc.cv said no (sharing is invite-only): said in the browser and here, not waited out.
+      const no = u.searchParams.get('refused');
+      if (no && u.searchParams.get('state') === state) return void res.end(no, () => die(no));
       if (u.pathname !== '/done' || u.searchParams.get('state') !== state || !/^[a-f0-9]{32}$/.test(code)) return void res.writeHead(404).end();
       // The browser brought a one-time code; the key itself comes straight from co.vc.cv, never through an address.
       void fetch(`${BASE}/api/key`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, state }) })
