@@ -170,7 +170,10 @@ export const showMoment = (m) => {
     el = m.sel ? document.querySelector(m.sel) : null;
   } catch {}
   if (!(el instanceof HTMLVideoElement) || W.root.contains(el)) return;
-  if (!isStill(el)) (setItem(el, true), (shown = el));
+  if (!isStill(el)) {
+    setItem(el, true);
+    shown = el;
+  }
   el.currentTime = m.at;
   refresh();
 };
