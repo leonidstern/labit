@@ -105,8 +105,8 @@ try {
       const pins0 = (await (await fetch(`${B}/_lab/api/comments?page=/_board/${name}`)).json()).comments?.length || 0;
       await p.keyboard.down('Alt');
       await p.evaluate(async () => {
-        const cv = Object.assign(document.createElement('canvas'), { width: 600, height: 400 });
-        cv.getContext('2d').fillRect(0, 0, 600, 400);
+        const cv = Object.assign(document.createElement('canvas'), { width: 1200, height: 800 }); // (a 2x picture: a 600×400 frame)
+        cv.getContext('2d').fillRect(0, 0, 1200, 800);
         const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
         const dt = new DataTransfer();
         dt.items.add(new File([blob], 'image.png', { type: 'image/png' }));
@@ -146,12 +146,12 @@ try {
       await p.keyboard.press('Escape');
       await p.mouse.move(5, 5);
       const rc = await rect('c');
-      // (the part of c the pictures pasted over it, d and e, do not cover: 72%–83% across, 60%–72% down)
+      // (the part of c the pictures pasted over it, d and e, do not cover: 85%–95% across, 80%–92% down)
       await withAlt(p, async () => {
-        await p.mouse.move(rc.x + rc.w * 0.72, rc.y + rc.h * 0.6);
+        await p.mouse.move(rc.x + rc.w * 0.85, rc.y + rc.h * 0.8);
         await p.mouse.down();
-        await p.mouse.move(rc.x + rc.w * 0.78, rc.y + rc.h * 0.66, { steps: 6 });
-        await p.mouse.move(rc.x + rc.w * 0.83, rc.y + rc.h * 0.72, { steps: 6 });
+        await p.mouse.move(rc.x + rc.w * 0.9, rc.y + rc.h * 0.86, { steps: 6 });
+        await p.mouse.move(rc.x + rc.w * 0.95, rc.y + rc.h * 0.92, { steps: 6 });
         await p.mouse.up();
       });
       await until(async () => (await p.locator('textarea').count()) > 0);
@@ -160,8 +160,8 @@ try {
       let drawn;
       for (let i = 0; i < 30 && !drawn; i++) { await sleep(150); drawn = (await (await fetch(`${B}/_lab/api/comments?page=/_board/${name}`)).json()).comments?.find((x) => x.text === 'this part'); }
       const aa = drawn?.anchor;
-      check(eng, 'an area on the picture says its corners on the file (72%–83% across, 60%–72% down)', Boolean(aa) && aa.frame === 'c' && Math.abs(aa.imgX - 0.72) < 0.04 && Math.abs(aa.imgX2 - 0.83) < 0.04 && Math.abs(aa.imgY - 0.6) < 0.04 && Math.abs(aa.imgY2 - 0.72) < 0.04, JSON.stringify(aa));
-      check(eng, 'and the agent reads it as an area in the original, with the file path', Boolean(drawn) && /on: image "c\.(png|webp)" \(pasted onto this board: \.lab\/boards\/[^)]+\)\narea in original: 7\d%–8\d% across, 6\d%–7\d% down of 2400×1600 \(pixels 1[67]\d\d,9\d\d to 19\d\d,1[01]\d\d\)/.test(await (await fetch(`${B}/_lab/agent/_board/${name}`)).text()));
+      check(eng, 'an area on the picture says its corners on the file (85%–95% across, 80%–92% down)', Boolean(aa) && aa.frame === 'c' && Math.abs(aa.imgX - 0.85) < 0.04 && Math.abs(aa.imgX2 - 0.95) < 0.04 && Math.abs(aa.imgY - 0.8) < 0.04 && Math.abs(aa.imgY2 - 0.92) < 0.04, JSON.stringify(aa));
+      check(eng, 'and the agent reads it as an area in the original, with the file path', Boolean(drawn) && /on: image "c\.(png|webp)" \(pasted onto this board: \.lab\/boards\/[^)]+\)\narea in original: 8\d%–9\d% across, [78]\d%–9\d% down of 2400×1600 \(pixels 20\d\d,1[23]\d\d to 2[23]\d\d,1[45]\d\d\)/.test(await (await fetch(`${B}/_lab/agent/_board/${name}`)).text()));
       // a wide banner sits in a 200 px tall frame with bars above and below: a point on a bar is held to the picture's edge
       await p.keyboard.press('Escape');
       await p.locator('.zm input[type=file]').setInputFiles({ name: 'banner.png', mimeType: 'image/png', buffer: png(3000, 150) });
