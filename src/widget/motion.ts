@@ -254,6 +254,7 @@ const things = () => [...new Set([...held, ...document.querySelectorAll('video')
 const thingAt = (x, y) => {
   const bv = board()?.videoAt?.(x, y); // a board's video drawn there
   if (bv) return bv;
+  if (board()?.pictureAt?.(x, y)) return null; // a board's picture: its own rows (hereRows), not a video of the board's found near it
   const all = things();
   for (const n of document.elementsFromPoint(x, y)) {
     if (n === W.host) continue;
@@ -303,8 +304,30 @@ const speedRow = (now, set) => {
 // The right-click menu's rows where nothing moves (Leo, 26 Nov, option 3): comment first; on a link, button or field,
 // commenting on it and (with the pin, where a click comments) using it; elsewhere drawing, and quoting selected words.
 const CTL = 'a[href],button,input,select,textarea,summary,label,[role=button],[role=link]';
+// Copy to the clipboard as a PNG (Leo, 9 Dec: "copy (image or video) from context menu"): a board's picture, or the frame a
+// video shows (a browser's clipboard takes pictures and words, no video file). The ClipboardItem is made in the click
+// itself, its picture a promise: Safari takes a write only within the click.
+const pngOf = (src: CanvasImageSource, w: number, h: number) => {
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
+  c.getContext('2d')!.drawImage(src, 0, 0, w, h);
+  return new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('no picture'))), 'image/png'));
+};
+const copyPng = (make: () => Promise<Blob>) => {
+  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return void W.say('copy needs https or localhost');
+  navigator.clipboard.write([new ClipboardItem({ 'image/png': make() })]).then(() => W.say('copied'), () => W.say("couldn't copy"));
+};
+const copyPicture = (url: string) => copyPng(async () => {
+  const bmp = await createImageBitmap(await (await fetch(url)).blob());
+  return pngOf(bmp, bmp.width, bmp.height);
+});
+const copyFrame = (v: HTMLVideoElement) => copyPng(() => pngOf(v, v.videoWidth, v.videoHeight));
 const hereRows = (rows: HTMLElement[]) => {
   const at = spot;
+  const pic = board()?.pictureAt?.(at.x, at.y); // a board's picture there
+  if (pic) {
+    rows.push(W.el('div', { class: 'lab-head' }, pic.name), item('copy picture', () => copyPicture(pic.url), false), item('comment here', () => (closeMotion(), W.begin(W.anchorAt(at.x, at.y))), false));
+    return;
+  }
   const pin = () => (closeMotion(), W.begin(W.anchorAt(at.x, at.y)));
   const ctl = under?.closest?.(CTL);
   const said = String(getSelection?.() || '').trim();
@@ -333,6 +356,7 @@ const fill = () => {
     rows.push(pause);
     rows.push(speedRow(wantRate(target), (v) => setRate(target, v))); // its own, else what holds it, else the page's
     if (said && !under) rows.push(said);
+    if (board()?.frameOf?.(target) && target.videoWidth) rows.push(item('copy frame', () => copyFrame(target), false)); // a board's video: the frame it shows
     if (!W.coarse) rows.push(W.el('hr', {}), item(S.paused ? 'play all motion' : 'pause all motion', () => setPause(!S.paused)));
   }
   if (under && !custom) { // the browser's own menu is a key away
