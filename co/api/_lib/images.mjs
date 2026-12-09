@@ -5,6 +5,16 @@
 export const MAX_IMAGE = 25 * 1024 * 1024; // an upload's most (a GIF that moves goes as it is; the rest is drawn smaller first)
 /** A picture's file name in a folder of the lab: a short id, then its extension. */
 export const IMAGE_FILE = /^[a-z0-9-]{1,24}\.(png|jpg|webp|gif)$/;
+/**
+ * How much a picture put on a board (pasted, dropped, "+ image") is drawn at, in world px per file px: half, as a 2x (Retina)
+ * picture, so a 2000 px wide screenshot is 1000 wide on the board and keeps all its pixels for zooming in (Leo, 9 Dec). The long
+ * side at most 1440; a small one only as much bigger as its short side needs to reach a frame's 200, when that fits in 1440.
+ * @param {number} w @param {number} h the file's own size
+ */
+export function boardScale(w, h) {
+  const [long, short] = [Math.max(w, h), Math.min(w, h)];
+  return Math.max(Math.min(0.5, 1440 / long), Math.min(200 / short, 1440 / long));
+}
 
 /**
  * @param {Buffer} buf

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { putAside, writeAtomic } from './files.ts';
-import { IMAGE_FILE, imageInfo } from './images.mjs';
+import { boardScale, IMAGE_FILE, imageInfo } from './images.mjs';
 
 export type Frame = { id: string; src: string; kind?: 'image'; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean };
 export type Board = { v: 1; name: string; rev: number; title?: string; of?: string; rows?: string[]; frames: Frame[] }; // rows: the names of its rows, top to bottom (a phone shows them over each row)
@@ -179,8 +179,8 @@ export function addImage(root: string, b: Board, bytes: Buffer, info: { ext: str
   const left = (id: string) => { try { return fs.readdirSync(dir).some((n) => n.startsWith(`${id}.`)); } catch { return false; } };
   const id = nextId(b.frames, left);
   const file = `${id}.${info.ext}`;
-  // The size it is drawn at: the width asked for, else its long side up to 1440 world px; the aspect kept, each side held to 200..4000.
-  const k = opts?.width ? opts.width / info.w : Math.min(1, 1440 / Math.max(info.w, info.h));
+  // The size it is drawn at: the width asked for, else as a 2x picture (images.mjs boardScale); each side held to 200..4000.
+  const k = opts?.width ? opts.width / info.w : boardScale(info.w, info.h);
   const w = px(info.w * k, 200, 4000)!;
   const h = px(info.h * k, 200, 4000)!;
   const f: Frame = { id, src: `/_lab/board/${b.name}/${id}`, kind: 'image', file, iw: info.w, ih: info.h, w, h, state: 'live', ...(opts?.guest ? { guest: true } : {}), ...(opts?.label ? { label: one(opts.label, 80) } : {}) };
