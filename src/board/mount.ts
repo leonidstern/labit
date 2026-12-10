@@ -38,8 +38,8 @@ const css = `
 #lab-board .f.bld:not(.upd) .bldl{color:#8a8a8e}
 @keyframes lab-upd{to{opacity:1}}
 @media (prefers-reduced-motion:reduce){#lab-board .f.upd::before{animation:none;opacity:1}}
-#lab-board .oc{position:absolute;left:0;bottom:100%;width:100%;margin-bottom:calc(22px*var(--iz,1));font:15px/1.4 system-ui,-apple-system,sans-serif;color:#1d1d1b;pointer-events:auto}
-#lab-board .oc b{display:block;font-size:max(18px,calc(13px*var(--iz,1)));font-weight:600;line-height:1.3;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lab-board .oc{position:absolute;left:0;bottom:100%;width:100%;margin-bottom:calc(22px*var(--oz,1));font:15px/1.4 system-ui,-apple-system,sans-serif;color:#1d1d1b;pointer-events:auto}
+#lab-board .oc b{display:block;font-size:max(18px,calc(13px*var(--oz,1)));font-weight:600;line-height:1.3;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #lab-board .oc:hover b{white-space:normal}
 #lab-board .oc b i{font-style:normal;font-weight:500;opacity:.45;margin-right:8px}
 #lab-board .oc.rec b i{opacity:1;color:#d4a500}

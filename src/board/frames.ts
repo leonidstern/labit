@@ -74,6 +74,7 @@ export function frames(b: Ctx) {
     const key = `${f.option}|${part.title}|${part.desc}|${part.rec}`;
     if (oc?.dataset.k === key) return;
     if (!oc) c.box.append((oc = Object.assign(document.createElement('div'), { className: 'oc' })));
+    oc.style.setProperty('--oz', String(1 / b.cam.z));
     oc.dataset.k = key;
     oc.classList.toggle('rec', part.rec);
     oc.replaceChildren();
