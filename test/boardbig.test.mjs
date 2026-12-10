@@ -245,3 +245,22 @@ test('board list says which options are recommended', () => {
   assert.ok(!act('add', { name: 'recs', target: 'recs.md', row: 'Token' }, env).error);
   assert.match(act('list', { name: 'recs' }, env).text, /3 options, recommended 2\b(?!, none)/);
 });
+
+test('a placeholder: an empty frame shaped like the screen it follows, marked building, filled by --replaces with no blank version', () => {
+  const name = board('Money');
+  const add = adder(name);
+  const a = add({ row: 'Money', label: 'Withdraw' });
+  const id = /Added (\w+)/.exec(a.text)[1];
+  const p = act('add', { name, target: 'placeholder', label: 'Withdraw: review', after: id }, env);
+  assert.ok(!p.error, p.error);
+  const pid = /Added (\w+), a placeholder "Withdraw: review" after/.exec(p.text)?.[1];
+  assert.ok(pid, p.text);
+  let f = read(DIR, name).frames.find((x) => x.id === pid);
+  assert.ok(f.building && f.kind === 'image' && f.h > f.w, 'a phone-shaped blank, being built');
+  const r = act('add', { name, target: shot('done.png', 360, 780), replaces: pid, status: 'built', branch: 'b' }, env);
+  assert.match(r.text, /Put the picture in placeholder/);
+  f = read(DIR, name).frames.find((x) => x.id === pid);
+  assert.equal(f.building, undefined);
+  assert.equal(f.versions, undefined, 'the blank is no version');
+  assert.equal(f.status, 'built');
+});

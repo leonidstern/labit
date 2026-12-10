@@ -87,7 +87,7 @@ For the agent:
   labit pin --file points.json | --board <name> [--frame <id>] <selector|-> "text"
   labit board new topic --of /page [--variants 3|--widths 390,820|--flow /a,/b] | list [board]
   labit board new topic --rows "Home,Trade,…"   (an app's screens, row by row)
-  labit board add <board> <frame|/page|file|image|video|words.md> [--for <frame>] [--label] [--row] [--status pick|built --branch] [--replaces <frame>] [--width] [--after] [--sync] [--poster-at]
+  labit board add <board> <frame|/page|file|image|video|words.md|placeholder> [--for <frame>] [--label] [--row] [--status pick|built --branch] [--replaces <frame>] [--width] [--after] [--sync] [--poster-at]
   labit board set <board> <frame> [--label] [--row] [--status pick|built|today] [--branch] [--picked 1,2|none] [--for <proposal> --option N]
   labit board find [board] "words" [--status pick|built|today] | list <board> --status pick
   labit board sync <board> [--repo <folder>]   (built frames whose branch merged go back to today)

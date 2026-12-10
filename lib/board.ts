@@ -6,7 +6,7 @@ import path from 'node:path';
 import { putAside, writeAtomic } from './files.ts';
 import { boardScale, IMAGE_FILE, imageInfo } from './images.mjs';
 
-export type Frame = { id: string; src: string; kind?: 'image' | 'text'; text?: string; for?: string; option?: number; picked?: number[]; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
+export type Frame = { id: string; src: string; kind?: 'image' | 'text'; building?: string; text?: string; for?: string; option?: number; picked?: number[]; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
 /** A frame on a big board (an app's screens, in rows): its row, its status (none: the app as it is today; pick: waits for
  *  someone to pick; built: done on a branch, not shipped) and the pictures it had before (versions, oldest first, each a
  *  file <id>-<n>.<ext> beside its own). */
@@ -95,6 +95,9 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
     if (one(f.row, 80)) out.row = one(f.row, 80);
     if (f.status === 'pick' || f.status === 'built') out.status = f.status;
     if (out.status === 'built' && one(f.branch, 100)) out.branch = one(f.branch, 100);
+    // A placeholder for a screen Claude is building (board add <board> placeholder): when it was laid down; the picture that
+    // replaces it (--replaces) clears it.
+    if (image && typeof f.building === 'string' && !Number.isNaN(Date.parse(f.building))) out.building = f.building.slice(0, 30);
     if (image && Array.isArray(f.versions)) {
       const vs = f.versions.filter((v: any) => v && typeof v.file === 'string' && IMAGE_FILE.test(v.file) && v.file.startsWith(`${f.id}-`)).slice(-MAX_VERSIONS);
       if (vs.length) out.versions = vs.map((v: any) => ({ file: v.file, at: one(v.at, 30), ...(one(v.label, 80) && { label: one(v.label, 80) }), ...(px(v.iw, 1, 16384) && { iw: px(v.iw, 1, 16384), ih: px(v.ih, 1, 16384) }) }));
@@ -229,6 +232,24 @@ export const spotIn = (b: Board, row: string) => {
  *  place, width, id and pins. Saved; or why not, and nothing changed. */
 export function replaceImage(root: string, b: Board, f: Frame, bytes: Buffer, info: { ext: string; w: number; h: number }, opts: { label?: string; big?: Big }): { frame: Frame } | { error: string } {
   if (f.kind !== 'image' || !f.file || f.video) return { error: `frame ${f.id} is not a picture: only a picture's frame keeps versions` };
+  // A placeholder's blank is no version: the picture takes its place, and it is no longer being built.
+  if (f.building) {
+    const blank = f.file;
+    const file = `${f.id}.${info.ext}`;
+    const was = { ...f };
+    Object.assign(f, { file, iw: info.w, ih: info.h, h: px((f.w * info.h) / info.w, 200, 4000)!, status: undefined, branch: undefined, ...(opts.label && { label: one(opts.label, 80) }), ...opts.big });
+    delete f.building;
+    try {
+      writeAtomic(imageFile(root, b.name, file), bytes);
+      if (blank !== file) fs.rmSync(imageFile(root, b.name, blank), { force: true });
+      b.rev++;
+      save(root, b);
+    } catch (e) {
+      Object.assign(f, was);
+      return { error: `could not save the board: ${(e as Error).message}` };
+    }
+    return { frame: f };
+  }
   const dir = path.join(dirOf(root), safeName(b.name));
   const ext = f.file.split('.').pop();
   let n = (f.versions?.length || 0) + 1;

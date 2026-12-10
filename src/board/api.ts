@@ -32,6 +32,7 @@ const inFrame = (c: Card | undefined, a: FramePin): [number, number] | null => {
 };
 
 export function boardApi(b: Ctx) {
+  setInterval(() => applyWorking(b), 60000); // (a placeholder turns "not built yet" with time alone)
   const asked = new Map<string, Promise<Record<string, unknown>>>(); // a new pin's point -> what it is on in its page
   const onPage = (c: Card, x: number, y: number, key: string) => {
     const q = fetch('/_lab/api/shot', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src: c.s.src, w: c.s.ow || c.s.w, h: c.s.oh || c.s.h, x, y }) })

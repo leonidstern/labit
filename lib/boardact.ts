@@ -1,6 +1,7 @@
 // What the board commands do (labit board new / add / move / pick / list), on the stored board.
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import { imageInfo, MAX_IMAGE } from './images.mjs';
 import { writeAtomic } from './files.ts';
@@ -114,6 +115,34 @@ export function merged(branch: string, repo: string): boolean | null {
 }
 
 // ---------- the changes ----------
+/** A see-through PNG w×h: a placeholder's picture (board add <board> placeholder), drawn as a dashed "building" box. */
+function blankPng(w: number, h: number): Buffer {
+  const crcT = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf: Buffer) => {
+    let c = 0xffffffff;
+    for (const x of buf) c = crcT[(c ^ x) & 255] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 6, 0, 0, 0], 8); // 8 bits, RGBA
+  const raw = Buffer.alloc((w * 4 + 1) * h); // every row: filter 0, then see-through pixels
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
 type Ask = { for?: string; option?: string | number; picked?: string | number[]; query?: string; repo?: string; rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
 type Env = { merged?: (branch: string, repo: string) => boolean | null; root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean };
 type Done = { text: string; board?: Board; picked?: Frame; error?: string };
@@ -369,11 +398,27 @@ function work(action: string, a: Ask, e: Env): Done {
       }
       return 'error' in added ? no(added.error) : { text: `Added ${added.frame.id} (${shown(b, added.frame)})${a.after ? ` after ${a.after}` : ''}.`, board: b };
     }
+    // A placeholder for a screen Claude is about to build (Leo, 10 Dec: "add placeholder for screens, so user would know it
+    // would be there while waiting"): an empty frame where it will go, shaped like the screen it sits after, drawn as a dashed
+    // "building" box until its picture comes with --replaces.
+    if (t === 'placeholder' && !old) {
+      const next = frameOf(b, a.after);
+      const [pw, ph] = next?.kind === 'image' && next.iw && next.ih ? [360, Math.round((360 * next.ih) / next.iw)] : [360, 783];
+      const spot = g?.row && !a.after ? { ...spotIn(b, g.row), corner: true } : undefined;
+      const added = addImage(e.root, b, blankPng(pw, ph), { ext: 'png', w: pw, h: ph }, spot, { label: a.label || 'New screen', after: a.after, width: w ?? (next?.kind === 'image' ? next.w : 360), big: g || undefined });
+      if ('error' in added) return no(added.error);
+      added.frame.building = new Date().toISOString();
+      beside(b, added.frame, next);
+      b.rev++;
+      save(e.root, b);
+      return { text: `Added ${added.frame.id}, a placeholder "${added.frame.label}"${a.after ? ` after ${a.after}` : ''}: the board shows it being built. Put its picture in with board add ${b.name} <image> --replaces ${added.frame.id}.`, board: b };
+    }
     const bytes = isFile && size <= MAX_IMAGE ? fs.readFileSync(file) : null;
     const pic = bytes && imageInfo(bytes);
     if (bytes && pic && old) {
+      const placeholder = Boolean(old.building);
       const put = replaceImage(e.root, b, old, bytes, pic, { label: a.label, big: g || undefined });
-      return 'error' in put ? no(put.error) : { text: `Replaced ${old.id}'s picture (${shown(b, old)}); the one before is kept as version ${old.versions!.length}.`, board: b };
+      return 'error' in put ? no(put.error) : { text: placeholder ? `Put the picture in placeholder ${old.id} (${shown(b, old)}).` : `Replaced ${old.id}'s picture (${shown(b, old)}); the one before is kept as version ${old.versions!.length}.`, board: b };
     }
     // Words (.md, .txt): a text frame, drawn as text and found by them; --replaces puts new words in a text frame.
     if (isFile && /\.(md|markdown|txt)$/i.test(t)) {

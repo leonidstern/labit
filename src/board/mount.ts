@@ -34,6 +34,10 @@ const css = `
 #lab-board .f.upd-stale::before{animation:none;background:rgba(127,127,127,.18)}
 #lab-board .f .updl{position:absolute;left:12px;right:12px;top:12px;width:max-content;max-width:calc(100% - 24px);margin:auto;padding:5px 10px;border-radius:999px;background:#2f8f4e;color:#fff;font-size:13px;line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 #lab-board .f.upd-stale .updl{background:#8a8a8e}
+#lab-board .f.bld{outline:2px dashed rgba(47,143,78,.6);outline-offset:-2px;background:rgba(47,143,78,.06);border-radius:12px}
+#lab-board .f.bld:not(.upd){outline-color:rgba(138,138,142,.6);background:rgba(138,138,142,.06)}
+#lab-board .f .bldl{position:absolute;left:16px;right:16px;top:50%;transform:translateY(-50%);text-align:center;font-size:15px;line-height:20px;color:#2f8f4e;pointer-events:none}
+#lab-board .f.bld:not(.upd) .bldl{color:#8a8a8e}
 @keyframes lab-upd{from{background-position:100% 0}to{background-position:-150% 0}}
 @media (prefers-reduced-motion:reduce){#lab-board .f.upd::before{animation:none;background:rgba(255,255,255,.18)}}
 #lab-board .vo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
