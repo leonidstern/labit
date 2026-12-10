@@ -551,10 +551,16 @@ export function startLive() {
     }, 5000);
     addEventListener('online', () => !document.hidden && check(true));
     const start = () => {
+      // The mark shows from the start, faded, saying "Connecting", until the first state paints it (Leo, 10 Dec: "where
+      // is labit rabbit?": a tab waiting on another tab's stream showed no mark at all).
+      if (!last) showAway('Connecting');
       if (!shared) return connect();
-      beat = Date.now(); // a joining tab waits up to 40 s for the shared stream before opening its own
+      beat = Date.now(); // a joining tab waits up to 40 s for a quiet shared stream before opening its own,
       lead();
       bc.postMessage({ t: 'hello' });
+      // but a tab that never got a state at all (the tab holding the stream frozen, or on an older widget) opens its own
+      // after 4 s: one more connection beats a bar with nobody in it.
+      setTimeout(() => !last && !stream && connect(), 4000);
     };
     start();
   }
