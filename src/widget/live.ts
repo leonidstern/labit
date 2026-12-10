@@ -504,6 +504,8 @@ export function startLive() {
         who.classList.toggle('idle', mode === 'away' || mode === 'quiet');
         who.classList.toggle('working', mode === 'working');
         W.listBtn.dataset.agent = mode;
+        // The green tool in the bar breathes while Claude is on your pins (got them, hasn't answered): Leo, 10 Dec.
+        W.root.querySelector('.bar')?.classList.toggle('working', mode === 'working');
         whoLabel(said()); // the words stay for screen readers when only the light shows
         if (s?.url && mode !== 'away') Object.assign(who, { href: s.url, target: '_blank' });
         else who.removeAttribute('href');
