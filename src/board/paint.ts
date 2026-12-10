@@ -4,7 +4,7 @@ import { pinScale } from './camera.ts';
 import { renderer, SAFARI } from './draw.ts';
 import type { Item, RGBA, Tex } from './draw.ts';
 import { label } from './state.ts';
-import type { Card, Ctx, FramePin } from './state.ts';
+import type { Card, Ctx, Frame, FramePin } from './state.ts';
 
 const ago = (iso?: string) => {
   const s = iso ? (Date.now() - Date.parse(iso)) / 1000 : NaN;
@@ -16,7 +16,7 @@ const GRID = 32;
 // visible"), and a hairline round each frame so a white page still has an edge on it; green round what a click picks
 // (hover) and what is picked (Leo, 23 Nov: "just same as hover").
 // (#f7f7f7, #1b1b1a, black and white at a tenth, white, #f6f5f1, black at .08, #1f7a4d: as shares of 255)
-const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1] };
+const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1], band: [0, 0, 0, 0.025], bandDark: [1, 1, 1, 0.03] };
 
 // A worker's: words drawn as sprite() draws them, and handed back as premultiplied RGBA (as WebGPU's copy would make it).
 const wordsJob = ({ data }: MessageEvent) => {
@@ -56,6 +56,7 @@ export function painter(b: Ctx) {
     for (const c of b.cards) Object.assign(c, { tex: undefined, at: 0, job: 0 });
     ghostTex.clear();
     sprites.clear();
+    dots.clear();
     coming.clear();
     void start('2d');
   }).then((r) => {
@@ -194,6 +195,22 @@ export function painter(b: Ctx) {
     return cut ? sprite([{ t: cut, font, lh: 16 }], ink()) : null;
   };
   let paintedZ = 0;
+  // The status dots' pictures, one a colour: drawn once, 4x, and shown 6 px.
+  const dots = new Map<string, Tex>();
+  const statusDot = (status: string) => {
+    const had = dots.get(status);
+    if (had || !b.gl) return had || null;
+    const cv = Object.assign(document.createElement('canvas'), { width: 24, height: 24 });
+    const x = cv.getContext('2d', { willReadFrequently: true });
+    if (!x) return null;
+    x.fillStyle = status === 'pick' ? '#e8590c' : '#1f7a4d';
+    x.beginPath();
+    x.arc(12, 12, 12, 0, Math.PI * 2);
+    x.fill();
+    const t = b.gl.texture(cv);
+    dots.set(status, t);
+    return t;
+  };
   const named = new WeakMap<Card, Sprite>(); // each frame's name as last drawn
   const held = (s: Sprite) => !s.gone && ((s.used = paints), true);
   const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -219,6 +236,21 @@ export function painter(b: Ctx) {
     spent = 0;
     owed = zooming; // (then painted once more, at rest)
     late = false;
+    const at = new Map(b.cards.map((c) => [c.f.id, c.f]));
+    const box = (fs: Frame[]) => [Math.min(...fs.map((f) => f.x)), Math.min(...fs.map((f) => f.y)), Math.max(...fs.map((f) => f.x + f.w)), Math.max(...fs.map((f) => f.y + f.h))].map((v, i) => (v + (i % 2 ? cam.y : cam.x)) * z);
+    // A board of rows on a computer: a band behind each row, every other one tinted, so the areas read apart from far out
+    // (Leo, 10 Dec: big boards). Its name is drawn with the frames' (below).
+    // (each from halfway to the row above to halfway to the one below, so bands never lie over another row)
+    const spans = (b.areas || []).map((r) => r.ids.map((id) => at.get(id)!).filter(Boolean)).map((fs) => (fs.length ? box(fs) : null));
+    spans.forEach((s, i) => {
+      if (i % 2 || !s) return;
+      const [l, t, rt, bt] = s;
+      const up = spans[i - 1] ? (t - spans[i - 1]![3]) / 2 : 40 + 60 * z;
+      const down = spans[i + 1] ? (spans[i + 1]![1] - bt) / 2 : 60 * z;
+      const p = Math.max(8, 60 * z);
+      if (l - p < W && t - up < H && rt + p > 0 && bt + down > 0) items.push({ x: l - p, y: t - up, w: rt - l + p * 2, h: bt - t + up + down, fill: d ? C.bandDark : C.band });
+    });
+    const rowNames = (b.areas || []).map((r) => `${r.name} · `);
     for (const c of b.cards) {
       const f = c.f;
       const [x, y, w, h] = [(f.x + cam.x) * z, (f.y + cam.y) * z, f.w * z, f.h * z];
@@ -243,25 +275,35 @@ export function painter(b: Ctx) {
       // Every frame's name over it, 12 px on the screen at any zoom (Leo, 8 Dec: "need to show title"), cut with … to the frame's
       // width, and none once the frame is under 40 px. A picture with no label of its own shows its file's name only once
       // pressed or picked (Leo, 23 Nov: "dont show picture names files always"); no size (Leo, 26 Nov).
+      // Its status, a dot in front of its name that keeps its size at any zoom (none: the app as it is today): there with
+      // no name too, far out, where it is what tells a frame that needs someone from the rest (Leo, 10 Dec).
+      const mark = f.status === 'pick' || f.status === 'built' ? statusDot(f.status) : null;
+      const nx = mark ? x + 10 : x;
+      if (mark && w >= 6) names.push({ x, y: y - 4 - 11, w: 6, h: 6, tex: mark });
       if (w >= 40 && (!img || f.label || picks.has(f.id) || f.id === b.pressed)) {
         const had = named.get(c);
-        const s = zooming && had && !had.gone ? null : title(label(c.s) || '', `12px ${FONT}`, w);
+        // (in a row of its own name, the name without it: "Home · Loaded" is "Loaded" in row Home)
+        const full = label(c.s) || '';
+        const pre = rowNames.find((n) => full.startsWith(n));
+        const s = zooming && had && !had.gone ? null : title(pre ? full.slice(pre.length) : full, `12px ${FONT}`, w - (nx - x));
         const was = s || (owed || late ? had : undefined); // (not made yet: the one it had, no wider than the frame)
         if (s) named.set(c, s);
-        if (was && (s || held(was))) names.push({ x, y: y - 4 - was.h, w: was.w, h: was.h, tex: was.tex, alpha: 0.75, ...(!s && { clip: [x, -1e9, x + w, 1e9] as const }) });
+        if (was && (s || held(was))) names.push({ x: nx, y: y - 4 - was.h, w: was.w, h: was.h, tex: was.tex, alpha: 0.75, ...(!s && { clip: [nx, -1e9, x + w, 1e9] as const }) });
       }
     }
-    // A phone's rows (rows.ts): each one's name over it, bold, held at the left edge while the row is scrolled sideways.
-    const at = new Map(b.cards.map((c) => [c.f.id, c.f]));
+    // A phone's rows (rows.ts), and a computer's of a board of rows: each one's name over it, bold, held at the left edge
+    // while the row is scrolled sideways.
     let below = -1e9; // the row above's bottom: far out, a name that would lie over it is not drawn
-    for (const r of b.rows || []) {
+    for (const r of b.rows || b.areas || []) {
       const fs = r.ids.map((id) => at.get(id)!).filter(Boolean);
       if (!r.name || !fs.length) continue;
-      const [l, t, rt, bt] = [Math.min(...fs.map((f) => f.x)), Math.min(...fs.map((f) => f.y)), Math.max(...fs.map((f) => f.x + f.w)), Math.max(...fs.map((f) => f.y + f.h))].map((v, i) => (v + (i % 2 ? cam.y : cam.x)) * z);
+      const [l, t, rt, bt] = box(fs);
       const s = t - 60 < H && bt > 0 && l < W && rt > 0 ? title(r.name, `600 13px ${FONT}`, W - 16) : null;
       const ok = s && t - 24 - s.h >= below;
       below = bt;
       if (ok) names.push({ x: Math.min(Math.max(l, 8), rt - s.w), y: t - 24 - s.h, w: s.w, h: s.h, tex: s.tex, alpha: 0.9 });
+      // Far out on a computer, no room over the row: its name to its left, so every area can still be found.
+      else if (s && !b.rows && l - 16 - s.w > 0) names.push({ x: l - 16 - s.w, y: t + Math.max(0, (bt - t - s.h) / 2), w: s.w, h: s.h, tex: s.tex, alpha: 0.9 });
     }
     // The widget's pins, drawn here while a zoom goes (widget/pinghost.ts), over everything as the page has them: each at its spot, scaled from its own corner as the page scales it.
     // (each its own size at this zoom: smaller far out, none when the frames are smaller than a pin)
@@ -296,6 +338,7 @@ export function painter(b: Ctx) {
       b.gl?.drop(s.tex);
     }
     sprites.clear();
+    dots.clear();
   };
   return { start, paintNow, stop };
 }
