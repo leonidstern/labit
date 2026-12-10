@@ -42,6 +42,7 @@ export type Ctx = {
   world: HTMLElement; // one element with one transform, an empty box per frame in it (what the widget ties pins to)
   scope: Document | ShadowRoot; // where its parts live: a view's shadow root, or the page
   name: string;
+  working?: Map<string, { line: string; stale: boolean }>; // frames Claude is changing now (working.ts)
   opts: MountOpts;
   signal: AbortSignal; // aborted by destroy(): every listener goes with it
   on: <K extends string>(type: K, fn: (e: never) => void, o?: AddEventListenerOptions | boolean) => void; // a window listener, let go on destroy()

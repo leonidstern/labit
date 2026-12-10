@@ -6,6 +6,7 @@ import { heldPin } from './pinhold.ts';
 import { anchorAt, boxTo, position } from './anchoring.ts';
 import { ghostsOf } from './pinghost.ts';
 import { fitInk } from './ink.ts';
+import { lineUp } from './list.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let W: any;
@@ -69,6 +70,28 @@ const watchBoards = () => {
 // something closed: that tap only closes, a sent pin's undo card too (as on a page: the sent pin stays, no new one).
 // A pan of the board closes an open comment window that has nothing typed in it, instead of carrying it along (Leo, 10 Dec:
 // "dont grab window with text with pan pls"). A reply being written stays, with its pin.
+// The frames Claude is changing now: a pin on a frame it said it is on (on it, a progress line), not answered yet, that
+// asks for a change. The board glows them faintly (board/working.ts). A pin that asks a question gets an answer, not a new
+// screen, so its frame stays as it is (Leo, 10 Dec: "i did ask a question and u shimmering screen which is missleading").
+// Handed over only when it changes.
+const ASKS = /\?\s*$|^\s*(why|what|how|is|are|was|were|can|could|does|did|will|wont|won't|would|should|where|when|which|who|whats|hows|isnt|arent)\b/i;
+const asks = (c: { id: string; text?: string }) => {
+  const mine = [c, ...(W.repliesOf(c.id) as { text?: string; session?: string }[])].filter((m) => !(m as { session?: string }).session);
+  return ASKS.test(String(mine.at(-1)?.text || ''));
+};
+let workingKey = '';
+const boardWorking = () => {
+  const w = new Map<string, { line: string; stale: boolean }>();
+  for (const [, e] of lineUp()) {
+    const f = e.c.anchor?.kind === 'board' && e.c.anchor.frame;
+    if (!f || e.s !== 'now' || asks(e.c)) continue;
+    w.set(f, { line: '', stale: false });
+  }
+  const key = JSON.stringify([...w]);
+  if (key === workingKey) return;
+  workingKey = key;
+  theBoard()?.working?.(w);
+};
 const panned = () => {
   if (!S.openId || S.draft || (S.openCard?.querySelector('textarea') as HTMLTextAreaElement | null)?.value.trim()) return;
   S.openId = null;
@@ -113,7 +136,7 @@ const slide = (c: Cam3, box: Box4) => {
 };
 // A zoom with many pins: the board draws them (pinghost.ts), the layer see-through, till the camera rests.
 let ghosting = false;
-const theBoard = () => (window as unknown as { __labBoard?: { ghost?: (g: unknown) => void; pinScale?: (z: number) => number; camera?: () => { z: number } } }).__labBoard;
+const theBoard = () => (window as unknown as { __labBoard?: { working?: (w: Map<string, { line: string; stale: boolean }>) => void; ghost?: (g: unknown) => void; pinScale?: (z: number) => number; camera?: () => { z: number } } }).__labBoard;
 const unghost = () => {
   if (!ghosting) return;
   ghosting = false;
@@ -218,6 +241,7 @@ const place = (c: Cam3 | undefined, near: boolean, box?: Box4) => {
 export function bindBoardCam(w: unknown) {
   W = w;
   S = W.S;
+  W.boardWorking = boardWorking;
   // A board page (src/board/): a tap in comment mode puts a pin on the board (anchoring.ts asks the board where a point is
   // and where a pin sits), and the pins move with the camera.
   S.pageBoards = [] as Listed[];

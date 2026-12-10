@@ -4,6 +4,8 @@
 // (boardcam.ts) and hands it over; a frame changed with --replaces clears it when the pin is answered.
 import type { Ctx } from './state.ts';
 
+export type Working = Map<string, { line: string; stale: boolean }>;
+
 const STALE_MS = 20 * 60000; // a placeholder with no picture after this: "not built yet", grey
 
 export function applyWorking(b: Ctx) {
@@ -19,6 +21,9 @@ export function applyWorking(b: Ctx) {
       const t = late ? `Not built yet · ${c.f.label || ''}` : `Claude is building · ${c.f.label || ''}`;
       if (bl.textContent !== t) bl.textContent = t;
     }
-    // A frame being changed shows nothing of its own: its pin already says so (Leo, 10 Dec: "u know pin is enough").
+    const w = b.working?.get(c.f.id);
+    c.box.classList.toggle('upd', Boolean(w) || (at > 0 && !late));
+    c.box.classList.toggle('upd-stale', Boolean(w?.stale));
+    c.box.querySelector(':scope > .updl')?.remove(); // no line over the screen: it hid the screen (Leo, 10 Dec: "dont do this green message")
   }
 }

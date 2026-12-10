@@ -30,10 +30,14 @@ const css = `
 #lab-board.grab,#lab-board.grab *{cursor:grab!important}
 #lab-board.grab.grabbing,#lab-board.grab.grabbing *{cursor:grabbing!important}
 #lab-board .f{position:absolute}
+#lab-board .f.upd::before{content:'';position:absolute;inset:0;pointer-events:none;background:rgba(255,255,255,.1);border-radius:inherit;opacity:0;will-change:opacity;animation:lab-upd 2.4s ease-in-out infinite alternate}
+#lab-board .f.upd-stale::before{animation:none;opacity:1;background:rgba(127,127,127,.12)}
 #lab-board .f.bld{outline:2px dashed rgba(47,143,78,.6);outline-offset:-2px;background:rgba(47,143,78,.06);border-radius:12px}
-#lab-board .f.bld{outline-color:rgba(138,138,142,.6);background:rgba(138,138,142,.06)}
+#lab-board .f.bld:not(.upd){outline-color:rgba(138,138,142,.6);background:rgba(138,138,142,.06)}
 #lab-board .f .bldl{position:absolute;left:16px;right:16px;top:50%;transform:translateY(-50%);text-align:center;font-size:15px;line-height:20px;color:#2f8f4e;pointer-events:none}
-#lab-board .f.bld .bldl{color:#8a8a8e}
+#lab-board .f.bld:not(.upd) .bldl{color:#8a8a8e}
+@keyframes lab-upd{to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#lab-board .f.upd::before{animation:none;opacity:1}}
 #lab-board .vo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 /* (as a frame's name: 12 px on the screen at any zoom, cut to the frame's width, gone once the frame is under 40 px: Leo, 10 Dec "should be same behavior as text") */
 #lab-board .vf{--vz:var(--iz,1);max-width:100%;overflow:hidden;position:absolute;left:50%;top:100%;translate:-50% 0;margin-top:calc(6px*var(--vz));display:flex;align-items:center;gap:calc(2px*var(--vz));font:500 calc(12px*var(--vz))/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:.7}
