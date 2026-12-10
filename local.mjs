@@ -3476,9 +3476,9 @@ const onFrame = async (req, res, url, pathname) => {
 };
 // A board video put on this Mac's clipboard as the file itself, as Finder copies one: it pastes into Finder, Slack,
 // Messages, Mail. A browser's clipboard takes no video file (copy video link, #773), but the lab runs on this computer
-// and can (Leo, 10 Dec). This computer only, and only macOS; elsewhere the widget copies the link.
+// and can (Leo, 10 Dec). This computer's page only (its key), and only macOS; elsewhere the widget copies the link.
 const onCopyVideo = async (req, res, _url, _pathname) => {
-  if (!isLoopback(req)) return plain(res, 403, 'forbidden');
+  if (!isLoopback(req) || !keyOk(req)) return plain(res, 403, 'forbidden'); // this computer's page, with its key
   if (process.platform !== 'darwin') return plain(res, 501, 'macOS only');
   const b = await sent(req);
   const m = typeof b.src === 'string' ? FRAME_PATH.exec(b.src.split(/[?#]/)[0]) : null;

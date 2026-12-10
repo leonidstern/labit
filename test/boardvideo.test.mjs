@@ -96,7 +96,9 @@ test('copy video: this Mac\'s clipboard gets the video file itself; an unknown f
   await put('copy');
   assert.equal((await labit('add', 'copy', path.join(OUT, 'a.mp4'))).code, 0);
   const [f] = (await board('copy')).frames;
-  const copy = (src) => fetch(`${B}/_lab/api/copy-video`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ src }) });
+  const key = /data-admin="([^"]+)"/.exec(await (await fetch(`${B}/_lab/board/copy`)).text())[1]; // this computer's page key
+  const copy = (src, k = key) => fetch(`${B}/_lab/api/copy-video`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B, 'x-lab-admin': k }, body: JSON.stringify({ src }) });
+  assert.equal((await copy(`${f.src}?video`, 'nope')).status, 403, 'without the page key');
   const r = await copy(`${f.src}?video`);
   if (process.platform !== 'darwin') return assert.equal(r.status, 501);
   assert.equal(r.status, 200, await r.clone().text());
