@@ -3530,7 +3530,10 @@ const onBoard = async (req, res, url, pathname) => {
 // A board's picture of a page (lib/shots.ts), by its key; and what a point on such a picture is on in the page itself
 // (a pin put on it keeps its element, as one on the page does).
 const onShot = async (req, res, url, pathname) => {
-  const file = shots.file(pathname.slice('/_lab/shot/'.length));
+  const key = pathname.slice('/_lab/shot/'.length);
+  const file = shots.file(key);
+  // A page's sharp strip: taken the first time a board shows the frame big (lib/shots.ts strips).
+  if (file && !fs.existsSync(file) && /-\d{1,2}$/.test(key)) await shots.strips(key.replace(/-\d+$/, ''));
   if (!file || !fs.existsSync(file)) return notFound(req, res, pathname);
   const send = await previewed(url, file);
   return sendFile(req, res, send.file, { 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=31536000, immutable', ...send.extra }); // (?v= when it is taken again)
