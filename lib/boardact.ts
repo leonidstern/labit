@@ -339,6 +339,8 @@ function work(action: string, a: Ask, e: Env): Done {
     const forF = a.for !== undefined ? frameOf(b, a.for) : null;
     if (a.option !== undefined && forF?.kind !== 'text') return no('--option goes with --for <proposal>: the text frame whose numbered option this picture shows.');
     if (forF && a.option === undefined && a.row === undefined && b.rows?.length && rowOf(b, forF)) a.row = rowOf(b, forF);
+    // A placeholder goes in the row of the screen it follows.
+    if (t === 'placeholder' && a.row === undefined && a.after && b.rows?.length && frameOf(b, a.after)) a.row = rowOf(b, frameOf(b, a.after)!) || undefined;
     const old = a.replaces !== undefined ? frameOf(b, a.replaces) : null;
     if (a.replaces !== undefined && !old) return no(`No frame ${a.replaces} on ${b.name} to replace.`);
     const g = had ? null : big(old);
