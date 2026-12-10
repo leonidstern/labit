@@ -1009,7 +1009,7 @@ type Fp = { h: string; t: string; u: number; k: number; x: string; l: number; o:
 type Proof = { node: Element | null; sure?: boolean; alike?: boolean };
 // One read of the page, shared by every pin until the page changes (a MutationObserver says so; takeRecords makes it
 // true at once too, in the same task): each element's words, the elements by tag and by words, and each pin's proof.
-type Read = { words: Map<Element, string>; tags: Map<string, Element[]>; said: Map<string, Map<string, Element[]>>; got: WeakMap<object, Proof>; lead: Map<Element, string>; heads?: Element[]; roots?: ShadowRoot[]; dlgs?: Element[]; names?: Map<Element, string>; btns?: Element[] };
+type Read = { words: Map<Element, string>; tags: Map<string, Element[]>; said: Map<string, Map<string, Element[]>>; got: WeakMap<object, Proof>; lead: Map<Element, string>; nth: WeakMap<Element, number>; heads?: Element[]; roots?: ShadowRoot[]; dlgs?: Element[]; names?: Map<Element, string>; btns?: Element[] };
 let seen: Read | null = null;
 let watch: MutationObserver | null = null;
 // What names an element that has no words (a field, an icon button, a picture: with its file's name).
@@ -1043,7 +1043,7 @@ const read = (): Read => {
   });
   if (!seen) watch.observe(document, WATCH);
   else if (pageChanged(watch.takeRecords())) seen = null;
-  return (seen ||= { words: new Map(), tags: new Map(), said: new Map(), got: new WeakMap(), lead: new Map() });
+  return (seen ||= { words: new Map(), tags: new Map(), said: new Map(), got: new WeakMap(), lead: new Map(), nth: new WeakMap() });
 };
 const words = (n: Element): string => {
   const w = read().words;
@@ -1132,19 +1132,33 @@ function fingerprint(n: Element): Fp {
 }
 // How alike two texts are, 0 to 1: the same; one starts with the other; the old words inside the new; else the share of
 // their letter pairs they have in common (a typo costs little).
+// The letter pairs of the last words compared (a search compares one pin's words with every candidate's): counted once.
+let pairsOf = '';
+let pairs = new Map<number, number>();
+const used = new Map<number, number>();
 const alike = (a: string, b: string) => {
   if (a === b) return 1;
   if (a.length < 2 || b.length < 2) return 0;
   let k = 0, e = 0, hit = 0;
   while (k < a.length && a[k] === b[k]) k++;
   while (e < Math.min(a.length, b.length) - k && a[a.length - 1 - e] === b[b.length - 1 - e]) e++; // one edit in between: a typo, a swapped word
-  const m = new Map<string, number>();
-  for (let i = 1; i < a.length; i++) m.set(a.slice(i - 1, i + 1), (m.get(a.slice(i - 1, i + 1)) || 0) + 1);
+  if (a !== pairsOf) {
+    pairsOf = a;
+    pairs = new Map();
+    for (let i = 1; i < a.length; i++) {
+      const g = (a.charCodeAt(i - 1) << 16) | a.charCodeAt(i);
+      pairs.set(g, (pairs.get(g) || 0) + 1);
+    }
+  }
+  used.clear();
   for (let i = 1; i < b.length; i++) {
-    const g = b.slice(i - 1, i + 1), c = m.get(g);
+    const g = (b.charCodeAt(i - 1) << 16) | b.charCodeAt(i), c = pairs.get(g);
     if (c) {
-      m.set(g, c - 1);
-      hit++;
+      const u = used.get(g) || 0;
+      if (u < c) {
+        used.set(g, u + 1);
+        hit++;
+      }
     }
   }
   return Math.max((1.8 * hit) / (a.length + b.length - 2), k >= Math.min(a.length, 40) ? 0.85 : (0.9 * (k + e)) / Math.max(a.length, b.length), a.length > 3 && b.includes(a) ? 0.8 : 0);
@@ -1167,7 +1181,18 @@ function search(a, fp: Fp, at: Element | null, tag: string, co: (n: Element) => 
   const steps = String(a.selector || '').split(/ >{1,3} /).filter((s) => s !== 'body').reverse();
   const [was0, was1] = (fp.b || '').split('\u0001');
   const side = (was: string, now: string) => (was ? alike(was, now) : Number(!now));
-  const nth = (e: Element) => [...((e.parentNode as ParentNode | null)?.children || [])].filter((x) => x.localName === e.localName).indexOf(e) + 1;
+  // Its place among its parent's children of its tag, counted for all of them at once (2,000 paragraphs under one parent: each
+  // was counted again for every candidate).
+  const nth = (e: Element) => {
+    const known = read().nth;
+    let n = known.get(e);
+    if (n === undefined) {
+      const by = new Map<string, number>();
+      for (const x of (e.parentNode as ParentNode | null)?.children || []) by.set(x.localName, (by.get(x.localName) || 0) + 1), known.set(x, by.get(x.localName)!);
+      n = known.get(e) ?? 0;
+    }
+    return n;
+  };
   const score = (c: Element): Scored => {
     let sum = 0, tot = 0;
     const add = (w: number, v: number) => ((sum += w * v), (tot += w), v);
