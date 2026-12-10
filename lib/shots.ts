@@ -177,116 +177,54 @@ const shrink = async (b64: string, w: number) => {
   for (let i = 0; i < out.length; i += 32768) s += String.fromCharCode(...out.subarray(i, i + 32768));
   return btoa(s);
 };
-// In a blank tab: what changed between a page's picture before a save and after it, as boxes (fractions of the picture,
-// [left, top, right, bottom]). Per 16 px block: 3 or more pixels changed strongly (text, an icon), or its average colour
-// moved more than 3 of 255 (an area recoloured); the webp's own noise is neither. Blocks near each other are one box.
-// On the GPU (WebGPU) when there is one, else the same sums here. null: the two are not the same size (a page grown or
-// shrunk: all of it moved).
+// What a save changed on a page's picture, as boxes (fractions: [left, top, right, bottom]). Per 16 px block: 3+ pixels
+// changed strongly, or its average brightness moved over 3/255 (webp noise is neither). null: the size changed.
+// (Plain JS: about 20 ms for a phone screenshot; the GPU's setup cost more code than it saved time.)
 const changedAreas = async (was: string, now: string) => {
-  const pic = async (b: string) => createImageBitmap(await (await fetch(`data:image/webp;base64,${b}`)).blob());
-  const [A, B] = await Promise.all([pic(was), pic(now)]);
-  if (A.width !== B.width || A.height !== B.height) return null;
-  const [w, h, S] = [A.width, A.height, 16];
-  const [bw, bh] = [Math.ceil(w / S), Math.ceil(h / S)];
-  let sums: Uint32Array | null = null;
-  const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<{ requestDevice: () => Promise<any> } | null> } }).gpu; // eslint-disable-line @typescript-eslint/no-explicit-any
-  try {
-    const device = gpu && (await (await gpu.requestAdapter())?.requestDevice());
-    if (device) {
-      const U = { TEX: 4, DST: 2, RA: 16, ST: 128, SRC: 4, MAP: 1, UNI: 64, COPYDST: 8 };
-      const tex = (bm: ImageBitmap) => {
-        const t = device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: U.TEX | U.DST | U.RA });
-        device.queue.copyExternalImageToTexture({ source: bm }, { texture: t }, [w, h]);
-        return t;
-      };
-      const code = `@group(0) @binding(0) var a: texture_2d<f32>;
-@group(0) @binding(1) var b: texture_2d<f32>;
-@group(0) @binding(2) var<storage, read_write> out: array<atomic<u32>>;
-@group(0) @binding(3) var<uniform> u: vec4u;
-@compute @workgroup_size(16, 16) fn main(@builtin(global_invocation_id) g: vec3u) {
-  if (g.x >= u.x || g.y >= u.y) { return; }
-  let pa = textureLoad(a, vec2i(g.xy), 0) * 255.0;
-  let pb = textureLoad(b, vec2i(g.xy), 0) * 255.0;
-  let d = abs(pa - pb);
-  let k = ((g.y / 16u) * u.z + g.x / 16u) * 7u;
-  if (max(max(d.r, d.g), d.b) >= 48.0) { atomicAdd(&out[k], 1u); }
-  atomicAdd(&out[k + 1u], u32(pa.r)); atomicAdd(&out[k + 2u], u32(pa.g)); atomicAdd(&out[k + 3u], u32(pa.b));
-  atomicAdd(&out[k + 4u], u32(pb.r)); atomicAdd(&out[k + 5u], u32(pb.g)); atomicAdd(&out[k + 6u], u32(pb.b));
-}`;
-      const pipe = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code }), entryPoint: 'main' } });
-      const size = bw * bh * 28;
-      const out = device.createBuffer({ size, usage: U.ST | U.SRC });
-      const read = device.createBuffer({ size, usage: U.MAP | U.COPYDST });
-      const uni = device.createBuffer({ size: 16, usage: U.UNI | U.COPYDST });
-      device.queue.writeBuffer(uni, 0, new Uint32Array([w, h, bw, 0]));
-      const group = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: tex(A).createView() }, { binding: 1, resource: tex(B).createView() }, { binding: 2, resource: { buffer: out } }, { binding: 3, resource: { buffer: uni } }] });
-      const enc = device.createCommandEncoder();
-      const pass = enc.beginComputePass();
-      pass.setPipeline(pipe);
-      pass.setBindGroup(0, group);
-      pass.dispatchWorkgroups(bw, bh);
-      pass.end();
-      enc.copyBufferToBuffer(out, 0, read, 0, size);
-      device.queue.submit([enc.finish()]);
-      await read.mapAsync(1);
-      sums = new Uint32Array(read.getMappedRange().slice(0));
-      read.unmap();
-      device.destroy();
-    }
-  } catch {
-    sums = null;
+  const px = async (b: string) => {
+    const bm = await createImageBitmap(await (await fetch(`data:image/webp;base64,${b}`)).blob());
+    const x = new OffscreenCanvas(bm.width, bm.height).getContext('2d')!;
+    x.drawImage(bm, 0, 0);
+    return x.getImageData(0, 0, bm.width, bm.height);
+  };
+  const [A, B] = await Promise.all([px(was), px(now)]);
+  const { width: w, height: h } = A;
+  if (w !== B.width || h !== B.height) return null;
+  const [bw, bh] = [Math.ceil(w / 16), Math.ceil(h / 16)];
+  const s = new Float64Array(bw * bh * 2); // per block: pixels changed strongly, brightness moved
+  for (let i = 0; i < w * h * 4; i += 4) {
+    const k = (((i / 4 / w / 16) | 0) * bw + (((i / 4) % w) / 16 | 0)) * 2;
+    const [r, g, b] = [A.data[i] - B.data[i], A.data[i + 1] - B.data[i + 1], A.data[i + 2] - B.data[i + 2]];
+    if (Math.max(Math.abs(r), Math.abs(g), Math.abs(b)) >= 48) s[k]++;
+    s[k + 1] += 0.3 * r + 0.6 * g + 0.1 * b;
   }
-  if (!sums) {
-    const px = (bm: ImageBitmap) => {
-      const c = new OffscreenCanvas(w, h);
-      const x = c.getContext('2d')!;
-      x.drawImage(bm, 0, 0);
-      return x.getImageData(0, 0, w, h).data;
-    };
-    const [pa, pb] = [px(A), px(B)];
-    sums = new Uint32Array(bw * bh * 7);
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) {
-        const i = (y * w + x) * 4;
-        const k = (((y / S) | 0) * bw + ((x / S) | 0)) * 7;
-        if (Math.max(Math.abs(pa[i] - pb[i]), Math.abs(pa[i + 1] - pb[i + 1]), Math.abs(pa[i + 2] - pb[i + 2])) >= 48) sums[k]++;
-        for (let c = 0; c < 3; c++) {
-          sums[k + 1 + c] += pa[i + c];
-          sums[k + 4 + c] += pb[i + c];
-        }
-      }
-  }
-  const on = new Uint8Array(bw * bh);
-  for (let i = 0; i < on.length; i++) {
-    const o = i * 7;
-    on[i] = sums[o] >= 3 || [1, 2, 3].some((c) => Math.abs(sums![o + c] - sums![o + c + 3]) / 256 > 3) ? 1 : 0;
-  }
-  const seen = new Uint8Array(on.length);
+  // changed blocks, then those within 2 blocks of each other as one box
+  const on = (i: number) => s[i * 2] >= 3 || Math.abs(s[i * 2 + 1]) > 768;
+  const seen = new Set<number>();
   const boxes: number[][] = [];
-  for (let i = 0; i < on.length; i++) {
-    if (!on[i] || seen[i]) continue;
-    let [x0, y0, x1, y1] = [i % bw, (i / bw) | 0, i % bw, (i / bw) | 0];
+  for (let i = 0; i < bw * bh; i++) {
+    if (seen.has(i) || !on(i)) continue;
+    const r = [bw, bh, 0, 0];
     const st = [i];
-    seen[i] = 1;
+    seen.add(i);
     while (st.length) {
       const k = st.pop()!;
       const [x, y] = [k % bw, (k / bw) | 0];
-      [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
-      for (let dy = -2; dy <= 2; dy++)
-        for (let dx = -2; dx <= 2; dx++) {
-          const [nx, ny] = [x + dx, y + dy];
-          const n = ny * bw + nx;
-          if (nx >= 0 && ny >= 0 && nx < bw && ny < bh && on[n] && !seen[n]) {
-            seen[n] = 1;
-            st.push(n);
-          }
+      r.splice(0, 4, Math.min(r[0], x), Math.min(r[1], y), Math.max(r[2], x + 1), Math.max(r[3], y + 1));
+      for (let n = 0; n < 25; n++) {
+        const [nx, ny] = [x + (n % 5) - 2, y + ((n / 5) | 0) - 2];
+        const j = ny * bw + nx;
+        if (nx >= 0 && ny >= 0 && nx < bw && ny < bh && !seen.has(j) && on(j)) {
+          seen.add(j);
+          st.push(j);
         }
+      }
     }
-    const r = (v: number) => Math.round(v * 10000) / 10000;
-    boxes.push([r((x0 * S) / w), r((y0 * S) / h), r(Math.min(w, (x1 + 1) * S) / w), r(Math.min(h, (y1 + 1) * S) / h)]);
+    boxes.push(r.map((v, c) => Math.round(Math.min(1, (v * 16) / (c % 2 ? h : w)) * 1e4) / 1e4));
   }
   return boxes.slice(0, 200);
 };
+
 const call = (fn: (...a: never[]) => unknown, ...args: unknown[]) => `(${String(fn)})(${args.map((a) => JSON.stringify(a)).join()})`;
 
 /**
