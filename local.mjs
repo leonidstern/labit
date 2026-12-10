@@ -89,6 +89,8 @@ For the agent:
   labit board new topic --rows "Home,Trade,…"   (an app's screens, row by row)
   labit board add <board> <frame|/page|file|image|video> [--label] [--row] [--status pick|built --branch] [--replaces <frame>] [--width] [--after] [--sync] [--poster-at]
   labit board set <board> <frame> [--label] [--row] [--status pick|built|today] [--branch]
+  labit board find [board] "words" [--status pick|built|today] | list <board> --status pick
+  labit board sync <board> [--repo <folder>]   (built frames whose branch merged go back to today)
   labit board move <board> <frame> --after <frame> | pick <board> <frame>
 
 .lab/ holds the comments and state; delete it to start over.`;
