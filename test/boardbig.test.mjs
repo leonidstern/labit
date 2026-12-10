@@ -1,6 +1,6 @@
-// Big boards (an app's screens, row by row): `board new --rows` fixes the rows; `add` needs a row, a short name with no row
-// and no status word in it, a status as --status (built with its branch), and a screen already there is replaced
-// (--replaces), its old picture kept as a version. What a board says about itself is checked here, not left to each agent.
+// Big boards (an app's screens, row by row): rows, --row, --status (built with its branch), --replaces keeping the old
+// picture as a version. Nothing is refused for how it is named or placed: the answer gives tips (Leo, 10 Dec: "better
+// tools not grab their processes"); only a --status that is none of the three is.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,66 +18,93 @@ const shot = (name, w = 360, h = 780) => {
   fs.writeFileSync(f, png(w, h));
   return name;
 };
-const add = (file, o) => act('add', { name: 'app', target: shot(file), ...o }, env);
+let n = 0;
+const board = (rows) => {
+  const name = `app${++n}`;
+  assert.ok(!act('new', { topic: name, rows }, env).error);
+  return name;
+};
+const adder = (name) => (o) => act('add', { name, target: shot(`s${Math.random().toString(36).slice(2)}.png`), ...o }, env);
 
-test('a board of rows: rows fixed at the start, each frame in one, placed right of its row', () => {
-  const made = act('new', { topic: 'App', rows: 'Home, Trade ,Home' }, env);
-  assert.ok(!made.error, made.text);
-  assert.deepEqual(read(DIR, 'app').rows, ['Home', 'Trade']);
-  assert.match(add('a.png', { label: 'Loaded' }).text, /Say its row: --row "Home"/);
-  assert.match(add('a.png', { label: 'Loaded', row: 'Perps' }).text, /No row "Perps" on app: one of Home, Trade/);
-  assert.ok(!add('a.png', { label: 'Loaded', row: 'Home' }).error);
-  assert.ok(!add('b.png', { label: 'Scrolled', row: 'Home' }).error);
-  assert.ok(!add('c.png', { label: 'All', row: 'Trade' }).error);
-  const [a, b, c] = read(DIR, 'app').frames;
+test('a board of rows: each frame in one, placed right of its row', () => {
+  const name = board('Home, Trade ,Home');
+  const add = adder(name);
+  assert.deepEqual(read(DIR, name).rows, ['Home', 'Trade']);
+  for (const [label, row] of [['Loaded', 'Home'], ['Scrolled', 'Home'], ['All', 'Trade']]) assert.ok(!add({ label, row }).error);
+  const [a, b, c] = read(DIR, name).frames;
   assert.equal(a.row, 'Home');
   assert.equal(b.y, a.y, 'beside the row\'s last frame');
   assert.ok(b.x > a.x + a.w);
   assert.ok(c.y > a.y + a.h, 'a new row goes under the others');
-  assert.match(act('list', { name: 'app' }, env).text, /rows: Home · Trade/);
+  assert.match(act('list', { name }, env).text, /rows: Home · Trade/);
 });
 
-test('names: no row in front, no status words, short', () => {
-  assert.match(add('d.png', { label: 'Home · Positions', row: 'Home' }).text, /starts with its row \("Home"\).*like "Positions"/);
-  assert.match(add('d.png', { label: 'Positions (built)', row: 'Home' }).text, /"built" is a status/);
-  assert.match(add('d.png', { label: 'Slider: option 4 after', row: 'Home' }).text, /"option 4" is a status/);
-  assert.match(add('d.png', { label: 'Positions, with a very long name that says far too much', row: 'Home' }).text, /keep it under 40/);
-  assert.equal(badName({ rows: [] }, 'Home · anything (built)'), '', 'a board with no rows keeps its own ways');
+test('no row, or a row not there yet: added all the same, with a tip; the new row is the board\'s', () => {
+  const name = board('Home,Trade');
+  const add = adder(name);
+  const none = add({ label: 'Loose' });
+  assert.ok(!none.error);
+  assert.match(none.text, /tip: --row puts it in its area/);
+  const perps = add({ label: 'Book', row: 'Perps' });
+  assert.ok(!perps.error);
+  assert.match(perps.text, /tip: made a new row "Perps"/);
+  assert.deepEqual(read(DIR, name).rows, ['Home', 'Trade', 'Perps']);
+});
+
+test('names: a row in front, a status word or a long name are added, with a tip', () => {
+  const name = board('Home');
+  const add = adder(name);
+  assert.match(add({ label: 'Home · Positions', row: 'Home' }).text, /tip: the row already says "Home": "Positions" alone/);
+  assert.match(add({ label: 'Positions (built)', row: 'Home' }).text, /tip: "built" reads as a status/);
+  assert.match(add({ label: 'Slider: option 4 after', row: 'Home' }).text, /tip: "option 4" reads as a status/);
+  assert.match(add({ label: 'Positions, with a very long name that says far too much', row: 'Home' }).text, /tip: names over 40/);
+  assert.equal(read(DIR, name).frames.length, 4);
+  assert.doesNotMatch(add({ label: 'Orders', row: 'Home' }).text, /tip:/, 'a good name gets none');
+  assert.equal(badName({ rows: [] }, 'Home · anything (built)'), '', 'a board with no rows gets no name tips');
   assert.equal(badName({ rows: ['Home'] }, 'Homework list'), '', 'a word that only starts like a row is fine');
 });
 
-test('status: built needs its branch; pick; today clears it', () => {
-  assert.match(add('e.png', { label: 'Orders', row: 'Home', status: 'built' }).text, /--branch/);
-  assert.match(add('e.png', { label: 'Orders', row: 'Home', status: 'done' }).text, /--status is pick/);
-  assert.ok(!add('e.png', { label: 'Orders', row: 'Home', status: 'built', branch: 'feat/orders' }).error);
-  const id = read(DIR, 'app').frames.at(-1).id;
-  let f = read(DIR, 'app').frames.at(-1);
+test('status: built without its branch gets a tip; a typo is refused; today clears it', () => {
+  const name = board('Home');
+  const add = adder(name);
+  const nob = add({ label: 'Orders', row: 'Home', status: 'built' });
+  assert.ok(!nob.error);
+  assert.match(nob.text, /tip: --branch/);
+  assert.match(add({ label: 'Orders', row: 'Home', status: 'done' }).error, /--status is pick/);
+  assert.ok(!add({ label: 'Fills', row: 'Home', status: 'built', branch: 'feat/orders' }).error);
+  let f = read(DIR, name).frames.at(-1);
   assert.deepEqual([f.status, f.branch], ['built', 'feat/orders']);
-  assert.ok(!act('set', { name: 'app', frame: id, status: 'today' }, env).error);
-  f = read(DIR, 'app').frames.at(-1);
+  assert.ok(!act('set', { name, frame: f.id, status: 'today' }, env).error);
+  f = read(DIR, name).frames.at(-1);
   assert.deepEqual([f.status, f.branch], [undefined, undefined]);
-  assert.match(act('set', { name: 'app', frame: id, label: 'Home · Orders' }, env).text, /starts with its row/);
 });
 
-test('the same screen twice is refused; --replaces keeps the old picture as a version, the frame its place and id', () => {
-  const before = read(DIR, 'app').frames.find((f) => f.label === 'Loaded');
-  assert.match(add('f.png', { label: 'loaded', row: 'Home' }).text, new RegExp(`${before.id} is already "Loaded" in Home.*--replaces ${before.id}`));
-  const out = add('g.png', { replaces: before.id, status: 'built', branch: 'feat/home' });
+test('the same screen twice gets a tip; --replaces keeps the old picture as a version, the frame its place and id', () => {
+  const name = board('Home');
+  const add = adder(name);
+  assert.ok(!add({ label: 'Loaded', row: 'Home' }).error);
+  const before = read(DIR, name).frames[0];
+  const twice = add({ label: 'loaded', row: 'Home' });
+  assert.ok(!twice.error);
+  assert.match(twice.text, new RegExp(`tip: ${before.id} is "Loaded" in Home too: --replaces ${before.id}`));
+  const out = add({ replaces: before.id, status: 'built', branch: 'feat/home' });
   assert.ok(!out.error, out.text);
   assert.match(out.text, /kept as version 1/);
-  const f = read(DIR, 'app').frames.find((g) => g.id === before.id);
+  const f = read(DIR, name).frames.find((g) => g.id === before.id);
   assert.deepEqual([f.x, f.y, f.w, f.label, f.status], [before.x, before.y, before.w, 'Loaded', 'built']);
   assert.equal(f.versions.length, 1);
   assert.equal(f.versions[0].label, 'Loaded');
-  assert.ok(fs.existsSync(path.join(DIR, '.lab/boards/app', f.versions[0].file)), 'the old picture is kept');
-  assert.ok(fs.existsSync(path.join(DIR, '.lab/boards/app', f.file)));
-  assert.equal(read(DIR, 'app').frames.length, 4, 'no frame added');
-  assert.match(act('list', { name: 'app' }, env).text, /built on feat\/home {2}1 earlier/);
+  assert.ok(fs.existsSync(path.join(DIR, '.lab/boards', name, f.versions[0].file)), 'the old picture is kept');
+  assert.ok(fs.existsSync(path.join(DIR, '.lab/boards', name, f.file)));
+  assert.equal(read(DIR, name).frames.length, 2, 'no frame added by the replace');
+  assert.match(act('list', { name }, env).text, /built on feat\/home {2}1 earlier/);
 });
 
-test('a board made with no rows works as before', () => {
+test('a board made with no rows: no tips; --row gives it its first row', () => {
   assert.ok(!act('new', { topic: 'Free', of: '/' }, env).error);
   const out = act('add', { name: 'free', target: shot('h.png'), label: 'Home · anything (built)' }, env);
   assert.ok(!out.error, out.text);
-  assert.match(act('add', { name: 'free', target: shot('i.png'), row: 'Home' }, env).text, /has no rows/);
+  assert.doesNotMatch(out.text, /tip:/);
+  assert.ok(!act('add', { name: 'free', target: shot('i.png'), row: 'Home', label: 'Start' }, env).error);
+  assert.deepEqual(read(DIR, 'free').rows, ['Home']);
 });
