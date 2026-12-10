@@ -22,13 +22,13 @@ export function md(text: string): string {
   };
   for (const line of text.split('\n')) {
     if (code) {
-      if (/^```/.test(line)) {
+      if (line.startsWith('```')) {
         out.push(`<pre>${esc(code.join('\n'))}</pre>`);
         code = null;
       } else code.push(line);
       continue;
     }
-    if (/^```/.test(line)) {
+    if (line.startsWith('```')) {
       flush();
       code = [];
       continue;
