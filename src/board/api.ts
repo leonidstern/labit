@@ -2,6 +2,7 @@
 // on the board, where a board pin is now, and the camera brought to one. One part of a board (state.ts).
 import { pinScale } from './camera.ts';
 import { READ } from './move.ts';
+import { applyWorking, type Working } from './working.ts';
 import type { Card, Ctx, Frame, FramePin, Key, Spot } from './state.ts';
 import type { Ghost } from '../widget/pinghost.ts';
 
@@ -45,6 +46,11 @@ export function boardApi(b: Ctx) {
   };
   return {
     name: b.name,
+    /** The frames Claude is changing now, from the widget's pins (widget/boardcam.ts): drawn as updating (working.ts). */
+    working: (w: Working) => {
+      b.working = w;
+      applyWorking(b);
+    },
     /** The picture drawn at a screen point (a picture's frame, or a page's screenshot; not a video): its file, at full size,
      *  for the right-click menu's "copy picture" (widget/motion.ts). */
     pictureAt: (sx: number, sy: number) => {

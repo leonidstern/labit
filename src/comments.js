@@ -563,6 +563,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     if (document.hidden || !S.on) return;
     S.line = null;
     const now = lineUp();
+    W.boardWorking?.(); // a frame gone quiet turns grey on the board too
     if (![...now.values()].some((e) => BUSY.has(e.s))) return;
     if ([...now].some(([id, e]) => pinsById.has(id) && S.rings.get(id) !== e.s)) return shownAgain();
     W.paintWho?.();
@@ -1214,6 +1215,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     if (win.__labDebug) unseen = new Map();
     const dragged = S.grabbing;
     S.line = null; // where each thread stands with the agent is worked out again (list.ts lineUp)
+    W.boardWorking?.(); // a board draws the frames Claude is changing now (boardcam.ts)
     // A question's choice tried in the page (thread.ts): the page's own words are back before anything is read or drawn;
     // the same card drawn again tries the same row again.
     pauseTry(S.on ? S.openId : null);

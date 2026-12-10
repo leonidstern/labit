@@ -30,6 +30,12 @@ const css = `
 #lab-board.grab,#lab-board.grab *{cursor:grab!important}
 #lab-board.grab.grabbing,#lab-board.grab.grabbing *{cursor:grabbing!important}
 #lab-board .f{position:absolute}
+#lab-board .f.upd::before{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.28) 50%,transparent 70%) 0 0/250% 100%;animation:lab-upd 1.8s linear infinite;border-radius:inherit}
+#lab-board .f.upd-stale::before{animation:none;background:rgba(127,127,127,.18)}
+#lab-board .f .updl{position:absolute;left:12px;right:12px;top:12px;width:max-content;max-width:calc(100% - 24px);margin:auto;padding:5px 10px;border-radius:999px;background:#2f8f4e;color:#fff;font-size:13px;line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+#lab-board .f.upd-stale .updl{background:#8a8a8e}
+@keyframes lab-upd{from{background-position:100% 0}to{background-position:-150% 0}}
+@media (prefers-reduced-motion:reduce){#lab-board .f.upd::before{animation:none;background:rgba(255,255,255,.18)}}
 #lab-board .vo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 /* (as a frame's name: 12 px on the screen at any zoom, cut to the frame's width, gone once the frame is under 40 px: Leo, 10 Dec "should be same behavior as text") */
 #lab-board .vf{--vz:var(--iz,1);max-width:100%;overflow:hidden;position:absolute;left:50%;top:100%;translate:-50% 0;margin-top:calc(6px*var(--vz));display:flex;align-items:center;gap:calc(2px*var(--vz));font:500 calc(12px*var(--vz))/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:.7}

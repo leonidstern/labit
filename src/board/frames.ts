@@ -4,6 +4,7 @@ import { fitAll, fitFrame } from './camera.ts';
 import { coarse, label, text } from './state.ts';
 import { phoneRows } from './rows.ts';
 import { md } from './md.ts';
+import { applyWorking } from './working.ts';
 import type { Board, Card, Ctx, Frame, Undo } from './state.ts';
 
 export function frames(b: Ctx) {
@@ -132,6 +133,7 @@ export function frames(b: Ctx) {
       b.release(c);
     }
     for (const c of b.cards) flips(c);
+    applyWorking(b);
     // (each text frame's height, read once its words are in: one layout for all of them)
     for (const c of b.cards) if (c.words !== undefined && !c.th) c.box.style.width = `${c.s.w}px`; // (at its width: a new box has none yet)
     for (const c of b.cards) if (c.words !== undefined && !c.th) c.th = Math.ceil(c.box.querySelector<HTMLElement>('.tx')?.offsetHeight || 0);
