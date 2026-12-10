@@ -331,8 +331,15 @@ export function frames(b: Ctx) {
     inPlace = { box: scr.box, timer: ms.length > 1 ? window.setInterval(step, 1400) : 0 };
   };
   const mocksOf = (id: string, o: number) => (b.latest?.frames || []).filter((f) => f.for === id && f.option === o && f.state !== 'archived');
-  const optionWords = (id: string, o: number) =>
-    (b.latest?.frames.find((f) => f.id === id)?.text || '').split('\n').filter((l) => /^\d+[.)]\s+\S/.test(l))[o - 1]?.replace(/^\d+[.)]\s+/, '').replace(/[*_`]/g, '').replace(/\s*\(?\brecommended\b[^)]*\)?/i, '').trim() || '';
+  // An option's line as its title (its bold words, or all of it) and the rest, its description; "recommended" said apart.
+  const optionParts = (id: string, o: number) => {
+    const line = (b.latest?.frames.find((f) => f.id === id)?.text || '').split('\n').filter((l) => /^\d+[.)]\s+\S/.test(l))[o - 1]?.replace(/^\d+[.)]\s+/, '') || '';
+    const rec = /\brecommended\b/i.test(line);
+    const clean = (t: string) => t.replace(/[*_`]/g, '').replace(/\s*\(?\brecommended\b[^).]*\)?\.?/i, '').replace(/\s+([.,;:])/g, '$1').trim();
+    const bold = /^\*\*(.+?)\*\*\s*(.*)$/.exec(line);
+    return { title: clean(bold ? bold[1] : line).replace(/[.:]$/, ''), desc: bold ? clean(bold[2]) : '', rec };
+  };
+  const optionWords = (id: string, o: number) => optionParts(id, o).title;
   // The phone's drawer of an option's mocks: a handle, the option's words, the mocks side by side to swipe through. Pulled
   // down or tapped outside, it goes (no close button: a phone's overlays are drawers, Leo 20 Nov).
   const drawer = (id: string, o: number, ms: Frame[]) => {
@@ -340,7 +347,10 @@ export function frames(b: Ctx) {
     const sheet = document.createElement('div');
     sheet.className = 'sh';
     sheet.innerHTML = '<div class="hd"></div>';
-    text('b', `${o} · ${optionWords(id, o)}`, sheet);
+    const part = optionParts(id, o);
+    const head = text('b', `${o} · ${part.title}`, sheet);
+    if (part.rec) text('span', 'Recommended', head).className = 'rt';
+    if (part.desc) text('p', part.desc, sheet).className = 'ds'; // (its description, as the card on a computer says it)
     const strip = document.createElement('div');
     strip.className = 'st';
     for (const m of ms) {
