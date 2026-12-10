@@ -1,7 +1,8 @@
 // The board drawn on its canvas (draw.ts: WebGPU, or 2D where there is none): the dots, each frame on the screen, the names
 // and, while a zoom goes, the widget's pins. One part of a board (state.ts).
 import { pinScale } from './camera.ts';
-import { renderer, SAFARI } from './draw.ts';
+import { renderer } from './draw.ts';
+import { atlas, type Line, type Run } from './glyphs.ts';
 import type { Item, RGBA, Tex } from './draw.ts';
 import { label } from './state.ts';
 import type { Card, Ctx, Frame, FramePin } from './state.ts';
@@ -21,34 +22,6 @@ const GRID = 32;
 // (#f7f7f7, #1b1b1a, black and white at a tenth, white, #f6f5f1, black at .08, #1f7a4d: as shares of 255)
 const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1], band: [0, 0, 0, 0.025], join: [0, 0, 0, 0.28], mark: [1, 0.84, 0.1, 0.55], bandDark: [1, 1, 1, 0.03] };
 
-// A worker's: words drawn as sprite() draws them, and handed back as premultiplied RGBA (as WebGPU's copy would make it).
-const wordsJob = ({ data }: MessageEvent) => {
-  const { key, lines, color, dpr, w, h, W, H } = data;
-  try {
-    const x = new OffscreenCanvas(W, H).getContext('2d')!;
-    x.scale(dpr, dpr);
-    x.fillStyle = color;
-    x.textBaseline = 'middle';
-    let y = 0;
-    for (const l of lines) {
-      x.font = l.font;
-      x.fillText(l.t, 0, y + l.lh / 2);
-      y += l.lh + (l.gap || 0);
-    }
-    const d = x.getImageData(0, 0, W, H).data;
-    for (let i = 3; i < d.length; i += 4) {
-      const a = d[i];
-      if (a === 255) continue;
-      d[i - 3] = (d[i - 3] * a + 127) / 255;
-      d[i - 2] = (d[i - 2] * a + 127) / 255;
-      d[i - 1] = (d[i - 1] * a + 127) / 255;
-    }
-    (self as unknown as Worker).postMessage({ key, w, h, W, H, px: d.buffer }, [d.buffer]);
-  } catch {
-    (self as unknown as Worker).postMessage({ key });
-  }
-};
-
 export function painter(b: Ctx) {
   // What is seen is drawn on the canvas, made once the renderer has started (WebGPU takes a moment to): the board is shown
   // only then (mount.ts reveal).
@@ -60,11 +33,13 @@ export function painter(b: Ctx) {
     ghostTex.clear();
     sprites.clear();
     dots.clear();
-    coming.clear();
+    letters?.drop();
+    letters = null;
     void start('2d');
   }).then((r) => {
     if (b.signal.aborted) return r.destroy();
     b.gl = r;
+    letters = r.area && r.write ? atlas(r as Parameters<typeof atlas>[0]) : null;
     b.root.prepend(r.canvas);
     b.wake();
     b.paint();
@@ -78,8 +53,9 @@ export function painter(b: Ctx) {
   // Words are drawn once into a small canvas at the screen's size (the canvas's own text) and kept as a picture: a frame's
   // name over it, a title card's lines. Kept by their words, font and colour; once there are many, the ones the last paint
   // did not draw go.
-  type Sprite = { tex: Tex; w: number; h: number; used: number; gone?: boolean };
-  type Line = { t: string; font: string; lh: number; gap?: number };
+  // (run: on WebGPU, its letters in the atlas, glyphs.ts; its tex is the atlas, shared: never dropped with it)
+  type Sprite = { tex: Tex; w: number; h: number; used: number; gone?: boolean; run?: Run };
+  let letters: ReturnType<typeof atlas> | null = null;
   const sprites = new Map<string, Sprite>();
   let paints = 0;
   // New words' pictures are made 3 ms' worth a paint at most: a zoom out cuts every frame's name to a new width, and making
@@ -89,45 +65,19 @@ export function painter(b: Ctx) {
   let spent = 0;
   let owed = false;
   const measurer = document.createElement('canvas').getContext('2d');
-  // Safari with WebGPU: the words are drawn in a worker and come back as pixels, the frame's name drawn meanwhile as it was.
-  // Read back on the page, a name's pixels took 0.1 ms, and now and then 10 to 25 ms, which held a zoom out's frames on a
-  // 120 Hz screen (Leo, 9 Dec: "120fps"). None where a page's rules forbid one: drawn here then.
-  let worker: Worker | null | undefined;
-  const coming = new Map<string, number>(); // asked of the worker: key → when (ms)
-  let late = false; // a name this paint wanted is still being drawn
-  const words = () => {
-    if (b.gl?.kind !== 'webgpu') return null; // (2D draws them here)
-    if (worker !== undefined) return worker;
-    worker = null;
-    if (!SAFARI || b.gl?.kind !== 'webgpu' || typeof OffscreenCanvas === 'undefined') return null;
-    try {
-      worker = new Worker(URL.createObjectURL(new Blob([`onmessage=${String(wordsJob)}`], { type: 'text/javascript' })));
-    } catch {
-      return null;
-    }
-    worker.onmessage = ({ data }) => {
-      const asked = coming.get(data.key);
-      coming.delete(data.key);
-      if (!asked || b.gl?.kind !== 'webgpu' || b.signal.aborted || !data.px) return;
-      sprites.set(data.key, { tex: b.gl.texture({ width: data.W, height: data.H, data: new Uint8Array(data.px) }), w: data.w, h: data.h, used: paints });
-      b.paint();
-    };
-    worker.onerror = () => {
-      worker?.terminate();
-      worker = null; // (drawn here from now on)
-      coming.clear();
-      b.paint();
-    };
-    b.signal.addEventListener('abort', () => worker?.terminate());
-    return worker;
-  };
   const sprite = (lines: Line[], color: string): Sprite | null => {
     if (!b.gl || !measurer) return null;
     const dpr = devicePixelRatio || 1;
     const key = `${dpr} ${color} ${lines.map((l) => `${l.font}|${l.t}`).join('\n')}`;
     const had = sprites.get(key);
     if (had) return ((had.used = paints), had);
-    if (performance.now() - (coming.get(key) ?? -1e9) < 2000) return ((late = true), null); // (asked; asked again if no answer came)
+    if (letters) {
+      const run = letters.run(lines, color);
+      if (!run) return ((owed = true), null); // (the atlas filled: cleared, made again in the next paint)
+      const s = { tex: run.tex, w: run.w, h: run.h, used: paints, run };
+      sprites.set(key, s);
+      return s;
+    }
     if (spent > 3) return ((owed = true), null);
     const t0 = performance.now();
     let [w, h] = [1, 0];
@@ -138,13 +88,6 @@ export function painter(b: Ctx) {
     }
     w = Math.min(2048, Math.ceil(w) + 2);
     const [W, H] = [Math.ceil(w * dpr), Math.ceil(h * dpr)];
-    const wk = words();
-    if (wk) {
-      coming.set(key, performance.now());
-      wk.postMessage({ key, lines, color, dpr, w, h, W, H });
-      spent += performance.now() - t0;
-      return ((late = true), null);
-    }
     const cv = Object.assign(document.createElement('canvas'), { width: W, height: H });
     // (kept in memory, not on the GPU: Safari handed a GPU canvas to WebGPU in 0.5 ms, and now and then 15; this one in 0.1)
     const x = cv.getContext('2d', { willReadFrequently: true });
@@ -247,6 +190,8 @@ export function painter(b: Ctx) {
     }));
   };
   const named = new WeakMap<Card, Sprite>(); // each frame's name as last drawn
+  // Words at x, y: one picture, or its letters from the atlas.
+  const put = (to: Item[], s: Sprite, x: number, y: number, extra: Partial<Item> = {}) => (s.run ? letters!.items(s.run, x, y, extra, to) : to.push({ x, y, w: s.w, h: s.h, tex: s.tex, ...extra }));
   const held = (s: Sprite) => !s.gone && ((s.used = paints), true);
   const dark = matchMedia('(prefers-color-scheme: dark)');
   const ink = () => (dark.matches ? '#e9e8e4' : '#1d1d1b');
@@ -272,7 +217,6 @@ export function painter(b: Ctx) {
     const ring = b.hovers && !b.root.classList.contains('alt') && !b.root.classList.contains('grab') ? b.hover : '';
     spent = 0;
     owed = zooming; // (then painted once more, at rest)
-    late = false;
     const at = new Map(b.cards.map((c) => [c.f.id, c.f]));
     const box = (fs: Frame[]) => [Math.min(...fs.map((f) => f.x)), Math.min(...fs.map((f) => f.y)), Math.max(...fs.map((f) => f.x + f.w)), Math.max(...fs.map((f) => f.y + f.h))].map((v, i) => (v + (i % 2 ? cam.y : cam.x)) * z);
     // A board of rows on a computer: a band behind each row, every other one tinted, so the areas read apart from far out
@@ -330,7 +274,7 @@ export function painter(b: Ctx) {
       }
       else if (!img) {
         const s = cardSprite(c);
-        if (s) items.push({ x: x + 20, y: y + 20, w: s.w, h: s.h, tex: s.tex, clip });
+        if (s) put(items, s, x + 20, y + 20, { clip });
       }
       items.push({ x: x - 1, y: y - 1, w: w + 2, h: h + 2, line: picks.has(f.id) || f.id === ring ? C.ring : C.edge, lw: 1 }); // (outside its edge, as an outline)
       // Every frame's name over it, 12 px on the screen at any zoom (Leo, 8 Dec: "need to show title"), cut with … to the frame's
@@ -349,11 +293,11 @@ export function painter(b: Ctx) {
         const full = b.renamed?.get(f.id) ?? (label(c.s) || '');
         const pre = rowNames.find((n) => full.startsWith(n));
         const s = zooming && had && !had.gone ? null : title(pre ? full.slice(pre.length) : full, `12px ${FONT}`, w - (nx - x));
-        const was = s || (owed || late ? had : undefined); // (not made yet: the one it had, no wider than the frame)
+        const was = s || (owed ? had : undefined); // (not made yet: the one it had, no wider than the frame)
         if (s) named.set(c, s);
         const m = b.marks;
         if (was && m?.hits.has(f.id)) for (const [mx, mw] of marksIn(pre ? full.slice(pre.length) : full, `12px ${FONT}`, w - (nx - x), m.words)) if (mx < w - (nx - x)) names.push({ x: nx + mx - 1, y: y - 4 - was.h, w: Math.min(mw + 2, w - (nx - x) - mx), h: was.h, fill: C.mark });
-        if (was && (s || held(was))) names.push({ x: nx, y: y - 4 - was.h, w: was.w, h: was.h, tex: was.tex, alpha: 0.75, ...(!s && { clip: [nx, -1e9, x + w, 1e9] as const }) });
+        if (was && (s || held(was))) put(names, was, nx, y - 4 - was.h, { alpha: 0.75, ...(!s && { clip: [nx, -1e9, x + w, 1e9] as const }) });
       }
     }
     // A phone's rows (rows.ts), and a computer's of a board of rows: each one's name over it, bold, held at the left edge
@@ -366,9 +310,9 @@ export function painter(b: Ctx) {
       const s = t - 60 < H && bt > 0 && l < W && rt > 0 ? title(r.name, `600 13px ${FONT}`, W - 16) : null;
       const ok = s && t - 24 - s.h >= below;
       below = bt;
-      if (ok) names.push({ x: Math.min(Math.max(l, 8), rt - s.w), y: t - 24 - s.h, w: s.w, h: s.h, tex: s.tex, alpha: 0.9 });
+      if (ok) put(names, s, Math.min(Math.max(l, 8), rt - s.w), t - 24 - s.h, { alpha: 0.9 });
       // Far out on a computer, no room over the row: its name to its left, so every area can still be found.
-      else if (s && !b.rows && l - 16 - s.w > 0) names.push({ x: l - 16 - s.w, y: t + Math.max(0, (bt - t - s.h) / 2), w: s.w, h: s.h, tex: s.tex, alpha: 0.9 });
+      else if (s && !b.rows && l - 16 - s.w > 0) put(names, s, l - 16 - s.w, t + Math.max(0, (bt - t - s.h) / 2), { alpha: 0.9 });
     }
     // The widget's pins, drawn here while a zoom goes (widget/pinghost.ts), over everything as the page has them: each at its spot, scaled from its own corner as the page scales it.
     // (each its own size at this zoom: smaller far out, none when the frames are smaller than a pin)
@@ -382,6 +326,15 @@ export function painter(b: Ctx) {
       if (!t) ghostTex.set(g.s, (t = gl.texture(g.s)));
       names.push({ x: bx - g.pad * gk, y: by - g.pad * gk, w: (g.w + g.pad * 2) * gk, h: (g.h + g.pad * 2) * gk, tex: t, alpha: g.alpha });
     }
+    // The letters drawn this paint, to the GPU before the draw; an atlas that filled is cleared, and every name made again.
+    if (letters?.flush()) {
+      for (const [k, sp] of sprites) {
+        if (!sp.run) continue;
+        sp.gone = true;
+        sprites.delete(k);
+      }
+      owed = true;
+    }
     // The dots fade out below a third of the zoom, where they would run together: all there from 35 %, gone at 20 %.
     const fade = Math.max(0, Math.min(1, (z - 0.2) / 0.15));
     const dot = d ? C.dotDark : C.dot;
@@ -391,7 +344,7 @@ export function painter(b: Ctx) {
       for (const [k, s] of sprites) {
         if (s.used === paints) continue;
         s.gone = true;
-        gl.drop(s.tex);
+        if (!s.run) gl.drop(s.tex);
         sprites.delete(k);
       }
     }
@@ -400,9 +353,11 @@ export function painter(b: Ctx) {
   const stop = () => {
     for (const s of sprites.values()) {
       s.gone = true;
-      b.gl?.drop(s.tex);
+      if (!s.run) b.gl?.drop(s.tex);
     }
     sprites.clear();
+    letters?.drop();
+    letters = null;
     dots.clear();
   };
   return { start, paintNow, stop };
