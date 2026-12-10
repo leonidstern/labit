@@ -7,7 +7,7 @@ import type { Item, Renderer, Tex } from './draw.ts';
 
 export type Line = { t: string; font: string; lh: number; gap?: number };
 /** Words as letters: each one's place (css px, from the words' top left), size, and part of the atlas (uv). */
-export type Run = { w: number; h: number; tex: Tex; at: { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number] }[] };
+export type Run = { w: number; h: number; tex: Tex; cells: { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number] }[] };
 
 const SIDE = 2048; // the atlas, in device px
 const seg = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter() : null;
@@ -69,7 +69,7 @@ export function atlas(gl: Renderer & Required<Pick<Renderer, 'area' | 'write'>>)
   /** The words' letters, laid out as the canvas would draw them in lines; null when the atlas filled up (made again next time). */
   const run = (lines: Line[], color: string): Run | null => {
     const dpr = devicePixelRatio || 1;
-    const at: Run['at'] = [];
+    const cells: Run['cells'] = [];
     let [w, y] = [1, 0];
     for (const l of lines) {
       const ls = letters(l.t);
@@ -81,15 +81,15 @@ export function atlas(gl: Renderer & Required<Pick<Renderer, 'area' | 'write'>>)
         if (!g) return null;
         // (on a whole device px: a letter between two would be drawn soft)
         const gx = Math.round((xs[i] - g.left) * dpr - 1) / dpr;
-        at.push({ x: gx, y, w: g.w / dpr, h: g.h / dpr, uv: [g.x / SIDE, g.y / SIDE, (g.x + g.w) / SIDE, (g.y + g.h) / SIDE] });
+        cells.push({ x: gx, y, w: g.w / dpr, h: g.h / dpr, uv: [g.x / SIDE, g.y / SIDE, (g.x + g.w) / SIDE, (g.y + g.h) / SIDE] });
       }
       y += l.lh + (l.gap || 0);
     }
-    return { w: Math.min(2048, Math.ceil(w) + 2), h: y, tex, at };
+    return { w: Math.min(2048, Math.ceil(w) + 2), h: y, tex, cells };
   };
   /** Its letters as items at x, y (css px of the board's box). */
   const items = (r: Run, ox: number, oy: number, extra: Partial<Item>, out: Item[]) => {
-    for (const a of r.at) out.push({ x: ox + a.x, y: oy + a.y, w: a.w, h: a.h, tex: r.tex, uv: a.uv, ...extra });
+    for (const a of r.cells) out.push({ x: ox + a.x, y: oy + a.y, w: a.w, h: a.h, tex: r.tex, uv: a.uv, ...extra });
   };
   /** The letters drawn since the last paint, sent to the GPU; true when the atlas filled and was cleared (every run is made again). */
   const flush = () => {
