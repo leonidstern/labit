@@ -1,7 +1,7 @@
 // The board drawn on its canvas (draw.ts: WebGPU, or 2D where there is none): the dots, each frame on the screen, the names
 // and, while a zoom goes, the widget's pins. One part of a board (state.ts).
 import { pinScale } from './camera.ts';
-import { renderer } from './draw.ts';
+import { renderer, SAFARI } from './draw.ts';
 import type { Item, RGBA, Tex } from './draw.ts';
 import { label } from './state.ts';
 import type { Card, Ctx, FramePin } from './state.ts';
@@ -18,6 +18,34 @@ const GRID = 32;
 // (#f7f7f7, #1b1b1a, black and white at a tenth, white, #f6f5f1, black at .08, #1f7a4d: as shares of 255)
 const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1] };
 
+// A worker's: words drawn as sprite() draws them, and handed back as premultiplied RGBA (as WebGPU's copy would make it).
+const wordsJob = ({ data }: MessageEvent) => {
+  const { key, lines, color, dpr, w, h, W, H } = data;
+  try {
+    const x = new OffscreenCanvas(W, H).getContext('2d')!;
+    x.scale(dpr, dpr);
+    x.fillStyle = color;
+    x.textBaseline = 'middle';
+    let y = 0;
+    for (const l of lines) {
+      x.font = l.font;
+      x.fillText(l.t, 0, y + l.lh / 2);
+      y += l.lh + (l.gap || 0);
+    }
+    const d = x.getImageData(0, 0, W, H).data;
+    for (let i = 3; i < d.length; i += 4) {
+      const a = d[i];
+      if (a === 255) continue;
+      d[i - 3] = (d[i - 3] * a + 127) / 255;
+      d[i - 2] = (d[i - 2] * a + 127) / 255;
+      d[i - 1] = (d[i - 1] * a + 127) / 255;
+    }
+    (self as unknown as Worker).postMessage({ key, w, h, W, H, px: d.buffer }, [d.buffer]);
+  } catch {
+    (self as unknown as Worker).postMessage({ key });
+  }
+};
+
 export function painter(b: Ctx) {
   // What is seen is drawn on the canvas, made once the renderer has started (WebGPU takes a moment to): the board is shown
   // only then (mount.ts reveal).
@@ -28,6 +56,7 @@ export function painter(b: Ctx) {
     for (const c of b.cards) Object.assign(c, { tex: undefined, at: 0, job: 0 });
     ghostTex.clear();
     sprites.clear();
+    coming.clear();
     void start('2d');
   }).then((r) => {
     if (b.signal.aborted) return r.destroy();
@@ -56,12 +85,45 @@ export function painter(b: Ctx) {
   let spent = 0;
   let owed = false;
   const measurer = document.createElement('canvas').getContext('2d');
+  // Safari with WebGPU: the words are drawn in a worker and come back as pixels, the frame's name drawn meanwhile as it was.
+  // Read back on the page, a name's pixels took 0.1 ms, and now and then 10 to 25 ms, which held a zoom out's frames on a
+  // 120 Hz screen (Leo, 9 Dec: "120fps"). None where a page's rules forbid one: drawn here then.
+  let worker: Worker | null | undefined;
+  const coming = new Map<string, number>(); // asked of the worker: key → when (ms)
+  let late = false; // a name this paint wanted is still being drawn
+  const words = () => {
+    if (b.gl?.kind !== 'webgpu') return null; // (2D draws them here)
+    if (worker !== undefined) return worker;
+    worker = null;
+    if (!SAFARI || b.gl?.kind !== 'webgpu' || typeof OffscreenCanvas === 'undefined') return null;
+    try {
+      worker = new Worker(URL.createObjectURL(new Blob([`onmessage=${String(wordsJob)}`], { type: 'text/javascript' })));
+    } catch {
+      return null;
+    }
+    worker.onmessage = ({ data }) => {
+      const asked = coming.get(data.key);
+      coming.delete(data.key);
+      if (!asked || b.gl?.kind !== 'webgpu' || b.signal.aborted || !data.px) return;
+      sprites.set(data.key, { tex: b.gl.texture({ width: data.W, height: data.H, data: new Uint8Array(data.px) }), w: data.w, h: data.h, used: paints });
+      b.paint();
+    };
+    worker.onerror = () => {
+      worker?.terminate();
+      worker = null; // (drawn here from now on)
+      coming.clear();
+      b.paint();
+    };
+    b.signal.addEventListener('abort', () => worker?.terminate());
+    return worker;
+  };
   const sprite = (lines: Line[], color: string): Sprite | null => {
     if (!b.gl || !measurer) return null;
     const dpr = devicePixelRatio || 1;
     const key = `${dpr} ${color} ${lines.map((l) => `${l.font}|${l.t}`).join('\n')}`;
     const had = sprites.get(key);
     if (had) return ((had.used = paints), had);
+    if (performance.now() - (coming.get(key) ?? -1e9) < 2000) return ((late = true), null); // (asked; asked again if no answer came)
     if (spent > 3) return ((owed = true), null);
     const t0 = performance.now();
     let [w, h] = [1, 0];
@@ -71,7 +133,15 @@ export function painter(b: Ctx) {
       h += l.lh + (l.gap || 0);
     }
     w = Math.min(2048, Math.ceil(w) + 2);
-    const cv = Object.assign(document.createElement('canvas'), { width: Math.ceil(w * dpr), height: Math.ceil(h * dpr) });
+    const [W, H] = [Math.ceil(w * dpr), Math.ceil(h * dpr)];
+    const wk = words();
+    if (wk) {
+      coming.set(key, performance.now());
+      wk.postMessage({ key, lines, color, dpr, w, h, W, H });
+      spent += performance.now() - t0;
+      return ((late = true), null);
+    }
+    const cv = Object.assign(document.createElement('canvas'), { width: W, height: H });
     // (kept in memory, not on the GPU: Safari handed a GPU canvas to WebGPU in 0.5 ms, and now and then 15; this one in 0.1)
     const x = cv.getContext('2d', { willReadFrequently: true });
     if (!x) return null;
@@ -123,6 +193,7 @@ export function painter(b: Ctx) {
     spent += performance.now() - t0;
     return cut ? sprite([{ t: cut, font, lh: 16 }], ink()) : null;
   };
+  let paintedZ = 0;
   const named = new WeakMap<Card, Sprite>(); // each frame's name as last drawn
   const held = (s: Sprite) => !s.gone && ((s.used = paints), true);
   const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -136,13 +207,18 @@ export function painter(b: Ctx) {
     paints++;
     const { cam, picks } = b;
     const z = cam.z;
+    // Mid-zoom a frame keeps the name it has, held to its width, and it is cut anew once the zoom stops: each cut is a new
+    // picture of words, and Safari stopped up to 25 ms reading one back (Leo, 9 Dec: "120fps"). A name not drawn yet is made.
+    const zooming = z !== paintedZ;
+    paintedZ = z;
     const d = dark.matches;
     const [W, H] = [b.view.w, b.view.h];
     const items: Item[] = [];
     const names: Item[] = [];
     const ring = b.hovers && !b.root.classList.contains('alt') && !b.root.classList.contains('grab') ? b.hover : '';
     spent = 0;
-    owed = false;
+    owed = zooming; // (then painted once more, at rest)
+    late = false;
     for (const c of b.cards) {
       const f = c.f;
       const [x, y, w, h] = [(f.x + cam.x) * z, (f.y + cam.y) * z, f.w * z, f.h * z];
@@ -168,8 +244,9 @@ export function painter(b: Ctx) {
       // width, and none once the frame is under 40 px. A picture with no label of its own shows its file's name only once
       // pressed or picked (Leo, 23 Nov: "dont show picture names files always"); no size (Leo, 26 Nov).
       if (w >= 40 && (!img || f.label || picks.has(f.id) || f.id === b.pressed)) {
-        const s = title(label(c.s) || '', `12px ${FONT}`, w);
-        const was = s || (owed ? named.get(c) : undefined); // (not made yet: the one it had, no wider than the frame)
+        const had = named.get(c);
+        const s = zooming && had && !had.gone ? null : title(label(c.s) || '', `12px ${FONT}`, w);
+        const was = s || (owed || late ? had : undefined); // (not made yet: the one it had, no wider than the frame)
         if (s) named.set(c, s);
         if (was && (s || held(was))) names.push({ x, y: y - 4 - was.h, w: was.w, h: was.h, tex: was.tex, alpha: 0.75, ...(!s && { clip: [x, -1e9, x + w, 1e9] as const }) });
       }
