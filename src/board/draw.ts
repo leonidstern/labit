@@ -6,6 +6,18 @@
 
 /** A picture the renderer holds: a page's, a pasted one's, or a name's. */
 export type Tex = { w: number; h: number; id: number };
+// An item's parts as the GPU reads them, when it has none of its own.
+const NO_CLIP = [-1e9, -1e9, 1e9, 1e9] as const;
+const ALL_UV = [0, 0, 1, 1] as const;
+const NONE = [0, 0, 0, 0] as const;
+const put = (d: Float32Array, o: number, v: readonly number[] | undefined, or: readonly number[]) => {
+  const a = v || or;
+  d[o] = a[0];
+  d[o + 1] = a[1];
+  d[o + 2] = a[2];
+  d[o + 3] = a[3];
+  return o + 4;
+};
 /** A picture's pixels, premultiplied RGBA (pictures.ts, for Safari's WebGPU): written to its texture, never copied from a bitmap. */
 type Raw = { width: number; height: number; data: Uint8Array | Uint8ClampedArray };
 /** Safari (WebKit, not a Chromium browser that says so too): its WebGPU takes pixels far faster than a bitmap or a canvas. */
@@ -197,35 +209,38 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       h.t.destroy();
     },
     draw: (s) => {
-      (window as any).__drT0 = performance.now();
       if (gone) return;
       size(canvas, s);
       const list = s.dots ? [{ x: 0, y: 0, w: s.w, h: s.h, line: s.dots.color, dot: true } as Item & { dot?: boolean }, ...s.items] : s.items;
       room(list.length);
-      list.forEach((it, i) => {
-        const o = i * FLOATS;
-        const c = it.clip || [-1e9, -1e9, 1e9, 1e9];
-        const uv = it.uv || [0, 0, 1, 1];
-        const f = it.fill || [0, 0, 0, 0];
-        const l = it.line || [0, 0, 0, 0];
-        data.set([it.x, it.y, it.w, it.h, c[0], c[1], c[2], c[3], uv[0], uv[1], uv[2], uv[3], f[0], f[1], f[2], f[3], l[0], l[1], l[2], l[3], it.line && !(it as { dot?: boolean }).dot ? it.lw || 1 : 0, (it as { dot?: boolean }).dot ? 2 : it.tex || it.vid ? 1 : 0, it.alpha ?? 1, 0], o);
-      });
+      // (written in place: a new array for each of 800 items a frame was garbage Safari stopped to collect mid-zoom)
+      for (let i = 0; i < list.length; i++) {
+        const it = list[i];
+        const dot = (it as { dot?: boolean }).dot;
+        let o = i * FLOATS;
+        data[o++] = it.x;
+        data[o++] = it.y;
+        data[o++] = it.w;
+        data[o++] = it.h;
+        o = put(data, o, it.clip, NO_CLIP);
+        o = put(data, o, it.uv, ALL_UV);
+        o = put(data, o, it.fill, NONE);
+        o = put(data, o, it.line, NONE);
+        data[o++] = it.line && !dot ? it.lw || 1 : 0;
+        data[o++] = dot ? 2 : it.tex || it.vid ? 1 : 0;
+        data[o++] = it.alpha ?? 1;
+        data[o] = 0;
+      }
       const d = s.dots;
       device.queue.writeBuffer(uniform, 0, new Float32Array([s.w, s.h, s.dpr, d?.z || 1, d?.x || 0, d?.y || 0, d?.grid || 1, 0]));
       device.queue.writeBuffer(store, 0, data, 0, list.length * FLOATS);
-      const D = ((window as any).__dr ||= { fill: [], tex: [], vid: [], sub: [], n: [], nv: [] });
-      let tq = performance.now();
-      D.fill.push(tq - (window as any).__drT0);
       const enc = device.createCommandEncoder();
-      const view0 = ctx.getCurrentTexture().createView();
-      D.tex.push(performance.now() - tq); tq = performance.now(); let vt = 0, nv = 0;
-      const pass = enc.beginRenderPass({ colorAttachments: [{ view: view0, clearValue: { r: s.bg[0], g: s.bg[1], b: s.bg[2], a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
+      const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), clearValue: { r: s.bg[0], g: s.bg[1], b: s.bg[2], a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, shared);
       let bound = -1;
       list.forEach((it, i) => {
         if (it.vid) {
-          const tv = performance.now(); nv++;
           try {
             const ext = device.importExternalTexture({ source: it.vid as HTMLVideoElement });
             pass.setPipeline(vpipe);
@@ -235,7 +250,6 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
           } catch {}
           pass.setPipeline(pipeline);
           pass.setBindGroup(0, shared);
-          vt += performance.now() - tv;
           return void (bound = -1);
         }
         const id = it.tex && held.has(it.tex.id) ? it.tex.id : white.id;
@@ -245,7 +259,6 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       });
       pass.end();
       device.queue.submit([enc.finish()]);
-      D.vid.push(vt); D.nv.push(nv); D.n.push(list.length); D.sub.push(performance.now() - tq - vt);
     },
     destroy: () => {
       gone = true;
