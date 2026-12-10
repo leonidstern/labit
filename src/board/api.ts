@@ -1,10 +1,12 @@
 // What the frames and the widget see of a board (window.__labBoard, pinhold.ts, pinghost.ts): where a point on the screen is
 // on the board, where a board pin is now, and the camera brought to one. One part of a board (state.ts).
 import { pinScale } from './camera.ts';
+import { inkHit } from './ink.ts';
 import { READ } from './move.ts';
 import { applyWorking, type Working } from './working.ts';
 import type { Card, Ctx, Frame, FramePin, Key, Spot } from './state.ts';
 import type { Ghost } from '../widget/pinghost.ts';
+import type { InkPin } from '../widget/boardcam.ts';
 
 // Where a point of a picture's frame is on the picture itself: shares of the file's width and height (the picture sits in its
 // frame whole, centred, so a frame of another shape has bars the point may be on: held to the edge), and the file's name and size.
@@ -82,6 +84,26 @@ export function boardApi(b: Ctx) {
         void b.write((g) => (g.id === id ? { row: r, label, ...(at && { ...at, auto: false }) } : undefined));
       }]);
       return rows;
+    },
+    /** The widget's drawings, drawn by the board from now on (true), or not: no WebGPU (ink.ts). */
+    inks: (list: InkPin[]) => {
+      if (!b.gl?.ink) return false;
+      const was = b.inks;
+      b.inks = list;
+      if (!was || was.length !== list.length || list.some((g, i) => g.ink !== was[i].ink || g.a !== was[i].a || g.alpha !== was[i].alpha || g.color !== was[i].color)) b.paint(); // (one moved, done, or new)
+      return true;
+    },
+    /** The drawings with a line within a fingertip of a point on the screen, as last drawn: their pins (the page takes the
+     *  pointer on its own copy of those lines, 28 px wide). */
+    inkNear: (x: number, y: number) => {
+      const out: HTMLElement[] = [];
+      const z = b.inkZones;
+      const [l, t] = [x - b.ox, y - b.oy];
+      (b.inks || []).forEach((g, k) => {
+        const o = k * 8;
+        if (z?.[o + 7] && l > z[o] - 16 && l < z[o] + z[o + 2] + 16 && t > z[o + 1] - 16 && t < z[o + 1] + z[o + 3] + 16 && inkHit(g.ink as never, z[o], z[o + 1], z[o + 2], z[o + 3], l, t, 16)) out.push(g.pin);
+      });
+      return out;
     },
     /** The widget's pins drawn by the board (a zoom: widget/pinghost.ts), or not (null); drawn now, in this frame. */
     ghost: (list: Ghost[] | null) => {
@@ -183,6 +205,6 @@ export function boardApi(b: Ctx) {
     /** The pages live in their frames now (tests): live.ts. */
     live: b.live.state,
     /** What the board draws now (tests, the bench): with what, and each frame's picture (its address) or its title card. */
-    drawn: () => ({ gpu: b.gl?.kind || '', shown: b.shown, frames: b.cards.map((c) => ({ id: c.f.id, pic: c.v || '', from: c.from || '', w: c.tex?.w || 0, h: c.tex?.h || 0, near: Boolean(c.near), fh: c.f.h, strips: c.strips?.map((p) => (p.tex ? [p.tex.w, p.tex.h] : 0)), named: c.f.kind !== 'image' || Boolean(c.f.label) || b.picks.has(c.f.id) || c.f.id === b.pressed, ...(c.f.video && { video: c.vid ? { t: c.vid.currentTime, playing: !c.vid.paused, drawn: Boolean(c.vok) } : null }) })) }),
+    drawn: () => ({ gpu: b.gl?.kind || '', shown: b.shown, inks: (b.inkZones?.length ? Array.from({ length: b.inkZones.length / 8 }, (_, i) => b.inkZones!.subarray(i * 8, i * 8 + 8)) : []).filter((z) => z[7]).map((z) => ({ x: z[0] + b.ox, y: z[1] + b.oy, width: z[2], height: z[3] })) /* (the drawings the GPU draws, on the screen) */, frames: b.cards.map((c) => ({ id: c.f.id, pic: c.v || '', from: c.from || '', w: c.tex?.w || 0, h: c.tex?.h || 0, near: Boolean(c.near), fh: c.f.h, strips: c.strips?.map((p) => (p.tex ? [p.tex.w, p.tex.h] : 0)), named: c.f.kind !== 'image' || Boolean(c.f.label) || b.picks.has(c.f.id) || c.f.id === b.pressed, ...(c.f.video && { video: c.vid ? { t: c.vid.currentTime, playing: !c.vid.paused, drawn: Boolean(c.vok) } : null }) })) }),
   };
 }

@@ -81,6 +81,7 @@ export const asks = (c: { id: string; text?: string }) => {
 };
 let workingKey = '';
 const boardWorking = () => {
+  queueMicrotask(syncInk); // (once this pass has drawn the pins: the drawings the board draws)
   const w = new Map<string, { line: string; stale: boolean }>();
   for (const [, e] of lineUp()) {
     const f = e.c.anchor?.kind === 'board' && e.c.anchor.frame;
@@ -121,6 +122,7 @@ const dismiss = () => {
 type Cam3 = [number, number, number];
 type Box4 = [number, number, number, number];
 let placedAt: Cam3 | null = null; // the camera the pins were last placed for
+let lastBox: Box4 | undefined; // the board's box, as the camera last said it
 let loose = false; // placed for a slide: near ones shown, the box cutting them
 let settle: ReturnType<typeof setTimeout>;
 const unslide = () => {
@@ -128,7 +130,10 @@ const unslide = () => {
   L.translate = L.clipPath = '';
   loose = false;
 };
-const canSlide = () => !scrollX && !scrollY && !S.draft && ![...W.pinsById.values()].some(heldPin) && ![S.openCard, W.layer.querySelector('.float:not(.out)')].some((n: HTMLElement | null) => n && n.style.position !== 'fixed');
+// A new comment's box over the board: one of the layer's own (looked for among them: a search of the layer went through every
+// drawing's lines, 20 ms a frame by 998 drawings).
+const floatBox = () => ([...W.layer.children] as HTMLElement[]).find((n) => n.matches('.float:not(.out)')) || null;
+const canSlide = () => !scrollX && !scrollY && !S.draft && ![...W.pinsById.values()].some((p: HTMLElement) => !(gpuInk && W.pinData.get(p)?.ink) && heldPin(p)) /* (a drawing the board draws: never the browser's) */ && ![S.openCard, floatBox()].some((n: HTMLElement | null) => n && n.style.position !== 'fixed');
 const slide = (c: Cam3, box: Box4) => {
   const [dx, dy] = [(c[0] - placedAt![0]) * c[2], (c[1] - placedAt![1]) * c[2]];
   const [l, t, r, b] = [box[0] - dx, box[1] - dy, box[0] + box[2] - dx, box[1] + box[3] - dy];
@@ -137,7 +142,7 @@ const slide = (c: Cam3, box: Box4) => {
 // A zoom with many pins: the board draws them (pinghost.ts), the layer see-through, till the camera rests.
 let ghosting = false;
 const GHOST_REST = 450; // ms the camera is still before the board's drawn pins are pins again
-const theBoard = () => (window as unknown as { __labBoard?: { working?: (w: Map<string, { line: string; stale: boolean }>) => void; ghost?: (g: unknown) => void; pinScale?: (z: number) => number; camera?: () => { z: number } } }).__labBoard;
+const theBoard = () => (window as unknown as { __labBoard?: { working?: (w: Map<string, { line: string; stale: boolean }>) => void; ghost?: (g: unknown) => void; inks?: (l: InkPin[]) => boolean; inkNear?: (x: number, y: number) => HTMLElement[]; pinScale?: (z: number) => number; camera?: () => { z: number } } }).__labBoard;
 const unghost = () => {
   if (!ghosting) return;
   ghosting = false;
@@ -145,18 +150,99 @@ const unghost = () => {
   theBoard()?.ghost?.(null); // (drawn at once: the pins and the board change in one frame)
 };
 const ghost = () => {
-  if (W.pinsById.size < 40 || !theBoard()?.ghost) return false;
+  if (!theBoard()?.ghost) return false;
   const pins: [HTMLElement, unknown][] = [];
   for (const pin of W.pinsById.values()) {
     const a = W.pinData.get(pin)?.c.anchor;
-    if (a?.kind === 'board' && pin.getClientRects().length) pins.push([pin, a]);
+    // (a drawing the board draws itself: not a pin to draw, nor one that keeps the zoom on the pins)
+    if (a?.kind === 'board' && !(gpuInk && W.pinData.get(pin)?.ink) && pin.getClientRects().length) pins.push([pin, a]);
   }
+  if (pins.length < 40) return false;
   const list = ghostsOf(pins);
   if (!list) return false;
   ghosting = true;
   W.layer.style.opacity = '0';
   theBoard()!.ghost!(list);
   return true;
+};
+// Drawings on a board that draws with WebGPU (Leo, 10 Dec: drawings at 50,000 strokes, "seamless"): the board draws every
+// drawing's lines itself, still or moving (board/ink.ts), and the page's own lines are never shown: laid out again at a new
+// size they held the page a second or two each time a zoom stopped. Each drawing's see-through copy of its lines (what
+// takes the click, the pointer and a drag) is there only for the drawings under the pointer (near), so the page lays out
+// none of the rest. A drawing being dragged shows its own lines. The board says whether it draws them (gpuink on the layer).
+/** The page's own lines of a drawing the board draws, kept out of the page (comments.js puts none in for it). */
+export const inkParked = (pin: HTMLElement) => parked.has(pin);
+export type InkPin = { a: unknown; ink: unknown; pin: HTMLElement; color: string; alpha: number };
+let gpuInk = false;
+const looks = new Map<string, [string, number]>(); // a drawing's colour and opacity, by its pin's classes
+const syncInk = () => {
+  const B = theBoard();
+  if (!B?.inks || !W.layer) return;
+  const list: InkPin[] = [];
+  for (const pin of W.pinsById.values()) {
+    const d = W.pinData.get(pin);
+    const ink = d?.ink;
+    // (an arrow kept as its shaft only, before 23 Nov: its head is worked out at the size shown, by the page)
+    if (d?.c.anchor?.kind !== 'board' || !ink || (ink.mark.startsWith('arrow') && !ink.whole)) continue;
+    // Its colour and opacity as the page draws it (styles.css: the pen's colour, 0.6 over the pin's own, a done one fainter),
+    // read once a kind of pin (its lines may be out of the page: from the pin).
+    const key = pin.className;
+    let l = looks.get(key);
+    if (!l) {
+      const cs = getComputedStyle(pin);
+      looks.set(key, (l = [cs.getPropertyValue('--lab-pen').trim() || cs.getPropertyValue('--_red').trim(), 0.6 * (parseFloat(cs.opacity) || 1)]));
+    }
+    list.push({ a: d.c.anchor, ink, pin, color: l[0], alpha: l[1] });
+  }
+  const on = list.length > 0 && B.inks(list);
+  if (on !== gpuInk) W.layer.classList.toggle('gpuink', (gpuInk = on));
+  // Its lines out of the page while the board draws them: 250,000 elements the page otherwise styled and searched through
+  // on every frame of a pan (a slide of the layer, a lookup in it: 20 ms each by 998 drawings). Back under the pointer.
+  if (on) {
+    for (const g of list) if (!nearNow.includes(g.pin)) park(g.pin);
+  } else for (const pin of parked.keys()) unpark(pin); // (no WebGPU now: the page draws them all again)
+  for (const pin of parked.keys()) if (!pin.isConnected) parked.delete(pin);
+  if (!on) near(null);
+};
+const parked = new Map<HTMLElement, Element>();
+// (the pin too: nothing of it shows, and 998 of them under the layer made each slide of it 20 ms; an open or dragged one stays)
+const park = (pin: HTMLElement) => {
+  const svg = pin.querySelector(':scope > svg.ink');
+  if (pin.classList.contains('dragging') || W.pinData.get(pin)?.c.id === S.openId) return;
+  if (svg) {
+    parked.set(pin, svg);
+    svg.remove();
+  }
+  if (parked.has(pin)) pin.style.display = 'none';
+};
+const unpark = (pin: HTMLElement) => {
+  const svg = parked.get(pin);
+  if (svg && !pin.querySelector(':scope > svg')) pin.append(svg);
+  parked.delete(pin);
+  pin.style.display = '';
+  return pin.querySelector(':scope > svg.ink');
+};
+// The drawings under the pointer: their see-through lines back in the page, to take it.
+let nearNow: HTMLElement[] = [];
+let nearFrame = 0;
+let nearAt: [number, number] | null = null;
+const near = (at: [number, number] | null) => {
+  const next = at && gpuInk ? theBoard()?.inkNear?.(at[0], at[1]) || [] : [];
+  for (const pin of nearNow)
+    if (!next.includes(pin)) {
+      pin.querySelector(':scope > svg.ink')?.classList.remove('near');
+      if (gpuInk) park(pin);
+      else unpark(pin);
+    }
+  const come = next.filter((p) => !nearNow.includes(p));
+  for (const pin of come) unpark(pin)?.classList.add('near');
+  nearNow = next;
+  if (come.length && placedAt) place(placedAt, loose, lastBox); // (put where it is now)
+};
+const pointed = (e: PointerEvent) => {
+  if (!gpuInk || e.buttons) return; // (a press holds the drawing it began on)
+  nearAt = [e.clientX, e.clientY];
+  nearFrame ||= requestAnimationFrame(() => ((nearFrame = 0), near(nearAt)));
 };
 // Far out a board's pins are smaller with it, and not shown once its frames are smaller than a pin (camera.ts pinScale: the
 // board's spot says they are cut then, so the open one alone stays). Written only when it changes: every pin's style is
@@ -173,6 +259,7 @@ const sizePins = (c?: Cam3) => {
 const followCamera = (c?: Cam3, box?: Box4) => {
   if (S.grabbing) return (unghost(), false);
   clearTimeout(settle);
+  lastBox = box || lastBox;
   if (c && box) {
     // Drawn by the board, the pins stay so until the camera has been still a while (Leo, 10 Dec: a trackpad zoom's pauses
     // put them back and took them away again, each time a flicker); slid or placed, a short rest is enough.
@@ -182,6 +269,7 @@ const followCamera = (c?: Cam3, box?: Box4) => {
       unslide();
       place(c, false, box);
       unghost();
+      if (gpuInk) near(nearAt); // (and the drawings now under a still pointer)
     };
     settle = setTimeout(rest, 150);
     if (ghosting) return true;
@@ -212,7 +300,10 @@ const place = (c: Cam3 | undefined, near: boolean, box?: Box4) => {
   // moved lays the page out again, once per pin (600 pins in a half view: a long task on every frame of a pan).
   const moves: [string, HTMLElement, ReturnType<typeof position>][] = [];
   for (const [id, pin] of W.pinsById) {
-    const a = W.pinData.get(pin)?.c.anchor;
+    const d = W.pinData.get(pin);
+    const a = d?.c.anchor;
+    // (a drawing the board draws: placed only once it is under the pointer, open or dragged, as nothing of it shows till then)
+    if (gpuInk && d?.ink && S.openId !== id && !nearNow.includes(pin) && !pin.classList.contains('dragging')) continue;
     if (a?.kind === 'board' && !heldPin(pin)) moves.push([id, pin, position(a)]);
   }
   const [sx, sy] = [scrollX, scrollY];
@@ -242,7 +333,7 @@ const place = (c: Cam3 | undefined, near: boolean, box?: Box4) => {
       const at = position(S.draft.anchor);
       const [dx, dy] = [at.left - scrollX - parseFloat(pin.style.left), at.top - scrollY - parseFloat(pin.style.top)];
       by(pin, dx, dy);
-      by(W.layer.querySelector('.float:not(.out)') as HTMLElement | null, dx, dy);
+      by(floatBox(), dx, dy);
       if (at.zone) boxTo(W.layer.querySelector('.zone.draft'), at.zone); // a new area's outline, as its comment box is written
     }
   }
@@ -263,11 +354,14 @@ export function bindBoardCam(w: unknown) {
     if (bn) showBoard(bn, '', false);
   }
   Object.assign(window, { __labBoardWidget: { menuPress: (e: Event) => Boolean(S.motionPress?.(e)) /* a press on the board while labit's right-click menu is open: it only closes it */, pinning: () => W.commenting() /* the pin tool picked (C): a plain click on the board comments */, drawing: () => S.dKey || S.penTool /* D held, or the board's draw tool (⋯ → draw) */, holding: () => S.on /* a phone's hold comments in either mode, as on a page */, hold: (x: number, y: number, lift?: boolean) => { if (S.draft || S.openId) W.closeOrNudge(); else { S.pinnedByHold = Boolean(lift); W.begin(anchorAt(x, y)); } } /* lift: opened in the finger's lift, whose touchend puts the cursor in (comments.js), as a page's hold does: iOS opens the keyboard only for a focus in the touch */, place: (x: number, y: number) => (S.draft || S.openId ? W.closeOrNudge() : W.begin(anchorAt(x, y))), dismiss, panned, pointer: (e: PointerEvent) => S.followMouse?.(e) /* a move the board's pan eats: the drawn pin follows it (comments.js) */ } });
+  addEventListener('pointermove', pointed, { passive: true, capture: true });
   addEventListener('lab-board-moved', (e) => {
     const d = (e as CustomEvent).detail;
     if (!S.on) return;
     S.ptrRecheck?.(); // the drawn pin pointer or the browser's, never both, as things slide under a still mouse (comments.js)
-    sizePins(d?.camera || [0, 0, theBoard()?.camera?.().z ?? 1]); // (a whole redraw says no camera: the board's)
+    // (a whole redraw says no camera: the board's; not while the board draws the pins: each write works out every pin's and
+    // drawing's style again, 0.8 s a frame by 998 drawings, and the pins are placed and sized once the camera rests)
+    if (!ghosting || !d?.camera) sizePins(d?.camera || [0, 0, theBoard()?.camera?.().z ?? 1]);
     // The camera alone: no redraw. (The page's own pins are hidden under the view all at once, by the host's
     // data-board: styles.css, .onp.)
     if (d?.camera && followCamera(d.camera, d.box)) return;

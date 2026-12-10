@@ -39,7 +39,10 @@ export type RGBA = readonly [number, number, number, number]; // 0..1, not premu
 /** One rectangle: filled, a picture (uv: the part of it, 0..1), and a line inside its edge, lw px wide; clip: l, t, r, b. */
 export type Item = { x: number; y: number; w: number; h: number; clip?: readonly [number, number, number, number]; fill?: RGBA; tex?: Tex; uv?: readonly [number, number, number, number]; alpha?: number; line?: RGBA; lw?: number; vid?: HTMLVideoElement | HTMLCanvasElement }; // (vid: a video's current frame, in place of tex; in 2D, drawn at its size: videos.ts)
 /** A frame drawn: the box's size and px ratio, its background, the dots (where the board's 0,0 is and its zoom) and the items, back to front. */
-type Scene = { w: number; h: number; dpr: number; bg: RGBA; dots?: { x: number; y: number; z: number; grid: number; color: RGBA }; items: Item[] };
+type Scene = { w: number; h: number; dpr: number; bg: RGBA; dots?: { x: number; y: number; z: number; grid: number; color: RGBA }; items: Item[]; ink?: InkScene };
+/** Drawings' lines over everything (board/ink.ts): zones, two vec4f a drawing (its area on the screen, its colour and how
+ *  see-through it is; 0: not drawn). The lines are the renderer's (ink). */
+export type InkScene = { zones: Float32Array };
 export type Renderer = {
   kind: 'webgpu' | '2d';
   canvas: HTMLCanvasElement;
@@ -52,6 +55,8 @@ export type Renderer = {
   area?: (w: number, h: number) => Tex;
   write?: (t: Tex, src: HTMLCanvasElement, x: number, y: number, w: number, h: number) => void;
   draw: (s: Scene) => void;
+  /** Drawings' lines, six floats a segment (x0, y0, x1, y1 in 0–1000 of its drawing's area, its width in px, its drawing): WebGPU only. */
+  ink?: (segs: Float32Array) => boolean;
   destroy: () => void;
 };
 
@@ -153,6 +158,43 @@ o.uv = c;
 return o;
 }
 @fragment fn fs(v: V) -> @location(0) vec4f { return textureSampleLevel(src, smp, v.uv, 0.0); }`;
+// Drawings' lines (board/ink.ts): a quad a segment, round at its ends, its width in screen px whatever the zoom (as the
+// page's non-scaling stroke), each drawing's area, colour and opacity from zones. Drawn into a picture of their own with
+// max (a line over another of the same drawing doesn't darken: the page draws a drawing under one opacity), laid over the
+// board as an item.
+const INK = `struct U { view: vec2f, dpr: f32 };
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var<storage, read> segs: array<f32>;
+@group(0) @binding(2) var<storage, read> zones: array<vec4f>;
+struct V { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @interpolate(flat) a: vec2f, @location(2) @interpolate(flat) b: vec2f, @location(3) @interpolate(flat) r: f32, @location(4) @interpolate(flat) c: vec4f };
+@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> V {
+let o = i * 6u;
+let k = u32(segs[o + 5u]) * 2u;
+let z = zones[k];
+var out: V;
+out.c = zones[k + 1u];
+let a = z.xy + vec2f(segs[o], segs[o + 1u]) * 0.001 * z.zw;
+let b = z.xy + vec2f(segs[o + 2u], segs[o + 3u]) * 0.001 * z.zw;
+let r = segs[o + 4u] * 0.5;
+let l = length(b - a);
+let d = select(vec2f(1.0, 0.0), (b - a) / l, l > 0.0001);
+let e = r + 1.0;
+let p = select(a - d * e, b + d * e, (v & 1u) == 1u) + vec2f(-d.y, d.x) * e * (f32(v >> 1u) * 2.0 - 1.0);
+out.pos = select(vec4f(2.0, 2.0, 0.0, 1.0), vec4f(p / u.view * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), out.c.a > 0.0);
+out.p = p;
+out.a = a;
+out.b = b;
+out.r = r;
+return out;
+}
+@fragment fn fs(v: V) -> @location(0) vec4f {
+let pa = v.p - v.a;
+let ba = v.b - v.a;
+let h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.000001), 0.0, 1.0);
+let k = clamp((v.r - length(pa - ba * h)) * u.dpr + 0.5, 0.0, 1.0);
+if (k <= 0.0) { discard; }
+return vec4f(v.c.rgb * k, k) * v.c.a;
+}`;
 
 type GPU = { requestAdapter: (o?: object) => Promise<any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 // (the WebGPU constants, by value: the names are not in every browser's type list)
@@ -273,6 +315,22 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     return out;
   };
   const white = upload(null); // (an item with no picture samples this)
+  // Drawings' lines (INK): their pipeline made the first time a zoom has some, their segments kept till the next ones.
+  let inkPipe: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  let segs: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  let zoneBuf: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  let inkGroup: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  let segN = 0;
+  let zoneCap = 0;
+  let inkTex: Tex | null = null;
+  const inkTo = (w: number, h: number) => {
+    if (inkTex?.w === w && inkTex.h === h) return inkTex;
+    if (inkTex) {
+      held.get(inkTex.id)?.t.destroy();
+      held.delete(inkTex.id);
+    }
+    return (inkTex = hold(make(w, h), w, h));
+  };
   return {
     kind: 'webgpu',
     canvas,
@@ -295,6 +353,20 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
         fail(e);
       }
     },
+    ink: (lines) => {
+      if (gone || lines.byteLength > (device.limits?.maxStorageBufferBindingSize || 134217728)) return false;
+      if (!inkPipe) {
+        const m = device.createShaderModule({ code: INK });
+        const max = { operation: 'max', srcFactor: 'one', dstFactor: 'one' };
+        inkPipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba8unorm', blend: { color: max, alpha: max } }] }, primitive: { topology: 'triangle-strip' } });
+      }
+      segs?.destroy();
+      segs = device.createBuffer({ size: Math.max(16, lines.byteLength), usage: USAGE.storage | USAGE.copyDst });
+      device.queue.writeBuffer(segs, 0, lines);
+      segN = lines.length / 6;
+      inkGroup = null;
+      return true;
+    },
     drop: (t) => {
       for (const p of t?.parts || []) {
         held.get(p.t.id)?.t.destroy();
@@ -309,6 +381,18 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       if (gone) return;
       size(canvas, s);
       const items = expand(s.items);
+      const ink = s.ink && segN && inkPipe ? s.ink : null;
+      if (ink) {
+        if (ink.zones.byteLength > zoneCap) {
+          zoneBuf?.destroy();
+          zoneCap = 2 ** Math.ceil(Math.log2(ink.zones.byteLength));
+          zoneBuf = device.createBuffer({ size: zoneCap, usage: USAGE.storage | USAGE.copyDst });
+          inkGroup = null;
+        }
+        device.queue.writeBuffer(zoneBuf, 0, ink.zones);
+        inkGroup ||= device.createBindGroup({ layout: inkPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: { buffer: segs } }, { binding: 2, resource: { buffer: zoneBuf } }] });
+        items.push({ x: 0, y: 0, w: s.w, h: s.h, tex: inkTo(canvas.width, canvas.height) });
+      }
       const list = s.dots ? [{ x: 0, y: 0, w: s.w, h: s.h, line: s.dots.color, dot: true } as Item & { dot?: boolean }, ...items] : items;
       room(list.length);
       // (written in place: a new array for each of 800 items a frame was garbage Safari stopped to collect mid-zoom)
@@ -333,6 +417,13 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       device.queue.writeBuffer(uniform, 0, new Float32Array([s.w, s.h, s.dpr, d?.z || 1, d?.x || 0, d?.y || 0, d?.grid || 1, 0]));
       device.queue.writeBuffer(store, 0, data, 0, list.length * FLOATS);
       const enc = device.createCommandEncoder();
+      if (ink) {
+        const ip = enc.beginRenderPass({ colorAttachments: [{ view: held.get(inkTex!.id)!.t.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' }] });
+        ip.setPipeline(inkPipe);
+        ip.setBindGroup(0, inkGroup);
+        ip.draw(4, segN);
+        ip.end();
+      }
       const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), clearValue: { r: s.bg[0], g: s.bg[1], b: s.bg[2], a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, shared);
@@ -368,6 +459,8 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     },
     destroy: () => {
       gone = true;
+      segs?.destroy();
+      zoneBuf?.destroy();
       for (const h of held.values()) h.t.destroy();
       held.clear();
       device.destroy();

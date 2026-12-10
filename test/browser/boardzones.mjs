@@ -131,9 +131,9 @@ try {
       const t2 = await text();
       check(eng, 'the agent reads its lines in the frame\'s px', /type: drawing, \d+×\d+ px on frame b/.test(t2) && /lines \(px from the area's top left\): M/.test(t2) && /area on frame b:/.test(t2), t2.split('\n').filter((l) => /drawing|lines|area on/.test(l)).join(' | ').slice(0, 300));
       // zoomed, the drawing is as big in the frame as it was (Leo, 21 Nov: "zooming board and drawings doesnt work")
-      const share = () => p.evaluate((r) => { const svg = new Function(`return ${r}`)().querySelector('.pin.ink svg'); return svg && window.__labBoard.box('b') ? svg.getBoundingClientRect().width / window.__labBoard.box('b').getBoundingClientRect().width : 0; }, widget);
+      const share = () => p.evaluate((r) => { const svg = new Function(`return ${r}`)().querySelector('.pin.ink svg'); const q = svg?.getBoundingClientRect() || window.__labBoard.drawn().inks[0]; return q && window.__labBoard.box('b') ? q.width / window.__labBoard.box('b').getBoundingClientRect().width : 0; } /* (WebGPU: the board draws it, the page keeps no lines) */, widget);
       // …and where it sits on the frame stays where it was drawn (it landed beside it, by its own size, after a zoom: 21 Nov)
-      const place = () => p.evaluate((r) => { const svg = new Function(`return ${r}`)().querySelector('.pin.ink svg'); const f = window.__labBoard.box('b')?.getBoundingClientRect(); const q = svg?.getBoundingClientRect(); return q && f ? [Math.round(((q.x - f.x) / f.width) * 100) / 100, Math.round(((q.y - f.y) / f.height) * 100) / 100] : null; }, widget);
+      const place = () => p.evaluate((r) => { const svg = new Function(`return ${r}`)().querySelector('.pin.ink svg'); const f = window.__labBoard.box('b')?.getBoundingClientRect(); const q = svg?.getBoundingClientRect() || window.__labBoard.drawn().inks[0]; return q && f ? [Math.round(((q.x - f.x) / f.width) * 100) / 100, Math.round(((q.y - f.y) / f.height) * 100) / 100] : null; }, widget);
       await until(share); // its pin is drawn a moment after the lab has it
       const where0 = await place();
       const before = await share();
@@ -149,7 +149,7 @@ try {
       const where1 = await place();
       check(eng, 'zoomed in, the drawing stays over what was circled', Boolean(where0 && where1) && Math.abs(where0[0] - where1[0]) < 0.03 && Math.abs(where0[1] - where1[1]) < 0.03, JSON.stringify({ where0, where1 }));
       await open();
-      const inks = await until(async () => p.evaluate((r) => new Function(`return ${r}`)().querySelectorAll('.pin.ink svg path, svg.ink path').length, widget));
+      const inks = await until(async () => p.evaluate((r) => new Function(`return ${r}`)().querySelectorAll('.pin.ink svg path, svg.ink path').length || window.__labBoard.drawn().inks.length, widget));
       check(eng, 'after a reload the drawing is drawn again', Boolean(inks));
       // D draws on a frame again (a second drawing on the same frame)
       const inkCount = async () => (await comments()).filter((c) => c.anchor?.ink).length;
@@ -212,7 +212,7 @@ try {
       check(eng, 'a drawing across two frames keeps its lines, on the board itself', Boolean(ca.ink?.pts?.[0]?.length) && !ca.frame && ca.zw === 1 && ca.docW > 0, JSON.stringify({ frame: ca.frame, zw: ca.zw, docW: ca.docW, ink: Boolean(ca.ink) }));
       const t3 = await text();
       check(eng, 'the agent reads a drawing across frames in the board\'s px', /area on the board: -?\d+–-?\d+ px across/.test(t3), t3.split('\n').filter((l) => /area|type:/.test(l)).join(' | '));
-      const onA = () => p.evaluate((r) => { const svgs = [...new Function(`return ${r}`)().querySelectorAll('.pin.ink svg')]; const f = window.__labBoard.box('a').getBoundingClientRect(); const q = svgs.map((s) => s.getBoundingClientRect()).sort((x, y) => y.width - x.width)[0]; return q ? [Math.round(((q.x - f.x) / f.width) * 100) / 100, Math.round((q.width / f.width) * 100) / 100] : null; }, widget);
+      const onA = () => p.evaluate((r) => { const svgs = [...new Function(`return ${r}`)().querySelectorAll('.pin.ink svg')]; const f = window.__labBoard.box('a').getBoundingClientRect(); const q = [...svgs.map((s) => s.getBoundingClientRect()), ...window.__labBoard.drawn().inks].sort((x, y) => y.width - x.width)[0]; return q ? [Math.round(((q.x - f.x) / f.width) * 100) / 100, Math.round((q.width / f.width) * 100) / 100] : null; }, widget);
       await settle(p, 500);
       const z0 = await onA();
       await p.mouse.move(fb3.x, fb3.y);
