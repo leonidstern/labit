@@ -22,7 +22,11 @@ if (ff) {
   clip(path.join(DIR, 'b.webm'), 'webm');
 }
 fs.writeFileSync(path.join(DIR, 'fake.mp4'), 'not a video');
-const lab = spawnLab(DIR, PORT);
+// The clipboard: a stand-in for osascript that keeps the path it was given (the Mac's own clipboard is left alone).
+const PASTED = path.join(OUT, 'pasted');
+const OSA = path.join(OUT, 'osascript');
+fs.writeFileSync(OSA, `#!/bin/sh\nfor a; do last="$a"; done\nprintf %s "$last" > ${JSON.stringify(PASTED)}\necho true\n`, { mode: 0o755 });
+const lab = spawnLab(DIR, PORT, { env: { ...process.env, LABIT_OSASCRIPT: OSA } });
 after(() => {
   lab.kill();
   rm([DIR, OUT]);
@@ -85,4 +89,19 @@ test('board add: a file named .mp4 that is no video is refused', async () => {
   const r = await labit('add', 'refuse', 'fake.mp4');
   assert.notEqual(r.code, 0);
   assert.match(r.out, /a picture or a video/);
+});
+
+test('copy video: this Mac\'s clipboard gets the video file itself; an unknown frame is refused', { skip: !ff && 'no ffmpeg' }, async () => {
+  await up(`${B}/_lab/pages`);
+  await put('copy');
+  assert.equal((await labit('add', 'copy', path.join(OUT, 'a.mp4'))).code, 0);
+  const [f] = (await board('copy')).frames;
+  const copy = (src) => fetch(`${B}/_lab/api/copy-video`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ src }) });
+  const r = await copy(`${f.src}?video`);
+  if (process.platform !== 'darwin') return assert.equal(r.status, 501);
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal(fs.readFileSync(PASTED, 'utf8'), path.join(DIR, '.lab/boards/copy/a.mp4'));
+  assert.equal((await copy('/_lab/board/copy/nope')).status, 404);
+  assert.equal((await copy('/_lab/board/motion/../copy/a')).status, 404);
+  assert.equal((await fetch(`${B}/_lab/api/copy-video`, { method: 'POST', headers: { 'content-type': 'text/plain', origin: B }, body: '{}' })).status, 403);
 });

@@ -3474,6 +3474,22 @@ const onFrame = async (req, res, url, pathname) => {
   return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
     inject(dressed(fs.readFileSync(file, 'utf8')), widget(`/_board/${m[1]}/${m[2]}`, isLoopback(req), nameFor(req), inFrame(req), req)));
 };
+// A board video put on this Mac's clipboard as the file itself, as Finder copies one: it pastes into Finder, Slack,
+// Messages, Mail. A browser's clipboard takes no video file (copy video link, #773), but the lab runs on this computer
+// and can (Leo, 10 Dec). This computer only, and only macOS; elsewhere the widget copies the link.
+const onCopyVideo = async (req, res, _url, _pathname) => {
+  if (!isLoopback(req)) return plain(res, 403, 'forbidden');
+  if (process.platform !== 'darwin') return plain(res, 501, 'macOS only');
+  const b = await sent(req);
+  const m = typeof b.src === 'string' ? FRAME_PATH.exec(b.src.split(/[?#]/)[0]) : null;
+  const f = m && boardGet(m[1])?.frames.find((g) => g.id === m[2] && g.kind === 'image' && g.video);
+  const file = f && B.imageFile(ROOT, m[1], f.video);
+  if (!file || !fs.existsSync(file)) return plain(res, 404, 'no such video');
+  // The path goes in as an argument, never into the script's text.
+  const js = "function run(a){ObjC.import('AppKit');const p=$.NSPasteboard.generalPasteboard;p.clearContents;return p.writeObjects($([$.NSURL.fileURLWithPath(a[0])]))}";
+  const ok = await new Promise((done) => execFile(process.env.LABIT_OSASCRIPT || 'osascript', ['-l', 'JavaScript', '-e', js, file], { timeout: 5000 }, (e, out) => done(!e && String(out).trim() === 'true')));
+  return ok ? answer(res, { ok: true }) : plain(res, 500, "couldn't copy");
+};
 // The board page itself: an empty page with the board's view over all of it, the same one a page that links a board
 // shows (public/_lab/boardview.js, own() in src/board/overlay.ts), filled from /_lab/api/board. The widget rides on it
 // under the board's key, like any page; it is a page of its own, never one of the lab's pages.
@@ -3743,6 +3759,7 @@ const ROUTES = [
   { method: ['GET', 'HEAD'], test: FRAME_PATH, run: onFrame },
   { path: '/_lab/api/board', run: boardApi },
   { path: '/_lab/api/image', run: imageApi },
+  { method: 'POST', path: '/_lab/api/copy-video', run: onCopyVideo },
   { method: ['GET', 'HEAD'], test: BOARD_PATH, run: onBoard },
   { method: ['GET', 'HEAD'], start: '/_lab/shot/', run: onShot },
   { method: 'POST', path: '/_lab/api/shot', run: onShotPost },
