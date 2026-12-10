@@ -240,8 +240,10 @@ export function reloader({ W, reload, loaded, samePath, idOf, selDirty, board, s
     return o;
   };
   // ---------- what changed: a green outline, and a chip for the changes out of view ----------
-  const GREEN = 'rgb(52, 199, 89)'; // labit's green (styles.css --_green)
-  const flash = (e: Element) => e.animate([{ outline: `2px solid ${GREEN}`, outlineOffset: '3px' }, { outline: '2px solid transparent', outlineOffset: '3px' }], 1200);
+  const flash = (e: Element) => {
+    const green = getComputedStyle(W.host).getPropertyValue('--_green').trim() || 'Highlight'; // labit's green (styles.css)
+    return e.animate([{ outline: `2px solid ${green}`, outlineOffset: '3px' }, { outline: '2px solid transparent', outlineOffset: '3px' }], 1200);
+  };
   // The changes, counted once: an element inside another that changed is part of that change.
   const outermost = (list: Element[]) => list.filter((e) => !list.some((o) => o !== e && o.contains(e)));
   let chip: HTMLButtonElement | null = null;
