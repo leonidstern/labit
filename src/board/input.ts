@@ -7,7 +7,7 @@ import type { BoardWidget, Ctx, Down } from './state.ts';
 export function input(b: Ctx) {
   const { on } = b;
   const focused = () => (b.scope instanceof ShadowRoot ? b.scope.activeElement : document.activeElement) as HTMLElement | null;
-  const ours = (e: Event) => b.inside(e, b.zoomBox) || e.composedPath().some((t) => t instanceof Element && (t.classList.contains('vf') || t.classList.contains('fd'))); // its own clicks (the zoom), not the board's
+  const ours = (e: Event) => b.inside(e, b.zoomBox) || e.composedPath().some((t) => t instanceof Element && (t.classList.contains('vf') || t.classList.contains('fd') || t.matches('.tx li[data-o]'))); // its own clicks (the zoom, a flip, find, a proposal's options), not the board's
   // Points are the box's own: the screen's less where the box is.
   const at = (e: { clientX: number; clientY: number }) => b.cardAt(e.clientX, e.clientY)?.f.id || '';
   const mine = (e: Event) => b.inside(e, b.root) || b.inside(e, handLayer);

@@ -160,3 +160,25 @@ test('words (.md) are a text frame: kept in the board, named by their heading, n
   fs.writeFileSync(path.join(DIR, 'empty.md'), '  \n');
   assert.match(act('add', { name: 'notes', target: 'empty.md', row: 'Token', label: 'Blank' }, env).text, /empty/);
 });
+
+test('a proposal --for a screen sits beside it in its row, the frames after it moved over; --picked ticks its options', () => {
+  act('new', { topic: 'Props', rows: 'Token' }, env);
+  const one = act('add', { name: 'props', target: shot('p1.png'), row: 'Token', label: 'Chart' }, env);
+  const two = act('add', { name: 'props', target: shot('p2.png'), row: 'Token', label: 'Orders' }, env);
+  assert.ok(!one.error && !two.error);
+  const [s1, s2] = read(DIR, 'props').frames;
+  fs.writeFileSync(path.join(DIR, 'opts.md'), '# Bigger chart\n\nWhy.\n\n1. Taller\n2. Lighter axis\n3. Full width\n');
+  const r = act('add', { name: 'props', target: 'opts.md', for: s1.id }, env);
+  assert.match(r.text, new RegExp(`beside ${s1.id}`));
+  const b = read(DIR, 'props');
+  const p = b.frames.find((f) => f.kind === 'text');
+  assert.equal(p.for, s1.id);
+  assert.equal(p.row, 'Token');
+  assert.equal(p.x, s1.x + s1.w + 40);
+  assert.equal(b.frames.find((f) => f.id === s2.id).x, s2.x + p.w + 40);
+  assert.ok(!act('set', { name: 'props', frame: p.id, picked: '1,3' }, env).error);
+  assert.deepEqual(read(DIR, 'props').frames.find((f) => f.id === p.id).picked, [1, 3]);
+  assert.match(act('list', { name: 'props' }, env).text, /3 options, picked 1 "Taller", 3 "Full width"/);
+  assert.match(act('set', { name: 'props', frame: p.id, picked: '4' }, env).text, /1 to 3/);
+  assert.match(act('set', { name: 'props', frame: s1.id, picked: '1' }, env).text, /no proposal/);
+});

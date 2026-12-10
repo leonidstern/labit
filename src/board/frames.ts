@@ -69,6 +69,25 @@ export function frames(b: Ctx) {
         if (!tx) c.box.prepend((tx = Object.assign(document.createElement('div'), { className: 'tx' })));
         tx.innerHTML = md(f.text || '');
         c.th = 0;
+        c.ticks = undefined;
+        // Far out, the words are a summary in its place: the gist and how many options, ticked or not (Leo, 10 Dec).
+        let sum = c.box.querySelector<HTMLElement>('.sum');
+        if (!sum) c.box.append((sum = Object.assign(document.createElement('div'), { className: 'sum' })));
+        const paras = (f.text || '').split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p && !/^(#|\d+[.)]\s|[-*+]\s|>|```)/.test(p));
+        sum.replaceChildren();
+        text('b', (f.label || label(f) || '').trim(), sum);
+        text('span', (paras[0] || '').replace(/[*_`]/g, '').slice(0, 140), sum);
+      }
+      if (f.kind === 'text') {
+        const ticks = (f.picked || []).join(',');
+        const n = c.box.querySelectorAll('.tx li[data-o]').length;
+        if (c.ticks !== ticks) {
+          c.ticks = ticks;
+          for (const li of c.box.querySelectorAll<HTMLElement>('.tx li[data-o]')) li.classList.toggle('on', (f.picked || []).includes(+li.dataset.o!));
+          const sum = c.box.querySelector('.sum')!;
+          sum.querySelector('i')?.remove();
+          if (n) text('i', f.picked?.length ? `picked ${f.picked.join(', ')} of ${n}` : `${n} options`, sum);
+        }
       }
       c.box.dataset.id = f.id;
       c.box.setAttribute('role', 'img');
@@ -228,6 +247,16 @@ export function frames(b: Ctx) {
     location.assign(c.f.src);
   }
 
+  // A click on a proposal's option ticks it or takes the tick off, written to the board (an agent reads it: board list).
+  b.world.addEventListener('click', (e) => {
+    const li = e.composedPath().find((t): t is HTMLElement => t instanceof HTMLElement && t.matches('.tx li[data-o]'));
+    const id = li?.closest<HTMLElement>('.f')?.dataset.id;
+    if (!li || !id) return;
+    e.stopPropagation();
+    const o = +li.dataset.o!;
+    li.classList.toggle('on'); // (at once; the board read back confirms it)
+    void write((f) => (f.id === id ? { picked: (f.picked || []).includes(o) ? (f.picked || []).filter((x) => x !== o) : [...(f.picked || []), o].sort((p, q) => p - q) } : undefined));
+  }, { signal: b.signal });
   const note = (t: string) => {
     const n = text('div', t, b.root);
     n.className = 'note';

@@ -44,6 +44,18 @@ const css = `
 #lab-board .f.t{overflow:hidden}
 #lab-board .tx{padding:28px 36px 32px;font:16px/1.55 system-ui,-apple-system,sans-serif;color:#1d1d1b;pointer-events:none;overflow-wrap:anywhere}
 #lab-board .far .tx{visibility:hidden}
+#lab-board .sum{display:none;position:absolute;inset:0;padding:calc(min(12px*var(--tz,1),40px)) calc(min(14px*var(--tz,1),44px));font-size:calc(min(13px*var(--tz,1),64px));line-height:1.3;color:#1d1d1b;overflow:hidden;pointer-events:none}
+#lab-board .far .sum{display:flex;flex-direction:column}
+#lab-board .sum b{order:0}#lab-board .sum i{order:1;display:block;margin-bottom:.4em}#lab-board .sum span{order:2}
+#lab-board .sum b{display:block;font-size:1.35em;font-weight:650;margin-bottom:.35em}
+#lab-board .sum span{display:block;color:#5a5955;margin-bottom:.5em}
+#lab-board .sum i{font-style:normal;font-weight:600;color:#1f7a4d}
+#lab-board .tx li[data-o]{list-style:none;position:relative;margin-left:-24px;padding:6px 8px 6px 32px;border-radius:8px;pointer-events:auto;cursor:pointer}
+#lab-board .tx li[data-o]:hover{background:#f6f5f1}
+#lab-board .tx .ck{position:absolute;left:4px;top:7px;width:20px;height:20px;box-sizing:border-box;border:1.5px solid #c9c7c0;border-radius:50%;font:600 11px/17px system-ui,-apple-system,sans-serif;text-align:center;color:#5a5955}
+#lab-board .tx li.on{background:color-mix(in srgb,#1f7a4d 9%,#fff)}
+#lab-board .tx li.on .ck{background:#1f7a4d;border-color:#1f7a4d;color:transparent}
+#lab-board .tx li.on .ck::before{content:'';position:absolute;left:6.5px;top:2.5px;width:4px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
 #lab-board .tx>:first-child{margin-top:0}
 #lab-board .tx h1{font-size:26px;line-height:1.25;margin:0 0 14px;font-weight:650}
 #lab-board .tx h2{font-size:20px;line-height:1.3;margin:24px 0 10px;font-weight:650}

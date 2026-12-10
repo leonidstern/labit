@@ -10,6 +10,7 @@ const inline = (s: string) =>
 
 export function md(text: string): string {
   const out: string[] = [];
+  let n = 0; // (each numbered item is an option, counted from 1 through the whole text: the one ticked on the board)
   let list: 'ul' | 'ol' | '' = '';
   let para: string[] = [];
   let code: string[] | null = null;
@@ -46,7 +47,7 @@ export function md(text: string): string {
         out.push(kind === 'ol' && li[2] !== '1' ? `<ol start="${+li[2]}">` : `<${kind}>`);
         list = kind;
       }
-      out.push(`<li>${inline(li[3])}</li>`);
+      out.push(kind === 'ol' ? `<li data-o="${++n}"><span class="ck">${n}</span>${inline(li[3])}</li>` : `<li>${inline(li[3])}</li>`);
     } else if (/^>\s?/.test(line)) {
       flush();
       out.push(`<blockquote>${inline(line.replace(/^>\s?/, ''))}</blockquote>`);

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { imageInfo, MAX_IMAGE } from './images.mjs';
 import { writeAtomic } from './files.ts';
-import { MAX_TEXT, NAME, addImage, textHeight, textTitle, badName, check, heightFor, insert, nextId, labPath, names, nameOf, one, read, replaceImage, rowOf, save, spotIn, frameFile, type Big, type Board, type Frame } from './board.ts';
+import { MAX_TEXT, optionsOf, NAME, addImage, textHeight, textTitle, badName, check, heightFor, insert, nextId, labPath, names, nameOf, one, read, replaceImage, rowOf, save, spotIn, frameFile, type Big, type Board, type Frame } from './board.ts';
 
 const MAX_VARIANTS = 6;
 /** The query parameter that tells a live page which variant it is drawing (boards of a page that cannot be copied). */
@@ -39,8 +39,14 @@ export const sized = (f: Frame) => `${f.kind === 'image' ? `${f.iw}×${f.ih} px 
 /** Where a board is opened: over its page when it is about one this lab has (one set of pins, the page's), else at its own address. */
 const where = (origin: string, b: Board, home?: boolean) => (home && b.of ? `${origin}${b.of.split('#')[0]}#board=${b.name}` : `${origin}/_lab/board/${b.name}`);
 /** The board as plain text: one line per frame, in order. `pins(frame)` is its open pins. */
+/** A proposal's options on its line: how many, and which are ticked. */
+const opts = (f: Frame) => {
+  const os = optionsOf(f.text || '');
+  if (!os.length) return '';
+  return `${os.length} options, ${f.picked?.length ? `picked ${f.picked.map((n) => `${n} "${os[n - 1] || '?'}"`).join(', ')}` : 'none picked'}`;
+};
 /** One frame as a line of the board's text: its id, what it is, size, row, name, status, versions, pins. */
-const line = (b: Board, f: Frame, open = 0) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.status && (f.branch ? `${f.status} on ${f.branch}` : f.status), f.versions?.length && `${f.versions.length} earlier`, f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
+const line = (b: Board, f: Frame, open = 0) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.status && (f.branch ? `${f.status} on ${f.branch}` : f.status), f.versions?.length && `${f.versions.length} earlier`, f.for && `for ${f.for}`, f.kind === 'text' && opts(f), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
 export function text(b: Board, o: { origin: string; file?: string | null; json?: boolean; home?: boolean; pins?: (f: Frame) => number; only?: (f: Frame) => boolean }): string {
   const lines = [`# Board ${b.name}${b.title ? ` · ${b.title}` : ''}`, `url: ${where(o.origin, b, o.home)}${o.home ? ' (the board opens over its page: its pins are that page\'s)' : ''}`];
   if (b.of) lines.push(`of: ${b.of.replace('#', ' #')}${o.file ? ` (file ${o.file})` : ''}`);
@@ -106,7 +112,7 @@ export function merged(branch: string, repo: string): boolean | null {
 }
 
 // ---------- the changes ----------
-type Ask = { query?: string; repo?: string; rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
+type Ask = { for?: string; picked?: string | number[]; query?: string; repo?: string; rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
 type Env = { merged?: (branch: string, repo: string) => boolean | null; root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean };
 type Done = { text: string; board?: Board; picked?: Frame; error?: string };
 
@@ -128,13 +134,13 @@ function work(action: string, a: Ask, e: Env): Done {
   if (a.status !== undefined && !['pick', 'built', 'today'].includes(String(a.status)) && (action === 'list' || action === 'find')) return no('--status is pick, built or today.');
   const view = (b: Board, file: string | null) => text(b, { origin: e.origin, file, json: true, home: Boolean(b.of && (file || e.proxied)), pins: (f) => (f.src.startsWith('/_lab/') ? e.open(`/_board/${b.name}/${f.id}`) : 0), only });
   // What an agent looks for before it adds a screen (one already there is replaced, not added twice): frames whose name, row
-  // or id has the words, on one board or on all of them.
+  // or id has the words (a proposal's words too), on one board or on all of them.
   if (action === 'find') {
     const words = one(a.query, 80).toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return no('Say what to look for: labit board find [<board>] "limit form"');
     const boards = a.name ? [read(e.root, a.name)].filter((b): b is Board => Boolean(b)) : names(e.root).flatMap((n) => read(e.root, n) || []);
     if (a.name && !boards.length) return no(`No board ${a.name}. See: labit board list`);
-    const hits = boards.flatMap((b) => b.frames.filter((f) => f.state !== 'archived' && (!only || only(f)) && words.every((w) => `${f.id} ${rowOf(b, f)} ${f.label || ''}`.toLowerCase().includes(w))).map((f) => `${a.name ? '' : `${b.name}  `}${line(b, f)}`));
+    const hits = boards.flatMap((b) => b.frames.filter((f) => f.state !== 'archived' && (!only || only(f)) && words.every((w) => `${f.id} ${rowOf(b, f)} ${f.label || ''} ${f.text || ''}`.toLowerCase().includes(w))).map((f) => `${a.name ? '' : `${b.name}  `}${line(b, f)}`));
     return { text: hits.length ? `${hits.length} found:\n${hits.slice(0, 50).join('\n')}${hits.length > 50 ? `\n… and ${hits.length - 50} more: say more words` : ''}` : `Nothing has "${words.join(' ')}"${a.name ? ` on ${a.name}` : ''}.` };
   }
   if (action === 'list') {
@@ -247,6 +253,14 @@ function work(action: string, a: Ask, e: Env): Done {
     Object.assign(f, g);
     if (a.label !== undefined) f.label = one(a.label, 80) || undefined;
     for (const k of ['row', 'status', 'branch'] as const) if (f[k] === undefined) delete f[k];
+    if (a.picked !== undefined) {
+      if (f.kind !== 'text') return no(`${f.id} is no proposal: --picked ticks the numbered options of a text frame.`);
+      const n = optionsOf(f.text!).length;
+      const ns = String(a.picked) === 'none' ? [] : String(a.picked).split(',').map((s) => Math.round(Number(s.trim())));
+      if (ns.some((x) => !(x >= 1 && x <= n))) return no(`--picked takes option numbers 1 to ${n} (or none).`);
+      f.picked = [...new Set(ns)].sort((p, q) => p - q);
+      if (!f.picked.length) delete f.picked;
+    }
     return done(`Changed ${f.id}.`);
   }
   if (action === 'add') {
@@ -258,6 +272,9 @@ function work(action: string, a: Ask, e: Env): Done {
         a.label = textTitle(fs.readFileSync(t.startsWith('/') ? path.join(e.root, t) : path.resolve(e.root, t), 'utf8').slice(0, 2000)) || undefined;
       } catch {}
     }
+    // --for <frame>: in that screen's row unless told another.
+    const forF = a.for !== undefined ? frameOf(b, a.for) : null;
+    if (forF && a.row === undefined && b.rows?.length && rowOf(b, forF)) a.row = rowOf(b, forF);
     const old = a.replaces !== undefined ? frameOf(b, a.replaces) : null;
     if (a.replaces !== undefined && !old) return no(`No frame ${a.replaces} on ${b.name} to replace.`);
     const g = had ? null : big(old);
@@ -333,13 +350,23 @@ function work(action: string, a: Ask, e: Env): Done {
       Object.assign(f, { kind: 'text', text: words.slice(0, MAX_TEXT), src: `/_lab/board/${b.name}/${id}`, w: w ?? 640 });
       f.h = textHeight(f.text!, f.w);
       if (!f.label) f.label = textTitle(words) || undefined;
+      // --for <frame>: the screen it changes. It goes right beside it, in its row, the frames after it moved over to make room.
+      const scr = a.for !== undefined ? frameOf(b, a.for) : null;
+      if (a.for !== undefined && !scr) return no(`No frame ${a.for} on ${b.name} for the proposal to sit beside.`);
+      if (scr) f.for = scr.id;
       if (g) {
         Object.assign(f, g);
         for (const k of ['row', 'status', 'branch'] as const) if (f[k] === undefined) delete f[k];
-        if (g.row && !a.after) Object.assign(f, spotIn(b, g.row));
+        if (g.row && !a.after && !scr) Object.assign(f, spotIn(b, g.row));
       }
-      insert(b, f, a.after);
-      return done(`Added ${id} (${shown(b, f)})${a.after ? ` after ${a.after}` : ''}.`);
+      if (scr && Number.isFinite(scr.x) && Number.isFinite(scr.y)) {
+        const [x0, y0] = [scr.x!, scr.y!];
+        for (const o of b.frames) if (o !== scr && Number.isFinite(o.x) && o.x! > x0 && Number.isFinite(o.y) && o.y! < y0 + scr.h && o.y! + o.h > y0) o.x! += f.w + 40;
+        Object.assign(f, { x: x0 + scr.w + 40, y: y0, auto: false });
+        if (b.rows?.length && !f.row && rowOf(b, scr)) f.row = rowOf(b, scr);
+      }
+      insert(b, f, a.after || scr?.id);
+      return done(`Added ${id} (${shown(b, f)})${scr ? ` beside ${scr.id}` : a.after ? ` after ${a.after}` : ''}.`);
     }
     if (old) return no('--replaces takes a picture: a new screenshot of the same screen.');
     if (bytes && pic) {

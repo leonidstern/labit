@@ -16,7 +16,7 @@ const GRID = 32;
 // visible"), and a hairline round each frame so a white page still has an edge on it; green round what a click picks
 // (hover) and what is picked (Leo, 23 Nov: "just same as hover").
 // (#f7f7f7, #1b1b1a, black and white at a tenth, white, #f6f5f1, black at .08, #1f7a4d: as shares of 255)
-const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1], band: [0, 0, 0, 0.025], bandDark: [1, 1, 1, 0.03] };
+const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1], band: [0, 0, 0, 0.025], join: [0, 0, 0, 0.28], bandDark: [1, 1, 1, 0.03] };
 
 // A worker's: words drawn as sprite() draws them, and handed back as premultiplied RGBA (as WebGPU's copy would make it).
 const wordsJob = ({ data }: MessageEvent) => {
@@ -218,6 +218,7 @@ export function painter(b: Ctx) {
   dark.addEventListener('change', () => b.paint(), { signal: b.signal });
   // The board as it is now, in one draw: the dots, then each frame on the screen (its white page or title card, its picture,
   // its outline), then the names over them all.
+  let tz = 0;
   const paintNow = () => {
     const gl = b.gl;
     if (!gl || b.signal.aborted) return;
@@ -229,6 +230,8 @@ export function painter(b: Ctx) {
     const zooming = z !== paintedZ;
     // Far out a text frame's words are under 2 px: the page shows blank, its name over it, and nothing lays out the words.
     if (b.world.classList.contains('far') !== z < 0.14) b.world.classList.toggle('far', z < 0.14);
+    // (its summary's size, 1 / zoom, written at rest: each write lays out every summary again)
+    if (!zooming && tz !== z) b.world.style.setProperty('--tz', String(1 / (tz = z)));
     paintedZ = z;
     const d = dark.matches;
     const [W, H] = [b.view.w, b.view.h];
@@ -252,6 +255,22 @@ export function painter(b: Ctx) {
       const p = Math.max(8, 60 * z);
       if (l - p < W && t - up < H && rt + p > 0 && bt + down > 0) items.push({ x: l - p, y: t - up, w: rt - l + p * 2, h: bt - t + up + down, fill: d ? C.bandDark : C.band });
     });
+    // A proposal joined to the screen it changes: a thin line from that screen's right edge to the proposal's left one,
+    // stepped where they are not level (Leo, 10 Dec).
+    for (const c of b.cards) {
+      const s = c.f.for ? at.get(c.f.for) : null;
+      if (!s) continue;
+      const p = c.f;
+      const [ax, ay] = [(s.x + s.w + cam.x) * z, (s.y + cam.y) * z + Math.min(40, (s.h * z) / 2)];
+      const [bx, by] = [(p.x + cam.x) * z, (p.y + cam.y) * z + Math.min(40, (p.h * z) / 2)];
+      const lw = 1.5;
+      const col = picks.has(p.id) ? C.ring : C.join;
+      const mx = (ax + bx) / 2;
+      if (Math.max(ax, bx) < 0 || Math.min(ax, bx) > W || Math.max(ay, by) < 0 || Math.min(ay, by) > H) continue;
+      items.push({ x: Math.min(ax, mx), y: ay - lw / 2, w: Math.abs(mx - ax), h: lw, fill: col });
+      if (Math.abs(by - ay) > 0.5) items.push({ x: mx - lw / 2, y: Math.min(ay, by), w: lw, h: Math.abs(by - ay), fill: col });
+      items.push({ x: Math.min(mx, bx), y: by - lw / 2, w: Math.abs(bx - mx), h: lw, fill: col });
+    }
     const rowNames = (b.areas || []).map((r) => `${r.name} · `);
     for (const c of b.cards) {
       const f = c.f;

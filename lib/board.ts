@@ -6,7 +6,7 @@ import path from 'node:path';
 import { putAside, writeAtomic } from './files.ts';
 import { boardScale, IMAGE_FILE, imageInfo } from './images.mjs';
 
-export type Frame = { id: string; src: string; kind?: 'image' | 'text'; text?: string; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
+export type Frame = { id: string; src: string; kind?: 'image' | 'text'; text?: string; for?: string; picked?: number[]; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
 /** A frame on a big board (an app's screens, in rows): its row, its status (none: the app as it is today; pick: waits for
  *  someone to pick; built: done on a branch, not shipped) and the pictures it had before (versions, oldest first, each a
  *  file <id>-<n>.<ext> beside its own). */
@@ -49,6 +49,8 @@ export const textHeight = (text: string, w: number) => {
   for (const l of text.split('\n')) h += /^#{1,3} /.test(l) ? 40 : l.trim() ? Math.ceil(l.length / per) * 22 : 10;
   return Math.min(Math.max(h, 200), 4000);
 };
+/** A proposal's options: its numbered items, in order. */
+export const optionsOf = (text: string) => text.split('\n').filter((l) => /^\d+[.)]\s+\S/.test(l)).map((l) => one(l.replace(/^\d+[.)]\s+/, '').replace(/[*_`]/g, ''), 120));
 /** A text frame's name, when it is given none: its first heading, else its first words. */
 export const textTitle = (text: string) => one(text.split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '').replace(/[*_`]/g, ''), 80);
 export const one = (t: unknown, max: number) => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -72,6 +74,12 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
     const w = px(f.w, 200, 4000) ?? 1280;
     const out: Frame = { id: f.id, src: f.src, w, h: px(f.h, 200, 4000) ?? heightFor(w) };
     if (words) Object.assign(out, { kind: 'text', text: words });
+    // A proposal's screen (drawn joined to it), and the options ticked on it (its numbered items, from 1).
+    if (words && typeof f.for === 'string' && FRAME.test(f.for)) out.for = f.for;
+    if (words && Array.isArray(f.picked)) {
+      const ns = [...new Set(f.picked.filter((n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 99))].sort((p: any, q: any) => p - q).slice(0, 20) as number[];
+      if (ns.length) out.picked = ns;
+    }
     if (image) Object.assign(out, { kind: 'image', file: f.file, iw: px(f.iw, 1, 16384), ih: px(f.ih, 1, 16384), ...(f.guest === true ? { guest: true } : {}) });
     // A video frame is a picture frame (its poster) with the video beside it, <id>.mp4 or .webm; frames of one sync group play together.
     if (image && typeof f.video === 'string' && VIDEO_FILE.test(f.video) && f.video.split('.')[0] === f.id) Object.assign(out, { video: f.video, ...(typeof f.sync === 'string' && SYNC.test(f.sync) && { sync: f.sync }) });
@@ -90,6 +98,7 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
     frames.push(out);
   }
   for (const f of frames) if (f.variantOf && !frames.some((g) => g.id === f.variantOf)) delete f.variantOf;
+  for (const f of frames) if (f.for && (f.for === f.id || !frames.some((g) => g.id === f.for))) delete f.for;
   const gone = was?.frames.find((f) => !frames.some((g) => g.id === f.id));
   if (gone) return `frame ${gone.id} cannot be removed: archive it (state "archived")`;
   const board: Board = { v: 1, name, rev: (was?.rev ?? 0) + 1, frames };
