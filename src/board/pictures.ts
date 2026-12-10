@@ -258,7 +258,7 @@ export function pictures(b: Ctx) {
     const { cam, view } = b;
     const f = c.f;
     const [l, t] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z];
-    const seen = l < view.w && t < view.h && l + f.w * cam.z > 0 && t + f.h * cam.z > 0;
+    const seen = Boolean(view) && l < view.w && t < view.h && l + f.w * cam.z > 0 && t + f.h * cam.z > 0; // (no view: a test's board)
     const want = widthFor(f.w, p);
     keep(c, c.near, p, want, settled, p.pw || Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(f.w, p, ahead), seen ? widthFor(f.w, p, 2) : want);
   };
