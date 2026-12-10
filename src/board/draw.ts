@@ -7,11 +7,11 @@
 /** A picture the renderer holds: a page's, a pasted one's, or a name's. */
 export type Tex = { w: number; h: number; id: number };
 /** A picture's pixels, premultiplied RGBA (pictures.ts, for Safari's WebGPU): written to its texture, never copied from a bitmap. */
-export type Raw = { width: number; height: number; data: Uint8Array | Uint8ClampedArray };
+type Raw = { width: number; height: number; data: Uint8Array | Uint8ClampedArray };
 /** Safari (WebKit, not a Chromium browser that says so too): its WebGPU takes pixels far faster than a bitmap or a canvas. */
 export const SAFARI = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg|FxiOS|OPR/.test(navigator.userAgent);
 /** RGBA as a canvas gives it, made premultiplied (as copyExternalImageToTexture makes it), in place. */
-export function premultiply(d: Uint8Array | Uint8ClampedArray) {
+function premultiply(d: Uint8Array | Uint8ClampedArray) {
   for (let i = 3; i < d.length; i += 4) {
     const a = d[i];
     if (a === 255) continue;
