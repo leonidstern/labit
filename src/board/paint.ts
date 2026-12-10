@@ -279,7 +279,7 @@ export function painter(b: Ctx) {
       // no name too, far out, where it is what tells a frame that needs someone from the rest (Leo, 10 Dec).
       const mark = f.status === 'pick' || f.status === 'built' ? statusDot(f.status) : null;
       const nx = mark ? x + 10 : x;
-      if (mark && w >= 6) names.push({ x, y: y - 4 - 11, w: 6, h: 6, tex: mark });
+      if (mark && w >= 6) names.push({ x, y: w >= 40 ? y - 4 - 11 : y - 9, w: 6, h: 6, tex: mark }); // (beside its name; with none, close over its frame so it reads as that frame's, not the row's above)
       if (w >= 40 && (!img || f.label || picks.has(f.id) || f.id === b.pressed)) {
         const had = named.get(c);
         // (in a row of its own name, the name without it: "Home · Loaded" is "Loaded" in row Home)
