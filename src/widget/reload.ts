@@ -239,6 +239,67 @@ export function reloader({ W, reload, loaded, samePath, idOf, selDirty, board, s
     if (picked) for (const x of o.options) x.selected = picked.includes(x.value);
     return o;
   };
+  // ---------- what changed: a green outline, and a chip for the changes out of view ----------
+  const flash = (e: Element) => {
+    const green = getComputedStyle(W.host).getPropertyValue('--_green').trim() || 'Highlight'; // labit's green (styles.css)
+    return e.animate([{ outline: `2px solid ${green}`, outlineOffset: '3px' }, { outline: '2px solid transparent', outlineOffset: '3px' }], 1200);
+  };
+  // The changes, counted once: an element inside another that changed is part of that change.
+  const outermost = (list: Element[]) => list.filter((e) => !list.some((o) => o !== e && o.contains(e)));
+  let chip: HTMLButtonElement | null = null;
+  let chipTimer = 0;
+  let away: Element[] = [];
+  const shown = (e: Element) => {
+    const r = e.getBoundingClientRect();
+    return r.width || r.height ? (r.bottom < 0 ? 'above' : r.top > innerHeight ? 'below' : 'in') : 'hidden';
+  };
+  const dropChip = () => {
+    clearTimeout(chipTimer);
+    removeEventListener('scroll', onScroll);
+    chip?.remove();
+    chip = null;
+    away = [];
+  };
+  const drawChip = () => {
+    away = away.filter((e) => e.isConnected && /above|below/.test(shown(e)));
+    if (!away.length) return dropChip();
+    const below = away.filter((e) => shown(e) === 'below').length;
+    const n = away.length;
+    chip!.textContent = `${n === 1 ? '1 change' : `${n} changes`} ${below ? 'below ↓' : 'above ↑'}`;
+    // Above the bar, wherever the bar is (a phone lifts it off Safari's own bar).
+    const bar = W.root.querySelector('.bar:not([hidden])') as HTMLElement | null;
+    const top = bar?.getBoundingClientRect().top;
+    if (top) chip!.style.bottom = `${Math.round(innerHeight - top + 10)}px`;
+  };
+  let scrolled = 0;
+  const onScroll = () => {
+    cancelAnimationFrame(scrolled);
+    scrolled = requestAnimationFrame(drawChip); // one you scrolled to yourself is seen: it leaves the count
+  };
+  const offScreen = (changed: Element[]) => {
+    const out = changed.filter((e) => /above|below/.test(shown(e)));
+    if (!out.length) return;
+    away = [...new Set([...away.filter((e) => e.isConnected), ...out])];
+    if (!chip) {
+      chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'changed-chip';
+      chip.addEventListener('click', () => {
+        // The nearest one below first, then the ones above.
+        const next = away.find((e) => shown(e) === 'below') || away.findLast((e) => shown(e) === 'above');
+        if (!next) return dropChip();
+        away = away.filter((e) => e !== next);
+        next.scrollIntoView({ block: 'center', behavior: W.still?.matches ? 'auto' : 'smooth' });
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(() => flash(next), W.still?.matches ? 0 : 350);
+        drawChip();
+      });
+      (W.root.querySelector('.ui') || W.root).append(chip);
+      addEventListener('scroll', onScroll, { passive: true });
+    }
+    drawChip();
+    clearTimeout(chipTimer);
+    chipTimer = setTimeout(dropChip, 12000) as unknown as number; // a note, not a task: it goes by itself
+  };
   let morphRun = 0;
   const morphPage = async () => {
     if (board) return;
@@ -294,7 +355,11 @@ export function reloader({ W, reload, loaded, samePath, idOf, selDirty, board, s
         W.script.dataset.sum = tag.dataset.sum || ''; // this page now is that file
         aroundMorph(() => morphKids(document.body, doc.body)); // a choice tried in the page: its words back first (thread.ts)
         // The elements that changed are outlined for a moment (not for someone who asked for less motion).
-        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) for (const e of [...touched].slice(0, 12)) if (e?.isConnected && e !== document.body) e.animate([{ outline: '2px solid Highlight' }, { outline: '2px solid transparent' }], 1200);
+        // The elements that changed are outlined in labit's green for a moment (not for someone who asked for less motion),
+        // and a change out of view gets a chip that takes you to it (Leo, 10 Dec: "go" on the "changed" flash).
+        const changed = outermost([...touched].filter((e) => e?.isConnected && e !== document.body && e.nodeType === 1));
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) for (const e of changed.slice(0, 12)) flash(e);
+        offScreen(changed);
         touched.clear();
         if (mark?.isConnected) {
           const moved = mark.getBoundingClientRect().top - markTop;
