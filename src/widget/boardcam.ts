@@ -67,6 +67,13 @@ const watchBoards = () => {
 // A tap on the board outside an open comment or the chat closes it, as a click outside one does on a page (onPageClick,
 // and the chat's own press above); the board's surface eats its presses, so it asks here (Leo, 19 Nov). True when
 // something closed: that tap only closes, a sent pin's undo card too (as on a page: the sent pin stays, no new one).
+// A pan of the board closes an open comment window that has nothing typed in it, instead of carrying it along (Leo, 10 Dec:
+// "dont grab window with text with pan pls"). A reply being written stays, with its pin.
+const panned = () => {
+  if (!S.openId || S.draft || (S.openCard?.querySelector('textarea') as HTMLTextAreaElement | null)?.value.trim()) return;
+  S.openId = null;
+  W.render();
+};
 const dismiss = () => {
   const chat = S.chatOpen && !W.coarse; // phones close the chat by its handle or the dimmed page
   if (!S.draft && !S.openId && !chat) return false;
@@ -221,7 +228,7 @@ export function bindBoardCam(w: unknown) {
     const bn = /^#board=([a-z0-9][a-z0-9_-]*)/i.exec(location.hash)?.[1];
     if (bn) showBoard(bn, '', false);
   }
-  Object.assign(window, { __labBoardWidget: { menuPress: (e: Event) => Boolean(S.motionPress?.(e)) /* a press on the board while labit's right-click menu is open: it only closes it */, pinning: () => W.commenting() /* the pin tool picked (C): a plain click on the board comments */, drawing: () => S.dKey || S.penTool /* D held, or the board's draw tool (⋯ → draw) */, holding: () => S.on /* a phone's hold comments in either mode, as on a page */, hold: (x: number, y: number, lift?: boolean) => { if (S.draft || S.openId) W.closeOrNudge(); else { S.pinnedByHold = Boolean(lift); W.begin(anchorAt(x, y)); } } /* lift: opened in the finger's lift, whose touchend puts the cursor in (comments.js), as a page's hold does: iOS opens the keyboard only for a focus in the touch */, place: (x: number, y: number) => (S.draft || S.openId ? W.closeOrNudge() : W.begin(anchorAt(x, y))), dismiss } });
+  Object.assign(window, { __labBoardWidget: { menuPress: (e: Event) => Boolean(S.motionPress?.(e)) /* a press on the board while labit's right-click menu is open: it only closes it */, pinning: () => W.commenting() /* the pin tool picked (C): a plain click on the board comments */, drawing: () => S.dKey || S.penTool /* D held, or the board's draw tool (⋯ → draw) */, holding: () => S.on /* a phone's hold comments in either mode, as on a page */, hold: (x: number, y: number, lift?: boolean) => { if (S.draft || S.openId) W.closeOrNudge(); else { S.pinnedByHold = Boolean(lift); W.begin(anchorAt(x, y)); } } /* lift: opened in the finger's lift, whose touchend puts the cursor in (comments.js), as a page's hold does: iOS opens the keyboard only for a focus in the touch */, place: (x: number, y: number) => (S.draft || S.openId ? W.closeOrNudge() : W.begin(anchorAt(x, y))), dismiss, panned } });
   addEventListener('lab-board-moved', (e) => {
     const d = (e as CustomEvent).detail;
     if (!S.on) return;

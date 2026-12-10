@@ -138,7 +138,10 @@ export function input(b: Ctx) {
       clearTimeout(holdTimer);
     }
     if (down?.held) return; // the hold made a pin: the finger lifting off doesn't pan
-    if (down?.far && down.hand) b.go(panBy(b.cam, dx, dy), true, true); // a finger or the hand: the board stops at its edge
+    if (down?.far && down.hand) {
+      boardWidget()?.panned?.(); // an empty comment window closes, not carried along (boardcam.ts)
+      b.go(panBy(b.cam, dx, dy), true, true); // a finger or the hand: the board stops at its edge
+    }
     else if (down?.far) drag(down, e);
   }, true);
   // The box over the canvas (in the box's own px) while one is drawn.
@@ -289,7 +292,10 @@ export function input(b: Ctx) {
     if (e.ctrlKey || e.metaKey) {
       const dy = Math.max(-24, Math.min(24, e.deltaY * unit));
       b.go(zoomAt(b.cam, x - b.ox, y - b.oy, b.cam.z * Math.exp(-dy * 0.01), b.boxes(), b.view));
-    } else b.go(panBy(b.cam, -(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * unit, e.shiftKey && !e.deltaX ? 0 : -e.deltaY * unit), true, true);
+    } else {
+      boardWidget()?.panned?.();
+      b.go(panBy(b.cam, -(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * unit, e.shiftKey && !e.deltaX ? 0 : -e.deltaY * unit), true, true);
+    }
   };
   on('wheel', (e: WheelEvent) => (mine(e) || overPin(e) || ((e.ctrlKey || e.metaKey) && b.shown && b.inBox(e.clientX, e.clientY))) && wheel(e), { passive: false, capture: true }); // (a pinch or ⌘ zoom over a comment on the board too: not the page's zoom)
   // Safari's pinch.
