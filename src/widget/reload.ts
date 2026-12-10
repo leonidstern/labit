@@ -5,6 +5,9 @@
 import { morpher, refonts } from './morph.ts';
 
 type Ctx = { W: any; reload: () => void; loaded: (p: string, by?: RegExp) => boolean; samePath: (u: string, paths: string[] | null) => boolean; idOf: (x: any) => string; selDirty: (n: any) => boolean; board: boolean; scriptsOf: (doc: Document) => string[]; ownScripts: () => boolean; aroundMorph: (change: () => void) => void };
+// (for a board's live frames, which load this file for them: board/live.ts. One copy of the code, here.)
+export { morpher, refonts } from './morph.ts';
+
 export function reloader({ W, reload, loaded, samePath, idOf, selDirty, board, scriptsOf, ownScripts, aroundMorph }: Ctx) {
   // A CSS save: load the new stylesheet next to the old one and drop the old one once it's in, so nothing flashes,
   // moves or closes. The saved file's own <link>s, or every same-site one when it's pulled in another way (@import).

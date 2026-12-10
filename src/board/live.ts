@@ -13,7 +13,6 @@
 // The page in it is told by the iframe's name (comments.js): its widget draws nothing, as in a picture's page.
 // Not on a shared board (co.vc.cv: a sandboxed page, its pages another origin): there frames stay pictures.
 // One part of a board (state.ts).
-import { morpher, refonts } from '../widget/morph.ts';
 import { READ } from './move.ts';
 import { coarse, label } from './state.ts';
 import type { Card, Ctx, Pic } from './state.ts';
@@ -254,12 +253,17 @@ export function lives(b: Ctx) {
   const plainDoc = (d: Document) => !scriptsOf(d).length && !d.querySelector('iframe[src], object[data], embed[src], video, audio');
   const idOf = (x: Element) => (x.nodeType === 1 && x.getAttribute('id')) || '';
   const selDirty = (n: HTMLSelectElement) => (n.multiple ? [...n.options].some((o) => o.selected !== o.defaultSelected) : n.selectedIndex !== Math.max(0, [...n.options].findIndex((o) => o.defaultSelected)));
+  // The morph and the font swap are the tab's own (widget/reload.ts, its own file public/_lab/reload.js): loaded from it on
+  // the first save a live frame takes, so the code is shipped once.
+  let morphs: Promise<typeof import('../widget/reload.ts')> | null = null;
+  const morphCode = () => (morphs ??= import(new URL('reload.js', import.meta.url).href) as Promise<typeof import('../widget/reload.ts')>);
   const morphIn = async (doc: Document) => {
     try {
       const res = await fetch(doc.location.href.split('#')[0], { cache: 'no-store', headers: { accept: 'text/html', 'x-lab': '1' } });
       if (!res.ok) return false;
       const nd = new DOMParser().parseFromString(await res.text(), 'text/html');
       if (!nd.body || scriptsOf(nd).length || sheetsOf(nd).join('\n') !== sheetsOf(doc).join('\n')) return false;
+      const { morpher } = await morphCode();
       const { morphKids } = morpher({ doc, hit: () => {}, idOf, selDirty, keepOut: (n) => n.nodeType === 1 && n.localName === 'script', plain: (u) => u.replace(/[?&]lab-v=\w+/g, '') });
       if (nd.title !== doc.title) doc.title = nd.title;
       const olds = [...doc.head.querySelectorAll('style:not([data-lab])')];
@@ -337,11 +341,11 @@ export function lives(b: Ctx) {
       // A font: swapped in place, as in a tab (it used to load the page again).
       const fonts = of('font').filter((p) => used.has(p));
       if (fonts.length) {
-        refonts(doc, (u) => fonts.includes(pathOf(u, base)), (u) => {
+        void morphCode().then(({ refonts }) => refonts(doc, (u) => fonts.includes(pathOf(u, base)), (u) => {
           const x = new URL(u);
           x.searchParams.set('lab-v', String(hot));
           return x.href;
-        });
+        }), () => loadAgain(fr, c));
         touched = true;
       }
       if (touched) show(c);
