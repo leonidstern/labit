@@ -346,6 +346,8 @@ const hereRows = (rows: HTMLElement[]) => {
   const pic = board()?.pictureAt?.(at.x, at.y); // a board's picture there
   if (pic) {
     rows.push(W.el('div', { class: 'lab-head' }, pic.name), item('copy picture', () => copyPicture(pic.url), false), item('comment here', () => (closeMotion(), W.begin(W.anchorAt(at.x, at.y))), false));
+    const more = board()?.frameMenu?.(at.x, at.y) || [];
+    if (more.length) rows.push(W.el('hr', {}), ...more.map(([l, run]) => item(l, run, false)));
     return;
   }
   const pin = () => (closeMotion(), W.begin(W.anchorAt(at.x, at.y)));

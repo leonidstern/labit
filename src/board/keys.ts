@@ -72,9 +72,61 @@ export function keys(b: Ctx) {
       }
       return;
     }
+    // (⌘F with a button focused too: it is no key a button takes)
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f' && b.cards.length && !e.defaultPrevented && !typing(e, false)) {
+      e.preventDefault();
+      return void find();
+    }
     if (e.defaultPrevented || typing(e)) return;
     if (press(e)) e.preventDefault();
   });
+  // ⌘F: a frame by the words of its name, row, status or id, and Enter (⇧Enter back) flies to each in turn, picked
+  // (Leo, 10 Dec: names "useful … to find" screens on a big board). Esc closes it; the board keeps the last one in view.
+  let box: HTMLElement | null = null;
+  const find = () => {
+    if (box) return void box.querySelector('input')!.select();
+    box = Object.assign(document.createElement('div'), { className: 'fd' });
+    box.innerHTML = '<input type="search" placeholder="Find a screen" aria-label="Find a screen" autocomplete="off" spellcheck="false"><span></span>';
+    const input = box.querySelector('input')!;
+    const count = box.querySelector('span')!;
+    let hits: string[] = [];
+    let at = -1;
+    const names = Array.isArray(b.latest?.rows) ? (b.latest!.rows as unknown[]).filter((r): r is string => typeof r === 'string') : [];
+    const words = (id: string) => {
+      const f = b.find(id)!.f;
+      return `${f.id} ${f.row || names.find((r) => f.label?.startsWith(`${r} · `)) || ''} ${f.label || ''} ${f.status === 'pick' ? 'pick' : f.status === 'built' ? `built ${f.branch || ''}` : ''}`.toLowerCase();
+    };
+    const go = (by: number) => {
+      if (!hits.length) return;
+      at = (at + by + hits.length) % hits.length;
+      focusOn(hits[at]);
+      b.pickFrames([hits[at]]);
+      count.textContent = `${at + 1}/${hits.length}`;
+    };
+    const look = () => {
+      const q = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+      hits = q.length ? b.cards.map((c) => c.f.id).filter((id) => q.every((w) => words(id).includes(w))) : [];
+      at = -1;
+      count.textContent = q.length ? (hits.length ? `${hits.length}` : 'none') : '';
+      if (hits.length) go(1);
+    };
+    const close = () => {
+      box?.remove();
+      box = null;
+    };
+    input.addEventListener('input', look, { signal: b.signal });
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') go(e.shiftKey ? -1 : 1);
+      else if (e.key === 'Escape') close();
+      else return;
+      e.preventDefault();
+    }, { signal: b.signal });
+    input.addEventListener('blur', () => !input.value && close(), { signal: b.signal });
+    for (const t of ['pointerdown', 'wheel']) box.addEventListener(t, (e) => e.stopPropagation(), { signal: b.signal });
+    b.root.append(box);
+    input.focus();
+  };
   on('keyup', (e: KeyboardEvent) => e.key === ' ' && b.space && ((b.space = false), b.hand()));
   on('blur', () => {
     if (!b.space) return;
