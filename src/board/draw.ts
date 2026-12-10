@@ -325,7 +325,10 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
   let inkTex: Tex | null = null;
   const inkTo = (w: number, h: number) => {
     if (inkTex?.w === w && inkTex.h === h) return inkTex;
-    if (inkTex) held.get(inkTex.id)?.t.destroy(), held.delete(inkTex.id);
+    if (inkTex) {
+      held.get(inkTex.id)?.t.destroy();
+      held.delete(inkTex.id);
+    }
     return (inkTex = hold(make(w, h), w, h));
   };
   return {

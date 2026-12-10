@@ -200,7 +200,7 @@ const syncInk = () => {
   // on every frame of a pan (a slide of the layer, a lookup in it: 20 ms each by 998 drawings). Back under the pointer.
   if (on) {
     for (const g of list) if (!nearNow.includes(g.pin)) park(g.pin);
-  } else for (const pin of [...parked.keys()]) unpark(pin); // (no WebGPU now: the page draws them all again)
+  } else for (const pin of parked.keys()) unpark(pin); // (no WebGPU now: the page draws them all again)
   for (const pin of parked.keys()) if (!pin.isConnected) parked.delete(pin);
   if (!on) near(null);
 };
@@ -209,7 +209,10 @@ const parked = new Map<HTMLElement, Element>();
 const park = (pin: HTMLElement) => {
   const svg = pin.querySelector(':scope > svg.ink');
   if (pin.classList.contains('dragging') || W.pinData.get(pin)?.c.id === S.openId) return;
-  if (svg) (parked.set(pin, svg), svg.remove());
+  if (svg) {
+    parked.set(pin, svg);
+    svg.remove();
+  }
   if (parked.has(pin)) pin.style.display = 'none';
 };
 const unpark = (pin: HTMLElement) => {
@@ -225,7 +228,12 @@ let nearFrame = 0;
 let nearAt: [number, number] | null = null;
 const near = (at: [number, number] | null) => {
   const next = at && gpuInk ? theBoard()?.inkNear?.(at[0], at[1]) || [] : [];
-  for (const pin of nearNow) if (!next.includes(pin)) (pin.querySelector(':scope > svg.ink')?.classList.remove('near'), gpuInk ? park(pin) : unpark(pin));
+  for (const pin of nearNow)
+    if (!next.includes(pin)) {
+      pin.querySelector(':scope > svg.ink')?.classList.remove('near');
+      if (gpuInk) park(pin);
+      else unpark(pin);
+    }
   const come = next.filter((p) => !nearNow.includes(p));
   for (const pin of come) unpark(pin)?.classList.add('near');
   nearNow = next;
