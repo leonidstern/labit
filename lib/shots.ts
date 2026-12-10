@@ -21,6 +21,8 @@ const SIDE = 8192; // the longest side of a picture: what every GPU takes as one
 const PIXELS = 24e6; // and the most of one: a very long page is drawn less sharp, not held at 200 MB
 const SHARP = 2; // a page's strips are drawn at twice its px (a 2x screen at 100 %)…
 const TILE_PIXELS = 80e6; // …as long as they are no more than this together (a page 30000 tall, the most there is: 1.44x)
+// Shots are encoded with Chrome's quick setting (optimizeForSpeed): webp at the same quality, 4.5% bigger, taken a quarter to a
+// third sooner (19 lab pages from nothing on an M5 Max: 27.2 → 21.0 s one at a time, 16.1 → 10.1 s four at a time).
 const IDLE = 30_000; // the browser is closed once nothing has been asked of it for this long
 const WAIT = 20_000; // the most any one step of it may take
 
@@ -355,7 +357,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
   const shootTiles = async (send: Send, key: string, w: number, h: number, t: Tiles | undefined) => {
     for (let n = 0; n < (t?.n || 0); n++) {
       const y = n * t!.sh;
-      const { data } = await send<{ data: string }>('Page.captureScreenshot', { format: 'webp', quality: 86, clip: { x: 0, y, width: w, height: Math.min(t!.sh, h - y), scale: t!.s } });
+      const { data } = await send<{ data: string }>('Page.captureScreenshot', { format: 'webp', quality: 86, optimizeForSpeed: true, clip: { x: 0, y, width: w, height: Math.min(t!.sh, h - y), scale: t!.s } });
       fs.writeFileSync(tileFile(key, n), Buffer.from(data, 'base64'));
     }
     for (let n = t?.n || 0; fs.existsSync(tileFile(key, n)); n++) fs.rmSync(tileFile(key, n), { force: true }); // (a page grown shorter: its last ones go)
@@ -368,7 +370,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
     inPage(a, async (send, h, size) => {
       const scale = Math.min(2, SIDE / h, SIDE / a.w, Math.sqrt(PIXELS / (a.w * h)));
       await size(h, scale);
-      const { data } = await send<{ data: string }>('Page.captureScreenshot', { format: 'webp', quality: 86 });
+      const { data } = await send<{ data: string }>('Page.captureScreenshot', { format: 'webp', quality: 86, optimizeForSpeed: true });
       const pins = o.anchors(a.src).filter((p) => p.selector);
       const spots: Shot['spots'] = {};
       if (pins.length) {
