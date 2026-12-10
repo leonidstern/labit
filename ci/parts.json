@@ -67,7 +67,10 @@
     "lab-pin",
     "lab-halo",
     "lab-card-in",
-    "lab-undo", "lab-scrolled-top", "lab-scrolled-end"
+    "lab-undo",
+    "lab-scrolled-top",
+    "lab-scrolled-end",
+    "lab-working"
   ],
   "$where": "Files that may own a part: the drawer's gestures live in sheets.ts (comments.js wires them up); the keyboard fit is measured in comments.js and the sheets read it (--lab-kb).",
   "gestures": [
@@ -88,7 +91,8 @@
       "12px": "the switch knob: a 12 px circle"
     },
     "motion": {
-      "0ms !important": "reduced motion: every animation runs at once"
+      "0ms !important": "reduced motion: every animation runs at once",
+      "lab-working 1.4s ease-in-out infinite": "the green tool blinking while Claude is on your pins: a slow even breath, off the 1.2 s loop so it doesn't pulse in step with the agent's ring"
     },
     "code": {
       "anchoring.ts: rgb(1, 2, 3)": "a sentinel colour to tell whether the page set one, never drawn",
