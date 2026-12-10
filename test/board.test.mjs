@@ -329,7 +329,11 @@ test('a board pin keeps signed numbers; the board text lists frames in order, th
   // a pin made on a phone says so, and that its spot was scaled to the frame as stored
   const onPhone = await pin('/pricing', { text: 'phone pin', anchor: { kind: 'board', frame: 'b', fx: 100, fy: 50, bx: 1, by: 1, board: name, lay: 390, selector: '', x: 0, y: 0, docX: 0, docY: 0, width: 390 } });
   assert.ok(onPhone.comment);
-  assert.match(await text('/pricing'), /near: frame b "Wide" \(\/pricing at 1280×800\), 100 px right of its left edge, 50 px below its top \(made on a phone, the page laid out 390 px wide: the spot is scaled to the frame's size above\)/);
+  const two = await text('/pricing');
+  assert.match(two, /near: frame b "Wide" \(\/pricing at 1280×800\), 100 px right of its left edge, 50 px below its top \(made on a phone, the page laid out 390 px wide: the spot is scaled to the frame's size above\)/);
+  // the board's rule is said whole once; its next pin points back to it, with its own frame
+  assert.equal(two.match(new RegExp(`^answer on the board: a change to this frame replaces it in place: board add ${name} `, 'gm')).length, 1);
+  assert.match(two, new RegExp(`^answer on the board: as under pin \\d+ above, for board ${name}; a change to this frame --replaces b, something new --after b$`, 'm'));
   // a pin on a page, made on a board
   const p = await pin('/cart', { text: 'x', anchor: { kind: 'element', selector: 'h1', x: 0.5, y: 0.5, board: name, frame: 'a' } });
   assert.match(await text('/cart'), new RegExp(`^seen on: board ${name}, frame a "?`, 'm'));
