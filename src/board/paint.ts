@@ -12,9 +12,8 @@ const ago = (iso?: string) => {
 };
 const FONT = 'system-ui,-apple-system,sans-serif';
 // A frame's status dot, and what the key beside the zoom calls it. New: changed since you last looked (this browser).
-const DOT = { new: '#2f6fed', pick: '#e8590c', built: '#1f7a4d' } as const;
-const KEY = { new: 'new', pick: 'your pick', built: 'built, not live' } as const;
-const SEE_MS = 1200; // on the screen this long, big enough to see: seen
+const DOT = { pick: '#e8590c', built: '#1f7a4d' } as const;
+const KEY = { pick: 'your pick', built: 'built, not live' } as const;
 const GRID = 32;
 // The board's colours: near white, 1 px dots at a tenth of black (Leo, 19 Nov: "more whiter pls and smaller dots less
 // visible"), and a hairline round each frame so a white page still has an edge on it; green round what a click picks
@@ -232,28 +231,6 @@ export function painter(b: Ctx) {
     dots.set(status, t);
     return t;
   };
-  // New since you last looked (Leo, 10 Dec: "status on new screens that disappears"): a frame added or changed since this
-  // browser last showed it carries a blue dot until it has been on the screen, big enough to see, for a moment. Kept in
-  // this browser only (localStorage), never in the board: each person, guest or shared viewer has their own, and losing it
-  // costs nothing but a dot shown again. The first visit marks what is there as seen: a board isn't all new.
-  const seenKey = `lab-board-seen:${b.name}`;
-  const ver = (f: Frame) => `${f.v ?? ''}|${f.file ?? ''}|${f.versions?.length ?? 0}`;
-  let seen: Record<string, string> | null = null;
-  try {
-    seen = JSON.parse(localStorage.getItem(seenKey) as string);
-  } catch {}
-  const looking = new Map<string, number>(); // a new frame on the screen: since when
-  let lookAgain: ReturnType<typeof setTimeout> | undefined;
-  let seenSaved: ReturnType<typeof setTimeout> | undefined;
-  const sawIt = (f: Frame) => {
-    seen![f.id] = ver(f);
-    clearTimeout(seenSaved);
-    seenSaved = setTimeout(() => {
-      try {
-        localStorage.setItem(seenKey, JSON.stringify(seen));
-      } catch {}
-    }, 300);
-  };
   // What the dots mean, beside the zoom, for the dots the board has (Leo, 10 Dec: the dots alone were confusing).
   let keyHas = '';
   const keyFor = (has: string) => {
@@ -263,7 +240,7 @@ export function painter(b: Ctx) {
     let k = b.root.querySelector<HTMLElement>('.zm .key');
     if (!zm) return;
     if (!k) zm.append((k = Object.assign(document.createElement('span'), { className: 'key' })));
-    k.replaceChildren(...(['new', 'pick', 'built'] as const).filter((t) => has.includes(t)).map((t) => {
+    k.replaceChildren(...(['pick', 'built'] as const).filter((t) => has.includes(t)).map((t) => {
       const i = Object.assign(document.createElement('span'), { textContent: KEY[t] });
       i.style.setProperty('--dot', DOT[t]);
       return i;
@@ -327,14 +304,7 @@ export function painter(b: Ctx) {
       items.push({ x: Math.min(mx, bx), y: by - lw / 2, w: Math.abs(bx - mx), h: lw, fill: col });
     }
     const rowNames = (b.areas || []).map((r) => `${r.name} · `);
-    if (!seen && b.cards.length) {
-      seen = {};
-      for (const c of b.cards) sawIt(c.f);
-    }
-    const now = performance.now();
-    let wait = Infinity;
-    const isNew = (f: Frame) => Boolean(seen && !f.building && seen[f.id] !== ver(f));
-    keyFor(['new', 'pick', 'built'].filter((t) => b.cards.some((c) => (t === 'new' ? isNew(c.f) && c.f.status !== 'pick' : c.f.status === t))).join(' '));
+    keyFor(['pick', 'built'].filter((t) => b.cards.some((c) => c.f.status === t)).join(' '));
     for (const c of b.cards) {
       const f = c.f;
       const [x, y, w, h] = [(f.x + cam.x) * z, (f.y + cam.y) * z, f.w * z, f.h * z];
@@ -369,14 +339,7 @@ export function painter(b: Ctx) {
       // Its status, a dot in front of its name that keeps its size at any zoom (none: the app as it is today): there with
       // no name too, far out, where it is what tells a frame that needs someone from the rest (Leo, 10 Dec).
       if ((w < 40) !== Boolean(c.small)) c.box.classList.toggle('small', (c.small = w < 40)); // (its version flip goes with its name)
-      // (a pick waits on someone: it wins; a screen being built isn't new yet)
-      const fresh = isNew(f);
-      if (fresh && w >= 120 && x >= -w / 2 && x + w / 2 <= W && y >= -h / 2 && y + h / 2 <= H) {
-        const since = looking.get(f.id) ?? looking.set(f.id, now).get(f.id)!;
-        if (now - since >= SEE_MS) sawIt(f);
-        else wait = Math.min(wait, SEE_MS - (now - since));
-      } else looking.delete(f.id);
-      const kind = f.status === 'pick' ? 'pick' : isNew(f) ? 'new' : f.status === 'built' ? 'built' : '';
+      const kind = f.status === 'pick' ? 'pick' : f.status === 'built' ? 'built' : '';
       const mark = kind ? statusDot(kind) : null;
       const nx = mark ? x + 10 : x;
       if (mark && w >= 6) names.push({ x, y: w >= 40 ? y - 4 - 11 : y - 9, w: 6, h: 6, tex: mark }); // (beside its name; with none, close over its frame so it reads as that frame's, not the row's above)
@@ -393,8 +356,6 @@ export function painter(b: Ctx) {
         if (was && (s || held(was))) names.push({ x: nx, y: y - 4 - was.h, w: was.w, h: was.h, tex: was.tex, alpha: 0.75, ...(!s && { clip: [nx, -1e9, x + w, 1e9] as const }) });
       }
     }
-    // A new frame being looked at loses its dot once it has been seen long enough: paint again then.
-    if (wait < Infinity && !lookAgain) lookAgain = setTimeout(() => ((lookAgain = undefined), b.paint()), wait + 20);
     // A phone's rows (rows.ts), and a computer's of a board of rows: each one's name over it, bold, held at the left edge
     // while the row is scrolled sideways.
     let below = -1e9; // the row above's bottom: far out, a name that would lie over it is not drawn

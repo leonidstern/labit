@@ -1,9 +1,7 @@
 // A page's sections get a board frame's signals, in real browsers (WebKit and Chrome's engine). Not part of `npm test`; CI
 // runs it in the `browser` job. Run: node test/browser/pagesections.mjs (needs playwright).
 //
-// Leo, 10 Dec ("what from boards can be on pages as well": 1, 2, 3): a section changed since this browser last showed it has
-// a blue dot until it has been in view a moment (kept in this browser, never in the page); a section with a pin Claude is on
-// glows faintly; a section the lab saw rewritten keeps what it said, ‹ › to look at it in place, the page's own untouched.
+// Leo, 10 Dec ("what from boards can be on pages as well"): a section with a pin Claude is on glows faintly; a section the lab saw rewritten keeps what it said, ‹ › to look at it in place, the page's own untouched.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -34,24 +32,12 @@ for (const [n, eng] of engines().entries()) {
     const p = await ctx.newPage();
     p.on('pageerror', (e) => console.log('pageerror', e.message));
     const marks = () => p.evaluate(() => [...(document.querySelector('[data-lab-comments]')?.shadowRoot?.querySelector('[data-lab-sections]')?.shadowRoot?.querySelectorAll('.m') || [])].map((m) => m.className.replace('m ', '') + (m.textContent ? `:${m.textContent}` : '')).sort().join(' '));
-    const seen = () => p.evaluate(() => JSON.parse(localStorage.getItem('lab-page-seen:/index') || 'null'));
     await p.goto(B + '/');
-    const first = await until(seen);
-    check(eng, 'a first visit marks every section as seen: nothing new', first && 'a' in first && 'b' in first && !(await marks()).includes('dot'), JSON.stringify([first, await marks()]));
-
-    // Claude rewrites both sections; the page reloads. The one in view is new a moment, then seen; the one below stays new.
+    await sleep(800);
+    check(eng, 'no "new" dot: nothing marks a section changed (Leo, 10 Dec: "remove dots")', !(await marks()).includes('dot'), await marks());
     fs.writeFileSync(file, html('twelve a month', 'four plans'));
     const live = await until(() => p.evaluate(() => document.getElementById('pa')?.textContent === 'twelve a month'), 6000);
-    check(eng, 'the page shows the rewrite live', Boolean(live), await p.evaluate(() => document.getElementById('pa')?.textContent));
-    const dots = await until(async () => /dot.*dot/.test(await marks()) && (await marks()), 6000);
-    check(eng, 'both rewritten sections are new', Boolean(dots), await marks());
-    const one = await until(async () => (await marks()).split(' ').filter((m) => m === 'dot').length === 1, 4000);
-    check(eng, 'the one in view is seen after a moment: its dot goes; the one below keeps it', Boolean(one), await marks());
-    await p.evaluate(() => document.getElementById('b').scrollIntoView()); // (b is named by its heading, as on a lab page)
-    check(eng, 'scrolled to, the other is seen too', Boolean(await until(async () => !(await marks()).includes('dot'), 4000)), await marks());
-    await p.reload();
-    await sleep(1500);
-    check(eng, 'after a reload nothing is new', !(await marks()).includes('dot'), await marks());
+    check(eng, 'the page shows the rewrite live, with no dot', Boolean(live) && !(await marks()).includes('dot'), await marks());
 
     // Earlier versions: both kept by the lab, ‹ shows the old words in place, › puts the page's own back, nodes untouched.
     const kept = await fetch(`${B}/_lab/api/versions?page=/index`).then((r) => r.json());
@@ -64,7 +50,6 @@ for (const [n, eng] of engines().entries()) {
     await chip(0);
     check(eng, '‹ shows the earlier words in its place', Boolean(await until(async () => (await shown()).includes('ten a month'), 3000)), await shown());
     check(eng, 'the chip says which', (await marks()).includes('earlier 1 of 1'), await marks());
-    check(eng, 'an earlier version is not "new"', !(await marks()).includes('dot'), await marks());
     await chip(1);
     check(eng, '› puts the page\'s own back, the same nodes', Boolean(await until(async () => (await shown()).includes('twelve a month'), 3000)) && own && (await p.evaluate(() => document.getElementById('pa') === window.__own)), await shown());
 

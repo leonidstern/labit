@@ -1,9 +1,6 @@
 // Part of the comment widget (src/comments.js bundles it). A page's sections get what a board's frames have (Leo, 10 Dec:
 // "what from boards can be on pages as well"):
 //
-// - New since you looked: a section whose words or pictures changed since this browser last showed it has a blue dot at
-//   its top left, until it has been in view a moment. Kept in this browser only (localStorage), never in the page or the
-//   lab: each person and guest has their own. A first visit marks what is there as seen.
 // - Claude on it: a section with a pin Claude said it is on (on it, a progress line), not answered yet and not a question,
 //   glows faintly (opacity only), as a board frame being changed does.
 // - Earlier versions: a section the lab saw rewritten keeps what it said before (lib/sections.ts); ‹ › at its top right
@@ -15,11 +12,9 @@
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let W: any;
-const SEE_MS = 1200;
 
 const css = `:host{all:initial}
 .m{position:absolute;pointer-events:none}
-.dot{width:8px;height:8px;border-radius:50%;background:#2f6fed;box-shadow:0 0 0 2px var(--_bg)}
 .glow{border-radius:var(--_radius);background:color-mix(in srgb,var(--_green) 7%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--_green) 35%,transparent)}
 .ver{pointer-events:auto;display:flex;align-items:center;gap:2px;font:500 12px/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;color:var(--_fg);background:var(--_bg);box-shadow:var(--_shadow-low);border-radius:var(--_radius);padding:2px}
 .ver button{font:inherit;color:inherit;background:none;border:0;border-radius:var(--_r-s);padding:4px 7px;cursor:pointer}
@@ -32,13 +27,6 @@ const HEAD = ':scope > h1[id], :scope > h2[id], :scope > h3[id], :scope > h4[id]
 const keyOf = (s: HTMLElement) => s.id || s.querySelector<HTMLElement>(HEAD)?.id || '';
 const ID = /^[A-Za-z][\w:.-]{0,99}$/; // (as lib/sections.ts)
 const sectionsIn = () => [...document.querySelectorAll<HTMLElement>('section, article')].filter((s) => !s.querySelector('section, article') && ID.test(keyOf(s)) && !s.closest('[data-lab-comments], [data-lab-sections], [data-lab-off]'));
-// What a section shows: its words and pictures, as a short hash (a changed class or a re-indent is not a change).
-const hashOf = (s: HTMLElement) => {
-  const t = `${(s.textContent || '').replace(/\s+/g, ' ').trim()}|${[...s.querySelectorAll('img, video, svg image')].map((i) => i.getAttribute('src') || i.getAttribute('href') || '').join(',')}`;
-  let h = 2166136261;
-  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
-  return (h >>> 0).toString(36);
-};
 
 export function bindSections(w: unknown) {
   W = w;
@@ -53,17 +41,6 @@ export function bindSections(w: unknown) {
   // moved a pin whose words CSS swaps, test/browser/layouts.mjs), and the widget's tokens reach it as they reach the pins.
   (W.root as ShadowRoot).prepend(host);
 
-  const key = `lab-page-seen:${S.page}`;
-  let seen: Record<string, string> | null = null;
-  try {
-    seen = JSON.parse(localStorage.getItem(key) as string);
-  } catch {}
-  const save = () => {
-    try {
-      localStorage.setItem(key, JSON.stringify(seen));
-    } catch {}
-  };
-  const since = new Map<string, number>(); // a new section in view: since when
   let working = new Set<HTMLElement>();
   let versions: Record<string, string[]> = {};
   const showing = new Map<string, { n: number; copy: HTMLElement; display: string }>(); // a section showing an earlier version: the copy shown in its place, and its own display to give back
@@ -87,36 +64,13 @@ export function bindSections(w: unknown) {
   const draw = () => {
     timer = undefined;
     const list = sectionsIn();
-    if (!seen) {
-      seen = Object.fromEntries(list.map((s) => [keyOf(s), hashOf(s)]));
-      save();
-    }
     const o = host.getBoundingClientRect();
-    const vh = innerHeight;
-    const now = performance.now();
     const keep = new Set<string>();
-    let wait = Infinity;
     for (const s of list) {
       const id = keyOf(s);
       const r = (showing.get(id)?.copy || s).getBoundingClientRect();
       if (!r.width && !r.height) continue;
       const [x, y] = [r.left - o.left, r.top - o.top];
-      // New: not while it shows an earlier version (that is not what changed).
-      const h = showing.has(id) ? seen![id] : hashOf(s);
-      if (seen![id] !== h) {
-        const inView = Math.min(r.bottom, vh) - Math.max(r.top, 0) >= Math.min(r.height, vh) * 0.4;
-        if (inView && !document.hidden) {
-          const t = since.get(id) ?? since.set(id, now).get(id)!;
-          if (now - t >= SEE_MS) {
-            seen![id] = h;
-            save();
-          } else wait = Math.min(wait, SEE_MS - (now - t));
-        } else since.delete(id);
-        if (seen![id] !== h) {
-          keep.add(`n:${id}`);
-          place(mark(`n:${id}`, 'dot'), Math.max(x - 14, 4 - o.left), y + 4);
-        }
-      }
       if (working.has(s)) {
         keep.add(`w:${id}`);
         place(mark(`w:${id}`, 'glow'), x - 8, y - 8, r.width + 16, r.height + 16);
@@ -132,7 +86,6 @@ export function bindSections(w: unknown) {
       m.remove();
       marks.delete(k);
     }
-    if (wait < Infinity) timer = setTimeout(draw, wait + 20);
   };
   const soon = () => {
     if (!timer) timer = setTimeout(draw, 120);
@@ -219,10 +172,21 @@ export function bindSections(w: unknown) {
     soon();
   };
 
-  addEventListener('scroll', soon, { passive: true });
+  // The marks sit on the page itself (the widget's layer is in the page's own coordinates), so the page scrolling moves them
+  // with it: nothing is done on its scroll. A box of the page scrolling (an app that scrolls in its <main>) moves its sections
+  // under them, and the page growing or shrinking (a picture loaded, a font) moves those below: placed again then.
+  addEventListener('scroll', (e) => e.target !== document && soon(), { passive: true, capture: true });
   addEventListener('resize', soon, { passive: true });
-  document.addEventListener('visibilitychange', soon);
-  new MutationObserver((rs) => rs.some((r) => !host.contains(r.target) && !(r.target as Element).closest?.('[data-lab-comments]')) && soon()).observe(document.body, { subtree: true, childList: true, characterData: true }); // (the widget's own changes are in its shadow root, unseen here)
+  new ResizeObserver(soon).observe(document.body);
+  // The page changed (a save swapped its words in live): placed again, and its sections' earlier versions asked again, as the
+  // lab has just kept the ones it replaced.
+  let asked: ReturnType<typeof setTimeout> | undefined;
+  const changed = () => {
+    soon();
+    clearTimeout(asked);
+    asked = setTimeout(() => void loadVersions(), 400);
+  };
+  new MutationObserver((rs) => rs.some((r) => !host.contains(r.target) && !(r.target as Element).closest?.('[data-lab-comments]')) && changed()).observe(document.body, { subtree: true, childList: true, characterData: true }); // (the widget's own changes are in its shadow root, unseen here)
   void loadVersions();
   W.pageWorking();
   soon();
