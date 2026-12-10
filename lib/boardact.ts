@@ -144,7 +144,7 @@ function blankPng(w: number, h: number): Buffer {
 }
 
 type Ask = { layout?: string; for?: string; option?: string | number; picked?: string | number[]; query?: string; repo?: string; rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
-type Env = { merged?: (branch: string, repo: string) => boolean | null; root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean };
+type Env = { merged?: (branch: string, repo: string) => boolean | null; root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean; pins?: (b: Board, f: Frame) => number };
 type Done = { text: string; board?: Board; picked?: Frame; error?: string };
 
 const no = (error: string): Done => ({ text: error, error });
@@ -521,6 +521,66 @@ function work(action: string, a: Ask, e: Env): Done {
     else insert(b, f, a.after);
     return done(`${f.id} is now ${a.first ? 'first' : `after ${a.after}`}.`);
   }
+  // Clearing a board up, safely: archive takes frames off the board and keeps their files, places and versions, so restore
+  // puts them back where they stood. A frame with open pins, or one waiting on the person's pick, stays: archiving it would
+  // hide a question or an answer. tidy only says what could go and why; it changes nothing (Leo, 10 Dec: "super safe").
+  if (action === 'archive' || action === 'restore') {
+    const ids = [...new Set(a.frames || [])];
+    const gone = b.frames.filter((f) => f.state === 'archived');
+    if (action === 'restore' && !ids.length) return { text: gone.length ? `${gone.length} archived on ${b.name} (restore puts one back where it stood):\n${gone.map((f) => line(b, f)).join('\n')}` : `Nothing is archived on ${b.name}.` };
+    const bad = ids.find((i) => !frameOf(b, i));
+    if (!ids.length || bad) return no(bad ? `No frame ${bad} on ${b.name}.` : `Name the frames: labit board ${action} <board> <frame>…`);
+    if (action === 'restore') {
+      const back = ids.filter((i) => frameOf(b, i)!.state === 'archived');
+      for (const i of back) frameOf(b, i)!.state = 'live';
+      return back.length ? done(`Back on ${b.name}: ${back.join(', ')}.`) : { text: `${ids.join(', ')} ${ids.length > 1 ? 'are' : 'is'} not archived.`, board: b };
+    }
+    const kept: string[] = [];
+    const off: string[] = [];
+    for (const i of ids) {
+      const f = frameOf(b, i)!;
+      const open = e.pins?.(b, f) || 0;
+      if (f.state === 'archived') continue;
+      if (open) kept.push(`${i} (${open} open pin${open > 1 ? 's' : ''}: answer or resolve them first)`);
+      else if (f.status === 'pick') kept.push(`${i} (waits for the person's pick: archive it only once they say so, then board set ${b.name} ${i} --status today first)`);
+      else off.push(i);
+    }
+    for (const i of off) frameOf(b, i)!.state = 'archived';
+    const said = `${off.length ? `Archived ${off.join(', ')}: off the board, files kept; labit board restore ${b.name} ${off.join(' ')} puts ${off.length > 1 ? 'them' : 'it'} back.` : 'Nothing archived.'}${kept.length ? `\nKept: ${kept.join('; ')}.` : ''}`;
+    return off.length ? done(said) : { text: said, board: b };
+  }
+  if (action === 'tidy') {
+    const live = b.frames.filter((f) => f.state !== 'archived');
+    const why = new Map<string, string>();
+    const say = (f: Frame, w: string) => !why.has(f.id) && why.set(f.id, w);
+    const hour = 3600e3;
+    for (const f of live) {
+      if (f.building && Date.now() - Date.parse(f.building) > 2 * hour) say(f, 'a placeholder never filled (over 2 h old)');
+      if (/\b(debug|overlay|test shot|before|old|draft|tmp|temp)\b/i.test(f.label || '')) say(f, `its name says "${(f.label || '').match(/\b(debug|overlay|test shot|before|old|draft|tmp|temp)\b/i)![0]}"`);
+    }
+    // A proposal that's built: its options the person didn't pick are history.
+    for (const p of live.filter((f) => f.kind === 'text' && f.status === 'built' && f.picked?.length))
+      for (const m of live.filter((f) => f.for === p.id && f.option && !p.picked!.includes(f.option))) say(m, `option ${m.option} of ${p.id}, built with ${p.picked!.join(', ')}`);
+    // The same screen twice in a row: the older ones (the newest stays).
+    const seen = new Map<string, Frame>();
+    for (const f of [...live].reverse()) {
+      if (!f.label || f.option || f.kind === 'text') continue;
+      const k = `${rowOf(b, f)}|${f.label.toLowerCase()}`;
+      if (seen.has(k)) say(f, `the same name as ${seen.get(k)!.id}, newer, in its row (replace keeps the old one as a version)`);
+      else seen.set(k, f);
+    }
+    const rows: string[] = [];
+    const held: string[] = [];
+    for (const f of live) {
+      const w = why.get(f.id);
+      if (!w) continue;
+      const open = e.pins?.(b, f) || 0;
+      if (open || f.status === 'pick') held.push(`${f.id} (${open ? `${open} open pin${open > 1 ? 's' : ''}` : 'waits for a pick'})`);
+      else rows.push(`${f.id}${f.label ? ` "${f.label}"` : ''}: ${w}`);
+    }
+    if (!rows.length) return { text: `Nothing on ${b.name} looks ready to go${held.length ? ` (kept, they have open pins or wait for a pick: ${held.join(', ')})` : ''}. Nothing changed.`, board: b };
+    return { text: `Could go from ${b.name} (${rows.length} of ${live.length} frames). Nothing changed:\n${rows.join('\n')}${held.length ? `\nKept whatever they look like, they have open pins or wait for a pick: ${held.join(', ')}` : ''}\nThese are guesses from names and state, not looks: open each before you propose it. Ask the person first (a proposal on the board, or in your reply), archive only what they agree to (labit board archive ${b.name} <frame>…), never all of it on your own. Archived frames keep their files; labit board restore ${b.name} lists them and puts any back.`, board: b };
+  }
   if (action === 'pick') {
     const ids = [...new Set(a.frames || [])];
     const bad = ids.find((i) => !frameOf(b, i));
@@ -531,5 +591,5 @@ function work(action: string, a: Ask, e: Env): Done {
     const gone = b.frames.filter((f) => f.state === 'archived').map((f) => f.id);
     return done(`${ids.length === 1 ? `Picked ${ids[0]}` : `Kept ${ids.join(', ')}`}.${gone.length ? ` Archived ${gone.join(', ')}${b.frames.some((f) => gone.includes(f.id) && f.src.startsWith('/_lab/') && !f.kind) ? ' (files kept)' : ''}.` : ''}`, ids.length === 1 ? { picked: frameOf(b, ids[0]) } : {});
   }
-  return no(`Unknown board action ${action}. Use new, add, set, move, pick, list, find or sync.`);
+  return no(`Unknown board action ${action}. Use new, add, set, move, pick, archive, restore, tidy, list, find or sync.`);
 }
