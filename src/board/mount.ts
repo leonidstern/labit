@@ -35,6 +35,8 @@ const css = `
 #lab-board .vf button{font:inherit;color:inherit;background:none;border:0;border-radius:calc(6px*var(--iz,1));padding:calc(4px*var(--iz,1)) calc(8px*var(--iz,1));cursor:pointer}
 #lab-board .vf button:hover{background:rgba(127,127,127,.15)}
 #lab-board .vf button:disabled{opacity:.3;cursor:default;background:none}
+#lab-board .vf.one .b,#lab-board .vf.one .f{display:none}
+#lab-board .vf:not(.one) .m{pointer-events:none}
 #lab-board .marq{position:absolute;z-index:4;box-sizing:border-box;border:1px solid #1f7a4d;background:color-mix(in srgb,#1f7a4d 8%,transparent);pointer-events:none}
 #lab-board .none{position:absolute;inset:0;display:grid;place-items:center;opacity:.7}
 #lab-hand{position:fixed;z-index:2147483647;cursor:grab;touch-action:none}

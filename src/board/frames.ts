@@ -173,8 +173,8 @@ export function frames(b: Ctx) {
     const n = Math.min(flipped.get(c.f.id) || 0, vs.length);
     if (!bar) {
       bar = Object.assign(document.createElement('div'), { className: 'vf' });
-      bar.innerHTML = '<button type="button" aria-label="Earlier picture">‹</button><span></span><button type="button" aria-label="Later picture">›</button>';
-      const [back, on] = bar.querySelectorAll('button');
+      bar.innerHTML = '<button type="button" class="b" aria-label="Earlier picture">‹</button><button type="button" class="m"></button><button type="button" class="f" aria-label="Later picture">›</button>';
+      const [back, mid, on] = bar.querySelectorAll('button');
       const step = (d: number) => () => {
         const all = c.f.versions?.length || 0;
         flipped.set(c.f.id, Math.max(0, Math.min(all, (flipped.get(c.f.id) || 0) + d)));
@@ -182,11 +182,21 @@ export function frames(b: Ctx) {
       };
       back.addEventListener('click', step(1), { signal: b.signal });
       on.addEventListener('click', step(-1), { signal: b.signal });
+      // One picture before: the name itself toggles between it and now (Leo, 10 Dec: "if just one version flip is toggle").
+      mid.addEventListener('click', () => {
+        if (c.f.versions?.length !== 1) return;
+        flipped.set(c.f.id, flipped.get(c.f.id) ? 0 : 1);
+        flips(c);
+      }, { signal: b.signal });
       c.box.append(bar);
     }
     const v = n ? vs[vs.length - n] : null;
-    bar.querySelector('span')!.textContent = v ? `${v.at} · ${vs.length - n + 1}/${vs.length + 1}` : `now · ${vs.length + 1}/${vs.length + 1}`;
-    const [back, on] = bar.querySelectorAll('button');
+    const one = vs.length === 1;
+    bar.classList.toggle('one', one);
+    const [back, mid, on] = bar.querySelectorAll('button');
+    mid.textContent = one ? `${v ? v.at : 'now'} ⇄` : v ? `${v.at} · ${vs.length - n + 1}/${vs.length + 1}` : `now · ${vs.length + 1}/${vs.length + 1}`;
+    mid.tabIndex = one ? 0 : -1;
+    mid.setAttribute('aria-label', one ? (v ? 'Show now' : 'Show the picture before') : '');
     back.disabled = n >= vs.length;
     on.disabled = n === 0;
     if (!v) return void pic?.remove();

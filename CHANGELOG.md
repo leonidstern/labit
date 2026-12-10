@@ -8,6 +8,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 - **A board of rows reads from far out.** Every other row has a faint band, and each row's name shows over it, or to its left when zoomed far out. A frame waiting for a pick has an orange dot before its name, a built one not yet shipped a green one; the dots keep their size at any zoom. In a row, a name drops the row's own name from its front.
 - **Find a screen, see what waits, catch up on what shipped.** `board find [<board>] "words"` lists frames by name, row or id, on one board or all; `board list <board> --status pick` (or built, today) lists only those; `board sync <board> [--repo <folder>]` puts built frames whose branch has merged back to today, asked of gh, else git.
 - **A screen's earlier pictures, in its own frame.** A frame whose picture was replaced has ‹ › under it: they show its earlier pictures in the frame itself, with their dates, and back to now.
+- **A screen's earlier pictures, in its own frame.** A frame whose picture was replaced has ‹ › under it: they show its earlier pictures in the frame itself, with their dates, and back to now; with just one, its date toggles it.
 
 ## 0.8.14 · 2026-12-09
 
