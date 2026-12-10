@@ -9,7 +9,7 @@ const inline = (s: string) =>
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
 
 /** The word that makes an option the recommended one. */
-export const REC = /\brecommended\b/i;
+const REC = /\brecommended\b/i;
 /** An option's words without "recommended" (its tag says it), the punctuation round it tidied. */
 const unrec = (t: string) =>
   t.replace(REC, '').replace(/\(\s*,\s*/g, '(').replace(/\s*,\s*\)/g, ')').replace(/\(\s*\)/g, '').replace(/\s+([.,;:!])/g, '$1')

@@ -24,6 +24,5 @@ export function applyWorking(b: Ctx) {
     const w = b.working?.get(c.f.id);
     c.box.classList.toggle('upd', Boolean(w) || (at > 0 && !late));
     c.box.classList.toggle('upd-stale', Boolean(w?.stale));
-    c.box.querySelector(':scope > .updl')?.remove(); // no line over the screen: it hid the screen (Leo, 10 Dec: "dont do this green message")
   }
 }
