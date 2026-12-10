@@ -56,6 +56,7 @@ test('progress: only the session that listened last, only a pin it claimed, once
   assert.ok(second > first, 'its own tool call renews the line');
   const line = (await comments()).find((c) => c.id === id).progress.text;
   assert.equal(line, 'drawing', "the agent's own words stay: a renewal moves only the time, and never says the command");
+  assert.equal((await comments()).find((c) => c.id === id).progress.doing, 'running a command', 'and the kind of tool, never the command');
   await hook('progress', cursor('S1'));
   assert.equal(await progressAt(id), second, 'within the minute: no second line');
   assert.equal(await progressAt(free), '');

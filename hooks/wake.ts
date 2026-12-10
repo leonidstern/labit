@@ -48,6 +48,7 @@ let mid: { lab: Lab; quiet: { id: string; at: string }[]; fresh: number; key: st
 const midTold = new Set<string>();
 let workingAt = -Infinity;
 const noted = new Map<string, number>(); // lab port + pin id -> when its line was last written
+const did = new Map<string, string>(); // lab port + pin id -> the doing it was last written with
 // When the last wake was submitted, until its turn starts. A wake the person cancels (Escape takes it out of the
 // queue) never starts a turn: after SUBMIT_MS it counts as not delivered, and the same pins may wake the session again.
 // A wake queued behind a running turn starts that clock when the turn ends (`queued`), not before.
@@ -121,8 +122,22 @@ async function labsFor($: any, me: string): Promise<Lab[]> {
 // ago"), never the call itself: a command is not an answer, and helpers' commands are about other work.
 const LINE = 'session activity';
 
+// What the session is doing, by the kind of tool it ran: one plain verb from the lab's fixed list (lib/schema.mjs DOING),
+// never the tool's file, command or words, since guests read the pin too. '' for a tool that fits none.
+const doingOf = (tool: unknown): string => {
+  const t = String(tool || '').toLowerCase();
+  if (/browser|playwright|screenshot|computer|chrome|navigate|simulator/.test(t)) return 'checking in a browser';
+  if (/web_?search|web_?fetch|google_web|fetch_url/.test(t)) return 'looking things up';
+  if (/(^|_)(edit|multiedit|write|patch|replace|str_replace|create_file|notebookedit)/.test(t)) return 'editing';
+  if (/(^|_)(read|grep|glob|ls|list|search|find|view|codebase)/.test(t)) return 'reading';
+  if (/bash|shell|command|exec|terminal|(^|_)run/.test(t)) return 'running a command';
+  if (/^(agent|task)$/.test(t)) return 'with a helper';
+  return '';
+};
+const DOING_MS = 10000; // a new kind of work is said this soon after the last line, sooner than the once-a-minute renewal
+
 // Renew the status line of the pins somebody claimed (the lab lists only those; at most one renewal per pin a minute).
-async function note($: any, line: string): Promise<void> {
+async function note($: any, line: string, doing = ''): Promise<void> {
   const now = await $.clock.now();
   if (now - workingAt > WORKING_MS) {
     workingAt = now;
@@ -143,13 +158,15 @@ async function note($: any, line: string): Promise<void> {
   }
   for (const w of working) {
     const key = `${w.lab.port}:${w.id}`;
-    if (now - (noted.get(key) ?? -Infinity) < PROGRESS_MS) continue;
+    const since = now - (noted.get(key) ?? -Infinity);
+    if (since < PROGRESS_MS && !(doing && doing !== did.get(key) && since >= DOING_MS)) continue;
     noted.set(key, now);
+    if (doing) did.set(key, doing);
     void $.http
       .fetch(`http://127.0.0.1:${w.lab.port}/_lab/api/comments`, {
         method: 'POST',
         headers: { host: `localhost:${w.lab.port}`, 'x-lab-admin': w.lab.key, 'x-lab-agent': '1', 'content-type': 'application/json' },
-        body: JSON.stringify({ page: w.page, action: 'progress', id: w.id, text: line, renew: true }), // renew: only its time moves, the agent's words stay
+        body: JSON.stringify({ page: w.page, action: 'progress', id: w.id, text: line, renew: true, ...(doing ? { doing } : {}) }), // renew: only its time moves, the agent's words stay
       })
       .catch(() => {});
   }
@@ -177,7 +194,7 @@ async function midWord(): Promise<string> {
 
 // Only the session's own tool calls count: a helper it started (agentId set) works on whatever it was given.
 async function progress($: any, e: any): Promise<void> {
-  if (e?.tool && e.agentId === undefined) await note($, LINE);
+  if (e?.tool && e.agentId === undefined) await note($, LINE, doingOf(e.tool));
 }
 
 // A wake that never got in: the try is taken back, and nothing more is sent until a turn starts (the person's).

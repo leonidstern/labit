@@ -1,5 +1,5 @@
 // Part of the comment widget (src/comments.js bundles it). Uses the widget's own parts through W, set once at startup.
-import { PROGRESS_MS } from '../../lib/schema.mjs';
+import { PROGRESS_MS, RENEWAL } from '../../lib/schema.mjs';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let W: any;
@@ -77,13 +77,20 @@ export const needsReply = (c) => {
 // no sign for 5 minutes (a picked-up one too), and the pins handed over while another is being worked on → wait, n their
 // place in line (1st, 2nd…). With none being worked on, the oldest picked-up one is "got" and the rest wait behind it.
 const STALE_MS = 300000;
+// A progress line's words: the agent's own, then what the session is doing now ("editing", from the plugin's hook), so the
+// line moves while it works even when the agent says nothing; the verb alone in place of "session activity".
+const lineText = (p) => {
+  if (!p) return '';
+  const words = p.text && p.text !== RENEWAL ? p.text : '';
+  return words && p.doing ? `${words} · ${p.doing}` : words || p.doing || p.text || '';
+};
 function build() {
   const out = new Map();
   const live = [];
   const pend = [];
   for (const c of W.threads()) {
     const [s, at] = workState(c);
-    const e = { s, n: 0, at, line: c.progress?.text || '', c };
+    const e = { s, n: 0, at, line: lineText(c.progress), c };
     out.set(c.id, e);
     if (s === 'now') live.push(e);
     else if (s === 'got') pend.push(e);

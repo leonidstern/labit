@@ -34,6 +34,19 @@ const MAX_LABS = 4;
 const PROGRESS_MS = 60000; // a pin's status line is renewed once a minute at most
 const WORKING_MS = 15000; // the list of claimed pins is kept this long before the lab is asked again
 const LINE = 'session activity'; // the whole status line: a command is not an answer, and helpers' commands are other work
+// What the session is doing, by the kind of tool it ran: one plain verb from the lab's fixed list (lib/schema.mjs DOING),
+// never the tool's file, command or words, since guests read the pin too. '' for a tool that fits none.
+const doingOf = (tool) => {
+  const t = String(tool || '').toLowerCase();
+  if (/browser|playwright|screenshot|computer|chrome|navigate|simulator/.test(t)) return 'checking in a browser';
+  if (/web_?search|web_?fetch|google_web|fetch_url/.test(t)) return 'looking things up';
+  if (/(^|_)(edit|multiedit|write|patch|replace|str_replace|create_file|notebookedit)/.test(t)) return 'editing';
+  if (/(^|_)(read|grep|glob|ls|list|search|find|view|codebase)/.test(t)) return 'reading';
+  if (/bash|shell|command|exec|terminal|(^|_)run/.test(t)) return 'running a command';
+  if (/^(agent|task)$/.test(t)) return 'with a helper';
+  return '';
+};
+const DOING_MS = 10000; // a new kind of work is said this soon after the last line, sooner than the once-a-minute renewal
 const TRIES = 3; // wakes for one set of pins, at most (as wake.ts): a stop hook that blocks again and again would never let the session stop
 
 // ~/.labit (or LABIT_HOME): the registry of running labs is its servers/ folder.
@@ -104,10 +117,12 @@ const save = (sid, s) => { try { fs.writeFileSync(stateFile(sid), JSON.stringify
 const safe = (sid) => typeof sid === 'string' && /^[\w-]{1,100}$/.test(sid);
 
 // Renew the status line of the pins this session claimed (the lab lists only those, and only for the session that listened last).
-async function progress(sid, cwd, now = Date.now()) {
+async function progress(sid, cwd, tool = '', now = Date.now()) {
   if (!safe(sid)) return;
   const st = load(sid);
   st.noted ||= {};
+  st.did ||= {};
+  const doing = doingOf(tool);
   if (!(now - (st.workingAt || 0) < WORKING_MS)) {
     st.workingAt = now;
     st.working = [];
@@ -118,9 +133,11 @@ async function progress(sid, cwd, now = Date.now()) {
   }
   for (const w of st.working || []) {
     const key = `${w.lab.port}:${w.id}`;
-    if (now - (st.noted[key] || 0) < PROGRESS_MS) continue;
+    const since = now - (st.noted[key] || 0);
+    if (since < PROGRESS_MS && !(doing && doing !== st.did[key] && since >= DOING_MS)) continue;
     st.noted[key] = now;
-    await call(w.lab, 'POST', '/_lab/api/comments', { page: w.page, action: 'progress', id: w.id, text: LINE, renew: true }); // renew: only its time moves, the agent's words stay
+    if (doing) st.did[key] = doing;
+    await call(w.lab, 'POST', '/_lab/api/comments', { page: w.page, action: 'progress', id: w.id, text: LINE, renew: true, ...(doing ? { doing } : {}) }); // renew: only its time moves, the agent's words stay
   }
   save(sid, st);
 }
@@ -178,7 +195,7 @@ async function cli(mode) {
     if (cmd && kind === 'gemini') return out({ hookSpecificOutput: { hookEventName: 'BeforeTool', tool_input: { command: cmd } } });
     return empty();
   }
-  if (mode === 'progress') { await progress(sid, cwd); return empty(); }
+  if (mode === 'progress') { await progress(sid, cwd, e.tool_name ?? e.toolCall?.name ?? e.tool ?? ''); return empty(); }
   if (mode === 'wake') {
     // Antigravity: a stop with background jobs still running (a `wait --bg`) is not idle, and that wait hears the pins itself.
     const text = kind === 'antigravity' && e.fullyIdle === false ? '' : await wake(sid, cwd);
@@ -223,7 +240,7 @@ function setup(ctx) {
   const dir = ctx?.location?.directory || process.cwd();
   const offs = [];
   const keep = (x) => { if (typeof x?.then === 'function') x.then((h) => h && offs.push(h)).catch(() => {}); else if (x) offs.push(x); };
-  keep(ctx.tool.hook('execute.after', (e) => { if (safe(e?.sessionID)) void progress(e.sessionID, dir).catch(() => {}); }));
+  keep(ctx.tool.hook('execute.after', (e) => { if (safe(e?.sessionID)) void progress(e.sessionID, dir, e.tool).catch(() => {}); }));
   keep(ctx.session.hook('experimental.idle', (e) => {
     const sid = e?.sessionID;
     if (!safe(sid) || (Array.isArray(e?.background) ? e.background.length : e?.background)) return; // a `wait --bg` still running hears the pins itself

@@ -212,7 +212,7 @@ test('the session\'s own tool calls renew the status line of the claimed pins, o
   await $.tool.call({ tool: 'Edit', file_path: '/p/src/comments.js', old_string: 'a', new_string: 'b' } as any);
   await clock.advance(1000);
   expect(w.posts.length).toBe(1);
-  expect(w.posts[0]).toEqual({ page: '/a', action: 'progress', id: 'c1', text: 'session activity', renew: true }); // not the tool call, not an answer; a renewal keeps the agent's words
+  expect(w.posts[0]).toEqual({ page: '/a', action: 'progress', id: 'c1', text: 'session activity', renew: true, doing: 'editing' }); // not the tool call, only its kind; a renewal keeps the agent's words
   await $.tool.call({ tool: 'Bash', command: 'npm test' } as any).catch(() => {});
   await clock.advance(1000);
   expect(w.posts.length).toBe(1); // within the minute: no second line
@@ -221,6 +221,29 @@ test('the session\'s own tool calls renew the status line of the claimed pins, o
   await clock.advance(1000);
   expect(w.posts.length).toBe(2);
   expect(w.posts[1].text).toBe('session activity');
+  expect(w.posts[1].doing).toBe('running a command');
+});
+
+test('a new kind of work is said after 10 s, never a file or a command', async ($, on) => {
+  const clock = mock.clock(on);
+  const w = world(on, { working: [{ page: '/a', id: 'c1' }], last: 'S1' });
+  on('tool.call', () => ({ result: {} }));
+  await $.session.start({ cwd: '/p/sub', surface: 'terminal', isInteractive: true } as any);
+  await $.tool.call({ tool: 'Read', file_path: '/p/secret.txt' } as any);
+  await clock.advance(1000);
+  expect(w.posts.map((p) => p.doing)).toEqual(['reading']);
+  await $.tool.call({ tool: 'Grep', pattern: 'x' } as any);
+  await clock.advance(12000);
+  await $.tool.call({ tool: 'Read', file_path: '/p/b' } as any);
+  await clock.advance(1000);
+  expect(w.posts.length).toBe(1); // the same kind: once a minute
+  await $.tool.call({ tool: 'mcp__Claude_Browser__read_page' } as any);
+  await clock.advance(1000);
+  expect(w.posts.map((p) => p.doing)).toEqual(['reading', 'checking in a browser']);
+  await $.tool.call({ tool: 'Edit', file_path: '/p/a' } as any);
+  await clock.advance(1000);
+  expect(w.posts.length).toBe(2); // a new kind within 10 s of the last line waits
+  expect(JSON.stringify(w.posts)).not.toContain('/p/');
 });
 
 test('pins waiting on a busy session come with its own tool results, once each', async ($, on) => {
