@@ -16,7 +16,6 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let W: any;
 const SEE_MS = 1200;
-const TOKENS = ['--_bg', '--_fg', '--_green', '--_hover', '--_muted', '--_radius', '--_r-s', '--_shadow-low'];
 
 const css = `:host{all:initial}
 .m{position:absolute;pointer-events:none}
@@ -46,12 +45,13 @@ export function bindSections(w: unknown) {
   const S = W.S;
   if (!document.body || S.board || String(S.page || '').startsWith('/_board/')) return;
   const host = document.createElement('div');
-  host.setAttribute('data-lab-off', '');
   host.setAttribute('data-lab-sections', '');
-  host.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;z-index:2147482000;pointer-events:none';
+  host.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;pointer-events:none';
   const shadow = host.attachShadow({ mode: 'open' });
   shadow.innerHTML = `<style>${css}</style>`;
-  document.body.append(host);
+  // Inside the widget's own shadow root, under its pins: nothing is added to the page itself (an element added to its body
+  // moved a pin whose words CSS swaps, test/browser/layouts.mjs), and the widget's tokens reach it as they reach the pins.
+  (W.root as ShadowRoot).prepend(host);
 
   const key = `lab-page-seen:${S.page}`;
   let seen: Record<string, string> | null = null;
@@ -86,17 +86,10 @@ export function bindSections(w: unknown) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const draw = () => {
     timer = undefined;
-    if (!host.isConnected) document.body.append(host); // a page's words swapped in live replace the body's children, this layer too
     const list = sectionsIn();
     if (!seen) {
       seen = Object.fromEntries(list.map((s) => [keyOf(s), hashOf(s)]));
       save();
-    }
-    // The widget's own tokens (colours, corners, light or dark), read from its host: this layer is a shadow root of its own.
-    const tk = getComputedStyle(W.host);
-    for (const k of TOKENS) {
-      const v = tk.getPropertyValue(k);
-      if (host.style.getPropertyValue(k) !== v) host.style.setProperty(k, v);
     }
     const o = host.getBoundingClientRect();
     const vh = innerHeight;
@@ -229,7 +222,7 @@ export function bindSections(w: unknown) {
   addEventListener('scroll', soon, { passive: true });
   addEventListener('resize', soon, { passive: true });
   document.addEventListener('visibilitychange', soon);
-  new MutationObserver((rs) => rs.some((r) => !host.contains(r.target) && !(r.target as Element).closest?.('[data-lab-comments]')) && soon()).observe(document.body, { subtree: true, childList: true, characterData: true });
+  new MutationObserver((rs) => rs.some((r) => !host.contains(r.target) && !(r.target as Element).closest?.('[data-lab-comments]')) && soon()).observe(document.body, { subtree: true, childList: true, characterData: true }); // (the widget's own changes are in its shadow root, unseen here)
   void loadVersions();
   W.pageWorking();
   soon();

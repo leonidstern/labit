@@ -33,7 +33,7 @@ for (const [n, eng] of engines().entries()) {
     await ctx.addInitScript(() => localStorage.setItem('lab-name', 'leo'));
     const p = await ctx.newPage();
     p.on('pageerror', (e) => console.log('pageerror', e.message));
-    const marks = () => p.evaluate(() => [...(document.querySelector('[data-lab-sections]')?.shadowRoot?.querySelectorAll('.m') || [])].map((m) => m.className.replace('m ', '') + (m.textContent ? `:${m.textContent}` : '')).sort().join(' '));
+    const marks = () => p.evaluate(() => [...(document.querySelector('[data-lab-comments]')?.shadowRoot?.querySelector('[data-lab-sections]')?.shadowRoot?.querySelectorAll('.m') || [])].map((m) => m.className.replace('m ', '') + (m.textContent ? `:${m.textContent}` : '')).sort().join(' '));
     const seen = () => p.evaluate(() => JSON.parse(localStorage.getItem('lab-page-seen:/index') || 'null'));
     await p.goto(B + '/');
     const first = await until(seen);
@@ -59,7 +59,7 @@ for (const [n, eng] of engines().entries()) {
     await p.evaluate(() => document.getElementById('a').scrollIntoView());
     await until(async () => (await marks()).includes('ver:‹1 earlier›'));
     const own = await p.evaluate(() => (window.__own = document.getElementById('pa')) && 1);
-    const chip = (i) => p.evaluate((i) => [...document.querySelector('[data-lab-sections]').shadowRoot.querySelectorAll('.ver')].find((v) => v.getBoundingClientRect().top < innerHeight / 2).querySelectorAll('button')[i].click(), i);
+    const chip = (i) => p.evaluate((i) => [...document.querySelector('[data-lab-comments]')?.shadowRoot?.querySelector('[data-lab-sections]').shadowRoot.querySelectorAll('.ver')].find((v) => v.getBoundingClientRect().top < innerHeight / 2).querySelectorAll('button')[i].click(), i);
     const shown = () => p.evaluate(() => [...document.querySelectorAll('section')].filter((s) => getComputedStyle(s).display !== 'none' && s.getBoundingClientRect().top < innerHeight / 2).map((s) => s.textContent.replace(/\s+/g, ' ').trim()).join('|'));
     await chip(0);
     check(eng, '‹ shows the earlier words in its place', Boolean(await until(async () => (await shown()).includes('ten a month'), 3000)), await shown());
