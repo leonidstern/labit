@@ -116,15 +116,17 @@ export function painter(b: Ctx) {
   // The cut is kept by its words, font and width: zoomed out on a board of 400 named frames, each draw measured every name
   // again, and cut each one in a dozen measures (Leo, 9 Dec: "why this page lagging" at 9%).
   const cuts = new Map<string, string>();
-  const title = (t: string, font: string, max: number) => {
+  // world: cut as an element laid out at that font and width is (an option's title, mount.ts .oc: the system face is wider
+  // at a few px than scaled down from its own size, so measured on the screen it was cut sooner than the element).
+  const title = (t: string, font: string, max: number, lh = 16, world?: { font: string; max: number }) => {
     if (!measurer || !t) return null;
-    const fit = Math.floor(max / 8) * 8 - 2;
-    const key = `${font}|${fit}|${t}`;
+    const fit = world ? Math.floor(world.max) : Math.floor(max / 8) * 8 - 2;
+    const key = `${font}|${world?.font}|${fit}|${t}`;
     const kept = cuts.get(key);
-    if (kept !== undefined) return kept ? sprite([{ t: kept, font, lh: 16 }], ink()) : null;
+    if (kept !== undefined) return kept ? sprite([{ t: kept, font, lh }], ink()) : null;
     if (spent > 3) return ((owed = true), null); // (measuring is part of making one)
     const t0 = performance.now();
-    measurer.font = font;
+    measurer.font = world?.font ?? font;
     let cut = t;
     if (measurer.measureText(t).width > fit) {
       let [lo, hi] = [0, t.length];
@@ -138,7 +140,7 @@ export function painter(b: Ctx) {
     if (cuts.size > 4000) cuts.clear();
     cuts.set(key, cut);
     spent += performance.now() - t0;
-    return cut ? sprite([{ t: cut, font, lh: 16 }], ink()) : null;
+    return cut ? sprite([{ t: cut, font, lh }], ink()) : null;
   };
   // The words ⌘F looks for, marked under a frame's name as it is shown (cut to its width): where each one starts and how wide.
   const spans = new Map<string, [number, number][]>();
@@ -190,6 +192,65 @@ export function painter(b: Ctx) {
     }));
   };
   const named = new WeakMap<Card, Sprite>(); // each frame's name as last drawn
+  const CAP_REST = 200; // ms with no zoom before the options' titles are elements again
+  let zoomedAt = -1e9;
+  let capRest: ReturnType<typeof setTimeout> | undefined;
+  // Words cut to lines no wider than max (at most two, the last with …), by the canvas's own measure; kept.
+  const wraps = new Map<string, string[]>();
+  const wrap = (t: string, font: string, max: number, most: number) => {
+    const key = `${font}|${Math.round(max)}|${most}|${t}`;
+    let out = wraps.get(key);
+    if (out || !measurer) return out || [];
+    measurer.font = font;
+    out = [];
+    let line = '';
+    for (const w of t.split(/\s+/)) {
+      const next = line ? `${line} ${w}` : w;
+      if (!line || measurer.measureText(next).width <= max) line = next;
+      else if (out.length === most - 1) break;
+      else [out, line] = [[...out, line], w];
+    }
+    if (line) out.push(line);
+    const all = out.join(' ').length < t.trim().length;
+    if (all && out.length) {
+      let l = out[out.length - 1];
+      while (l && measurer.measureText(`${l}…`).width > max) l = l.slice(0, -1);
+      out[out.length - 1] = `${l.trimEnd()}…`;
+    }
+    if (wraps.size > 2000) wraps.clear();
+    wraps.set(key, out);
+    return out;
+  };
+  // One option's title over its column (mount.ts .oc at rest: its number, then its title, 13 px on the screen or 18 world px
+  // if bigger, 22 px over the column; then two lines of its words at 15 world px). Sizes in whole px: few letter sizes.
+  const caption = (c: Card, to: Item[], dk: boolean) => {
+    const { cam } = b;
+    const z = cam.z;
+    const f = c.f;
+    const [x, top, w] = [(f.x + cam.x) * z, (f.y + cam.y) * z, f.w * z];
+    if (x > b.view.w || x + w < 0 || top < -400 || top > b.view.h + 400) return;
+    const cap = c.cap!;
+    const ink = dk ? '#ecece9' : '#1d1d1b';
+    const T = Math.max(1, Math.round(Math.max(18 * z, 13)));
+    const D = Math.round(30 * z) / 2; // (in half px: few sizes, near the element's)
+    const lines = D >= 3 && cap.desc ? wrap(cap.desc, `15px ${FONT}`, f.w, 2) : []; // (wrapped as the element is, at its own 15 world px)
+    let y = top - 22 - lines.length * D * 1.4;
+    const head = `600 ${T}px ${FONT}`;
+    const num = sprite([{ t: String(cap.n), font: `500 ${T}px ${FONT}`, lh: Math.round(T * 1.3) }], cap.rec ? '#d4a500' : ink);
+    const nw = num ? num.w - 2 + 8 * z : 0; // (its number, then 8 world px)
+    const TW = Math.max(18, 13 / z); // (the element's size, in world px)
+    const numW = measurer ? ((measurer.font = `500 ${TW}px ${FONT}`), measurer.measureText(String(cap.n)).width) : 0;
+    const tt = title(cap.title, head, w - nw, Math.round(T * 1.3), { font: `600 ${TW}px ${FONT}`, max: f.w - numW - 8 });
+    y -= Math.round(T * 1.3) + 4 * z;
+    if (num) put(to, num, x, y, { alpha: cap.rec ? 1 : 0.45 });
+    if (tt) put(to, tt, x + nw, y);
+    y += Math.round(T * 1.3) + 4 * z;
+    for (const l of lines) {
+      const s = sprite([{ t: l, font: `${D}px ${FONT}`, lh: D * 1.4 }], ink);
+      if (s) put(to, s, x, y, { alpha: 0.7 });
+      y += D * 1.4;
+    }
+  };
   // Words at x, y: one picture, or its letters from the atlas.
   const put = (to: Item[], s: Sprite, x: number, y: number, extra: Partial<Item> = {}) => (s.run ? letters!.items(s.run, x, y, extra, to) : to.push({ x, y, w: s.w, h: s.h, tex: s.tex, ...extra }));
   const held = (s: Sprite) => !s.gone && ((s.used = paints), true);
@@ -335,6 +396,20 @@ export function painter(b: Ctx) {
       }
       owed = true;
     }
+    // An option's title over its column, drawn here while a zoom goes, as the element has it at rest (frames.ts caption,
+    // mount.ts .oc): setting each one's size every frame laid them all out again, 2 ms of Safari's frame with 80 (Leo, 10
+    // Dec). The elements are hidden meanwhile and sized once the camera rests.
+    if (zooming) zoomedAt = performance.now();
+    const capsNow = Boolean(letters) && performance.now() - zoomedAt < CAP_REST && z >= 0.14;
+    if (capsNow) {
+      clearTimeout(capRest);
+      capRest = setTimeout(() => b.paint(), CAP_REST + 10 - (performance.now() - zoomedAt));
+    }
+    if (b.world.classList.contains('zooming') !== capsNow) {
+      if (!capsNow) for (const oc of b.world.querySelectorAll<HTMLElement>('.oc')) oc.style.setProperty('--oz', String(1 / z));
+      b.world.classList.toggle('zooming', capsNow);
+    }
+    if (capsNow) for (const c of b.cards) if (c.cap) caption(c, names, d);
     // The dots fade out below a third of the zoom, where they would run together: all there from 35 %, gone at 20 %.
     const fade = Math.max(0, Math.min(1, (z - 0.2) / 0.15));
     const dot = d ? C.dotDark : C.dot;

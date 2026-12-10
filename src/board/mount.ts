@@ -50,7 +50,7 @@ const css = `
 #lab-board .oc.rec b i{opacity:1;color:#d4a500}
 #lab-board .oc p{margin:0;opacity:.7;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #lab-board .oc:hover p{-webkit-line-clamp:unset;overflow:visible}
-#lab-board .far .oc{visibility:hidden}
+#lab-board .far .oc,#lab-board .zooming .oc{visibility:hidden}
 @media (prefers-color-scheme:dark){#lab-board .oc{color:#ecece9}}
 #lab-board .vo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 /* (as a frame's name: 12 px on the screen at any zoom, cut to the frame's width, gone once the frame is under 40 px: Leo, 10 Dec "should be same behavior as text") */

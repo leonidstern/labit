@@ -63,9 +63,6 @@ export function mover(b: Ctx) {
       const ahead = cam.z > paintedZ ? Math.min(2, Math.max(1.25, (cam.z / paintedZ) ** 8)) : 1; // (where the zoom will be some 8 frames on)
       paintedZ = cam.z;
       if (!layered || !b.shown) sizeGhost();
-      // An option's title over its column keeps its size on the screen through the zoom, not only once it rests (a few,
-      // frames.ts caption: Leo, 10 Dec "its jumping on zoom").
-      for (const oc of b.world.querySelectorAll<HTMLElement>('.oc')) oc.style.setProperty('--oz', String(1 / cam.z));
       for (const c of b.cards) b.pictureOf(c, false, ahead);
       const pc = `${Math.round(cam.z * 100)}%`;
       if (b.zoomBtn.textContent !== pc) b.zoomBtn.textContent = pc;
