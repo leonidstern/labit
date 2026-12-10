@@ -2178,6 +2178,7 @@ const pagesChanged = () => {
 setInterval(pagesChanged, Math.min(60000, TAB_TTL)).unref();
 // The agent text of some threads on a page: its page/file lines, then each thread in full.
 const boardTold = new Map(); // session + board -> the frames text it was given (said again only when it changes)
+const ruleTold = new Map(); // session -> board -> when it was last given the board's rule for answering whole (comments-api boardRuleOnce)
 async function threadsText(page, threads, who = '', fresh = null) {
   const text = await agentText(page);
   const [frames, rest] = text.startsWith('# Board') ? text.split(/\n(?=# Comments)/) : ['', text];
@@ -2193,7 +2194,7 @@ async function threadsText(page, threads, who = '', fresh = null) {
   // Each pin's number (as the page's cards count them) and the file it points at, for the hand-off's "Same file:" line.
   const pins = parts.map((b) => ({ id: b.split('\n')[0].split('· id ').pop().trim(), n: Number(/^(\d+)\./.exec(b)?.[1]) || 0 }));
   const marked = fresh ? parts.map((b) => markBlock(b.trim(), page, fresh)) : parts.map((b) => b.trim());
-  return parts.length ? { text: boardRuleOnce(`${head}\n\n${marked.map((b) => '## ' + b).join('\n\n')}`), ids, pins, file: /^file: (.+)$/m.exec(head)?.[1] || '' } : null;
+  return parts.length ? { text: boardRuleOnce(`${head}\n\n${marked.map((b) => '## ' + b).join('\n\n')}`, who ? ruleTold.get(who) || ruleTold.set(who, new Map()).get(who) : null), ids, pins, file: /^file: (.+)$/m.exec(head)?.[1] || '' } : null;
 }
 // One thread for a reply: the opening comment with its spot, then its messages in order (name · time · state · id: text),
 // the new ones marked. A long thread keeps the opening comment and its last messages (at least THREAD_TAIL, and every
