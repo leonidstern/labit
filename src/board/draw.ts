@@ -48,6 +48,9 @@ export type Renderer = {
   /** Takes the picture, of any size (an ImageBitmap is closed once it is on the GPU). */
   texture: (src: ImageBitmap | HTMLCanvasElement | Raw) => Tex;
   drop: (t: Tex | undefined) => void;
+  /** WebGPU: an empty picture of w × h, and a part of a canvas written into one at x, y (the words' atlas: glyphs.ts). */
+  area?: (w: number, h: number) => Tex;
+  write?: (t: Tex, src: HTMLCanvasElement, x: number, y: number, w: number, h: number) => void;
   draw: (s: Scene) => void;
   destroy: () => void;
 };
@@ -275,6 +278,23 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     canvas,
     max,
     texture: upload,
+    area: (w, h) => hold(make(w, h), w, h),
+    write: (t, src, x, y, w, h) => {
+      const tx = held.get(t.id)?.t;
+      if (!tx || gone || w < 1 || h < 1) return;
+      // Safari: its pixels, as for a canvas of ours (part above); else copied on the GPU.
+      if (SAFARI) {
+        const d = src.getContext('2d')!.getImageData(x, y, w, h).data;
+        premultiply(d);
+        device.queue.writeTexture({ texture: tx, origin: { x, y } }, d, { bytesPerRow: w * 4 }, [w, h]);
+        return;
+      }
+      try {
+        device.queue.copyExternalImageToTexture({ source: src, origin: { x, y } }, { texture: tx, origin: { x, y }, premultipliedAlpha: true }, [w, h]);
+      } catch (e) {
+        fail(e);
+      }
+    },
     drop: (t) => {
       for (const p of t?.parts || []) {
         held.get(p.t.id)?.t.destroy();
@@ -317,8 +337,13 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, shared);
       let bound = -1;
+      // Items one after another on the same picture are one draw (a name's letters all read the atlas).
+      let [from, n] = [0, 0];
+      const flush = () => n && pass.draw(4, n, 0, from);
       list.forEach((it, i) => {
         if (it.vid) {
+          flush();
+          n = 0;
           try {
             const ext = device.importExternalTexture({ source: it.vid as HTMLVideoElement });
             pass.setPipeline(vpipe);
@@ -331,10 +356,13 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
           return void (bound = -1);
         }
         const id = it.tex && held.has(it.tex.id) ? it.tex.id : white.id;
-        if (it.tex && id === white.id) return; // (a picture dropped meanwhile)
+        if (it.tex && id === white.id) return void (flush(), (n = 0)); // (a picture dropped meanwhile)
+        if (id === bound && n && from + n === i) return void n++;
+        flush();
         if (id !== bound) pass.setBindGroup(1, held.get((bound = id))!.group);
-        pass.draw(4, 1, 0, i);
+        [from, n] = [i, 1];
       });
+      flush();
       pass.end();
       device.queue.submit([enc.finish()]);
     },

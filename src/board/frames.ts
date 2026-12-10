@@ -67,8 +67,9 @@ export function frames(b: Ctx) {
       b.renamed ??= new Map();
       b.renamed.set(f.id, (f.label || '').split(' · ').pop() || '');
     } else if (b.renamed?.has(f.id) && !inPlace) b.renamed.delete(f.id);
-    if (!k || laid.get(k) !== f) return void oc?.remove();
+    if (!k || laid.get(k) !== f) return void ((c.cap = undefined), oc?.remove());
     const part = optionParts(f.for!, f.option!);
+    c.cap = { n: f.option!, ...part }; // (drawn by the board while a zoom goes: paint.ts)
     const key = `${f.option}|${part.title}|${part.desc}|${part.rec}`;
     if (oc?.dataset.k === key) return;
     if (!oc) c.box.append((oc = Object.assign(document.createElement('div'), { className: 'oc' })));
