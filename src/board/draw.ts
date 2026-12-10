@@ -49,7 +49,7 @@ export type Renderer = {
   /** The longest side of one texture here: a picture bigger than that is held in parts. */
   max: number;
   /** Takes the picture, of any size (an ImageBitmap is closed once it is on the GPU). */
-  texture: (src: ImageBitmap | HTMLCanvasElement | Raw) => Tex;
+  texture: (src: ImageBitmap | HTMLCanvasElement | Raw, smaller?: ImageBitmap[]) => Tex;
   drop: (t: Tex | undefined) => void;
   /** WebGPU: an empty picture of w × h, and a part of a canvas written into one at x, y (the words' atlas: glyphs.ts). */
   area?: (w: number, h: number) => Tex;
@@ -481,15 +481,43 @@ function plain(): Renderer {
   let tileFor = '';
   let pattern: CanvasPattern | null = null;
   const max = 8192; // (Safari's canvas takes bigger, but a picture's part is no bigger than the GPU's)
-  const keep = (src: ImageBitmap | HTMLCanvasElement) => {
+  // A picture's half, quarter and eighth (WebGPU's mipmaps, here): each made once, the first time it is drawn that small,
+  // one at a time (Chrome makes them on the page's thread: all three for each picture as it came hitched a zoom). Drawn
+  // much smaller than it is, the canvas sampled the whole picture sparsely each frame: zoomed out it shimmered, and
+  // pictures.ts decoded it again smaller once the camera rested (Leo, 10 Dec). Our own canvases (names) have none.
+  const smaller = new Map<number, (ImageBitmap | 'making' | undefined)[]>();
+  let making = false;
+  const keep = (src: ImageBitmap | HTMLCanvasElement, made?: ImageBitmap[]) => {
     const id = ++ids;
     held.set(id, src);
+    if (!('getContext' in src) && Math.max(src.width, src.height) >= 256) smaller.set(id, made?.length ? made : []); // (made: by the pictures' worker)
     return { w: src.width, h: src.height, id };
+  };
+  // The smallest of a picture's copies still as big as it is drawn (k: screen px per its px); the one wanted made if not there.
+  const nearest = (id: number, src: ImageBitmap, k: number) => {
+    const ls = k <= 0.5 && smaller.get(id);
+    if (!ls) return src;
+    let l = Math.min(3, Math.floor(-Math.log2(k)));
+    if (!ls[l - 1] && !making) {
+      making = true;
+      ls[l - 1] = 'making';
+      const [w, h] = [Math.max(1, Math.round(src.width / 2 ** l)), Math.max(1, Math.round(src.height / 2 ** l))];
+      const done = (bm?: ImageBitmap) => {
+        making = false;
+        if (smaller.get(id) === ls) ls[l - 1] = bm;
+        else bm?.close();
+      };
+      createImageBitmap(src, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }).then(done, () => done());
+    }
+    while (l > 0 && !(ls[l - 1] instanceof ImageBitmap)) l--;
+    return l ? (ls[l - 1] as ImageBitmap) : src;
   };
   const letGo = (t: Tex) => {
     const src = held.get(t.id);
     if (!src) return;
     held.delete(t.id);
+    for (const bm of smaller.get(t.id) || []) if (bm instanceof ImageBitmap) bm.close();
+    smaller.delete(t.id);
     if ('close' in src) src.close();
     else Object.assign(src, { width: 0, height: 0 });
   };
@@ -497,9 +525,10 @@ function plain(): Renderer {
     kind: '2d',
     canvas,
     max,
-    texture: (src) => {
+    texture: (src, made) => {
       if ('data' in src) throw new Error('2d: a picture, not its pixels'); // (only WebGPU asks for pixels: pictures.ts)
-      if (src.width <= max && src.height <= max) return keep(src);
+      if (src.width <= max && src.height <= max) return keep(src, made);
+      for (const m of made || []) m.close();
       // In parts, as the GPU holds one (each part drawn into a canvas of its own).
       const parts = grid(src.width, src.height, max).map((r) => {
         const cv = Object.assign(document.createElement('canvas'), { width: r.w, height: r.h });
@@ -557,7 +586,11 @@ function plain(): Renderer {
           const uv = it.uv || [0, 0, 1, 1];
           x.globalAlpha = it.alpha ?? 1;
           if (it.vid) x.drawImage(it.vid, it.x, it.y, it.w, it.h);
-          else x.drawImage(src as ImageBitmap, uv[0] * src.width, uv[1] * src.height, (uv[2] - uv[0]) * src.width, (uv[3] - uv[1]) * src.height, it.x, it.y, it.w, it.h);
+          else {
+            const k = (it.w * s.dpr) / ((uv[2] - uv[0]) * src.width);
+            const from = nearest(it.tex!.id, src as ImageBitmap, k);
+            x.drawImage(from, uv[0] * from.width, uv[1] * from.height, (uv[2] - uv[0]) * from.width, (uv[3] - uv[1]) * from.height, it.x, it.y, it.w, it.h);
+          }
           x.globalAlpha = 1;
         }
         if (it.line) {
@@ -571,7 +604,9 @@ function plain(): Renderer {
     },
     destroy: () => {
       for (const src of held.values()) if ('close' in src) src.close();
+      for (const ls of smaller.values()) for (const bm of ls) if (bm instanceof ImageBitmap) bm.close();
       held.clear();
+      smaller.clear();
       canvas.remove();
     },
   };

@@ -3,7 +3,7 @@
 Versions follow [semver](https://semver.org). Before 1.0, a minor version can change how things work.
 
 ## Unreleased
-
+- **2D boards stay clean zoomed out too.** Where WebGPU isn't there, each picture gets its half, quarter and eighth, made off the page's thread, and zooming out and back in no longer decodes pictures again.
 - **Screens stay clean zoomed out.** Pictures on a board get smaller copies made on the GPU (mipmaps), so a zoomed-out screen of small text or thin lines reads as an even grey instead of shimmering dark lines.
 - Zooming out and back in no longer decodes pictures again (Safari: 80 decodes to 10 over four zooms).
 - **Board words from one letter atlas.** With WebGPU, frame names, row names and title cards are put together from one picture of their letters, each drawn once, instead of a picture per name; a zoom that cuts every name anew makes no new pictures, and Safari no longer reads names back in a worker. Letters on one picture are drawn together in one batch.

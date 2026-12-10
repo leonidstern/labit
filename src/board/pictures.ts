@@ -13,13 +13,16 @@ import type { Card, Ctx, Frame, Pic } from './state.ts';
 // and the answer says so (gone), so it isn't fetched again on the page's own thread.
 // Asked for its pixels (raw: Safari's WebGPU, which takes them far faster than a bitmap: draw.ts upload), it hands back
 // premultiplied RGBA, as copyExternalImageToTexture would have made it, the bitmap closed here.
-type Px = { w: number; h: number; b?: ImageBitmap; px?: ArrayBuffer };
+type Px = { w: number; h: number; b?: ImageBitmap; px?: ArrayBuffer; s?: ImageBitmap[] };
 const job = async ({ data }: MessageEvent) => {
   const asks: Map<number, AbortController> = ((self as unknown as { asks?: Map<number, AbortController> }).asks ||= new Map());
   if (data.cancel) return void asks.get(data.cancel)?.abort();
-  const { id, url, w, most, raw } = data;
-  const send = (W: number, H: number, bm: ImageBitmap) => {
-    if (!raw) return (self as unknown as Worker).postMessage({ id, w: W, h: H, b: bm }, [bm]);
+  const { id, url, w, most, raw, small } = data;
+  const send = async (W: number, H: number, bm: ImageBitmap) => {
+    // For the 2D canvas, its half, quarter and eighth too, made here (draw.ts plain: Chrome makes them on the page's thread).
+    const s: ImageBitmap[] = [];
+    if (small && Math.max(W, H) >= 256) for (let l = 1; l <= 3; l++) s.push(await createImageBitmap(bm, { resizeWidth: Math.max(1, Math.round(W / 2 ** l)), resizeHeight: Math.max(1, Math.round(H / 2 ** l)), resizeQuality: 'high' }));
+    if (!raw) return (self as unknown as Worker).postMessage({ id, w: W, h: H, b: bm, s }, [bm, ...s]);
     const g = new OffscreenCanvas(W, H).getContext('2d')!;
     g.drawImage(bm, 0, 0);
     bm.close();
@@ -45,12 +48,12 @@ const job = async ({ data }: MessageEvent) => {
     }
     const k = Math.min(1, Math.sqrt(most / (bmp.width * bmp.height)));
     const [W, H] = [Math.max(1, Math.floor(bmp.width * k)), Math.max(1, Math.floor(bmp.height * k))];
-    if (k === 1) return send(W, H, bmp);
+    if (k === 1) return await send(W, H, bmp);
     const o = new OffscreenCanvas(W, H);
     const g = o.getContext('2d')!;
     g.drawImage(bmp, 0, 0, W, H);
     bmp.close();
-    send(W, H, o.transferToImageBitmap());
+    await send(W, H, o.transferToImageBitmap());
   } catch {
     (self as unknown as Worker).postMessage({ id, gone: a.signal.aborted });
   } finally {
@@ -115,13 +118,13 @@ export function pictures(b: Ctx) {
       replies.clear();
     };
   }
-  const inWorker = (c: Pic, url: string, w: number, raw: boolean) =>
+  const inWorker = (c: Pic, url: string, w: number, raw: boolean, small: boolean) =>
     new Promise<Px | 'gone' | null>((ok) => {
       if (!worker) return ok(null);
       const id = ++asks;
       asked.set(c, id);
       replies.set(id, (p) => (asked.get(c) === id && asked.delete(c), ok(p)));
-      worker.postMessage({ id, url: new URL(url, location.href).href, w, most: MOST, raw });
+      worker.postMessage({ id, url: new URL(url, location.href).href, w, most: MOST, raw, small });
     });
   // Pictures that came, put on the GPU at the start of a frame, 3 ms of them a frame at most (one at least): a zoom out
   // brings hundreds at once, and taking them all as they came held a 120 Hz screen's frames (8.3 ms) up to 30 ms.
@@ -191,13 +194,14 @@ export function pictures(b: Ctx) {
     const run = async () => {
       try {
         if (c.job !== job || b.signal.aborted || b.gl !== r) return;
-        const px = await inWorker(c, from, w, SAFARI && r.kind === 'webgpu');
+        const px = await inWorker(c, from, w, SAFARI && r.kind === 'webgpu', r.kind === '2d');
         if (px === 'gone') return;
         if (px?.b || px?.px) {
-          if (!useful()) return void px.b?.close();
+          const off = () => (px.b?.close(), px.s?.forEach((m) => m.close()));
+          if (!useful()) return void off();
           return later(() => {
-            if (!useful() || b.gl !== r) return void px.b?.close();
-            show(r.texture(px.b || { width: px.w, height: px.h, data: new Uint8Array(px.px!) }));
+            if (!useful() || b.gl !== r) return void off();
+            show(r.texture(px.b || { width: px.w, height: px.h, data: new Uint8Array(px.px!) }, px.s));
           });
         }
         let res = await fetch(from, { signal: b.signal });
@@ -263,10 +267,10 @@ export function pictures(b: Ctx) {
     // blurry"); a smaller one only once the camera rests.
     const old = (c.job ? c.wantV : c.v) !== url;
     if (want > have) paintPicture(c, p, Math.max(want, ask, settled ? rich : 0));
-    // Bigger than it is shown: on the GPU it is drawn from its own smaller copies (draw.ts mips), as clean as one decoded at
-    // that size, so it is kept, not fetched and decoded again each time a zoom out rests (Leo, 10 Dec); only one far bigger
-    // than needed (4x and over 1024 px) is made smaller, for memory. The 2D canvas has no such copies: halved, as before.
-    else if (settled && (old || rich > have || (b.gl?.kind === 'webgpu' ? have > 1024 && rich * 4 <= have : rich * 2 <= have))) paintPicture(c, p, rich);
+    // Bigger than it is shown: it is drawn from its own smaller copies (draw.ts: WebGPU's mips, the 2D canvas's half, quarter
+    // and eighth), as clean as one decoded at that size, so it is kept, not fetched and decoded again each time a zoom out
+    // rests (Leo, 10 Dec); only one far bigger than needed (4x and over 1024 px) is made smaller, for memory.
+    else if (settled && (old || rich > have || (have > 1024 && rich * 4 <= have))) paintPicture(c, p, rich);
   };
   // A page's strips: near the view while its picture is shown bigger than it can show (see strip above).
   const sharpen = (c: Card, settled: boolean, ahead: number) => {
