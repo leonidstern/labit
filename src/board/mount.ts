@@ -31,8 +31,9 @@ const css = `
 #lab-board.grab.grabbing,#lab-board.grab.grabbing *{cursor:grabbing!important}
 #lab-board .f{position:absolute}
 #lab-board .vo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
-#lab-board .vf{position:absolute;left:50%;top:100%;translate:-50% 0;margin-top:calc(6px*var(--iz,1));display:flex;align-items:center;gap:calc(2px*var(--iz,1));font:500 calc(12px*var(--iz,1))/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:.7}
-#lab-board .vf button{font:inherit;color:inherit;background:none;border:0;border-radius:calc(6px*var(--iz,1));padding:calc(4px*var(--iz,1)) calc(8px*var(--iz,1));cursor:pointer}
+/* (its own size on the screen up close; further out it shrinks with its screen, not left the same over a smaller one: Leo, 10 Dec) */
+#lab-board .vf{--vz:min(var(--iz,1),2.5);position:absolute;left:50%;top:100%;translate:-50% 0;margin-top:calc(6px*var(--vz));display:flex;align-items:center;gap:calc(2px*var(--vz));font:500 calc(12px*var(--vz))/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:.7}
+#lab-board .vf button{font:inherit;color:inherit;background:none;border:0;border-radius:calc(6px*var(--vz));padding:calc(4px*var(--vz)) calc(8px*var(--vz));cursor:pointer}
 #lab-board .vf button:hover{background:rgba(127,127,127,.15)}
 #lab-board .vf button:disabled{opacity:.3;cursor:default;background:none}
 #lab-board .vf.one .b,#lab-board .vf.one .f{display:none}
