@@ -82,3 +82,29 @@ test('archive: off the board with its file and place kept; open pins and picks r
   assert.match(act('archive', { name, frames: ['z999'] }, env).text, /No frame z999/);
   pinned.delete(a);
 });
+
+test('a phone shot among phone shots is drawn at their width, not bigger (Leo, 10 Dec: "random bigger pictures")', () => {
+  const name = board();
+  const shot = (w, h) => {
+    const f = `p${Math.random().toString(36).slice(2)}.png`;
+    fs.writeFileSync(path.join(DIR, f), png(w, h));
+    return f;
+  };
+  assert.ok(!act('add', { name, target: shot(1206, 2622), row: 'Home', label: 'One', width: 360 }, env).error);
+  const out = act('add', { name, target: shot(1206, 2622), row: 'Home', label: 'Two' }, env);
+  assert.match(out.text, /tip: drawn 360 wide, as the other screens in Home are/);
+  const two = read(DIR, name).frames.at(-1);
+  assert.deepEqual([two.w, two.h], [360, 783]);
+  // In another row with none like it yet: the board's own shots decide.
+  act('add', { name, target: shot(1206, 2622), row: 'Trade', label: 'Three' }, env);
+  assert.equal(read(DIR, name).frames.at(-1).w, 360);
+  // A wide picture isn't like them: drawn as itself (2x).
+  act('add', { name, target: shot(1600, 1000), row: 'Home', label: 'Wide' }, env);
+  assert.equal(read(DIR, name).frames.at(-1).w, 800);
+  // --width wins; resizing keeps the picture's shape.
+  act('add', { name, target: shot(1206, 2622), row: 'Home', label: 'Big', width: 603 }, env);
+  const big = read(DIR, name).frames.at(-1);
+  assert.equal(big.w, 603);
+  act('add', { name, target: big.id, width: 360 }, env);
+  assert.deepEqual((({ w, h }) => [w, h])(read(DIR, name).frames.find((f) => f.id === big.id)), [360, 783]);
+});

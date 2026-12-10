@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import zlib from 'node:zlib';
 import path from 'node:path';
-import { imageInfo, MAX_IMAGE } from './images.mjs';
+import { boardScale, imageInfo, MAX_IMAGE } from './images.mjs';
 import { writeAtomic } from './files.ts';
 import { MAX_TEXT, layOptions, optionsOf, recsOf, NAME, addImage, textHeight, textTitle, badName, check, heightFor, insert, leftIn, nextId, labPath, names, nameOf, one, read, replaceImage, rowOf, save, spotIn, frameFile, type Big, type Board, type Frame } from './board.ts';
 
@@ -371,7 +371,8 @@ function work(action: string, a: Ask, e: Env): Done {
     if (w !== undefined && !(w >= 200 && w <= 4000)) return no('--width is 200 to 4000.');
     if (had) {
       if (a.label !== undefined) had.label = one(a.label, 80) || undefined;
-      if (w) [had.w, had.h] = [w, heightFor(w)];
+      // (a picture keeps its shape: its height from its own, not a page's)
+      if (w) [had.w, had.h] = [w, had.kind === 'image' && had.iw && had.ih ? Math.round((w * had.ih) / had.iw) : heightFor(w)];
       if (a.after) {
         b.frames.splice(b.frames.indexOf(had), 1);
         insert(b, had, a.after);
@@ -469,7 +470,22 @@ function work(action: string, a: Ask, e: Env): Done {
     if (old) return no('--replaces takes a picture: a new screenshot of the same screen.');
     if (bytes && pic) {
       const spot = g?.row && !a.after ? { ...spotIn(b, g.row), corner: true } : undefined;
-      const added = addImage(e.root, b, bytes, pic, spot, { label: a.label, after: a.after, width: w, big: g || undefined });
+      // No --width: a picture shaped like the ones already on the board (a phone shot among phone shots) is drawn at their
+      // width, its row's first, else the board's most common, so a 3x shot doesn't come out bigger than the rest (Leo, 10 Dec:
+      // "random bigger pictures appearing").
+      let fit = w;
+      if (fit === undefined && b.rows?.length) {
+        const like = b.frames.filter((f) => f.kind === 'image' && f.state !== 'archived' && !f.building && f.iw && f.ih && Math.abs(f.ih! / f.iw! - pic.h / pic.w) < 0.08 * (pic.h / pic.w));
+        const inRow = g?.row ? like.filter((f) => rowOf(b, f) === g.row) : [];
+        const counts = new Map<number, number>();
+        for (const f of inRow.length ? inRow : like) counts.set(f.w, (counts.get(f.w) || 0) + 1);
+        const most = [...counts].sort((x, y) => y[1] - x[1])[0]?.[0];
+        if (most && Math.abs(most - Math.min(Math.max(pic.w * boardScale(pic.w, pic.h), 200), 4000)) > 4) {
+          fit = most;
+          tips.push(`drawn ${most} wide, as the ${inRow.length ? `other screens in ${g!.row}` : 'screens like it on the board'} are (--width N for another size)`);
+        }
+      }
+      const added = addImage(e.root, b, bytes, pic, spot, { label: a.label, after: a.after, width: fit, big: g || undefined });
       if (!('error' in added) && a.option !== undefined) {
         const bad = asMock(b, added.frame, a);
         if (bad) return no(bad); // (the picture stays, a frame on the board: set it again)
