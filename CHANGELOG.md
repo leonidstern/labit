@@ -5,6 +5,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 ## Unreleased
 
 - **A smaller package.** npm ships the command line and server packed with brotli (12 KB less to download); the first run unpacks it once, beside itself or in your own cache folder.
+- **Pages show what changed, like boards.** A section (a `<section>` named by its id or its heading's) rewritten since you last looked has a blue dot at its corner until it has been in view a moment, kept in your browser only. A section with a pin Claude is on glows faintly until the answer is in (not for a question). A section the lab saw rewritten keeps up to five earlier versions in `.lab/versions/`: ‹ › over it shows them in place, view only, and the page file is never touched.
 - **New screens say so, until you've seen them.** A frame added or changed since you last looked has a blue dot before its name; it goes once the frame has been on your screen a moment. Kept in your browser only, never in the board, so every person and guest has their own; a first visit shows nothing as new.
 - **The status dots explain themselves.** A key beside the zoom names the dots the board has: new, your pick, built, not live.
 - **No more oversized screens on a board of rows.** A picture added with no `--width`, shaped like the screens already there, is drawn at their width (its row's first), with a tip saying so; resizing a picture keeps its shape.
