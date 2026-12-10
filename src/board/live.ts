@@ -17,7 +17,16 @@ import { READ } from './move.ts';
 import { coarse, label } from './state.ts';
 import type { Card, Ctx, Pic } from './state.ts';
 
-const CAP = coarse ? 1 : 3; // the most pages live at once (a phone: one, and only to look at: a finger always pans)
+// The most pages live at once. A phone: one, and only to look at (a finger always pans). Else by memory, each live page
+// ~50-100 MB: the browser's own word where it has one under 8 GB (Chrome's deviceMemory says no more than 8), else the lab's
+// machine's (data-mem, GB: given only to a browser on that machine itself, never a laptop or phone on the same lab), 3 when
+// neither says (Leo, 10 Dec: "do it" on more live frames).
+const mem = (() => {
+  const dm = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const lab = +(document.querySelector<HTMLScriptElement>('script[data-live]')?.dataset.mem || 0);
+  return dm && dm < 8 ? dm : lab || dm || 0;
+})();
+const CAP = coarse ? 1 : mem >= 32 ? 8 : mem >= 16 ? 5 : 3;
 const OFF = 0.6; // a live page stays live down to this scale: no swapping back and forth at READ's edge
 const LIVE_NAME = 'lab-live'; // the iframe's name, which its page's widget reads (comments.js)
 
@@ -29,8 +38,8 @@ export function lives(b: Ctx) {
   let soon = 0; // a click's hand-over, after the time a double click would take
   // The page's own scale: a phone draws a frame 390 wide, its page laid out at its stored width (ow).
   const k = (c: Card) => (c.f.ow ? c.f.w / c.f.ow : 1);
-  // Which version of the page it shows: a save takes its picture again (shot.v), and the live page loads again with it.
-  const ver = (c: Card) => `${c.f.src}#${c.f.shot?.v ?? ''}`;
+  // Which page it shows. A save no longer loads it again with the new picture: it is updated as the save lands (saved below).
+  const ver = (c: Card) => c.f.src;
   // Its size in the page's own px: as wide as the page was laid out, and as tall as its whole page (tall: false, its device's
   // height, as the page first loads).
   const size = (c: Card, tall = true) => {
@@ -196,7 +205,155 @@ export function lives(b: Ctx) {
     }
   };
 
+  // A save, as the lab says it (its state: lab-state): each live page takes it at once, as a page in a tab does, not when its
+  // picture is taken again (Leo, 10 Dec: "use iframes for html"; one at a time, the last of 12 pages waited 6.5 s). A
+  // stylesheet or a picture is swapped in place; its own page, a font, or a script it loaded: it loads again. Until its new
+  // picture is drawn it shows over it (fresh), so what is seen is the page as saved.
+  let hotAt: number | null = null;
+  let filesAt: number | null = null;
+  const freshFrom = new Map<string, number | undefined>(); // frame id -> its picture's version when the save came
+  const show = (c: Card) => {
+    freshFrom.set(c.f.id, c.f.shot?.v);
+    c.box.classList.add('fresh');
+    clearInterval(watching);
+    watching = window.setInterval(settle, 200);
+  };
+  // A fresh one goes back under its picture once that is the new one (or after 20 s: a picture that never came).
+  let watching = 0;
+  let since = 0;
+  const settle = () => {
+    since ||= Date.now();
+    for (const [id, v] of freshFrom) {
+      const c = b.find(id);
+      if (c && c.f.shot?.v === v && Date.now() - since < 20000) continue;
+      c?.box.classList.remove('fresh');
+      freshFrom.delete(id);
+    }
+    if (!freshFrom.size) {
+      clearInterval(watching);
+      since = 0;
+    }
+    b.paint();
+  };
+  const pathOf = (u: string, base: string) => {
+    try {
+      return decodeURIComponent(new URL(u, base).pathname);
+    } catch {
+      return '';
+    }
+  };
+  const loadAgain = (fr: HTMLIFrameElement, c: Card) => {
+    fr.classList.remove('on'); // (shown again once laid out: its load, in start)
+    fr.contentWindow!.location.reload();
+    show(c);
+  };
+  // A page's own scripts (not labit's): patching it would undo what they built, so it loads again instead (decided 21 Nov).
+  const scriptsOf = (d: Document) => [...d.querySelectorAll('script:not([data-lab])')].filter((x) => !/\/_lab\/comments\.js/.test(x.getAttribute('src') || '')).map((x) => x.getAttribute('src') || x.textContent || '');
+  const sheetsOf = (d: Document) => [...d.querySelectorAll('link[rel~="stylesheet"]')].map((l) => pathOf(l.getAttribute('href') || '', d.location?.href || location.href));
+  const plainDoc = (d: Document) => !scriptsOf(d).length && !d.querySelector('iframe[src], object[data], embed[src], video, audio');
+  const idOf = (x: Element) => (x.nodeType === 1 && x.getAttribute('id')) || '';
+  const selDirty = (n: HTMLSelectElement) => (n.multiple ? [...n.options].some((o) => o.selected !== o.defaultSelected) : n.selectedIndex !== Math.max(0, [...n.options].findIndex((o) => o.defaultSelected)));
+  // The morph and the font swap are the tab's own (widget/reload.ts, its own file public/_lab/reload.js): loaded from it on
+  // the first save a live frame takes, so the code is shipped once.
+  let morphs: Promise<typeof import('../widget/reload.ts')> | null = null;
+  const morphCode = () => (morphs ??= import(new URL('reload.js', import.meta.url).href) as Promise<typeof import('../widget/reload.ts')>);
+  const morphIn = async (doc: Document) => {
+    try {
+      const res = await fetch(doc.location.href.split('#')[0], { cache: 'no-store', headers: { accept: 'text/html', 'x-lab': '1' } });
+      if (!res.ok) return false;
+      const nd = new DOMParser().parseFromString(await res.text(), 'text/html');
+      if (!nd.body || scriptsOf(nd).length || sheetsOf(nd).join('\n') !== sheetsOf(doc).join('\n')) return false;
+      const { morpher } = await morphCode();
+      const { morphKids } = morpher({ doc, hit: () => {}, idOf, selDirty, keepOut: (n) => n.nodeType === 1 && n.localName === 'script', plain: (u) => u.replace(/[?&]lab-v=\w+/g, '') });
+      if (nd.title !== doc.title) doc.title = nd.title;
+      const olds = [...doc.head.querySelectorAll('style:not([data-lab])')];
+      const news = [...nd.head.querySelectorAll('style:not([data-lab])')];
+      news.forEach((n, i) => (olds[i] ? olds[i].textContent !== n.textContent && (olds[i].textContent = n.textContent) : doc.head.append(doc.importNode(n, true))));
+      for (const o of olds.slice(news.length)) o.remove();
+      for (const [from, to] of [[nd.body, doc.body], [nd.documentElement, doc.documentElement]] as const) {
+        for (const { name, value } of Array.from(from.attributes)) if ((name !== 'style' || from === nd.body) && to.getAttribute(name) !== value) to.setAttribute(name, value);
+        for (const { name } of Array.from(to.attributes)) if (!from.hasAttribute(name) && (name !== 'style' || from === nd.body)) to.removeAttribute(name);
+      }
+      morphKids(doc.body, nd.body);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const saved = (v: { hot?: number; hotFiles?: { path: string; kind: string }[]; files?: number; changed?: string[] | null }) => {
+    const hot = v.hot ?? 0;
+    const files = v.files ?? 0;
+    const hotNew = hotAt !== null && hot !== hotAt ? v.hotFiles || [] : [];
+    const filesNew = filesAt !== null && files !== filesAt;
+    [hotAt, filesAt] = [hot, files];
+    if (off || (!hotNew.length && !filesNew)) return;
+    for (const c of b.cards) {
+      const fr = c.live;
+      let doc: Document | null = null;
+      try {
+        doc = fr?.contentDocument || null;
+      } catch {}
+      if (!fr || !doc || !fr.classList.contains('on')) continue;
+      const base = doc.location.href;
+      const here = pathOf(base, base).replace(/\.html?$/i, '').replace(/\/index$/, '/') || '/';
+      const used = new Set(doc.defaultView!.performance.getEntriesByType('resource').map((e) => pathOf(e.name, base)));
+      const of = (kind: string) => hotNew.filter((f) => f.kind === kind).map((f) => f.path);
+      const mine = (p: string) => p.replace(/\.html?$/i, '').replace(/\/index$/, '/') === here;
+      // Loaded again: its own page saved, a font, a page or script it fetched, a save too big to list, or another file it uses.
+      const again = of('html').some((p) => mine(p) || used.has(p)) || (filesNew && (!v.changed || v.changed.some((p) => mine(p) || used.has(p))));
+      // Its own page saved, and nothing else that would load it again: a plain page (no scripts of its own) changes in place,
+      // as in a tab (scroll, open things, typed text stay; reload.ts). One with scripts, or a morph that can't: it loads again.
+      const ownOnly = !filesNew && of('html').every((p) => mine(p));
+      if (again && ownOnly && plainDoc(doc)) {
+        show(c);
+        void morphIn(doc).then((ok) => (ok ? void grow(fr, c).then(() => b.paint()) : loadAgain(fr, c)));
+        continue;
+      }
+      if (again) {
+        loadAgain(fr, c);
+        continue;
+      }
+      let touched = false;
+      for (const p of of('css')) {
+        for (const l of doc.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]')) {
+          if (pathOf(l.href, base) !== p) continue;
+          const n = l.cloneNode() as HTMLLinkElement;
+          const u = new URL(l.href);
+          u.searchParams.set('lab-v', String(hot));
+          n.href = u.href;
+          // The old one goes once the new one is in: no moment without its styles. Laid out again (its height may change).
+          n.addEventListener('load', () => (l.remove(), void grow(fr, c).then(() => b.paint())), { once: true });
+          n.addEventListener('error', () => n.remove(), { once: true });
+          l.after(n);
+          touched = true;
+        }
+      }
+      for (const p of of('img')) {
+        for (const im of doc.querySelectorAll<HTMLImageElement>('img')) {
+          if (pathOf(im.currentSrc || im.src, base) !== p) continue;
+          const u = new URL(im.src, base);
+          u.searchParams.set('lab-v', String(hot));
+          im.removeAttribute('srcset');
+          im.src = u.href;
+          touched = true;
+        }
+      }
+      // A font: swapped in place, as in a tab (it used to load the page again).
+      const fonts = of('font').filter((p) => used.has(p));
+      if (fonts.length) {
+        void morphCode().then(({ refonts }) => refonts(doc, (u) => fonts.includes(pathOf(u, base)), (u) => {
+          const x = new URL(u);
+          x.searchParams.set('lab-v', String(hot));
+          return x.href;
+        }), () => loadAgain(fr, c));
+        touched = true;
+      }
+      if (touched) show(c);
+    }
+  };
+
   return {
+    saved,
     pick, drop, later, leave,
     inside: () => inside,
     /** The live pages (tests): each frame's id, loaded, and whether it has the pointer. */

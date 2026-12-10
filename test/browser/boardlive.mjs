@@ -8,6 +8,7 @@
 // over it still zooms and pans the board, Esc gives the pointer back, and an ⌥-click over it is a pin on the frame.
 // Fitted again, no page is live.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
 import { playwright, engines, freshLab, sleep, check, finish, withAlt } from './harness.mjs';
@@ -16,12 +17,14 @@ const pw = playwright();
 
 const PORT = claimPort(9200, 30);
 const B = `http://localhost:${PORT}`;
-const counter = '<!doctype html><meta charset="utf-8"><title>Counter</title><body style="margin:0;font:16px system-ui"><h1 id="t">not run</h1>' +
+const counter = '<!doctype html><meta charset="utf-8"><title>Counter</title><link rel="stylesheet" href="counter.css"><body style="margin:0;font:16px system-ui"><h1 id="t">not run</h1>' +
   '<button id="b" style="position:absolute;left:40px;top:120px;width:200px;height:60px">0</button>' +
   '<script>document.getElementById("t").textContent = "ran"; b.onclick = () => (b.textContent = +b.textContent + 1);</script>';
-const plain = (t) => `<!doctype html><meta charset="utf-8"><title>${t}</title><h1>${t}</h1>`;
+const plain = (t) => `<!doctype html><meta charset="utf-8"><title>${t}</title><h1>${t}</h1><input id="i">`;
 const L = freshLab('labit-boardlive-', (dir) => {
   fs.writeFileSync(path.join(dir, 'counter.html'), counter);
+  fs.writeFileSync(path.join(dir, 'counter.css'), '@font-face{font-family:B;src:url(brand.woff2)}h1{font-family:B,system-ui;color:rgb(0,0,0)}\n');
+  fs.writeFileSync(path.join(dir, 'brand.woff2'), 'not a real font: the page asks for it, and asks again after a save');
   for (const n of ['two', 'three', 'four', 'five']) fs.writeFileSync(path.join(dir, `${n}.html`), plain(n));
   fs.writeFileSync(path.join(dir, 'labit.json'), JSON.stringify({ port: PORT }));
 }, { base: B });
@@ -65,7 +68,10 @@ try {
       await zoomTo(200, 200, 1);
       const on = await until((d) => has(d, 'a', { loaded: true }) && d.filter((x) => x.loaded).length >= 3);
       check(eng, 'zoomed in, the frame in the middle is its page, live', has(on, 'a', { loaded: true }), JSON.stringify(on));
-      check(eng, 'three pages live at most', on.length <= 3 && on.length >= 2, JSON.stringify(on));
+      // As many as the lab's machine has memory for (board/live.ts CAP): 3, 5 from 16 GB, 8 from 32 GB.
+      const gb = Math.round(os.totalmem() / 2 ** 30);
+      const cap = gb >= 32 ? 8 : gb >= 16 ? 5 : 3;
+      check(eng, `${cap} pages live at most`, on.length <= cap && on.length >= 2, JSON.stringify(on));
       const fr = () => p.frames().find((f) => f.name() === 'lab-live' && f.url().includes('/counter'));
       check(eng, 'its scripts run', (await fr()?.evaluate(() => document.getElementById('t').textContent)) === 'ran');
       check(eng, 'its widget draws nothing (the board has the pins)', await fr()?.evaluate(() => Boolean(window.__labSpot) && ![...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.pin, .bar, textarea'))));
@@ -124,6 +130,35 @@ try {
       for (let i = 0; i < 60 && !saved; i++) { await sleep(150); saved = (await (await fetch(`${B}/_lab/api/comments?page=/_board/live`)).json()).comments?.find((c) => c.text === 'pin on a live page'); }
       check(eng, 'an ⌥-click over a live page is a pin on its frame', saved?.anchor?.frame === 'a', JSON.stringify(saved?.anchor));
       check(eng, 'and not a click in the page', (await count()) === '1', String(await count()));
+      // A save of its stylesheet reaches the live page at once, in place (Leo, 10 Dec: "use iframes for html"): the page is not
+      // loaded again (its count stays), and its frame shows it over the old picture till the new one is in.
+      fs.appendFileSync(path.join(L.dir, 'counter.css'), 'h1{color:rgb(200,0,0)}\n');
+      let color = '';
+      for (let i = 0; i < 40 && color !== 'rgb(200, 0, 0)'; i++) { await sleep(100); color = (await fr()?.evaluate(() => getComputedStyle(document.getElementById('t')).color).catch(() => '')) || ''; }
+      check(eng, 'a save of its stylesheet shows in the live page at once', color === 'rgb(200, 0, 0)', color);
+      check(eng, 'without loading it again', (await count()) === '1', String(await count()));
+      // A font it uses saved: swapped in place too (it is asked for again), the page not loaded again.
+      fs.writeFileSync(path.join(L.dir, 'brand.woff2'), 'saved again');
+      let asked = false;
+      for (let i = 0; i < 40 && !asked; i++) { await sleep(100); asked = Boolean(await fr()?.evaluate(() => performance.getEntriesByType('resource').some((e) => /brand\.woff2\?lab-v=/.test(e.name))).catch(() => false)); }
+      check(eng, 'a save of its font is swapped in the live page', asked);
+      check(eng, 'without loading it again either', (await count()) === '1', String(await count()));
+      // A save of the page itself loads it again (as a page with scripts does in a tab).
+      fs.writeFileSync(path.join(L.dir, 'counter.html'), counter.replace('not run', 'not run yet'));
+      let again = '';
+      for (let i = 0; i < 40 && again !== '0'; i++) { await sleep(100); again = (await count().catch(() => '')) || ''; }
+      check(eng, 'a save of the page loads it again', again === '0', again);
+      // A plain page (no scripts of its own) saved: it changes in place, as in a tab. The same page, what was typed in it stays.
+      const two = () => p.frames().find((f) => f.name() === 'lab-live' && f.url().includes('/two'));
+      if (two()) {
+        await two().evaluate(() => { window.__same = 1; document.getElementById('i').value = 'typed'; });
+        fs.writeFileSync(path.join(L.dir, 'two.html'), plain('two').replace('<h1>two</h1>', '<h1>two, saved</h1>'));
+        let h = '';
+        for (let i = 0; i < 40 && h !== 'two, saved'; i++) { await sleep(100); h = (await two()?.evaluate(() => document.querySelector('h1').textContent).catch(() => '')) || ''; }
+        const kept = await two()?.evaluate(() => [window.__same, document.getElementById('i').value]).catch(() => []);
+        check(eng, 'a plain page saved changes in place', h === 'two, saved', h);
+        check(eng, 'not loaded again: what was typed stays', kept?.[0] === 1 && kept?.[1] === 'typed', JSON.stringify(kept));
+      } else check(eng, 'the plain page is live too', false, JSON.stringify(await live()));
       await p.keyboard.press('Escape');
 
       await p.keyboard.press('Shift+Digit1');

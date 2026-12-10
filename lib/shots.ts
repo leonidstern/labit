@@ -13,7 +13,7 @@ import path from 'node:path';
 // picture is made small to fit SIDE (a page 15040 tall: 697 px wide for a frame 1280 wide), and the board drew it blurred at any
 // zoom (Leo, 9 Dec: "why its live page why not webgpu?"). The board draws the strips over it where it is shown big.
 type Tiles = { n: number; sh: number; s: number };
-type Shot = { v: number; w: number; h: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string };
+type Shot = { v: number; w: number; h: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string; uses?: string[] };
 type Ask = { src: string; w: number; h: number };
 type Anchor = Record<string, unknown>;
 
@@ -37,7 +37,7 @@ const findChrome = () => {
 /** One headless browser, spoken to over its pipe: send() a command, once() an event of a page. */
 function browser(bin: string) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'labit-shots-'));
-  const child: ChildProcess = spawn(bin, ['--headless', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--hide-scrollbars', '--mute-audio', ...(process.getuid?.() === 0 || process.env.CI ? ['--no-sandbox'] : [])], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const child: ChildProcess = spawn(bin, ['--headless', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--hide-scrollbars', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', /* (tabs side by side: a tab not in front ran its timers and frames at a crawl, so they went one at a time) */ ...(process.getuid?.() === 0 || process.env.CI ? ['--no-sandbox'] : [])], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   const to = child.stdio[3] as NodeJS.WritableStream;
   const from = child.stdio[4] as NodeJS.ReadableStream;
   let id = 0;
@@ -101,12 +101,32 @@ function browser(bin: string) {
 // page; what grew with it (sized by the window's height: 100vh) is held at the height it had in the device. Its height is the
 // device's: a phone's frame of a page laid out wider (a viewport tag of width=980) shows it scaled down, as a phone does.
 // Each is handed to the page as its own source (String(fn)): it must use nothing from here.
-const MARK = `window.__labShot = 1`;
+// Before the page's own scripts: what it still waits on. Its fetches and XHRs in flight, and its timers of under 300 ms not yet
+// run (a page that draws a moment after it loads), so the shot is taken once they are done, not after a fixed wait.
+const MARK = `window.__labShot = 1; (() => {
+  const w = window; w.__labBusy = 0;
+  const go = () => w.__labBusy++, done = () => w.__labBusy--;
+  const f = w.fetch; if (f) w.fetch = function () { go(); const p = f.apply(this, arguments); p.then(done, done); return p; };
+  const X = w.XMLHttpRequest && w.XMLHttpRequest.prototype, send = X && X.send;
+  if (send) X.send = function () { go(); this.addEventListener('loadend', done, { once: true }); return send.apply(this, arguments); };
+  const st = w.setTimeout, ct = w.clearTimeout, short = new Set();
+  let inTimer = false; // (one set from a timer is a loop going on: an animation never ends, so it isn't waited for)
+  w.setTimeout = function (fn, ms) { if (+ms > 300) return st.apply(w, arguments); const count = !inTimer, args = [].slice.call(arguments, 2); const id = st.call(w, () => { if (count && short.delete(id)) done(); inTimer = true; try { typeof fn === 'function' ? fn.apply(w, args) : (0, eval)(String(fn)); } finally { inTimer = false; } }, ms); if (count) (short.add(id), go()); return id; };
+  w.clearTimeout = function (id) { short.delete(id) && done(); return ct.call(w, id); };
+})()`;
 type Page = Window & { __labWas: [HTMLElement, number][]; __labSpot?: { anchor: (x: number, y: number) => Anchor | null; spot: (a: Anchor) => { left: number; top: number } | null } };
 const settle = async () => {
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   await Promise.race([Promise.all([document.fonts?.ready, ...[...document.images].map((i) => ((i.loading = 'eager'), i.complete || new Promise((r) => (i.onload = i.onerror = r))))]), wait(5000)]);
-  await wait(250);
+  // Then till it is still: nothing it asked for or set to run soon is pending, and its height is the same three frames
+  // running (was a fixed 250 ms; at most 1.5 s, for a page that never stops).
+  const frame = () => new Promise((r) => requestAnimationFrame(() => r(Math.max(document.documentElement.scrollHeight, document.body.scrollHeight))));
+  const busy = () => ((window as unknown as { __labBusy?: number }).__labBusy || 0) > 0;
+  for (let t = performance.now(), last = -1, calm = 0; calm < 3 && performance.now() - t < 1500; ) {
+    const h = await frame();
+    calm = h === last && !busy() ? calm + 1 : 0;
+    last = h as number;
+  }
   document.documentElement.style.overflow = 'hidden';
   (window as unknown as Page).__labWas = [...document.body.querySelectorAll('*')].map((n) => [n as HTMLElement, (n as HTMLElement).offsetHeight]);
   return Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) * (visualViewport?.scale || 1);
@@ -115,8 +135,14 @@ const hold = async () => {
   const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   await frames();
   for (const [n, h] of (window as unknown as Page).__labWas) if (n.offsetHeight > h + 1) n.style.cssText += `;height:${h}px!important;min-height:0!important`;
-  await new Promise((r) => setTimeout(r, 100));
-  await frames();
+  // Till what grew with the window has settled (a page's own resize handler): the same height two frames running (was 100 ms).
+  const height = () => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+  for (let t = performance.now(), last = -1, calm = 0; calm < 2 && performance.now() - t < 500; ) {
+    await new Promise((r) => requestAnimationFrame(r));
+    const h = height();
+    calm = h === last ? calm + 1 : 0;
+    last = h;
+  }
   return Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) * (visualViewport?.scale || 1);
 };
 // The widget's finder in the page (src/widget/frame.ts), in page px: a point of the frame is one of the page scaled by the
@@ -163,7 +189,12 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
   const chrome = o.chrome === undefined ? findChrome() : o.chrome;
   let b: ReturnType<typeof browser> | null = null;
   let idle: ReturnType<typeof setTimeout> | undefined;
-  let queue: Promise<unknown> = Promise.resolve();
+  // Tabs at once: up to four in the one browser (one at a time, a save to a stylesheet of 12 pages took 6.5 s to reach the
+  // last: ~0.5 s each, most of it the page loading and its fonts, which tabs side by side wait for together).
+  const SLOTS = +(process.env.LABIT_SHOT_TABS || 0) || Math.max(1, Math.min(4, Math.floor((os.availableParallelism?.() || 2) / 2)));
+  let running = 0;
+  const waitingTabs: (() => void)[] = [];
+  const inFlight = new Set<Promise<unknown>>();
   let busy = 0;
   const asked = new Set<string>(); // keys waiting to be taken
   const fresh = new Map<string, number>(); // key -> when its shot was taken in this run (a lab started again takes them again)
@@ -183,28 +214,38 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
   };
 
   type Send = <R = never>(method: string, params?: object) => Promise<R>;
-  /** One tab in the browser, one after another. once(event): the next time the tab says it. */
+  /** One tab in the browser (SLOTS of them at once). once(event): the next time the tab says it. */
   const inTab = <T,>(fn: (send: Send, once: (method: string) => Promise<void>) => Promise<T>): Promise<T> => {
     busy++;
     clearTimeout(idle);
-    const run = queue.then(async () => {
-      if (!b || b.dead) b = browser(chrome!);
-      const { targetId } = await b.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
+    const run = (async () => {
+      if (running >= SLOTS) await new Promise<void>((r) => waitingTabs.push(r));
+      running++;
       try {
-        const { sessionId } = await b.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
-        return await fn(<R,>(method: string, params?: object) => b!.send<R>(method, params, sessionId), (method) => b!.once(method, sessionId));
+        if (!b || b.dead) b = browser(chrome!);
+        const br = b;
+        const { targetId } = await br.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank', newWindow: true }); // (a window each: a tab behind another gets no frames, and the page waits on them)
+        try {
+          const { sessionId } = await br.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+          return await fn(<R,>(method: string, params?: object) => br.send<R>(method, params, sessionId), (method) => br.once(method, sessionId));
+        } finally {
+          await br.send('Target.closeTarget', { targetId }).catch(() => {});
+        }
       } finally {
-        await b.send('Target.closeTarget', { targetId }).catch(() => {});
+        running--;
+        waitingTabs.shift()?.();
       }
-    });
-    queue = run.catch(() => {
-      b?.end(); // whatever state it is in, the next one gets a new browser
-      b = null;
+    })();
+    const done = run.catch(() => {
+      // A browser that ended: the next one gets a new browser. (A page that failed alone leaves the others' tabs be.)
+      if (b?.dead) b = null;
     }).finally(() => {
+      inFlight.delete(done);
       if (--busy) return;
       idle = setTimeout(() => (b?.end(), (b = null)), IDLE);
       idle.unref?.();
     });
+    inFlight.add(done);
     return run;
   };
   /** One page in the browser, one after another. fn gets the page as drawn whole. */
@@ -285,6 +326,8 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         const { result } = await send<{ result: { value: ({ left: number; top: number } | null)[] } }>('Runtime.evaluate', { expression: call(spotsOf, pins), awaitPromise: true, returnByValue: true });
         pins.forEach((p, i) => result.value?.[i] && (spots[spotKey(p)] = [Math.round(result.value[i]!.left), Math.round(result.value[i]!.top)]));
       }
+      // The files it loaded (its stylesheets, pictures, fonts, scripts): a save of one of them is what makes it out of date.
+      const uses = (await send<{ result: { value?: string[] } }>('Runtime.evaluate', { expression: `[...new Set(performance.getEntriesByType('resource').map((e) => { try { return decodeURIComponent(new URL(e.name).pathname) } catch { return '' } }).filter(Boolean))].slice(0, 400)`, returnByValue: true })).result.value || [];
       const bytes = Buffer.from(data, 'base64');
       const was = meta(key);
       let same = false;
@@ -297,12 +340,12 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       const tiles = tilesFor(a.w, h, scale);
       if (tiles && !(same && was && JSON.stringify(was.tiles) === JSON.stringify(tiles) && tilesThere(key, tiles))) same = false;
       if (same && was) {
-        const kept = { ...was, at, build };
+        const kept = { ...was, at, build, uses };
         fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(kept));
         metas.set(key, kept);
         return false;
       }
-      const next = { src: a.src, v: Math.max(at, (was?.v || 0) + 1), w: a.w, h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(tiles && { tiles }), ...(Object.keys(spots).length && { spots }), at, build };
+      const next = { src: a.src, v: Math.max(at, (was?.v || 0) + 1), w: a.w, h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(tiles && { tiles }), ...(Object.keys(spots).length && { spots }), at, build, uses };
       fs.mkdirSync(o.dir, { recursive: true });
       await size(h, 1);
       await shootTiles(send, key, a.w, h, tiles);
@@ -339,12 +382,14 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       }
       return had && fs.existsSync(file(key)) ? { ...had, key } : null;
     },
-    /** These pages changed (null: any may have): their shots are taken again the next time they are asked for. */
-    stale(srcs: ((src: string) => boolean) | null = null) {
+    /** These pages changed (null: any may have; srcs gets each one's page and the files it loaded when last taken): their
+     *  shots are taken again the next time they are asked for. */
+    stale(srcs: ((src: string, uses: string[] | undefined) => boolean) | null = null) {
       const out = new Set<string>();
       for (const key of fresh.keys()) {
-        const src = meta(key)?.src || '';
-        if (srcs && !srcs(src)) continue;
+        const m = meta(key);
+        const src = m?.src || '';
+        if (srcs && !srcs(src, m?.uses)) continue;
         fresh.delete(key);
         if (src) out.add(src);
       }
@@ -369,7 +414,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
     },
     spotKey,
     /** Done once nothing is waiting (tests). */
-    idle: () => queue,
+    idle: () => Promise.allSettled(inFlight),
     close() {
       clearTimeout(idle);
       b?.end();
