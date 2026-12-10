@@ -5,6 +5,7 @@
 import type { Box, Cam } from './camera.ts';
 import type { Renderer, Tex } from './draw.ts';
 import type { Ghost } from '../widget/pinghost.ts';
+import type { InkPin } from '../widget/boardcam.ts';
 import type { Row } from './rows.ts';
 
 type Shot = { key: string; preview?: string; v: number; w: number; h: number; iw: number; ih: number; tiles?: { n: number; sh: number; s: number }; spots?: Record<string, [number, number]> }; // a page's picture (lib/shots.ts): h, the page's height at its width
@@ -79,6 +80,8 @@ export type Ctx = {
   last: { x: number; y: number } | null; // where the pointer last was on the board (null once it left: a paste then belongs to what is under it)
   alt: boolean; // ⌥ held (a paste event doesn't carry it: the keys before it do)
   ghosts: Ghost[] | null; // the widget's pins, drawn by the board while it zooms
+  inks?: InkPin[]; // the widget's drawings, drawn by the board (WebGPU: ink.ts)
+  inkZones?: Float32Array; // where each was drawn last (ink.ts)
   taken: Undo[]; // what this browser took off or moved, newest last: ⌘Z puts the last one back
 
   // ---------- jobs, put here by the parts ----------

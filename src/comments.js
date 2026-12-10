@@ -42,7 +42,7 @@ import { stickToEnd } from './widget/stick.ts';
 import { fitInk, inkSvg } from './widget/ink.ts';
 import { bindActions } from './widget/actions.ts';
 import { bindDrag, draftHasText, drawOnce, endDrag, inkSaid, offerSelection, startDrag } from './widget/drag.ts';
-import { asks, bindBoardCam, newBoard, pressBoard, showBoard } from './widget/boardcam.ts';
+import { asks, bindBoardCam, inkParked, newBoard, pressBoard, showBoard } from './widget/boardcam.ts';
 import { bindFramework, overFramework, scanForFramework } from './widget/framework.ts';
 import { bindKeys } from './widget/keys.ts';
 import { followTap, liftTarget } from './widget/lifttap.ts';
@@ -1430,7 +1430,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       // Its lines are made again only when the drawing changed: every render made all of them anew (49,900 strokes: half a
       // second before a pen press drew, 6 Dec). An arrow kept as its shaft only (before 23 Nov) has its head worked out at
       // the size shown, so it is made again each time, as before.
-      if (ink && (info.ink !== ink || (ink.mark.startsWith('arrow') && !ink.whole) || !pin.querySelector(':scope > svg.ink'))) {
+      if (ink && (info.ink !== ink || (ink.mark.startsWith('arrow') && !ink.whole) || !(pin.querySelector(':scope > svg.ink') || (info.ink === ink && inkParked(pin))))) {
         pin.querySelector(':scope > svg')?.remove();
         pin.append(inkSvg(ink, { left: 0, top: 0, width: zone.width, height: zone.height }));
       }

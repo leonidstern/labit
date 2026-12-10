@@ -149,7 +149,7 @@ const pct = (a, q) => a[Math.min(a.length - 1, Math.floor(q * a.length))];
 const f1 = (n) => (n === undefined || Number.isNaN(n) ? '-' : n.toFixed(1));
 const rows = [];
 async function runEngine(eng) {
-  const browser = await pw[eng].launch();
+  const browser = await pw[eng].launch(eng === 'chromium' && !process.env.BUNDLED ? { channel: 'chrome' } : {}); // (real Chrome: Playwright's own Chromium draws in software, its numbers say nothing of the GPU; BUNDLED=1 for it)
   try {
     for (const [view, hash] of Object.entries(VIEWS)) {
       const shown = [];
@@ -162,7 +162,7 @@ async function runEngine(eng) {
         await ctx.addInitScript(() => { try { localStorage.setItem('lab-on', '0'); } catch {} });
         const p = await ctx.newPage();
         p.on('pageerror', (e) => console.log('pageerror', e.message));
-        await p.goto(`${B}/_lab/board/${NAME}${hash}`, { waitUntil: 'commit' });
+        await p.goto(`${B}/_lab/board/${NAME}${process.env.GPU ? `?gpu=${process.env.GPU}` : ""}${hash}`, { waitUntil: 'commit' });
         const s = await p.evaluate(SHOWN);
         shown.push(s.at);
         fetched.push(await p.evaluate(FETCHED));

@@ -4,6 +4,7 @@ import { pinScale } from './camera.ts';
 import { renderer } from './draw.ts';
 import { atlas, type Line, type Run } from './glyphs.ts';
 import type { Item, RGBA, Tex } from './draw.ts';
+import { inkScene } from './ink.ts';
 import { label } from './state.ts';
 import type { Card, Ctx, Frame, FramePin } from './state.ts';
 
@@ -31,16 +32,19 @@ export function painter(b: Ctx) {
     b.gl = null;
     for (const c of b.cards) Object.assign(c, { tex: undefined, at: 0, job: 0, strips: undefined });
     ghostTex.clear();
+    inked.inks = [];
     sprites.clear();
     dots.clear();
     letters?.drop();
     letters = null;
     void start('2d');
+    dispatchEvent(new CustomEvent('lab-board-moved')); // (the page draws its drawings' lines again: boardcam.ts syncInk)
   }).then((r) => {
     if (b.signal.aborted) return r.destroy();
     b.gl = r;
     letters = r.area && r.write ? atlas(r as Parameters<typeof atlas>[0]) : null;
     b.root.prepend(r.canvas);
+    if (r.ink) dispatchEvent(new CustomEvent('lab-board-moved')); // (now the board can draw the drawings: boardcam.ts syncInk)
     b.wake();
     b.paint();
   });
@@ -49,6 +53,7 @@ export function painter(b: Ctx) {
   // as plain text, no count of comments. Its lines, first in bold.
   const cardLines = (c: Card) => [c.s.label || c.s.src, ...(c.s.label ? [c.s.src] : []), ago(b.edited[c.s.src.replace(/\.html?$/i, '').replace(/\/$/, '') || '/'])].filter(Boolean);
   const ghostTex = new Map<HTMLCanvasElement, Tex>();
+  const inked = { inks: [] as unknown[] }; // the drawings whose lines the renderer holds now (ink.ts)
 
   // Words are drawn once into a small canvas at the screen's size (the canvas's own text) and kept as a picture: a frame's
   // name over it, a title card's lines. Kept by their words, font and colour; once there are many, the ones the last paint
@@ -413,7 +418,7 @@ export function painter(b: Ctx) {
     // The dots fade out below a third of the zoom, where they would run together: all there from 35 %, gone at 20 %.
     const fade = Math.max(0, Math.min(1, (z - 0.2) / 0.15));
     const dot = d ? C.dotDark : C.dot;
-    gl.draw({ w: W, h: H, dpr: devicePixelRatio || 1, bg: d ? C.bgDark : C.bg, ...(fade > 0 && { dots: { x: cam.x, y: cam.y, z, grid: GRID, color: [dot[0], dot[1], dot[2], dot[3] * fade] as const } }), items: [...items, ...names] });
+    gl.draw({ w: W, h: H, dpr: devicePixelRatio || 1, bg: d ? C.bgDark : C.bg, ...(fade > 0 && { dots: { x: cam.x, y: cam.y, z, grid: GRID, color: [dot[0], dot[1], dot[2], dot[3] * fade] as const } }), items: [...items, ...names], ink: pk ? inkScene(b, gl, inked) : undefined });
     if (owed) b.paint(); // the names not made yet: in the next frame
     if (sprites.size > 300) {
       for (const [k, s] of sprites) {
