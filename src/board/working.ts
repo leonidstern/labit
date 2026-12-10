@@ -1,4 +1,4 @@
-// A frame Claude is changing right now shows it: a soft shimmer over the screen and a line with what it is doing, from the
+// A frame Claude is changing right now shows it: a soft shimmer over the screen, from the
 // moment it answers a pin on that frame "on it" (or sends a progress line) until its answer is in (Leo, 10 Dec: "add
 // placeholder for screens, so user would know it would be there while waiting"). The widget works it out from the pins
 // (boardcam.ts) and hands it over; a frame changed with --replaces clears it when the pin is answered.
@@ -24,13 +24,6 @@ export function applyWorking(b: Ctx) {
     const w = b.working?.get(c.f.id);
     c.box.classList.toggle('upd', Boolean(w) || (at > 0 && !late));
     c.box.classList.toggle('upd-stale', Boolean(w?.stale));
-    let l = c.box.querySelector<HTMLElement>(':scope > .updl');
-    if (!w) {
-      l?.remove();
-      continue;
-    }
-    if (!l) c.box.append((l = Object.assign(document.createElement('div'), { className: 'updl' })));
-    const t = w.stale ? `No update for a while${w.line ? ` · ${w.line}` : ''}` : `Claude is updating${w.line ? ` · ${w.line}` : ''}`;
-    if (l.textContent !== t) l.textContent = t;
+    c.box.querySelector(':scope > .updl')?.remove(); // no line over the screen: it hid the screen (Leo, 10 Dec: "dont do this green message")
   }
 }
