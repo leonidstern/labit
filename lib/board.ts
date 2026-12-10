@@ -6,7 +6,7 @@ import path from 'node:path';
 import { putAside, writeAtomic } from './files.ts';
 import { boardScale, IMAGE_FILE, imageInfo } from './images.mjs';
 
-export type Frame = { id: string; src: string; kind?: 'image' | 'text'; building?: string; text?: string; for?: string; option?: number; picked?: number[]; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
+export type Frame = { id: string; src: string; kind?: 'image' | 'text'; building?: string; text?: string; for?: string; option?: number; picked?: number[]; layout?: 'text'; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
 /** A frame on a big board (an app's screens, in rows): its row, its status (none: the app as it is today; pick: waits for
  *  someone to pick; built: done on a branch, not shipped) and the pictures it had before (versions, oldest first, each a
  *  file <id>-<n>.<ext> beside its own). */
@@ -78,6 +78,8 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
     if (words) Object.assign(out, { kind: 'text', text: words });
     // A proposal's screen (drawn joined to it), and the options ticked on it (its numbered items, from 1).
     if (words && typeof f.for === 'string' && FRAME.test(f.for)) out.for = f.for;
+    // A proposal shown long (its options as words, their mocks on hover) instead of as columns of screens: layOptions.
+    if (words && f.layout === 'text') out.layout = 'text';
     if (words && Array.isArray(f.picked)) {
       const ns = [...new Set(f.picked.filter((n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 99))].sort((p: any, q: any) => p - q).slice(0, 20) as number[];
       if (ns.length) out.picked = ns;
@@ -240,6 +242,14 @@ export const OPTION_CAP = 180; // world px above a column: the option's number, 
 export function layOptions(b: Board, p: Frame) {
   if (p.kind !== 'text' || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
   const mocks = b.frames.filter((f) => f.for === p.id && f.option && f.state !== 'archived');
+  // The long way (--layout text): its options stay words, each one's mocks off the board, shown as it is hovered.
+  if (p.layout === 'text') {
+    for (const f of mocks) {
+      delete f.x;
+      delete f.y;
+    }
+    return false;
+  }
   if (!mocks.length) return false;
   const cols = [...new Set(mocks.map((f) => f.option!))].sort((a, c) => a - c).map((o) => mocks.filter((f) => f.option === o));
   const cw = Math.max(...mocks.map((f) => f.w));

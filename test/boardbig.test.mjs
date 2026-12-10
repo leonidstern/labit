@@ -278,3 +278,21 @@ test('an .html page added to a board of rows gets the tip to send words and mock
   assert.ok(!r.error, r.error);
   assert.match(r.text + (r.tips || []).join(' '), /one screenshot, soft when zoomed in.*options\.md --for <screen>.*--option N/);
 });
+
+test('a proposal shown long (--layout text) keeps its mocks off the board, on hover; --layout screens lays them out again', () => {
+  act('new', { topic: 'Long', rows: 'Token' }, env);
+  assert.ok(!act('add', { name: 'long', target: shot('l1.png'), row: 'Token', label: 'Chart' }, env).error);
+  fs.writeFileSync(path.join(DIR, 'lopts.md'), '# Chart\n\n1. Taller\n2. Lighter\n');
+  const s1 = read(DIR, 'long').frames[0];
+  assert.ok(!act('add', { name: 'long', target: 'lopts.md', for: s1.id }, env).error);
+  const p = read(DIR, 'long').frames.find((f) => f.kind === 'text');
+  assert.ok(!act('add', { name: 'long', target: shot('l2.png'), for: p.id, option: 1 }, env).error);
+  const mock = () => read(DIR, 'long').frames.find((f) => f.option === 1);
+  assert.ok(Number.isFinite(mock().x));
+  assert.match(act('set', { name: 'long', frame: p.id, layout: 'text' }, env).text, /Changed/);
+  assert.equal(mock().x, undefined);
+  assert.match(act('list', { name: 'long' }, env).text, /shown as text/);
+  assert.match(act('set', { name: 'long', frame: p.id, layout: 'wide' }, env).error || '', /screens .* or text/);
+  act('set', { name: 'long', frame: p.id, layout: 'screens' }, env);
+  assert.ok(Number.isFinite(mock().x));
+});

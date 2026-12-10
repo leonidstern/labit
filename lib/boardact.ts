@@ -46,7 +46,7 @@ const opts = (f: Frame) => {
   const os = optionsOf(f.text || '');
   if (!os.length) return '';
   const rec = recsOf(f.text || '');
-  return `${os.length} options${rec.length ? `, recommended ${rec.join(', ')}` : ''}${f.picked?.length ? `, picked ${f.picked.map((n) => `${n} "${os[n - 1] || '?'}"`).join(', ')}` : ''}`;
+  return `${os.length} options${rec.length ? `, recommended ${rec.join(', ')}` : ''}${f.picked?.length ? `, picked ${f.picked.map((n) => `${n} "${os[n - 1] || '?'}"`).join(', ')}` : ''}${f.layout === 'text' ? ', shown as text (--layout text)' : ''}`;
 };
 /** One frame as a line of the board's text: its id, what it is, size, row, name, status, versions, pins. */
 const line = (b: Board, f: Frame, open = 0) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && !f.option && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.status && (f.branch ? `${f.status} on ${f.branch}` : f.status), f.versions?.length && `${f.versions.length} earlier`, f.for && (f.option ? `mock of ${f.for} option ${f.option}${Number.isFinite(f.x) ? '' : ', shown on hover'}` : `for ${f.for}`), f.kind === 'text' && opts(f), f.kind === 'text' && b.frames.some((m) => m.for === f.id && m.option) && ((n) => `${n} mock${n > 1 ? 's' : ''}`)(b.frames.filter((m) => m.for === f.id && m.option).length), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
@@ -143,7 +143,7 @@ function blankPng(w: number, h: number): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-type Ask = { for?: string; option?: string | number; picked?: string | number[]; query?: string; repo?: string; rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
+type Ask = { layout?: string; for?: string; option?: string | number; picked?: string | number[]; query?: string; repo?: string; rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
 type Env = { merged?: (branch: string, repo: string) => boolean | null; root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean };
 type Done = { text: string; board?: Board; picked?: Frame; error?: string };
 
@@ -323,6 +323,12 @@ function work(action: string, a: Ask, e: Env): Done {
     Object.assign(f, g);
     if (a.label !== undefined) f.label = one(a.label, 80) || undefined;
     for (const k of ['row', 'status', 'branch'] as const) if (f[k] === undefined) delete f[k];
+    if (a.layout !== undefined) {
+      if (f.kind !== 'text') return no(`${f.id} is no proposal: --layout is how a text frame shows its options.`);
+      if (a.layout !== 'screens' && a.layout !== 'text') return no('--layout is screens (each option a column of its mocks, beside it) or text (the options as words, mocks on hover).');
+      if (a.layout === 'text') f.layout = 'text';
+      else delete f.layout;
+    }
     if (a.picked !== undefined) {
       if (f.kind !== 'text') return no(`${f.id} is no proposal: --picked ticks the numbered options of a text frame.`);
       const n = optionsOf(f.text!).length;
