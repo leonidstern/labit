@@ -4,6 +4,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **A smaller package.** npm ships the command line and server packed with brotli (12 KB less to download); the first run unpacks it once, beside itself or in your own cache folder.
 - **A proposal's options are screens you see at once.** Each option's mocks stand in a column beside the proposal, under the option's number, title and two lines of its words (all of them on hover); the proposal keeps only its question. The row after it moves right and the rows under it move down to make room. `board set <board> <proposal>` lays out an older one. The long way stays for options that are mostly words: `--layout text` keeps them as a list with their mocks on hover.
 - **Screens being built show it.** A screen Claude is changing glows faintly (an opacity fade, drawn by the compositor alone) from its first sign on a pin there until it answers, grey once it goes quiet; nothing for the agent to remember. A new screen gets a placeholder first: `board add <board> placeholder --label "…" --after <frame>` lays a dashed "Claude is building" box shaped like the screen before it, grey after 20 minutes without its picture; `--replaces <placeholder>` puts the picture in, keeping no blank version.
 - **Panning closes an empty comment window**, instead of carrying it along; one with a reply being typed stays.

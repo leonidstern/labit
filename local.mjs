@@ -43,9 +43,10 @@ import { shipsWithSite } from './lib/shipping.ts';
 import { newer, fetchNotes } from './lib/update.ts';
 
 // The package's folder: this file's, or its parent when this is the built copy in dist/ (what npm ships).
-const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
+// (npm's copy runs unpacked from dist/labit.mjs.br by dist/local.mjs, which says where it is: scripts/unpack.mjs.)
+const ME = globalThis.__labitBin || fileURLToPath(import.meta.url);
+const SELF_DIR = path.dirname(ME);
 const REPO = path.basename(SELF_DIR) === 'dist' ? path.dirname(SELF_DIR) : SELF_DIR;
-const ME = fileURLToPath(import.meta.url);
 // How to call this again: `npx @leonidstern/labit` once installed from npm, else the script's own path.
 const CMD = REPO.split(path.sep).includes('node_modules') ? 'npx @leonidstern/labit@latest' : `node ${ME}`;
 const VERSION = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version;
