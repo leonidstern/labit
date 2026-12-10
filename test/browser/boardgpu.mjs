@@ -87,6 +87,10 @@ try {
         }
         await p.keyboard.up('Control');
         const [mid, n] = await layer();
+        // a trackpad's pause mid-zoom (a quarter second): still drawn by the board, no swap back and forth
+        await sleep(250);
+        const [paused] = await layer();
+        check(as, 'a short pause in a zoom keeps the pins drawn by the board', paused === '0', JSON.stringify({ paused }));
         await sleep(600);
         const [rest] = await layer();
         check(as, 'a zoom with many pins has the board draw them, then shows them again', mid === '0' && rest === '' && n >= 48, JSON.stringify({ mid, rest, n }));

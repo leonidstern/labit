@@ -136,6 +136,7 @@ const slide = (c: Cam3, box: Box4) => {
 };
 // A zoom with many pins: the board draws them (pinghost.ts), the layer see-through, till the camera rests.
 let ghosting = false;
+const GHOST_REST = 450; // ms the camera is still before the board's drawn pins are pins again
 const theBoard = () => (window as unknown as { __labBoard?: { working?: (w: Map<string, { line: string; stale: boolean }>) => void; ghost?: (g: unknown) => void; pinScale?: (z: number) => number; camera?: () => { z: number } } }).__labBoard;
 const unghost = () => {
   if (!ghosting) return;
@@ -173,7 +174,16 @@ const followCamera = (c?: Cam3, box?: Box4) => {
   if (S.grabbing) return (unghost(), false);
   clearTimeout(settle);
   if (c && box) {
-    settle = setTimeout(() => (unslide(), place(c, false, box), unghost()), 150);
+    // Drawn by the board, the pins stay so until the camera has been still a while (Leo, 10 Dec: a trackpad zoom's pauses
+    // put them back and took them away again, each time a flicker); slid or placed, a short rest is enough.
+    const moved = performance.now();
+    const rest = () => {
+      if (ghosting && performance.now() - moved < GHOST_REST) return void (settle = setTimeout(rest, GHOST_REST - (performance.now() - moved)));
+      unslide();
+      place(c, false, box);
+      unghost();
+    };
+    settle = setTimeout(rest, 150);
     if (ghosting) return true;
     if (loose && placedAt && c[2] === placedAt[2]) {
       return (slide(c, box), true);
