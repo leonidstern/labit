@@ -172,10 +172,21 @@ export function bindSections(w: unknown) {
     soon();
   };
 
-  addEventListener('scroll', soon, { passive: true });
+  // The marks sit on the page itself (the widget's layer is in the page's own coordinates), so the page scrolling moves them
+  // with it: nothing is done on its scroll. A box of the page scrolling (an app that scrolls in its <main>) moves its sections
+  // under them, and the page growing or shrinking (a picture loaded, a font) moves those below: placed again then.
+  addEventListener('scroll', (e) => e.target !== document && soon(), { passive: true, capture: true });
   addEventListener('resize', soon, { passive: true });
-  document.addEventListener('visibilitychange', soon);
-  new MutationObserver((rs) => rs.some((r) => !host.contains(r.target) && !(r.target as Element).closest?.('[data-lab-comments]')) && soon()).observe(document.body, { subtree: true, childList: true, characterData: true }); // (the widget's own changes are in its shadow root, unseen here)
+  new ResizeObserver(soon).observe(document.body);
+  // The page changed (a save swapped its words in live): placed again, and its sections' earlier versions asked again, as the
+  // lab has just kept the ones it replaced.
+  let asked: ReturnType<typeof setTimeout> | undefined;
+  const changed = () => {
+    soon();
+    clearTimeout(asked);
+    asked = setTimeout(() => void loadVersions(), 400);
+  };
+  new MutationObserver((rs) => rs.some((r) => !host.contains(r.target) && !(r.target as Element).closest?.('[data-lab-comments]')) && changed()).observe(document.body, { subtree: true, childList: true, characterData: true }); // (the widget's own changes are in its shadow root, unseen here)
   void loadVersions();
   W.pageWorking();
   soon();
