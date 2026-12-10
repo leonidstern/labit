@@ -348,9 +348,17 @@ export function frames(b: Ctx) {
     sheet.className = 'sh';
     sheet.innerHTML = '<div class="hd"></div>';
     const part = optionParts(id, o);
-    const head = text('b', `${o} · ${part.title}`, sheet);
-    if (part.rec) text('span', 'Recommended', head).className = 'rt';
-    if (part.desc) text('p', part.desc, sheet).className = 'ds'; // (its description, as the card on a computer says it)
+    // (quiet: its number grey, a yellow dot for recommended, two lines of its description that open on a tap)
+    const head = document.createElement('b');
+    text('i', String(o), head);
+    head.append(part.title);
+    if (part.rec) head.className = 'rec'; // (its number in yellow, the board's mark for recommended)
+    sheet.append(head);
+    if (part.desc) {
+      const ds = text('p', part.desc, sheet) as HTMLElement;
+      ds.className = 'ds';
+      ds.addEventListener('click', () => ds.classList.toggle('open'));
+    }
     const strip = document.createElement('div');
     strip.className = 'st';
     for (const m of ms) {

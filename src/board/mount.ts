@@ -65,14 +65,16 @@ const css = `
 #lab-board .od.in{opacity:1}
 #lab-board .od .sh{position:absolute;left:0;right:0;bottom:0;max-height:calc(100dvh - 32px);overflow-y:auto;background:#fff;border-radius:20px 20px 0 0;padding:8px 0 calc(84px + env(safe-area-inset-bottom));transform:translateY(100%);transition:transform .22s cubic-bezier(.2,.8,.2,1);touch-action:none}
 #lab-board .od.in .sh{transform:none}
-#lab-board .od .hd{width:36px;height:5px;border-radius:3px;background:#d4d2cc;margin:0 auto 10px}
-#lab-board .od b{display:block;padding:0 20px 12px;font:600 15px/20px system-ui,-apple-system,sans-serif;color:#1d1d1b}
-#lab-board .od .ds{margin:-4px 0 14px;padding:0 20px;font:15px/21px system-ui,-apple-system,sans-serif;color:#4a4945;max-height:18vh;overflow:auto}
-#lab-board .od .rt{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:#e8b400;color:#1d1d1b;font-size:12px;font-weight:600;line-height:18px;vertical-align:2px}
+#lab-board .od .hd{width:36px;height:5px;border-radius:3px;background:#d4d2cc;margin:0 auto 14px}
+#lab-board .od b{display:block;padding:0 20px 4px;font:600 15px/20px system-ui,-apple-system,sans-serif;color:#1d1d1b}
+#lab-board .od b i{font-style:normal;color:#9a988f;font-weight:500;margin-right:6px}
+#lab-board .od b.rec i{color:#d9a400;font-weight:700}
+#lab-board .od .ds{margin:0 0 14px;padding:0 20px;font:13px/18px system-ui,-apple-system,sans-serif;color:#7a7872;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#lab-board .od .ds.open{display:block;-webkit-line-clamp:none;max-height:24vh;overflow:auto}
 #lab-board .od .st{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:0 20px;touch-action:pan-x;-webkit-overflow-scrolling:touch}
 #lab-board .od figure{margin:0;flex:none;scroll-snap-align:center;display:flex;flex-direction:column;gap:6px}
-#lab-board .od img{height:min(42vh,480px);width:auto;border-radius:12px;background:#000;display:block}
-#lab-board .od figcaption{font:13px/18px system-ui,-apple-system,sans-serif;color:#6b6a66}
+#lab-board .od img{height:min(50vh,520px);width:auto;border-radius:12px;background:#000;display:block}
+#lab-board .od figcaption{font:12px/16px system-ui,-apple-system,sans-serif;color:#9a988f;text-align:center}
 #lab-board .om{position:fixed;z-index:6;display:flex;gap:12px;padding:12px;background:#fff;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.18),0 0 0 1px rgba(0,0,0,.06);pointer-events:none;max-width:calc(100% - 16px);overflow:hidden}
 #lab-board .om figure{margin:0;display:flex;flex-direction:column;gap:6px;flex:none}
 #lab-board .om img{height:min(440px,62vh);width:auto;border-radius:10px;display:block;background:#000}
