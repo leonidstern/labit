@@ -237,7 +237,7 @@ export function painter(b: Ctx) {
   // this browser only (localStorage), never in the board: each person, guest or shared viewer has their own, and losing it
   // costs nothing but a dot shown again. The first visit marks what is there as seen: a board isn't all new.
   const seenKey = `lab-board-seen:${b.name}`;
-  const ver = (f: Frame) => `${f.v ?? ''}|${f.file ?? ''}|${f.text?.length ?? ''}|${f.versions?.length ?? 0}`;
+  const ver = (f: Frame) => `${f.v ?? ''}|${f.file ?? ''}|${f.versions?.length ?? 0}`;
   let seen: Record<string, string> | null = null;
   try {
     seen = JSON.parse(localStorage.getItem(seenKey) as string);
@@ -276,7 +276,6 @@ export function painter(b: Ctx) {
   dark.addEventListener('change', () => b.paint(), { signal: b.signal });
   // The board as it is now, in one draw: the dots, then each frame on the screen (its white page or title card, its picture,
   // its outline), then the names over them all.
-  let tz = 0;
   const paintNow = () => {
     const gl = b.gl;
     if (!gl || b.signal.aborted) return;
@@ -286,10 +285,8 @@ export function painter(b: Ctx) {
     // Mid-zoom a frame keeps the name it has, held to its width, and it is cut anew once the zoom stops: each cut is a new
     // picture of words, and Safari stopped up to 25 ms reading one back (Leo, 9 Dec: "120fps"). A name not drawn yet is made.
     const zooming = z !== paintedZ;
-    // Far out a text frame's words are under 2 px: the page shows blank, its name over it, and nothing lays out the words.
+    // Far out an option's title over its column is under 2 px: it goes, the screens' names say enough.
     if (b.world.classList.contains('far') !== z < 0.14) b.world.classList.toggle('far', z < 0.14);
-    // (its summary's size, 1 / zoom, written at rest: each write lays out every summary again)
-    if (!zooming && tz !== z) b.world.style.setProperty('--tz', String(1 / (tz = z)));
     paintedZ = z;
     const d = dark.matches;
     const [W, H] = [b.view.w, b.view.h];
@@ -342,15 +339,12 @@ export function painter(b: Ctx) {
       const f = c.f;
       const [x, y, w, h] = [(f.x + cam.x) * z, (f.y + cam.y) * z, f.w * z, f.h * z];
       const off = x > W || y - 24 > H || x + w < 0 || y + h < 0;
-      // A text frame out of view skips its words altogether: none of them laid out or drawn while it is off the screen.
-      if (f.kind === 'text' && c.box.classList.contains('off') !== off) c.box.classList.toggle('off', off);
       if (off) continue;
       const clip = [x, y, x + w, y + h] as const;
       const img = f.kind === 'image';
       const t = c.tex;
-      const words = f.kind === 'text';
       const sharp = c.strips?.some((p) => p.tex);
-      if (!img) items.push({ x, y, w, h, fill: t || words || sharp ? C.page : C.card });
+      if (!img) items.push({ x, y, w, h, fill: t || sharp ? C.page : C.card });
       if ((t || c.vok) && img) {
         // whole and centred in its frame (onPicture, api.ts, reads a point of it so); a video playing in place of its poster (videos.ts)
         const [tw, th] = c.vok ? [f.iw || 1, f.ih || 1] : [t!.w, t!.h];
@@ -364,7 +358,7 @@ export function painter(b: Ctx) {
         const k = s ? w / s.w : 0;
         if (s && tl) c.strips?.forEach((p, n) => p.tex && items.push({ x, y: y + n * tl.sh * k, w, h: Math.min(tl.sh, s.h - n * tl.sh) * k, tex: p.tex, clip }));
       }
-      else if (!img && !words) {
+      else if (!img) {
         const s = cardSprite(c);
         if (s) items.push({ x: x + 20, y: y + 20, w: s.w, h: s.h, tex: s.tex, clip });
       }

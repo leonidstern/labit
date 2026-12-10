@@ -6,11 +6,14 @@ import path from 'node:path';
 import { putAside, writeAtomic } from './files.ts';
 import { boardScale, IMAGE_FILE, imageInfo } from './images.mjs';
 
-export type Frame = { id: string; src: string; kind?: 'image' | 'text'; building?: string; text?: string; for?: string; option?: number; picked?: number[]; layout?: 'text'; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
+export type Frame = { id: string; src: string; kind?: 'image'; building?: string; for?: string; option?: number; picked?: number[]; options?: Opt[]; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
 /** A frame on a big board (an app's screens, in rows): its row, its status (none: the app as it is today; pick: waits for
  *  someone to pick; built: done on a branch, not shipped) and the pictures it had before (versions, oldest first, each a
  *  file <id>-<n>.<ext> beside its own). */
 export type Big = { row?: string; status?: 'pick' | 'built'; branch?: string; versions?: Version[] };
+/** One of a proposal's options, read from its page's first numbered list (optionsIn): its title (its bold words, or all of
+ *  it), the rest as its description, and whether its words say it is recommended. */
+export type Opt = { t: string; d?: string; r?: true };
 export type Version = { file: string; at: string; label?: string; iw?: number; ih?: number };
 export type Board = { v: 1; name: string; rev: number; title?: string; of?: string; rows?: string[]; frames: Frame[] }; // rows: the names of its rows, top to bottom (a phone shows them over each row)
 
@@ -40,21 +43,68 @@ const idOf = (n: number) => (n < 26 ? String.fromCharCode(97 + n) : `z${n - 24}`
 export const nextId = (frames: Frame[], taken?: (id: string) => boolean) => {
   for (let n = frames.length; ; n++) if (!frames.some((f) => f.id === idOf(n)) && !taken?.(idOf(n))) return idOf(n);
 };
-/** The most words a text frame keeps (about 3,000 words). */
-export const MAX_TEXT = 20000;
-/** About how tall a text frame of these words is at this width (the board measures it once it draws it). */
-export const textHeight = (text: string, w: number) => {
-  const per = Math.max(20, Math.floor((w - 64) / 8));
-  let h = 56;
-  for (const l of text.split('\n')) h += /^#{1,3} /.test(l) ? 40 : l.trim() ? Math.ceil(l.length / per) * 22 : 10;
-  return Math.min(Math.max(h, 200), 4000);
-};
-/** A proposal's options: its numbered items, in order. */
-export const optionsOf = (text: string) => text.split('\n').filter((l) => /^\d+[.)]\s+\S/.test(l)).map((l) => one(l.replace(/^\d+[.)]\s+/, '').replace(/[*_`]/g, ''), 120));
-/** The options (from 1) whose words say they are recommended. */
-export const recsOf = (text: string) => optionsOf(text).flatMap((o, i) => (/\brecommended\b/i.test(o) ? [i + 1] : []));
-/** A text frame's name, when it is given none: its first heading, else its first words. */
-export const textTitle = (text: string) => one(text.split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '').replace(/[*_`]/g, ''), 80);
+/** A proposal's options: the items of its page's first numbered list (<ol>), in order (Leo, 10 Dec: proposals are pages,
+ *  as everything else on a board, "remove it redo things"). Plain markup only: a list in a comment or a script is none. */
+export function optionsIn(html: string): Opt[] {
+  const clean = html.replace(/<!--[\s\S]*?-->|<(script|style|template)\b[\s\S]*?<\/\1\s*>/gi, ' ');
+  const start = /<ol\b[^>]*>/i.exec(clean);
+  if (!start) return [];
+  const items: string[] = [];
+  const tag = /<(\/?)(ol|ul|li)\b[^>]*>/gi;
+  tag.lastIndex = start.index + start[0].length;
+  let depth = 0;
+  let at = -1;
+  let end = clean.length;
+  // (an item ends at its </li>, at the next item's <li> (HTML lets </li> go unsaid), or at the list's own </ol>)
+  const close = (to: number) => {
+    if (at >= 0) items.push(clean.slice(at, to));
+    at = -1;
+  };
+  for (let m = tag.exec(clean); m; m = tag.exec(clean)) {
+    const [shut, name] = [m[1] === '/', m[2].toLowerCase()];
+    if (name !== 'li') depth += shut ? -1 : 1;
+    if (depth < 0) {
+      end = m.index;
+      break;
+    }
+    if (depth || name !== 'li') continue;
+    close(m.index);
+    if (!shut) at = m.index + m[0].length;
+  }
+  close(end);
+  const words = (h: string) => one(h.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&'), 400);
+  const unrec = (t: string) => t.replace(/\s*\(?\brecommended\b[^).]*\)?\.?/i, '').replace(/\s+([.,;:])/g, '$1').trim();
+  return items.slice(0, 20).map((item) => {
+    const h = item.replace(/<(ul|ol)\b[\s\S]*?<\/\1\s*>/gi, ' '); // (a list inside an option is its detail, not its words)
+    const bold = /^\s*(?:<p\b[^>]*>\s*)?<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>([\s\S]*)$/i.exec(h);
+    const all = words(h);
+    const [t, d] = bold ? [words(bold[2]), words(bold[3]).replace(/^[\s:.\u2013\u2014-]+/, '')] : [all, ''];
+    const o: Opt = { t: one(unrec(t).replace(/[.:]$/, ''), 120) || one(all, 120) };
+    if (unrec(d)) o.d = one(unrec(d), 300);
+    if (/\brecommended\b/i.test(all)) o.r = true;
+    return o;
+  });
+}
+const optsSeen = new Map<string, { at: number; opts: Opt[] }>();
+/** A proposal's options: a frame joined to a screen (--for) that is a page, read from that page's file (a copy in the board's
+ *  folder, or a page of the lab: fileOf), again only once the file changed. */
+export function optionsOf(root: string, b: Board, f: Frame, fileOf?: (page: string) => string | null | undefined): Opt[] {
+  if (!f.for || f.kind || f.option) return [];
+  const own = `/_lab/board/${b.name}/`;
+  const rel = f.src.startsWith(own) ? frameFile(root, b.name, f.src.slice(own.length)) : fileOf?.(f.src);
+  if (!rel) return [];
+  const file = path.isAbsolute(rel) ? rel : path.join(root, rel);
+  try {
+    const at = fs.statSync(file).mtimeMs;
+    const had = optsSeen.get(file);
+    if (had?.at === at) return had.opts;
+    const opts = optionsIn(fs.readFileSync(file, 'utf8'));
+    optsSeen.set(file, { at, opts });
+    return opts;
+  } catch {
+    return [];
+  }
+}
 export const one = (t: unknown, max: number) => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const px = (v: unknown, lo: number, hi: number) => (Number.isFinite(v) ? Math.min(Math.max(Math.round(v as number), lo), hi) : undefined);
 /** A page on this lab: a path, never another origin. */
@@ -69,18 +119,13 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
     if (!labPath(f.src)) return `frame ${f.id}: src is a path on this lab, like /pricing (got ${String(JSON.stringify(f.src)).slice(0, 60)})`;
     if (f.src.startsWith('/_lab/') && !f.src.startsWith(`/_lab/board/${name}/`)) return `frame ${f.id}: src may only be a page or one of this board's own variants`;
     const image = f.kind === 'image';
-    // A text frame is its own words, kept in the board (a proposal, a note): drawn as text, found by its words (Leo, 10 Dec).
-    const words = f.kind === 'text' && typeof f.text === 'string' ? f.text.replace(/\r\n?/g, '\n').trim().slice(0, MAX_TEXT) : '';
-    if (f.kind === 'text' && (f.src !== `/_lab/board/${name}/${f.id}` || !words)) return `frame ${f.id}: a text frame is its own words ("text"), at /_lab/board/${name}/${f.id}`;
     if (image && (f.src !== `/_lab/board/${name}/${f.id}` || typeof f.file !== 'string' || !IMAGE_FILE.test(f.file) || f.file.split('.')[0] !== f.id)) return `frame ${f.id}: an image frame is its own file <id>.<ext>`;
     const w = px(f.w, 200, 4000) ?? 1280;
     const out: Frame = { id: f.id, src: f.src, w, h: px(f.h, 200, 4000) ?? heightFor(w) };
-    if (words) Object.assign(out, { kind: 'text', text: words });
-    // A proposal's screen (drawn joined to it), and the options ticked on it (its numbered items, from 1).
-    if (words && typeof f.for === 'string' && FRAME.test(f.for)) out.for = f.for;
-    // A proposal shown long (its options as words, their mocks on hover) instead of as columns of screens: layOptions.
-    if (words && f.layout === 'text') out.layout = 'text';
-    if (words && Array.isArray(f.picked)) {
+    // A proposal: a page joined to the screen it changes (drawn beside it), and the options set on it (its numbered items, from 1).
+    const page = f.kind !== 'image';
+    if (page && typeof f.for === 'string' && FRAME.test(f.for)) out.for = f.for;
+    if (page && out.for && Array.isArray(f.picked)) {
       const ns = [...new Set(f.picked.filter((n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 99))].sort((p: any, q: any) => p - q).slice(0, 20) as number[];
       if (ns.length) out.picked = ns;
     }
@@ -109,7 +154,7 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
   }
   for (const f of frames) if (f.variantOf && !frames.some((g) => g.id === f.variantOf)) delete f.variantOf;
   for (const f of frames) if (f.for && (f.for === f.id || !frames.some((g) => g.id === f.for))) delete f.for;
-  for (const f of frames) if (f.option && (!f.for || frames.find((g) => g.id === f.for)?.kind !== 'text')) delete f.option;
+  for (const f of frames) if (f.option && (!f.for || frames.find((g) => g.id === f.for)?.kind)) delete f.option; // (a mock of a proposal page's option)
   const gone = was?.frames.find((f) => !frames.some((g) => g.id === f.id));
   if (gone) return `frame ${gone.id} cannot be removed: archive it (state "archived")`;
   const board: Board = { v: 1, name, rev: (was?.rev ?? 0) + 1, frames };
@@ -240,16 +285,8 @@ export const rowOf = (b: Board, f: Frame) => f.row || (b.rows?.find((r) => f.lab
  *  Laid again from scratch each time (a mock added, board options): nothing moves that already has room. */
 export const OPTION_CAP = 180; // world px above a column: the option's number, title and two lines of its words
 export function layOptions(b: Board, p: Frame) {
-  if (p.kind !== 'text' || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
+  if (p.kind || !p.for || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
   const mocks = b.frames.filter((f) => f.for === p.id && f.option && f.state !== 'archived');
-  // The long way (--layout text): its options stay words, each one's mocks off the board, shown as it is hovered.
-  if (p.layout === 'text') {
-    for (const f of mocks) {
-      delete f.x;
-      delete f.y;
-    }
-    return false;
-  }
   if (!mocks.length) return false;
   const cols = [...new Set(mocks.map((f) => f.option!))].sort((a, c) => a - c).map((o) => mocks.filter((f) => f.option === o));
   const cw = Math.max(...mocks.map((f) => f.w));

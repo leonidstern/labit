@@ -2927,7 +2927,10 @@ const boardApi = async (req, res, url) => {
       const [ax, ay] = (url.searchParams.get('at') || '').split(',').map(Number);
       const far = (f) => (Number.isFinite(ax) && Number.isFinite(ay) ? Math.hypot(f.x + f.w / 2 - ax, f.y + f.h / 2 - ay) : 0);
       const shown = new Map([...out.frames].sort((p, q) => far(p) - far(q)).map((f) => [f, f.state === 'archived' ? f : withShot(f)]));
-      return json(200, { ...out, frames: out.frames.map((f) => shown.get(f)), exists: true, home: boardHome(was), status: boardStatus(was), shots: shots.can });
+      // A proposal's options, read from its page (its first numbered list: lib/board.ts optionsIn), for the board to draw over
+      // their columns. Never stored: the page is where they are.
+      const opts = (f) => { const o = B.optionsOf(ROOT, was, f, (p) => fileFor(boardPage(p))); return o.length ? { ...f, options: o } : f; };
+      return json(200, { ...out, frames: out.frames.map((f) => opts(shown.get(f))), exists: true, home: boardHome(was), status: boardStatus(was), shots: shots.can });
     }
     if (!page) return json(404, { error: `no board ${name}` });
     return json(200, { ...B.place(boardFor(name, page)), exists: false });

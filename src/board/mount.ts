@@ -64,43 +64,9 @@ const css = `
 #lab-board .fd input{width:220px;font:400 14px/1.2 system-ui,-apple-system,sans-serif;color:inherit;background:none;border:0;outline:0;padding:6px 8px}
 #lab-board .fd span{opacity:.55;min-width:2.5em;text-align:right}
 @media (prefers-color-scheme:dark){#lab-board .fd{background:#2a2a28}}
-#lab-board .f.t{overflow:hidden}
-#lab-board .f.t.off{content-visibility:hidden}
-#lab-board .tx{padding:28px 36px 32px;font:16px/1.55 system-ui,-apple-system,sans-serif;color:#1d1d1b;pointer-events:none;overflow-wrap:anywhere}
-#lab-board .far .tx{visibility:hidden}
 #lab-board .small .vf{display:none}
 #lab-board .vf .m{overflow:hidden;text-overflow:ellipsis;min-width:0}
-#lab-board .tx mark{background:rgba(255,214,26,.55);color:inherit;border-radius:2px}
-#lab-board .sum{display:none;position:absolute;inset:0;padding:calc(min(12px*var(--tz,1),40px)) calc(min(14px*var(--tz,1),44px));font-size:calc(min(13px*var(--tz,1),64px));line-height:1.3;color:#1d1d1b;overflow:hidden;pointer-events:none}
-#lab-board .far .sum{display:flex;flex-direction:column}
-#lab-board .sum b{order:0}#lab-board .sum i{order:1;display:block;margin-bottom:.4em}#lab-board .sum span{order:2}
-#lab-board .sum b{display:block;font-size:1.35em;font-weight:650;margin-bottom:.35em}
-#lab-board .sum span{display:block;color:#5a5955;margin-bottom:.5em}
-#lab-board .sum i{font-style:normal;font-weight:600;color:#1f7a4d}
-#lab-board .tx li[data-o]{list-style:none;position:relative;margin-left:-24px;padding:6px 8px 6px 32px;border-radius:8px;pointer-events:auto}
-#lab-board .tx li[data-o]:hover{background:#f6f5f1}
-#lab-board .tx li.mk::after{content:attr(data-m);position:absolute;right:8px;top:50%;transform:translateY(-50%);padding-left:14px;font-size:12px;line-height:16px;color:#8d8b84;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='15'%3E%3Crect x='.75' y='.75' width='8.5' height='13.5' rx='2' fill='none' stroke='%238d8b84' stroke-width='1.5'/%3E%3C/svg%3E") left center/10px 15px no-repeat}
-#lab-board .tx li.mk{padding-right:40px}
-#lab-board .tx li.rec{background:#fdf6dc;box-shadow:inset 3px 0 0 #e8b400}
-#lab-board .tx li.rec:hover{background:#fbefc4}
-#lab-board .tx li.rec .ck{background:#e8b400;border-color:#e8b400;color:#1d1d1b}
-#lab-board .tx .rt{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#e8b400;color:#1d1d1b;font-size:.72em;font-weight:600;line-height:1.5;vertical-align:.12em}
 #lab-board .mo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;pointer-events:none;z-index:2}
-#lab-board .om{position:fixed;z-index:6;display:flex;gap:12px;padding:12px;background:#fff;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.18),0 0 0 1px rgba(0,0,0,.06);pointer-events:none;max-width:calc(100% - 16px);overflow:hidden}
-#lab-board .om figure{margin:0;display:flex;flex-direction:column;gap:6px;flex:none}
-#lab-board .om img{height:min(440px,62vh);width:auto;border-radius:10px;display:block;background:#000}
-#lab-board .om figcaption{font:12px/16px var(--lab-font,system-ui);color:#6b6a66;max-width:220px}
-#lab-board .tx .ck{position:absolute;left:4px;top:7px;width:20px;height:20px;box-sizing:border-box;border:1.5px solid #c9c7c0;border-radius:50%;font:600 11px/17px system-ui,-apple-system,sans-serif;text-align:center;color:#5a5955}
-#lab-board .tx>:first-child{margin-top:0}
-#lab-board .tx h1{font-size:26px;line-height:1.25;margin:0 0 14px;font-weight:650}
-#lab-board .tx h2{font-size:20px;line-height:1.3;margin:24px 0 10px;font-weight:650}
-#lab-board .tx h3{font-size:17px;margin:20px 0 8px;font-weight:650}
-#lab-board .tx p,#lab-board .tx ul,#lab-board .tx ol,#lab-board .tx pre,#lab-board .tx blockquote{margin:0 0 12px}
-#lab-board .tx ul,#lab-board .tx ol{padding-left:24px}
-#lab-board .tx li{margin:4px 0}
-#lab-board .tx code{font:14px ui-monospace,Menlo,monospace;background:#f1f0ec;padding:1px 4px;border-radius:4px}
-#lab-board .tx pre{font:13px/1.5 ui-monospace,Menlo,monospace;background:#f6f5f1;padding:12px 14px;border-radius:6px;white-space:pre-wrap}
-#lab-board .tx blockquote{padding-left:14px;border-left:3px solid #e2e0da;color:#5a5955}
 #lab-board .f>iframe.live{position:absolute;left:0;top:0;margin:0;padding:0;border:0;transform-origin:0 0;background:#fff;color-scheme:light;opacity:0;pointer-events:none}
 #lab-board .f.in>iframe.live.on{opacity:1}
 #lab-board:not(.alt,.grab,.ghosting) .f.in>iframe.live{pointer-events:auto}

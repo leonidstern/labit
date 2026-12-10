@@ -111,5 +111,7 @@
   "tuck": 8,
   "boardgpu": 30,
   "sheetwide": 4,
-  "threadnew": 12
+  "threadnew": 12,
+  "boardoptions": 12,
+  "pagesections": 10
 }
