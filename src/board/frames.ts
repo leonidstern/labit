@@ -287,6 +287,10 @@ export function frames(b: Ctx) {
     if (!li || !id) return;
     e.stopPropagation();
     const o = +li.dataset.o!;
+    // A phone has no hover: a tap on an option's words opens its mocks in a drawer; its number ticks it (Leo, 10 Dec).
+    const onNumber = e.composedPath().some((t) => t instanceof HTMLElement && t.classList.contains('ck'));
+    const ms = mocksOf(id, o);
+    if (coarse && !onNumber && ms.length) return void drawer(id, o, ms);
     li.classList.toggle('on'); // (at once; the board read back confirms it)
     void write((f) => (f.id === id ? { picked: (f.picked || []).includes(o) ? (f.picked || []).filter((x) => x !== o) : [...(f.picked || []), o].sort((p, q) => p - q) } : undefined));
   }, { signal: b.signal });
@@ -312,7 +316,7 @@ export function frames(b: Ctx) {
   const showInPlace = (scr: Card, ms: Frame[], o: number) => {
     const img = Object.assign(document.createElement('img'), { className: 'mo', alt: '', decoding: 'async' });
     // (its name says what is shown, in the option's own words, not a tag over the picture: Leo, 10 Dec)
-    const opt = (b.latest?.frames.find((f) => f.id === ms[0].for)?.text || '').split('\n').filter((l) => /^\d+[.)]\s+\S/.test(l))[o - 1]?.replace(/^\d+[.)]\s+/, '').replace(/[*_`]/g, '').replace(/\s*\(?\brecommended\b[^)]*\)?/i, '').trim() || '';
+    const opt = optionWords(ms[0].for || '', o);
     b.renamed ??= new Map();
     let i = 0;
     const step = () => {
@@ -326,7 +330,59 @@ export function frames(b: Ctx) {
     scr.box.append(img);
     inPlace = { box: scr.box, timer: ms.length > 1 ? window.setInterval(step, 1400) : 0 };
   };
+  const mocksOf = (id: string, o: number) => (b.latest?.frames || []).filter((f) => f.for === id && f.option === o && f.state !== 'archived');
+  const optionWords = (id: string, o: number) =>
+    (b.latest?.frames.find((f) => f.id === id)?.text || '').split('\n').filter((l) => /^\d+[.)]\s+\S/.test(l))[o - 1]?.replace(/^\d+[.)]\s+/, '').replace(/[*_`]/g, '').replace(/\s*\(?\brecommended\b[^)]*\)?/i, '').trim() || '';
+  // The phone's drawer of an option's mocks: a handle, the option's words, the mocks side by side to swipe through. Pulled
+  // down or tapped outside, it goes (no close button: a phone's overlays are drawers, Leo 20 Nov).
+  const drawer = (id: string, o: number, ms: Frame[]) => {
+    const back = Object.assign(document.createElement('div'), { className: 'od' });
+    const sheet = document.createElement('div');
+    sheet.className = 'sh';
+    sheet.innerHTML = '<div class="hd"></div>';
+    text('b', `${o} · ${optionWords(id, o)}`, sheet);
+    const strip = document.createElement('div');
+    strip.className = 'st';
+    for (const m of ms) {
+      const fig = document.createElement('figure');
+      const img = Object.assign(document.createElement('img'), { src: `${m.src}${m.v ? `?v=${m.v}` : ''}`, alt: m.label || '', decoding: 'async' });
+      img.style.aspectRatio = `${m.iw || m.w} / ${m.ih || m.h}`;
+      fig.append(img);
+      text('figcaption', (m.label || '').split(' · ').pop() || '', fig);
+      strip.append(fig);
+    }
+    sheet.append(strip);
+    back.append(sheet);
+    const close = () => {
+      sheet.style.transform = 'translateY(100%)';
+      back.style.opacity = '0';
+      setTimeout(() => back.remove(), 220);
+    };
+    // (a touch outside it: on its way down, as the board's own touch handling takes the pointer after)
+    back.addEventListener('pointerdown', (e) => e.target === back && close(), { capture: true });
+    // (pulled down by its handle or title)
+    let y0 = -1;
+    sheet.addEventListener('pointerdown', (e) => {
+      if (strip.contains(e.target as Node)) return;
+      y0 = e.clientY;
+      sheet.setPointerCapture(e.pointerId);
+    });
+    sheet.addEventListener('pointermove', (e) => {
+      if (y0 >= 0) sheet.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`;
+    });
+    sheet.addEventListener('pointerup', (e) => {
+      if (y0 < 0) return;
+      const d = e.clientY - y0;
+      y0 = -1;
+      if (d > 70) close();
+      else sheet.style.transform = '';
+    });
+    for (const t of ['pointerdown', 'wheel', 'touchstart', 'touchmove', 'gesturestart']) back.addEventListener(t, (e) => e.stopPropagation(), { signal: b.signal });
+    b.root.append(back);
+    requestAnimationFrame(() => back.classList.add('in'));
+  };
   b.world.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return; // (a finger's tap opens the drawer instead)
     const li = e.composedPath().find((t): t is HTMLElement => t instanceof HTMLElement && t.matches('.tx li[data-o]'));
     const box = li?.closest<HTMLElement>('.f');
     const id = box?.dataset.id;
@@ -334,7 +390,7 @@ export function frames(b: Ctx) {
     const o = +li.dataset.o!;
     if (popKey === `${id} ${o}`) return;
     hidePop();
-    const ms = (b.latest?.frames || []).filter((f) => f.for === id && f.option === o && f.state !== 'archived');
+    const ms = mocksOf(id, o);
     if (!ms.length) return;
     popKey = `${id} ${o}`;
     const forId = b.latest?.frames.find((f) => f.id === id)?.for;

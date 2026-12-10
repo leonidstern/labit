@@ -61,6 +61,16 @@ const css = `
 #lab-board .tx li.rec .ck{background:#e8b400;border-color:#e8b400;color:#1d1d1b}
 #lab-board .tx .rt{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#e8b400;color:#1d1d1b;font-size:.72em;font-weight:600;line-height:1.5;vertical-align:.12em}
 #lab-board .mo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;pointer-events:none;z-index:2}
+#lab-board .od{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.35);opacity:0;transition:opacity .2s;touch-action:none}
+#lab-board .od.in{opacity:1}
+#lab-board .od .sh{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:20px 20px 0 0;padding:8px 0 calc(84px + env(safe-area-inset-bottom));transform:translateY(100%);transition:transform .22s cubic-bezier(.2,.8,.2,1);touch-action:none}
+#lab-board .od.in .sh{transform:none}
+#lab-board .od .hd{width:36px;height:5px;border-radius:3px;background:#d4d2cc;margin:0 auto 10px}
+#lab-board .od b{display:block;padding:0 20px 12px;font:600 15px/20px system-ui,-apple-system,sans-serif;color:#1d1d1b}
+#lab-board .od .st{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:0 20px;touch-action:pan-x;-webkit-overflow-scrolling:touch}
+#lab-board .od figure{margin:0;flex:none;scroll-snap-align:center;display:flex;flex-direction:column;gap:6px}
+#lab-board .od img{height:min(62vh,560px);width:auto;border-radius:12px;background:#000;display:block}
+#lab-board .od figcaption{font:13px/18px system-ui,-apple-system,sans-serif;color:#6b6a66}
 #lab-board .om{position:fixed;z-index:6;display:flex;gap:12px;padding:12px;background:#fff;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.18),0 0 0 1px rgba(0,0,0,.06);pointer-events:none;max-width:calc(100% - 16px);overflow:hidden}
 #lab-board .om figure{margin:0;display:flex;flex-direction:column;gap:6px;flex:none}
 #lab-board .om img{height:min(440px,62vh);width:auto;border-radius:10px;display:block;background:#000}
