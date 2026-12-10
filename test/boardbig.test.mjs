@@ -189,3 +189,26 @@ test('board find searches a proposal by its words', () => {
   assert.ok(!act('add', { name: 'search', target: 'axis.md', row: 'Token' }, env).error);
   assert.match(act('find', { name: 'search', query: 'labels heavy' }, env).text, /1 found/);
 });
+
+test('on a board laid out by hand, a picture added or moved --after a frame goes right beside it, in its row', () => {
+  act('new', { topic: 'After', rows: 'Token' }, env);
+  const one = act('add', { name: 'after', target: shot('a1.png'), row: 'Token', label: 'Chart' }, env);
+  const two = act('add', { name: 'after', target: shot('a2.png'), row: 'Token', label: 'Orders' }, env);
+  assert.ok(!one.error && !two.error);
+  const [s1, s2] = read(DIR, 'after').frames;
+  assert.ok(Number.isFinite(s1.x) && Number.isFinite(s2.x));
+  const m = act('add', { name: 'after', target: shot('a3.png'), after: s1.id, label: 'Mock' }, env);
+  assert.ok(!m.error, m.text);
+  let b = read(DIR, 'after');
+  const mock = b.frames.find((f) => f.label === 'Mock');
+  assert.equal(mock.x, s1.x + s1.w + 40);
+  assert.equal(mock.y, s1.y);
+  assert.equal(mock.row, 'Token');
+  assert.equal(b.frames.find((f) => f.id === s2.id).x, s2.x + mock.w + 40);
+  // moved back to the end: beside Orders, and the gap it left closes
+  assert.ok(!act('move', { name: 'after', frame: mock.id, after: s2.id }, env).error);
+  b = read(DIR, 'after');
+  const o2 = b.frames.find((f) => f.id === s2.id);
+  assert.equal(o2.x, s2.x);
+  assert.equal(b.frames.find((f) => f.id === mock.id).x, o2.x + o2.w + 40);
+});

@@ -4,6 +4,8 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **`--after` on a board laid out by hand.** A picture or page added (or moved) `--after` a frame now goes right beside it in its row, the frames to its right moving over; it used to land far away.
+
 - **⌘F marks what it found.** The words you type are marked in yellow in the names over the screens it found and inside proposals, and a screen it flies to keeps its name in view under the bar.
 
 - **Tools for boards of an app's screens.** `board new --rows "Home,Trade,…"` gives a board rows, `board add --row` puts a screen in one (a new name makes a new row), `--status pick` or `--status built --branch <b>` marks it, and `--replaces <frame>` swaps a screen's picture keeping the old one as a version. `board set` changes them. Nothing is refused for how a screen is named or placed: the answer adds `tip:` lines instead.

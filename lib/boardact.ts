@@ -123,6 +123,17 @@ const copyIn = (e: Env, name: string, id: string, html: string) => writeAtomic(f
 /** What a board of rows suggests about a frame just added or changed: never a refusal (Leo, 10 Dec: "need to give users
  *  better tools not grab their processes"), only what would keep the board easy to find things on. */
 let tips: string[] = [];
+/** On a board laid out by hand (its frames have x and y), a frame added or moved --after another (or --for a screen) goes
+ *  right beside it, in its row, and the frames to its right in that band move over to make room. Without this it had no
+ *  place and was drawn far off from the frame it was put after (Leo, 10 Dec: 23 mocks put after a proposal were not there). */
+const beside = (b: Board, f: Frame, to: Frame | null | undefined) => {
+  if (!to || to === f || to.auto || !Number.isFinite(to.x) || !Number.isFinite(to.y)) return false; // (laid out by the board itself: its order places it)
+  const [x0, y0] = [to.x!, to.y!];
+  for (const o of b.frames) if (o !== to && o !== f && !o.auto && Number.isFinite(o.x) && o.x! > x0 && Number.isFinite(o.y) && o.y! < y0 + to.h && o.y! + o.h > y0) o.x! += f.w + 40;
+  Object.assign(f, { x: x0 + to.w + 40, y: y0, auto: false });
+  if (b.rows?.length && rowOf(b, to)) f.row = rowOf(b, to);
+  return true;
+};
 /** One command's work (new, add, move, pick) on the stored board; the answer is what the agent reads, its tips after it. */
 export function act(action: string, a: Ask, e: Env): Done {
   tips = [];
@@ -328,6 +339,10 @@ function work(action: string, a: Ask, e: Env): Done {
       if (!info) return no(`${t}: ${typeof jpg === 'string' ? jpg : 'its poster could not be read'}.`);
       const spot = g?.row && !a.after ? { ...spotIn(b, g.row), corner: true } : undefined;
       const added = addImage(e.root, b, jpg as Buffer, info, spot, { label: a.label, after: a.after, width: w, video: { from: file, ext: vext, sync: one(a.sync, 24) }, big: g || undefined });
+      if (!('error' in added) && beside(b, added.frame, frameOf(b, a.after))) {
+        b.rev++; // (a picture's board is saved as it is added)
+        save(e.root, b);
+      }
       return 'error' in added ? no(added.error) : { text: `Added ${added.frame.id} (${shown(b, added.frame)})${a.after ? ` after ${a.after}` : ''}.`, board: b };
     }
     const bytes = isFile && size <= MAX_IMAGE ? fs.readFileSync(file) : null;
@@ -359,12 +374,7 @@ function work(action: string, a: Ask, e: Env): Done {
         for (const k of ['row', 'status', 'branch'] as const) if (f[k] === undefined) delete f[k];
         if (g.row && !a.after && !scr) Object.assign(f, spotIn(b, g.row));
       }
-      if (scr && Number.isFinite(scr.x) && Number.isFinite(scr.y)) {
-        const [x0, y0] = [scr.x!, scr.y!];
-        for (const o of b.frames) if (o !== scr && Number.isFinite(o.x) && o.x! > x0 && Number.isFinite(o.y) && o.y! < y0 + scr.h && o.y! + o.h > y0) o.x! += f.w + 40;
-        Object.assign(f, { x: x0 + scr.w + 40, y: y0, auto: false });
-        if (b.rows?.length && !f.row && rowOf(b, scr)) f.row = rowOf(b, scr);
-      }
+      beside(b, f, scr || frameOf(b, a.after));
       insert(b, f, a.after || scr?.id);
       return done(`Added ${id} (${shown(b, f)})${scr ? ` beside ${scr.id}` : a.after ? ` after ${a.after}` : ''}.`);
     }
@@ -372,6 +382,10 @@ function work(action: string, a: Ask, e: Env): Done {
     if (bytes && pic) {
       const spot = g?.row && !a.after ? { ...spotIn(b, g.row), corner: true } : undefined;
       const added = addImage(e.root, b, bytes, pic, spot, { label: a.label, after: a.after, width: w, big: g || undefined });
+      if (!('error' in added) && beside(b, added.frame, frameOf(b, a.after))) {
+        b.rev++; // (a picture's board is saved as it is added)
+        save(e.root, b);
+      }
       return 'error' in added ? no(added.error) : { text: `Added ${added.frame.id} (${shown(b, added.frame)})${a.after ? ` after ${a.after}` : ''}.`, board: b };
     }
     if (labPath(t) && !isFile) f.src = t;
@@ -386,6 +400,7 @@ function work(action: string, a: Ask, e: Env): Done {
       for (const k of ['row', 'status', 'branch'] as const) if (f[k] === undefined) delete f[k];
       if (g.row && !a.after) Object.assign(f, spotIn(b, g.row));
     }
+    beside(b, f, frameOf(b, a.after));
     insert(b, f, a.after);
     return done(`Added ${id} (${f.src.startsWith('/_lab/') ? `${id}.html` : f.src})${a.after ? ` after ${a.after}` : ''}.`);
   }
@@ -395,10 +410,17 @@ function work(action: string, a: Ask, e: Env): Done {
     if (!a.first && !frameOf(b, a.after)) return no('Say where: labit board move <board> <frame> --after <frame> (or --first).');
     if (a.after === f.id) return no('A frame cannot go after itself.');
     b.frames.splice(b.frames.indexOf(f), 1);
+    const to = a.first ? null : frameOf(b, a.after);
+    if (to && !to.auto && Number.isFinite(to.x) && Number.isFinite(to.y)) {
+      // (a board laid out by hand: the gap it leaves closes, and it goes in beside the other, as a proposal does)
+      if (!f.auto && Number.isFinite(f.x) && Number.isFinite(f.y)) for (const o of b.frames) if (!o.auto && Number.isFinite(o.x) && o.x! > f.x! && Number.isFinite(o.y) && o.y! < f.y! + f.h && o.y! + o.h > f.y!) o.x! -= f.w + 40;
+      beside(b, f, to);
+    } else {
+      delete f.x;
+      delete f.y;
+    }
     if (a.first) b.frames.unshift(f);
     else insert(b, f, a.after);
-    delete f.x;
-    delete f.y;
     return done(`${f.id} is now ${a.first ? 'first' : `after ${a.after}`}.`);
   }
   if (action === 'pick') {
