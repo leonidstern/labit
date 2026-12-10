@@ -330,7 +330,7 @@ export function frames(b: Ctx) {
     if (!ms.length) return false;
     const forId = b.latest?.frames.find((f) => f.id === id)?.for;
     const scr = forId ? find(forId) : undefined;
-    if (!scr || scr.f.kind !== 'image') return drawer(id, o, ms), true;
+    if (!scr || scr.f.kind !== 'image') return false; // (no screen to show them in: no drawer either, Leo 10 Dec: "we removed that")
     const goBack = phoneBack; // (from one option to the next: back, after, to where the first tap was)
     phoneBack = null;
     hidePop();
@@ -394,67 +394,8 @@ export function frames(b: Ctx) {
     return { title: clean(bold ? bold[1] : line).replace(/[.:]$/, ''), desc: bold ? clean(bold[2]) : '', rec };
   };
   const optionWords = (id: string, o: number) => optionParts(id, o).title;
-  // The phone's drawer of an option's mocks: a handle, the option's words, the mocks side by side to swipe through. Pulled
-  // down or tapped outside, it goes (no close button: a phone's overlays are drawers, Leo 20 Nov).
-  const drawer = (id: string, o: number, ms: Frame[]) => {
-    const back = Object.assign(document.createElement('div'), { className: 'od' });
-    const sheet = document.createElement('div');
-    sheet.className = 'sh';
-    sheet.innerHTML = '<div class="hd"></div>';
-    const part = optionParts(id, o);
-    // (quiet: its number grey, a yellow dot for recommended, two lines of its description that open on a tap)
-    const head = document.createElement('b');
-    text('i', String(o), head);
-    head.append(part.title);
-    if (part.rec) head.className = 'rec'; // (its number in yellow, the board's mark for recommended)
-    sheet.append(head);
-    if (part.desc) {
-      const ds = text('p', part.desc, sheet) as HTMLElement;
-      ds.className = 'ds';
-      ds.addEventListener('click', () => ds.classList.toggle('open'));
-    }
-    const strip = document.createElement('div');
-    strip.className = 'st';
-    for (const m of ms) {
-      const fig = document.createElement('figure');
-      const img = Object.assign(document.createElement('img'), { src: `${m.src}${m.v ? `?v=${m.v}` : ''}`, alt: m.label || '', decoding: 'async' });
-      img.style.aspectRatio = `${m.iw || m.w} / ${m.ih || m.h}`;
-      fig.append(img);
-      text('figcaption', (m.label || '').split(' · ').pop() || '', fig);
-      strip.append(fig);
-    }
-    sheet.append(strip);
-    back.append(sheet);
-    const close = () => {
-      sheet.style.transform = 'translateY(100%)';
-      back.style.opacity = '0';
-      setTimeout(() => back.remove(), 220);
-    };
-    // (a touch outside it: on its way down, as the board's own touch handling takes the pointer after)
-    back.addEventListener('pointerdown', (e) => e.target === back && close(), { capture: true });
-    // (pulled down by its handle or title)
-    let y0 = -1;
-    sheet.addEventListener('pointerdown', (e) => {
-      if (strip.contains(e.target as Node)) return;
-      y0 = e.clientY;
-      sheet.setPointerCapture(e.pointerId);
-    });
-    sheet.addEventListener('pointermove', (e) => {
-      if (y0 >= 0) sheet.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`;
-    });
-    sheet.addEventListener('pointerup', (e) => {
-      if (y0 < 0) return;
-      const d = e.clientY - y0;
-      y0 = -1;
-      if (d > 70) close();
-      else sheet.style.transform = '';
-    });
-    for (const t of ['pointerdown', 'wheel', 'touchstart', 'touchmove', 'gesturestart']) back.addEventListener(t, (e) => e.stopPropagation(), { signal: b.signal });
-    b.root.append(back);
-    requestAnimationFrame(() => back.classList.add('in'));
-  };
   b.world.addEventListener('pointerover', (e) => {
-    if (e.pointerType !== 'mouse') return; // (a finger's tap opens the drawer instead)
+    if (e.pointerType !== 'mouse') return; // (a finger's tap: optionTap)
     const li = e.composedPath().find((t): t is HTMLElement => t instanceof HTMLElement && t.matches('.tx li[data-o]'));
     const box = li?.closest<HTMLElement>('.f');
     const id = box?.dataset.id;
