@@ -98,8 +98,7 @@
     "code": {
       "anchoring.ts: rgb(1, 2, 3)": "a sentinel colour to tell whether the page set one, never drawn",
       "sheetmove.ts: cubic-bezier(": "a sheet let go carries on at the speed it had: the curve is worked out from that speed and the way left (docs/motion.md), so no token can hold it",
-      "comments.js: rgba(52, 199, 89, .3)": "the selection highlight, drawn in the page document where the widget tokens are not",
-      "sections.ts: #2f6fed": "the blue \"new\" dot: a section (sections.ts) or a board frame (board/paint.ts) changed since you last looked; the status dots are orange and green, so new has a colour of its own"
+      "comments.js: rgba(52, 199, 89, .3)": "the selection highlight, drawn in the page document where the widget tokens are not"
     }
   }
 }
