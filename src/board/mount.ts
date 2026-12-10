@@ -30,6 +30,11 @@ const css = `
 #lab-board.grab,#lab-board.grab *{cursor:grab!important}
 #lab-board.grab.grabbing,#lab-board.grab.grabbing *{cursor:grabbing!important}
 #lab-board .f{position:absolute}
+#lab-board .vs{position:absolute;left:0;top:calc(100% + 24px*var(--iz,1));z-index:3;display:flex;gap:calc(12px*var(--iz,1));padding:calc(12px*var(--iz,1));border-radius:calc(12px*var(--iz,1));background:color-mix(in srgb,currentColor 8%,#f7f7f7);box-shadow:0 calc(8px*var(--iz,1)) calc(24px*var(--iz,1)) rgba(0,0,0,.12);pointer-events:none}
+#lab-board .vs figure{margin:0;display:flex;flex-direction:column;gap:calc(6px*var(--iz,1))}
+#lab-board .vs img{display:block;height:auto;border-radius:calc(4px*var(--iz,1))}
+#lab-board .vs figcaption{font-size:calc(12px*var(--iz,1));opacity:.6;white-space:nowrap}
+@media (prefers-color-scheme:dark){#lab-board .vs{background:color-mix(in srgb,currentColor 8%,#1b1b1a)}}
 #lab-board .marq{position:absolute;z-index:4;box-sizing:border-box;border:1px solid #1f7a4d;background:color-mix(in srgb,#1f7a4d 8%,transparent);pointer-events:none}
 #lab-board .none{position:absolute;inset:0;display:grid;place-items:center;opacity:.7}
 #lab-hand{position:fixed;z-index:2147483647;cursor:grab;touch-action:none}

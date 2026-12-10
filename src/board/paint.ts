@@ -285,7 +285,9 @@ export function painter(b: Ctx) {
         // (in a row of its own name, the name without it: "Home · Loaded" is "Loaded" in row Home)
         const full = label(c.s) || '';
         const pre = rowNames.find((n) => full.startsWith(n));
-        const s = zooming && had && !had.gone ? null : title(pre ? full.slice(pre.length) : full, `12px ${FONT}`, w - (nx - x));
+        // (one with pictures before says how many first, where a cut name still shows it: picked alone, they show under it)
+        const older = f.versions?.length ? `↺${f.versions.length} ` : '';
+        const s = zooming && had && !had.gone ? null : title(older + (pre ? full.slice(pre.length) : full), `12px ${FONT}`, w - (nx - x));
         const was = s || (owed || late ? had : undefined); // (not made yet: the one it had, no wider than the frame)
         if (s) named.set(c, s);
         if (was && (s || held(was))) names.push({ x: nx, y: y - 4 - was.h, w: was.w, h: was.h, tex: was.tex, alpha: 0.75, ...(!s && { clip: [nx, -1e9, x + w, 1e9] as const }) });

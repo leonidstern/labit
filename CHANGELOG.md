@@ -6,6 +6,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 - **Boards of an app's screens keep their shape.** `board new --rows "Home,Trade,…"` fixes a board's rows; `board add` puts a screen in one (`--row`), refuses a second frame for a screen already there (`--replaces <frame>` swaps its picture and keeps the old one as a version), names without the row or a status word, and takes the status as `--status pick` or `--status built --branch <b>`. `board set` changes them. Boards without rows work as before.
 - **A board of rows reads from far out.** Every other row has a faint band, and each row's name shows over it, or to its left when zoomed far out. A frame waiting for a pick has an orange dot before its name, a built one not yet shipped a green one; the dots keep their size at any zoom. In a row, a name drops the row's own name from its front.
+- **A screen's earlier pictures stay inside its frame.** A frame whose picture was replaced shows ↺N before its name; picked alone, its earlier pictures show in a strip under it, newest first, with their dates.
 
 ## 0.8.14 · 2026-12-09
 

@@ -154,7 +154,35 @@ export function frames(b: Ctx) {
   function pickFrames(ids: Iterable<string>) {
     b.picks = new Set([...ids].filter((id) => find(id)));
     for (const c of b.cards) c.box.classList.toggle('pick', b.picks.has(c.f.id));
+    versions();
     b.paint();
+  }
+  // A frame picked alone shows the pictures it had before (its versions, lib/board.ts replaceImage) in a strip under it,
+  // newest first, each half its size with its date: one frame per screen on the board, its history inside it (Leo, 10 Dec).
+  function versions() {
+    const one = b.picks.size === 1 ? find([...b.picks][0]) : null;
+    for (const c of b.cards) {
+      const vs = c === one ? c.f.versions || [] : [];
+      const had = c.box.querySelector<HTMLElement>('.vs');
+      if (!vs.length) {
+        had?.remove();
+        continue;
+      }
+      const key = `${c.f.src}|${vs.map((v) => v.file).join(',')}`;
+      if (had?.dataset.key === key) continue;
+      const strip = Object.assign(document.createElement('div'), { className: 'vs' });
+      strip.dataset.key = key;
+      vs.map((v, i) => ({ v, n: i + 1 })).reverse().forEach(({ v, n }) => {
+        const fig = document.createElement('figure');
+        const img = Object.assign(document.createElement('img'), { src: `${c.f.src}?version=${n}`, alt: v.label || `version ${n}`, loading: 'lazy', decoding: 'async' });
+        img.style.width = `${c.f.w / 2}px`;
+        const cap = Object.assign(document.createElement('figcaption'), { textContent: `${v.at}${v.label && v.label !== c.f.label ? ` · ${v.label}` : ''}` });
+        fig.append(img, cap);
+        strip.append(fig);
+      });
+      had?.remove();
+      c.box.append(strip);
+    }
   }
   // A page's frame opens the page itself, in this tab (Leo, 5 Dec: no page is live inside a board, "i dont like iframes"); the
   // board keeps its camera for the way back. A picture is only looked at.
