@@ -13,7 +13,7 @@ import path from 'node:path';
 // picture is made small to fit SIDE (a page 15040 tall: 697 px wide for a frame 1280 wide), and the board drew it blurred at any
 // zoom (Leo, 9 Dec: "why its live page why not webgpu?"). The board draws the strips over it where it is shown big.
 type Tiles = { n: number; sh: number; s: number };
-type Shot = { v: number; w: number; h: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string; uses?: string[] };
+type Shot = { v: number; w: number; h: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string; uses?: string[]; changed?: { v: number; boxes: number[][] | null } };
 type Ask = { src: string; w: number; h: number };
 type Anchor = Record<string, unknown>;
 
@@ -177,6 +177,116 @@ const shrink = async (b64: string, w: number) => {
   for (let i = 0; i < out.length; i += 32768) s += String.fromCharCode(...out.subarray(i, i + 32768));
   return btoa(s);
 };
+// In a blank tab: what changed between a page's picture before a save and after it, as boxes (fractions of the picture,
+// [left, top, right, bottom]). Per 16 px block: 3 or more pixels changed strongly (text, an icon), or its average colour
+// moved more than 3 of 255 (an area recoloured); the webp's own noise is neither. Blocks near each other are one box.
+// On the GPU (WebGPU) when there is one, else the same sums here. null: the two are not the same size (a page grown or
+// shrunk: all of it moved).
+const changedAreas = async (was: string, now: string) => {
+  const pic = async (b: string) => createImageBitmap(await (await fetch(`data:image/webp;base64,${b}`)).blob());
+  const [A, B] = await Promise.all([pic(was), pic(now)]);
+  if (A.width !== B.width || A.height !== B.height) return null;
+  const [w, h, S] = [A.width, A.height, 16];
+  const [bw, bh] = [Math.ceil(w / S), Math.ceil(h / S)];
+  let sums: Uint32Array | null = null;
+  const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<{ requestDevice: () => Promise<any> } | null> } }).gpu; // eslint-disable-line @typescript-eslint/no-explicit-any
+  try {
+    const device = gpu && (await (await gpu.requestAdapter())?.requestDevice());
+    if (device) {
+      const U = { TEX: 4, DST: 2, RA: 16, ST: 128, SRC: 4, MAP: 1, UNI: 64, COPYDST: 8 };
+      const tex = (bm: ImageBitmap) => {
+        const t = device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: U.TEX | U.DST | U.RA });
+        device.queue.copyExternalImageToTexture({ source: bm }, { texture: t }, [w, h]);
+        return t;
+      };
+      const code = `@group(0) @binding(0) var a: texture_2d<f32>;
+@group(0) @binding(1) var b: texture_2d<f32>;
+@group(0) @binding(2) var<storage, read_write> out: array<atomic<u32>>;
+@group(0) @binding(3) var<uniform> u: vec4u;
+@compute @workgroup_size(16, 16) fn main(@builtin(global_invocation_id) g: vec3u) {
+  if (g.x >= u.x || g.y >= u.y) { return; }
+  let pa = textureLoad(a, vec2i(g.xy), 0) * 255.0;
+  let pb = textureLoad(b, vec2i(g.xy), 0) * 255.0;
+  let d = abs(pa - pb);
+  let k = ((g.y / 16u) * u.z + g.x / 16u) * 7u;
+  if (max(max(d.r, d.g), d.b) >= 48.0) { atomicAdd(&out[k], 1u); }
+  atomicAdd(&out[k + 1u], u32(pa.r)); atomicAdd(&out[k + 2u], u32(pa.g)); atomicAdd(&out[k + 3u], u32(pa.b));
+  atomicAdd(&out[k + 4u], u32(pb.r)); atomicAdd(&out[k + 5u], u32(pb.g)); atomicAdd(&out[k + 6u], u32(pb.b));
+}`;
+      const pipe = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code }), entryPoint: 'main' } });
+      const size = bw * bh * 28;
+      const out = device.createBuffer({ size, usage: U.ST | U.SRC });
+      const read = device.createBuffer({ size, usage: U.MAP | U.COPYDST });
+      const uni = device.createBuffer({ size: 16, usage: U.UNI | U.COPYDST });
+      device.queue.writeBuffer(uni, 0, new Uint32Array([w, h, bw, 0]));
+      const group = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: tex(A).createView() }, { binding: 1, resource: tex(B).createView() }, { binding: 2, resource: { buffer: out } }, { binding: 3, resource: { buffer: uni } }] });
+      const enc = device.createCommandEncoder();
+      const pass = enc.beginComputePass();
+      pass.setPipeline(pipe);
+      pass.setBindGroup(0, group);
+      pass.dispatchWorkgroups(bw, bh);
+      pass.end();
+      enc.copyBufferToBuffer(out, 0, read, 0, size);
+      device.queue.submit([enc.finish()]);
+      await read.mapAsync(1);
+      sums = new Uint32Array(read.getMappedRange().slice(0));
+      read.unmap();
+      device.destroy();
+    }
+  } catch {
+    sums = null;
+  }
+  if (!sums) {
+    const px = (bm: ImageBitmap) => {
+      const c = new OffscreenCanvas(w, h);
+      const x = c.getContext('2d')!;
+      x.drawImage(bm, 0, 0);
+      return x.getImageData(0, 0, w, h).data;
+    };
+    const [pa, pb] = [px(A), px(B)];
+    sums = new Uint32Array(bw * bh * 7);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const k = (((y / S) | 0) * bw + ((x / S) | 0)) * 7;
+        if (Math.max(Math.abs(pa[i] - pb[i]), Math.abs(pa[i + 1] - pb[i + 1]), Math.abs(pa[i + 2] - pb[i + 2])) >= 48) sums[k]++;
+        for (let c = 0; c < 3; c++) {
+          sums[k + 1 + c] += pa[i + c];
+          sums[k + 4 + c] += pb[i + c];
+        }
+      }
+  }
+  const on = new Uint8Array(bw * bh);
+  for (let i = 0; i < on.length; i++) {
+    const o = i * 7;
+    on[i] = sums[o] >= 3 || [1, 2, 3].some((c) => Math.abs(sums![o + c] - sums![o + c + 3]) / 256 > 3) ? 1 : 0;
+  }
+  const seen = new Uint8Array(on.length);
+  const boxes: number[][] = [];
+  for (let i = 0; i < on.length; i++) {
+    if (!on[i] || seen[i]) continue;
+    let [x0, y0, x1, y1] = [i % bw, (i / bw) | 0, i % bw, (i / bw) | 0];
+    const st = [i];
+    seen[i] = 1;
+    while (st.length) {
+      const k = st.pop()!;
+      const [x, y] = [k % bw, (k / bw) | 0];
+      [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) {
+          const [nx, ny] = [x + dx, y + dy];
+          const n = ny * bw + nx;
+          if (nx >= 0 && ny >= 0 && nx < bw && ny < bh && on[n] && !seen[n]) {
+            seen[n] = 1;
+            st.push(n);
+          }
+        }
+    }
+    const r = (v: number) => Math.round(v * 10000) / 10000;
+    boxes.push([r((x0 * S) / w), r((y0 * S) / h), r(Math.min(w, (x1 + 1) * S) / w), r(Math.min(h, (y1 + 1) * S) / h)]);
+  }
+  return boxes.slice(0, 200);
+};
 const call = (fn: (...a: never[]) => unknown, ...args: unknown[]) => `(${String(fn)})(${args.map((a) => JSON.stringify(a)).join()})`;
 
 /**
@@ -198,6 +308,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
   let busy = 0;
   const asked = new Set<string>(); // keys waiting to be taken
   const fresh = new Map<string, number>(); // key -> when its shot was taken in this run (a lab started again takes them again)
+  const saved = new Set<string>(); // shots out of date from a save: the next one says what the save changed (changedAreas)
 
   const keyOf = (a: Ask) => createHash('sha1').update(`${a.src} ${a.w} ${a.h}`).digest('hex').slice(0, 16);
   const file = (key: string) => path.join(o.dir, `${key}.webp`);
@@ -339,8 +450,10 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       const build = o.kept?.().build;
       const tiles = tilesFor(a.w, h, scale);
       if (tiles && !(same && was && JSON.stringify(was.tiles) === JSON.stringify(tiles) && tilesThere(key, tiles))) same = false;
+      const fromSave = saved.delete(key);
       if (same && was) {
-        const kept = { ...was, at, build, uses };
+        // A save that changed nothing here: said so (agents: no visible change), no outline.
+        const kept = { ...was, at, build, uses, ...(fromSave && { changed: { v: was.v, boxes: [] } }) };
         fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(kept));
         metas.set(key, kept);
         return false;
@@ -349,6 +462,17 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       fs.mkdirSync(o.dir, { recursive: true });
       await size(h, 1);
       await shootTiles(send, key, a.w, h, tiles);
+      // After a save: what it changed, from the picture before it and this one (Leo, 10 Dec: picked "quiet by default": the
+      // board outlines it once, agents get the boxes). In this tab made blank (the page's own rules can't stop it).
+      let before: Buffer | null = null;
+      try {
+        if (fromSave && was) before = fs.readFileSync(file(key));
+      } catch {}
+      if (before) {
+        await send('Page.navigate', { url: 'about:blank' });
+        const { result } = await send<{ result: { value?: number[][] | null } }>('Runtime.evaluate', { expression: call(changedAreas, before.toString('base64'), data), awaitPromise: true, returnByValue: true }).catch(() => ({ result: { value: undefined } }));
+        if (result.value !== undefined) Object.assign(next, { changed: { v: next.v, boxes: result.value } });
+      }
       fs.writeFileSync(file(key), bytes);
       fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(next));
       metas.set(key, next);
@@ -391,6 +515,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         const src = m?.src || '';
         if (srcs && !srcs(src, m?.uses)) continue;
         fresh.delete(key);
+        saved.add(key);
         if (src) out.add(src);
       }
       return out; // the pages whose pictures are out of date

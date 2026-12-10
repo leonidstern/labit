@@ -180,6 +180,7 @@ export function frames(b: Ctx) {
       return b.reveal();
     }
     show(got);
+    b.changed?.(); // (a save's changes: outlined once their picture is drawn: changed.ts)
     // Shown once drawn with the pictures in view, all at once: picture by picture, one frame stood there blank beside another
     // that already had its page (Leo, 21 Nov: "one thing not flicker second thing there flickering"). WebGPU takes a moment
     // to start; a picture that takes longer than that moment comes in after.

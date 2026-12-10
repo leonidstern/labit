@@ -8,7 +8,7 @@ import type { Ghost } from '../widget/pinghost.ts';
 import type { InkPin } from '../widget/boardcam.ts';
 import type { Row } from './rows.ts';
 
-type Shot = { key: string; preview?: string; v: number; w: number; h: number; iw: number; ih: number; tiles?: { n: number; sh: number; s: number }; spots?: Record<string, [number, number]> }; // a page's picture (lib/shots.ts): h, the page's height at its width
+type Shot = { key: string; preview?: string; v: number; w: number; h: number; iw: number; ih: number; tiles?: { n: number; sh: number; s: number }; spots?: Record<string, [number, number]>; changed?: { v: number; boxes: number[][] | null } }; // a page's picture (lib/shots.ts): h, the page's height at its width
 export type Frame = { id: string; src: string; building?: string; auto?: boolean; ow?: number; oh?: number; kind?: string; for?: string; options?: { t: string; d?: string; r?: true }[]; option?: number; picked?: number[]; file?: string; video?: string; videoSrc?: string; previewSrc?: string; sync?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot; row?: string; status?: string; branch?: string; versions?: { file: string; at: string; label?: string; iw?: number; ih?: number }[] };
 export type Board = { rev: number; frames: Frame[]; of?: string; shots?: boolean } & Record<string, unknown>;
 export type Pic = { tex?: Tex; at?: number; job?: number; want?: number; near?: boolean; v?: string; wantV?: string; from?: string }; // (from: the address fetched for the one drawn: v's preview while it is drawn small)
@@ -127,4 +127,5 @@ export type Ctx = {
   tapOver?: (x: number, y: number) => boolean; // a tap someone else takes first (an option's mocks on a phone: frames.ts)
   vids: ReturnType<typeof import('./videos.ts').videos>['api']; // what labit's motion sees of the videos (api.ts)
   live: ReturnType<typeof import('./live.ts').lives>; // live.ts: the pages live in their frames, zoomed in
+  changed?: () => void; // changed.ts: a save's changes outlined once (after each read of the board)
 };
