@@ -835,3 +835,13 @@ kbd::before { content: '('; } kbd::after { content: ')'; } /* read as a hint: ch
 }
 /* The board under a phone's keyboard: iOS pans the screen up and every fixed thing slides with it; the board view goes down by the pan (src/board/overlay.ts), and so do the pins held to it. */
 :host([data-pan]) .pin[style*="fixed"] { translate: 0 var(--lab-pan, 0px); }
+
+/* A live save changed something out of view: a chip at the bottom takes you to it (reload.ts offScreen). */
+.changed-chip { position: fixed; left: 50%; bottom: calc(16px + var(--_pill-h) + 12px); transform: translateX(-50%); z-index: 2; padding: 7px 12px; border: 0; border-radius: 999px;
+  background: var(--_bg); color: var(--_fg); box-shadow: var(--_shadow); font-size: 13px; font-weight: 500; line-height: 1.2; cursor: pointer; white-space: nowrap;
+  animation: changed-in var(--_t-base) var(--_ease-out); }
+.changed-chip::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--_green); vertical-align: 1px; }
+.changed-chip:hover { background: color-mix(in srgb, var(--_fg) 6%, var(--_bg)); }
+.changed-chip:focus-visible { outline: 2px solid var(--_fg); outline-offset: 2px; }
+@keyframes changed-in { from { opacity: 0; transform: translate(-50%, 6px); } }
+@media (prefers-reduced-motion: reduce) { .changed-chip { animation-duration: var(--_t-calm); } }
