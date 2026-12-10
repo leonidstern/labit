@@ -468,6 +468,9 @@ function work(action: string, a: Ask, e: Env): Done {
     else {
       if (!t || !/\.html?$/i.test(file) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return no(`${t || 'nothing'}: give a frame id, a page like /cart, an .html file to copy in, words (.md, .txt), a picture or a video.`);
       copyIn(e, b.name, id, fs.readFileSync(file, 'utf8'));
+      // A page of words and pictures on a board of an app's screens is drawn as one screenshot: soft when zoomed in, its options
+      // not pinnable or hoverable (Leo, 10 Dec: "why it created this low quality recs screens?").
+      if (b.rows?.length) tips.push(`a page on an app's board is one screenshot, soft when zoomed in. Options or a proposal go as words: board add ${b.name} options.md --for <screen> --status pick, each option's mocks with board add ${b.name} mock.png --for <proposal> --option N (sharp, shown as the option is hovered)`);
       f.src = route(b.name, id);
     }
     f.h = heightFor(f.w);

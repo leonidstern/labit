@@ -264,3 +264,11 @@ test('a placeholder: an empty frame shaped like the screen it follows, marked bu
   assert.equal(f.versions, undefined, 'the blank is no version');
   assert.equal(f.status, 'built');
 });
+
+test('an .html page added to a board of rows gets the tip to send words and mocks instead', () => {
+  const name = board('Token');
+  fs.writeFileSync(path.join(DIR, 'opts.html'), '<!doctype html><h1>Options</h1>');
+  const r = act('add', { name, target: 'opts.html', row: 'Token' }, env);
+  assert.ok(!r.error, r.error);
+  assert.match(r.text + (r.tips || []).join(' '), /one screenshot, soft when zoomed in.*options\.md --for <screen>.*--option N/);
+});
