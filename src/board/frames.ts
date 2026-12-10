@@ -13,19 +13,43 @@ export function frames(b: Ctx) {
   const lay = (fit = true) => {
     if (b.down?.mode) return;
     const by = [...b.cards].sort((p, q) => p.s.y - q.s.y);
-    for (const [i, c] of by.entries()) {
-      const s = c.s;
-      // (a text frame: as tall as its words, measured as they were drawn)
-      const h = c.th ? Math.max(200, c.th) : Math.max(s.h, s.shot ? Math.round((s.shot.h * s.w) / s.shot.w) : 0);
-      let y = s.y;
-      // A frame put by hand stays where it was dropped: only a frame grown into it moves it down (Leo, 30 Nov: the board
-      // "auto-snapping" a dropped frame to 160 px under the one above was weird). The lab's own rows keep their gap.
-      for (const g of by.slice(0, i)) {
-        const end = g.f.y + g.f.h;
-        if (g.s.y < s.y && g.s.x < s.x + s.w && s.x < g.s.x + g.s.w && (s.auto || s.y < end)) y = Math.max(y, end + Math.min(s.y - g.s.y - g.s.h, 160));
+    // (a text frame: as tall as its words, measured as they were drawn)
+    const hOf = (c: Card) => (c.th ? Math.max(200, c.th) : Math.max(c.s.h, c.s.shot ? Math.round((c.s.shot.h * c.s.w) / c.s.shot.w) : 0));
+    // The board in bands, top to bottom: a band ends where no frame of it reaches further down. A frame grown taller than
+    // stored moves every band under it down together, the gap kept, never just the frames in its column (Leo, 10 Dec: a long
+    // proposal pushed three Alerts screens down out of their row: "this is not pretty to push like this").
+    const bands: Card[][] = [];
+    let bottom = -Infinity;
+    for (const c of by) {
+      if (!bands.length || c.s.y >= bottom) {
+        bands.push([]);
+        bottom = -Infinity;
       }
-      c.f = { ...s, y, h, ...(s.oh && { oh: Math.round((s.oh * h) / s.h) }) }; // (a phone's frame keeps its scale of the stored one)
-      Object.assign(c.box.style, { left: `${c.f.x}px`, top: `${y}px`, width: `${c.f.w}px`, height: `${h}px` });
+      bands[bands.length - 1].push(c);
+      bottom = Math.max(bottom, c.s.y + c.s.h);
+    }
+    let offset = 0;
+    const done: Card[] = [];
+    for (const band of bands) {
+      const top = Math.min(...band.map((c) => c.s.y));
+      for (const g of done) {
+        const gap = Math.max(0, Math.min(top - g.s.y - g.s.h, 160));
+        offset = Math.max(offset, g.f.y + g.f.h + gap - top);
+      }
+      for (const [i, c] of band.entries()) {
+        const s = c.s;
+        const h = hOf(c);
+        let y = s.y + offset;
+        // In a band, a frame put by hand stays where it was dropped: only a frame grown into it moves it down (Leo, 30 Nov:
+        // the board "auto-snapping" a dropped frame to 160 px under the one above was weird).
+        for (const g of band.slice(0, i)) {
+          const end = g.f.y + g.f.h;
+          if (g.s.y < s.y && g.s.x < s.x + s.w && s.x < g.s.x + g.s.w && (s.auto || s.y + offset < end)) y = Math.max(y, end + Math.min(s.y - g.s.y - g.s.h, 160));
+        }
+        c.f = { ...s, y, h, ...(s.oh && { oh: Math.round((s.oh * h) / s.h) }) }; // (a phone's frame keeps its scale of the stored one)
+        Object.assign(c.box.style, { left: `${c.f.x}px`, top: `${y}px`, width: `${c.f.w}px`, height: `${h}px` });
+      }
+      done.push(...band);
     }
     if (fit && !b.moved && !b.kept) b.cam = fitAll(b.boxes(), b.view);
     // (No move here: show() moves the camera once it knows where, the address's camera too. Moved to the fit first, the
