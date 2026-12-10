@@ -94,7 +94,8 @@ export function frames(b: Ctx) {
           }
           const sum = c.box.querySelector('.sum')!;
           sum.querySelector('i')?.remove();
-          if (n) text('i', f.picked?.length ? `picked ${f.picked.join(', ')} of ${n}` : `${n} options`, sum);
+          const recs = lis.filter((li) => li.classList.contains('rec')).map((li) => li.dataset.o);
+          if (n) text('i', `${f.picked?.length ? `picked ${f.picked.join(', ')} of ${n}` : `${n} options`}${recs.length ? ` · rec ${recs.join(', ')}` : ''}`, sum);
         }
       }
       c.box.dataset.id = f.id;

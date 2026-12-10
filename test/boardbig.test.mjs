@@ -238,3 +238,10 @@ test('a picture set --for a proposal --option N is that option\'s mock: off the 
   assert.equal(read(DIR, 'mocks').frames.find((f) => f.label === 'Mock 1').x, undefined);
   assert.match(act('add', { name: 'mocks', target: shot('m4.png'), for: s1.id, option: 1 }, env).text, /--option goes with --for <proposal>/);
 });
+
+test('board list says which options are recommended', () => {
+  act('new', { topic: 'Recs', rows: 'Token' }, env);
+  fs.writeFileSync(path.join(DIR, 'recs.md'), '# Axis\n\n1. Lighter\n2. Hidden (recommended)\n3. Both\n');
+  assert.ok(!act('add', { name: 'recs', target: 'recs.md', row: 'Token' }, env).error);
+  assert.match(act('list', { name: 'recs' }, env).text, /3 options, recommended 2, none picked/);
+});

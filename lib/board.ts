@@ -51,6 +51,8 @@ export const textHeight = (text: string, w: number) => {
 };
 /** A proposal's options: its numbered items, in order. */
 export const optionsOf = (text: string) => text.split('\n').filter((l) => /^\d+[.)]\s+\S/.test(l)).map((l) => one(l.replace(/^\d+[.)]\s+/, '').replace(/[*_`]/g, ''), 120));
+/** The options (from 1) whose words say they are recommended. */
+export const recsOf = (text: string) => optionsOf(text).flatMap((o, i) => (/\brecommended\b/i.test(o) ? [i + 1] : []));
 /** A text frame's name, when it is given none: its first heading, else its first words. */
 export const textTitle = (text: string) => one(text.split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '').replace(/[*_`]/g, ''), 80);
 export const one = (t: unknown, max: number) => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, max) : '');

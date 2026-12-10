@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { imageInfo, MAX_IMAGE } from './images.mjs';
 import { writeAtomic } from './files.ts';
-import { MAX_TEXT, optionsOf, NAME, addImage, textHeight, textTitle, badName, check, heightFor, insert, nextId, labPath, names, nameOf, one, read, replaceImage, rowOf, save, spotIn, frameFile, type Big, type Board, type Frame } from './board.ts';
+import { MAX_TEXT, optionsOf, recsOf, NAME, addImage, textHeight, textTitle, badName, check, heightFor, insert, nextId, labPath, names, nameOf, one, read, replaceImage, rowOf, save, spotIn, frameFile, type Big, type Board, type Frame } from './board.ts';
 
 const MAX_VARIANTS = 6;
 /** The query parameter that tells a live page which variant it is drawing (boards of a page that cannot be copied). */
@@ -43,7 +43,8 @@ const where = (origin: string, b: Board, home?: boolean) => (home && b.of ? `${o
 const opts = (f: Frame) => {
   const os = optionsOf(f.text || '');
   if (!os.length) return '';
-  return `${os.length} options, ${f.picked?.length ? `picked ${f.picked.map((n) => `${n} "${os[n - 1] || '?'}"`).join(', ')}` : 'none picked'}`;
+  const rec = recsOf(f.text || '');
+  return `${os.length} options${rec.length ? `, recommended ${rec.join(', ')}` : ''}, ${f.picked?.length ? `picked ${f.picked.map((n) => `${n} "${os[n - 1] || '?'}"`).join(', ')}` : 'none picked'}`;
 };
 /** One frame as a line of the board's text: its id, what it is, size, row, name, status, versions, pins. */
 const line = (b: Board, f: Frame, open = 0) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && !f.option && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.status && (f.branch ? `${f.status} on ${f.branch}` : f.status), f.versions?.length && `${f.versions.length} earlier`, f.for && (f.option ? `mock of ${f.for} option ${f.option}, shown on hover` : `for ${f.for}`), f.kind === 'text' && opts(f), f.kind === 'text' && b.frames.some((m) => m.for === f.id && m.option) && ((n) => `${n} mock${n > 1 ? 's' : ''}`)(b.frames.filter((m) => m.for === f.id && m.option).length), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');

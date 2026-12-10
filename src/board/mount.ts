@@ -56,6 +56,10 @@ const css = `
 #lab-board .tx li[data-o]:hover{background:#f6f5f1}
 #lab-board .tx li.mk::after{content:attr(data-m);position:absolute;right:8px;top:50%;transform:translateY(-50%);padding-left:14px;font-size:12px;line-height:16px;color:#8d8b84;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='15'%3E%3Crect x='.75' y='.75' width='8.5' height='13.5' rx='2' fill='none' stroke='%238d8b84' stroke-width='1.5'/%3E%3C/svg%3E") left center/10px 15px no-repeat}
 #lab-board .tx li.mk{padding-right:40px}
+#lab-board .tx li.rec{background:#fdf6dc;box-shadow:inset 3px 0 0 #e8b400}
+#lab-board .tx li.rec:hover{background:#fbefc4}
+#lab-board .tx li.rec .ck{background:#e8b400;border-color:#e8b400;color:#1d1d1b}
+#lab-board .tx .rt{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#e8b400;color:#1d1d1b;font-size:.72em;font-weight:600;line-height:1.5;vertical-align:.12em}
 #lab-board .om{position:fixed;z-index:6;display:flex;gap:12px;padding:12px;background:#fff;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.18),0 0 0 1px rgba(0,0,0,.06);pointer-events:none;max-width:calc(100% - 16px);overflow:hidden}
 #lab-board .om figure{margin:0;display:flex;flex-direction:column;gap:6px;flex:none}
 #lab-board .om img{height:min(440px,62vh);width:auto;border-radius:10px;display:block;background:#000}

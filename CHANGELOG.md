@@ -4,6 +4,8 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **Recommended options stand out.** An option whose words say "recommended" gets a yellow tint and a Recommended tag in place of the word; far out the summary says "rec 8", and `board list` says `recommended 8`.
+
 - **An option's mocks on hover.** `board add <board> mock.png --for <proposal> --option N` (or `board set <frame> --for <proposal> --option N`) keeps a picture off the board; hovering option N in the proposal shows its mocks beside it, and the option carries a small phone mark with how many.
 
 - **`--after` on a board laid out by hand.** A picture or page added (or moved) `--after` a frame now goes right beside it in its row, the frames to its right moving over; it used to land far away.

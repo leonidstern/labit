@@ -8,6 +8,12 @@ const inline = (s: string) =>
     .replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
 
+/** The word that makes an option the recommended one. */
+export const REC = /\brecommended\b/i;
+/** An option's words without "recommended" (its tag says it), the punctuation round it tidied. */
+const unrec = (t: string) =>
+  t.replace(REC, '').replace(/\(\s*,\s*/g, '(').replace(/\s*,\s*\)/g, ')').replace(/\(\s*\)/g, '').replace(/\s+([.,;:!])/g, '$1')
+    .replace(/([,;:])\s*([.!])/g, '$2').replace(/([.!])\s*\./g, '$1').replace(/^\s*[,;:.\-–]\s*/, '').replace(/\s{2,}/g, ' ').trim();
 export function md(text: string): string {
   const out: string[] = [];
   let n = 0; // (each numbered item is an option, counted from 1 through the whole text: the one ticked on the board)
@@ -47,7 +53,10 @@ export function md(text: string): string {
         out.push(kind === 'ol' && li[2] !== '1' ? `<ol start="${+li[2]}">` : `<${kind}>`);
         list = kind;
       }
-      out.push(kind === 'ol' ? `<li data-o="${++n}"><span class="ck">${n}</span>${inline(li[3])}</li>` : `<li>${inline(li[3])}</li>`);
+      // An option that says it is recommended is marked so (Leo, 10 Dec: "also highlight recs?"): its tag, not the word.
+      const rec = kind === 'ol' && REC.test(li[3]);
+      const words = rec ? unrec(li[3]) : li[3];
+      out.push(kind === 'ol' ? `<li data-o="${++n}"${rec ? ' class="rec"' : ''}><span class="ck">${n}</span>${inline(words)}${rec ? ' <span class="rt">Recommended</span>' : ''}</li>` : `<li>${inline(li[3])}</li>`);
     } else if (/^>\s?/.test(line)) {
       flush();
       out.push(`<blockquote>${inline(line.replace(/^>\s?/, ''))}</blockquote>`);
