@@ -6,7 +6,12 @@ import path from 'node:path';
 import { putAside, writeAtomic } from './files.ts';
 import { boardScale, IMAGE_FILE, imageInfo } from './images.mjs';
 
-export type Frame = { id: string; src: string; kind?: 'image'; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean };
+export type Frame = { id: string; src: string; kind?: 'image'; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
+/** A frame on a big board (an app's screens, in rows): its row, its status (none: the app as it is today; pick: waits for
+ *  someone to pick; built: done on a branch, not shipped) and the pictures it had before (versions, oldest first, each a
+ *  file <id>-<n>.<ext> beside its own). */
+export type Big = { row?: string; status?: 'pick' | 'built'; branch?: string; versions?: Version[] };
+export type Version = { file: string; at: string; label?: string; iw?: number; ih?: number };
 export type Board = { v: 1; name: string; rev: number; title?: string; of?: string; rows?: string[]; frames: Frame[] }; // rows: the names of its rows, top to bottom (a phone shows them over each row)
 
 // (the commands: lib/boardact.ts)
@@ -17,6 +22,7 @@ const GAP = 80;
 export const VIDEO_FILE = /^[a-z0-9-]{1,24}\.(mp4|webm)$/;
 const SYNC = /^[a-z0-9_-]{1,24}$/;
 const ROW = 4800;
+export const MAX_VERSIONS = 20; // a frame's old pictures kept
 
 /** The name of the board of a page: /a/b is a--b, / is index. The file also says `of`, so the name is never read back.
  *  A page whose own path has -- in it (/a--b) gets a short hash of it after, so it never shares /a/b's board. */
@@ -59,6 +65,13 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
     if (one(f.label, 80)) out.label = one(f.label, 80);
     if (typeof f.variantOf === 'string' && FRAME.test(f.variantOf)) out.variantOf = f.variantOf;
     out.state = f.state === 'picked' || f.state === 'archived' ? f.state : 'live';
+    if (one(f.row, 80)) out.row = one(f.row, 80);
+    if (f.status === 'pick' || f.status === 'built') out.status = f.status;
+    if (out.status === 'built' && one(f.branch, 100)) out.branch = one(f.branch, 100);
+    if (image && Array.isArray(f.versions)) {
+      const vs = f.versions.filter((v: any) => v && typeof v.file === 'string' && IMAGE_FILE.test(v.file) && v.file.startsWith(`${f.id}-`)).slice(-MAX_VERSIONS);
+      if (vs.length) out.versions = vs.map((v: any) => ({ file: v.file, at: one(v.at, 30), ...(one(v.label, 80) && { label: one(v.label, 80) }), ...(px(v.iw, 1, 16384) && { iw: px(v.iw, 1, 16384), ih: px(v.ih, 1, 16384) }) }));
+    }
     frames.push(out);
   }
   for (const f of frames) if (f.variantOf && !frames.some((g) => g.id === f.variantOf)) delete f.variantOf;
@@ -159,6 +172,57 @@ export const insert = (b: Board, f: Frame, after?: string) => {
   b.frames.splice(at < 0 ? b.frames.length : at + 1, 0, f);
 };
 
+// ---------- big boards: rows, names, versions ----------
+/** The words a frame's name never carries: its status is a mark on it (status), never a word in it. */
+const STATUS_WORDS = /\b(built|fixed|shipped|wip|picked|before|after|option\s*\d+|v\d+)\b/i;
+export const NAME_MAX = 40;
+/** Why a name won't do on a board of rows, or ''. Short, what differs first, no row name and no status word: a board of 365
+ *  screens cut 310 names before the part that told them apart (Leo, 10 Dec: "names also useful in beginning to find"). */
+export const badName = (b: Board, label: string) => {
+  if (!b.rows?.length) return '';
+  const row = b.rows.find((r) => r && label.toLowerCase().startsWith(r.toLowerCase()) && /^\s*[·:\-–]/.test(label.slice(r.length)));
+  if (row) return `the name starts with its row ("${row}"): the row already says it. Name only what differs, like "${label.slice(row.length).replace(/^\s*[·:\-–]\s*/, '')}"`;
+  const word = STATUS_WORDS.exec(label);
+  if (word) return `"${word[0]}" is a status, not a name: give it with --status (pick, built) and leave it out of the name`;
+  if (label.length > NAME_MAX) return `the name is ${label.length} characters: keep it under ${NAME_MAX}, what differs first (it is cut to the frame's width on the board)`;
+  return '';
+};
+/** A frame's row: its own, else its name's start before " · " (boards made before rows were kept on frames). */
+export const rowOf = (b: Board, f: Frame) => f.row || (b.rows?.find((r) => f.label?.startsWith(`${r} · `)) ?? '');
+/** Where a new frame of a row goes: right of the row's last frame; a row with none yet goes under everything. */
+export const spotIn = (b: Board, row: string) => {
+  const placed = b.frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x) && Number.isFinite(f.y));
+  const mine = placed.filter((f) => rowOf(b, f) === row);
+  if (mine.length) return { x: Math.max(...mine.map((f) => f.x! + f.w)) + GAP, y: Math.min(...mine.map((f) => f.y!)) };
+  return { x: placed.length ? Math.min(...placed.map((f) => f.x!)) : 0, y: placed.length ? Math.max(...placed.map((f) => f.y! + f.h)) + GAP * 4 : 0 };
+};
+/** A frame's picture replaced by a new one: the old one kept as its last version (<id>-<n>.<ext>), the frame keeping its
+ *  place, width, id and pins. Saved; or why not, and nothing changed. */
+export function replaceImage(root: string, b: Board, f: Frame, bytes: Buffer, info: { ext: string; w: number; h: number }, opts: { label?: string; big?: Big }): { frame: Frame } | { error: string } {
+  if (f.kind !== 'image' || !f.file || f.video) return { error: `frame ${f.id} is not a picture: only a picture's frame keeps versions` };
+  const dir = path.join(dirOf(root), safeName(b.name));
+  const ext = f.file.split('.').pop();
+  let n = (f.versions?.length || 0) + 1;
+  while (fs.existsSync(path.join(dir, `${f.id}-${n}.${ext}`))) n++;
+  const keep = `${f.id}-${n}.${ext}`;
+  const was = { ...f, versions: f.versions && [...f.versions] };
+  fs.renameSync(imageFile(root, b.name, f.file), imageFile(root, b.name, keep));
+  const versions = [...(f.versions || []), { file: keep, at: new Date().toISOString().slice(0, 10), ...(f.label && { label: f.label }), iw: f.iw, ih: f.ih }].slice(-MAX_VERSIONS);
+  const file = `${f.id}.${info.ext}`;
+  Object.assign(f, { file, iw: info.w, ih: info.h, h: px((f.w * info.h) / info.w, 200, 4000)!, versions, status: undefined, branch: undefined, ...(opts.label && { label: one(opts.label, 80) }), ...opts.big });
+  try {
+    writeAtomic(imageFile(root, b.name, file), bytes);
+    b.rev++;
+    save(root, b);
+  } catch (e) {
+    Object.assign(f, was);
+    fs.rmSync(imageFile(root, b.name, file), { force: true });
+    fs.renameSync(imageFile(root, b.name, keep), imageFile(root, b.name, was.file!));
+    return { error: `could not save the board: ${(e as Error).message}` };
+  }
+  return { frame: f };
+}
+
 // ---------- pictures ----------
 /** What a file's first 64 KB say it is (never its name): lib/images.mjs imageInfo, null when it is no picture. */
 export const imageAt = (file: string) => {
@@ -174,7 +238,7 @@ export const imageAt = (file: string) => {
 };
 /** A picture as a new frame of a stored board: its file is written, the frame put (at the given centre or top-left corner, or placed by the lab),
  *  rev and file saved. All of it is synchronous, so nothing can come between the read and the write. */
-export function addImage(root: string, b: Board, bytes: Buffer, info: { ext: string; w: number; h: number }, at?: { x: number; y: number; corner?: boolean }, opts?: { label?: string; after?: string; guest?: boolean; width?: number; video?: { from: string; ext: string; sync?: string } }): { frame: Frame } | { error: string } {
+export function addImage(root: string, b: Board, bytes: Buffer, info: { ext: string; w: number; h: number }, at?: { x: number; y: number; corner?: boolean }, opts?: { label?: string; after?: string; guest?: boolean; width?: number; video?: { from: string; ext: string; sync?: string }; big?: Big }): { frame: Frame } | { error: string } {
   const dir = path.join(dirOf(root), safeName(b.name));
   const left = (id: string) => { try { return fs.readdirSync(dir).some((n) => n.startsWith(`${id}.`)); } catch { return false; } };
   const id = nextId(b.frames, left);
@@ -183,7 +247,7 @@ export function addImage(root: string, b: Board, bytes: Buffer, info: { ext: str
   const k = opts?.width ? opts.width / info.w : boardScale(info.w, info.h);
   const w = px(info.w * k, 200, 4000)!;
   const h = px(info.h * k, 200, 4000)!;
-  const f: Frame = { id, src: `/_lab/board/${b.name}/${id}`, kind: 'image', file, iw: info.w, ih: info.h, w, h, state: 'live', ...(opts?.guest ? { guest: true } : {}), ...(opts?.label ? { label: one(opts.label, 80) } : {}) };
+  const f: Frame = { id, src: `/_lab/board/${b.name}/${id}`, kind: 'image', file, iw: info.w, ih: info.h, w, h, state: 'live', ...(opts?.guest ? { guest: true } : {}), ...(opts?.label ? { label: one(opts.label, 80) } : {}), ...opts?.big };
   if (at) [f.x, f.y] = at.corner ? [px(at.x, -1e6, 1e6)!, px(at.y, -1e6, 1e6)!] : [px(at.x - w / 2, -1e6, 1e6)!, px(at.y - h / 2, -1e6, 1e6)!]; // its centre, or (corner) its top left
   const v = opts?.video;
   if (v) {

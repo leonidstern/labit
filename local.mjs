@@ -86,7 +86,9 @@ For the agent:
   labit pin <selector> "text" [--page /path] [--at x,y] [--quote words] [--question|--choice …] [--no-check]
   labit pin --file points.json | --board <name> [--frame <id>] <selector|-> "text"
   labit board new topic --of /page [--variants 3|--widths 390,820|--flow /a,/b] | list [board]
-  labit board add <board> <frame|/page|file|image|video> [--label] [--width] [--after] [--sync] [--poster-at]
+  labit board new topic --rows "Home,Trade,…"   (an app's screens, row by row)
+  labit board add <board> <frame|/page|file|image|video> [--label] [--row] [--status pick|built --branch] [--replaces <frame>] [--width] [--after] [--sync] [--poster-at]
+  labit board set <board> <frame> [--label] [--row] [--status pick|built|today] [--branch]
   labit board move <board> <frame> --after <frame> | pick <board> <frame>
 
 .lab/ holds the comments and state; delete it to start over.`;
@@ -2890,7 +2892,7 @@ const boardApi = async (req, res, url) => {
     if (!isAgent(req) && !isOwner(req)) return plain(res, 403, 'forbidden');
     const b = await sent(req);
     // A board asked for with no page is about the page the agent's pins came from; with none, it says which page.
-    if (String(b.action) === 'new' && !b.of && !b.flow) {
+    if (String(b.action) === 'new' && !b.of && !b.flow && !b.rows) {
       b.of = handedPage.get(whoOf(sessionFrom(req)));
       const say = 'Say which page the board is about: labit board new "<topic>" --of /page (it is a pin on that page).';
       if (!b.of) return json(422, { error: say, text: say });
@@ -3454,7 +3456,9 @@ const FRAME_PATH = /^\/_lab\/board\/([a-z0-9][a-z0-9_-]{0,79})\/([a-z][a-z0-9]*)
 const onFrame = async (req, res, url, pathname) => {
   const m = FRAME_PATH.exec(pathname);
   const pic = boardGet(m[1])?.frames.find((f) => f.id === m[2] && f.kind === 'image');
-  const file = pic ? B.imageFile(ROOT, m[1], (url.searchParams.has('video') && pic.video) || pic.file) : B.frameFile(ROOT, m[1], m[2]); // (?video: a video frame's video, else its poster)
+  const older = pic && url.searchParams.has('version') ? pic.versions?.[Number(url.searchParams.get('version')) - 1] : null; // (?version=n: its nth picture before, 1 the oldest)
+  if (url.searchParams.has('version') && !older) return notFound(req, res, pathname);
+  const file = pic ? B.imageFile(ROOT, m[1], older?.file || (url.searchParams.has('video') && pic.video) || pic.file) : B.frameFile(ROOT, m[1], m[2]); // (?video: a video frame's video, else its poster)
   if (!fs.existsSync(file)) return notFound(req, res, pathname);
   if (pic) {
     const video = url.searchParams.has('video');

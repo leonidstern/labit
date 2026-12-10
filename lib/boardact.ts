@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { imageInfo, MAX_IMAGE } from './images.mjs';
 import { writeAtomic } from './files.ts';
-import { NAME, addImage, check, heightFor, insert, nextId, labPath, names, nameOf, one, read, save, frameFile, type Board, type Frame } from './board.ts';
+import { NAME, addImage, badName, check, heightFor, insert, nextId, labPath, names, nameOf, one, read, replaceImage, rowOf, save, spotIn, frameFile, type Big, type Board, type Frame } from './board.ts';
 
 const MAX_VARIANTS = 6;
 /** The query parameter that tells a live page which variant it is drawing (boards of a page that cannot be copied). */
@@ -45,9 +45,10 @@ export function text(b: Board, o: { origin: string; file?: string | null; json?:
   if (o.json) lines.push(`file: .lab/boards/${b.name}.json`);
   if (b.frames.some((f) => f.src.startsWith('/_lab/') && f.kind !== 'image')) lines.push(`folder: .lab/boards/${b.name}/ (edit a frame's file; it reloads)`);
   if (b.frames.some(live)) lines.push(LIVE_SAID);
+  if (b.rows?.length) lines.push(`rows: ${b.rows.join(' · ')} (a frame goes in one: --row; a screen already there is replaced: --replaces <frame>)`);
   for (const f of b.frames) {
     const open = o.pins?.(f) || 0;
-    lines.push([f.id, shown(b, f), `${f.w}×${f.h}`, f.label && `"${f.label}"`, f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  '));
+    lines.push([f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.status && (f.branch ? `${f.status} on ${f.branch}` : f.status), f.versions?.length && `${f.versions.length} earlier`, f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  '));
   }
   return lines.join('\n') + '\n';
 }
@@ -93,7 +94,7 @@ export function poster(file: string, at?: number): Buffer | string {
 }
 
 // ---------- the changes ----------
-type Ask = { sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
+type Ask = { rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
 type Env = { root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean };
 type Done = { text: string; board?: Board; picked?: Frame; error?: string };
 
@@ -118,7 +119,9 @@ export function act(action: string, a: Ask, e: Env): Done {
     const of = a.of ? one(a.of, 200) : '';
     const page = of.split('#')[0];
     if (of && !labPath(page)) return no(`--of is a page of this lab, like /pricing (got ${of.slice(0, 60)})`);
-    const b: Board = { v: 1, name: into, rev: 0, ...(topic ? { title: topic } : {}), ...(of ? { of } : {}), frames: [] };
+    const rows = [...new Set(String(a.rows || '').split(',').map((r) => one(r, 40)).filter(Boolean))];
+    if (rows.length && (a.variants !== undefined || a.widths || a.flow)) return no('--rows makes a board of an app\'s screens, row by row: no --variants, --widths or --flow with it.');
+    const b: Board = { v: 1, name: into, rev: 0, ...(topic ? { title: topic } : {}), ...(of ? { of } : {}), ...(rows.length ? { rows } : {}), frames: [] };
     const add = (f: Omit<Frame, 'id' | 'h'> & { h?: number }) => b.frames.push({ ...f, id: nextId(b.frames), h: f.h ?? heightFor(f.w), state: 'live' });
     if (a.variants !== undefined) {
       const n = Math.round(Number(a.variants));
@@ -164,9 +167,45 @@ export function act(action: string, a: Ask, e: Env): Done {
     save(e.root, b);
     return { text: t, board: b, ...extra };
   };
+  // A board of rows (an app's screens): what a frame says about itself is checked here, so every agent's board stays one
+  // board (Leo, 10 Dec: "rules … to all users").
+  const big = (f: Frame | null): Big | string => {
+    const rows = b.rows || [];
+    if (a.row !== undefined && !rows.length) return `${b.name} has no rows: --row goes with a board made with --rows "A,B,C".`;
+    const row = a.row !== undefined ? one(a.row, 40) : f ? rowOf(b, f) : '';
+    if (rows.length && !f && !row) return `Say its row: --row "${rows[0]}" (one of: ${rows.join(', ')}).`;
+    if (row && !rows.includes(row)) return `No row "${row}" on ${b.name}: one of ${rows.join(', ')}. A row is made with the board, never by a frame.`;
+    const label = a.label !== undefined ? one(a.label, 80) : f?.label || '';
+    if (rows.length && !label) return 'Name it: --label "what differs", like "Limit 50%" (the row already says the area).';
+    const bad = a.label !== undefined && badName(b, label);
+    if (bad) return `Not added: ${bad}.`;
+    if (a.status !== undefined && !['pick', 'built', 'today'].includes(String(a.status))) return '--status is pick (waits for a pick), built (on a branch, not shipped) or today (the app as it is).';
+    const status = a.status === undefined ? f?.status : a.status === 'today' ? undefined : (a.status as 'pick' | 'built');
+    const branch = a.branch !== undefined ? one(a.branch, 100) : f?.branch;
+    if (status === 'built' && !branch) return 'A built frame says its branch: --status built --branch <branch>.';
+    return { ...(row && { row }), status, branch: status === 'built' ? branch : undefined };
+  };
+  if (action === 'set') {
+    const f = frameOf(b, a.frame);
+    if (!f) return no(`No frame ${a.frame} on ${b.name}.`);
+    const g = big(f);
+    if (typeof g === 'string') return no(g);
+    Object.assign(f, g);
+    if (a.label !== undefined) f.label = one(a.label, 80) || undefined;
+    for (const k of ['row', 'status', 'branch'] as const) if (f[k] === undefined) delete f[k];
+    return done(`Changed ${f.id}.`);
+  }
   if (action === 'add') {
     const t = String(a.target || '');
     const had = frameOf(b, t);
+    const old = a.replaces !== undefined ? frameOf(b, a.replaces) : null;
+    if (a.replaces !== undefined && !old) return no(`No frame ${a.replaces} on ${b.name} to replace.`);
+    const g = had ? null : big(old);
+    if (typeof g === 'string') return no(g);
+    if (g && !old && b.rows?.length) {
+      const same = b.frames.find((f) => f.state !== 'archived' && rowOf(b, f) === g.row && f.label?.toLowerCase() === one(a.label, 80).toLowerCase());
+      if (same) return no(`${same.id} is already "${same.label}" in ${g.row}: a new picture of it replaces it (--replaces ${same.id}), its old one kept as a version. Never a second frame.`);
+    }
     if (a.after && !frameOf(b, a.after)) return no(`No frame ${a.after} on ${b.name}.`);
     const w = a.width === undefined ? undefined : Math.round(Number(a.width));
     if (w !== undefined && !(w >= 200 && w <= 4000)) return no('--width is 200 to 4000.');
@@ -205,17 +244,25 @@ export function act(action: string, a: Ask, e: Env): Done {
     }
     const vext = head && videoExt(head);
     if (vext) {
+      if (old) return no('--replaces takes a picture, not a video.');
       if (size > MAX_VIDEO) return no(`${t}: a video is at most ${MAX_VIDEO / 1048576} MB.`);
       const jpg = poster(file, a.posterAt === undefined ? undefined : Number(a.posterAt));
       const info = typeof jpg !== 'string' && imageInfo(jpg);
       if (!info) return no(`${t}: ${typeof jpg === 'string' ? jpg : 'its poster could not be read'}.`);
-      const added = addImage(e.root, b, jpg as Buffer, info, undefined, { label: a.label, after: a.after, width: w, video: { from: file, ext: vext, sync: one(a.sync, 24) } });
+      const spot = g?.row && !a.after ? { ...spotIn(b, g.row), corner: true } : undefined;
+      const added = addImage(e.root, b, jpg as Buffer, info, spot, { label: a.label, after: a.after, width: w, video: { from: file, ext: vext, sync: one(a.sync, 24) }, big: g || undefined });
       return 'error' in added ? no(added.error) : { text: `Added ${added.frame.id} (${shown(b, added.frame)})${a.after ? ` after ${a.after}` : ''}.`, board: b };
     }
     const bytes = isFile && size <= MAX_IMAGE ? fs.readFileSync(file) : null;
     const pic = bytes && imageInfo(bytes);
+    if (bytes && pic && old) {
+      const put = replaceImage(e.root, b, old, bytes, pic, { label: a.label, big: g || undefined });
+      return 'error' in put ? no(put.error) : { text: `Replaced ${old.id}'s picture (${shown(b, old)}); the one before is kept as version ${old.versions!.length}.`, board: b };
+    }
+    if (old) return no('--replaces takes a picture: a new screenshot of the same screen.');
     if (bytes && pic) {
-      const added = addImage(e.root, b, bytes, pic, undefined, { label: a.label, after: a.after, width: w });
+      const spot = g?.row && !a.after ? { ...spotIn(b, g.row), corner: true } : undefined;
+      const added = addImage(e.root, b, bytes, pic, spot, { label: a.label, after: a.after, width: w, big: g || undefined });
       return 'error' in added ? no(added.error) : { text: `Added ${added.frame.id} (${shown(b, added.frame)})${a.after ? ` after ${a.after}` : ''}.`, board: b };
     }
     if (labPath(t) && !isFile) f.src = t;
@@ -225,6 +272,11 @@ export function act(action: string, a: Ask, e: Env): Done {
       f.src = route(b.name, id);
     }
     f.h = heightFor(f.w);
+    if (g) {
+      Object.assign(f, g);
+      for (const k of ['row', 'status', 'branch'] as const) if (f[k] === undefined) delete f[k];
+      if (g.row && !a.after) Object.assign(f, spotIn(b, g.row));
+    }
     insert(b, f, a.after);
     return done(`Added ${id} (${f.src.startsWith('/_lab/') ? `${id}.html` : f.src})${a.after ? ` after ${a.after}` : ''}.`);
   }
@@ -250,5 +302,5 @@ export function act(action: string, a: Ask, e: Env): Done {
     const gone = b.frames.filter((f) => f.state === 'archived').map((f) => f.id);
     return done(`${ids.length === 1 ? `Picked ${ids[0]}` : `Kept ${ids.join(', ')}`}.${gone.length ? ` Archived ${gone.join(', ')}${b.frames.some((f) => gone.includes(f.id) && f.src.startsWith('/_lab/') && f.kind !== 'image') ? ' (files kept)' : ''}.` : ''}`, ids.length === 1 ? { picked: frameOf(b, ids[0]) } : {});
   }
-  return no(`Unknown board action ${action}. Use new, add, move, pick or list.`);
+  return no(`Unknown board action ${action}. Use new, add, set, move, pick or list.`);
 }

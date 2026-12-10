@@ -4,6 +4,8 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **Boards of an app's screens keep their shape.** `board new --rows "Home,Trade,…"` fixes a board's rows; `board add` puts a screen in one (`--row`), refuses a second frame for a screen already there (`--replaces <frame>` swaps its picture and keeps the old one as a version), names without the row or a status word, and takes the status as `--status pick` or `--status built --branch <b>`. `board set` changes them. Boards without rows work as before.
+
 ## 0.8.14 · 2026-12-09
 
 - **Big boards load faster and reopen at once.** The pictures in view are fetched and drawn first, nearest the middle; zoomed out, frames load small previews instead of full screenshots, and the full picture only once shown big. Pictures are kept by the browser for good while unchanged, so reopening a board over a 10 Mbps line went from 6.2 s to 0.5 s, and the view's pictures show in 6.3 s instead of 10.8 s (#759, #761).
