@@ -39,12 +39,13 @@ export const sized = (f: Frame) => `${f.kind === 'image' ? `${f.iw}×${f.ih} px 
 /** Where a board is opened: over its page when it is about one this lab has (one set of pins, the page's), else at its own address. */
 const where = (origin: string, b: Board, home?: boolean) => (home && b.of ? `${origin}${b.of.split('#')[0]}#board=${b.name}` : `${origin}/_lab/board/${b.name}`);
 /** The board as plain text: one line per frame, in order. `pins(frame)` is its open pins. */
-/** A proposal's options on its line: how many, and which are ticked. */
+/** A proposal's options on its line: how many, the recommended ones, and any set with board set --picked. The page
+ * has no ticks: the person answers with a pin on an option. */
 const opts = (f: Frame) => {
   const os = optionsOf(f.text || '');
   if (!os.length) return '';
   const rec = recsOf(f.text || '');
-  return `${os.length} options${rec.length ? `, recommended ${rec.join(', ')}` : ''}, ${f.picked?.length ? `picked ${f.picked.map((n) => `${n} "${os[n - 1] || '?'}"`).join(', ')}` : 'none picked'}`;
+  return `${os.length} options${rec.length ? `, recommended ${rec.join(', ')}` : ''}${f.picked?.length ? `, picked ${f.picked.map((n) => `${n} "${os[n - 1] || '?'}"`).join(', ')}` : ''}`;
 };
 /** One frame as a line of the board's text: its id, what it is, size, row, name, status, versions, pins. */
 const line = (b: Board, f: Frame, open = 0) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && !f.option && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.status && (f.branch ? `${f.status} on ${f.branch}` : f.status), f.versions?.length && `${f.versions.length} earlier`, f.for && (f.option ? `mock of ${f.for} option ${f.option}, shown on hover` : `for ${f.for}`), f.kind === 'text' && opts(f), f.kind === 'text' && b.frames.some((m) => m.for === f.id && m.option) && ((n) => `${n} mock${n > 1 ? 's' : ''}`)(b.frames.filter((m) => m.for === f.id && m.option).length), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');

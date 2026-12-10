@@ -55,7 +55,7 @@ const css = `
 #lab-board .sum b{display:block;font-size:1.35em;font-weight:650;margin-bottom:.35em}
 #lab-board .sum span{display:block;color:#5a5955;margin-bottom:.5em}
 #lab-board .sum i{font-style:normal;font-weight:600;color:#1f7a4d}
-#lab-board .tx li[data-o]{list-style:none;position:relative;margin-left:-24px;padding:6px 8px 6px 32px;border-radius:8px;pointer-events:auto;cursor:pointer}
+#lab-board .tx li[data-o]{list-style:none;position:relative;margin-left:-24px;padding:6px 8px 6px 32px;border-radius:8px;pointer-events:auto}
 #lab-board .tx li[data-o]:hover{background:#f6f5f1}
 #lab-board .tx li.mk::after{content:attr(data-m);position:absolute;right:8px;top:50%;transform:translateY(-50%);padding-left:14px;font-size:12px;line-height:16px;color:#8d8b84;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='15'%3E%3Crect x='.75' y='.75' width='8.5' height='13.5' rx='2' fill='none' stroke='%238d8b84' stroke-width='1.5'/%3E%3C/svg%3E") left center/10px 15px no-repeat}
 #lab-board .tx li.mk{padding-right:40px}
@@ -83,9 +83,6 @@ const css = `
 #lab-board .om img{height:min(440px,62vh);width:auto;border-radius:10px;display:block;background:#000}
 #lab-board .om figcaption{font:12px/16px var(--lab-font,system-ui);color:#6b6a66;max-width:220px}
 #lab-board .tx .ck{position:absolute;left:4px;top:7px;width:20px;height:20px;box-sizing:border-box;border:1.5px solid #c9c7c0;border-radius:50%;font:600 11px/17px system-ui,-apple-system,sans-serif;text-align:center;color:#5a5955}
-#lab-board .tx li.on{background:color-mix(in srgb,#1f7a4d 9%,#fff)}
-#lab-board .tx li.on .ck{background:#1f7a4d;border-color:#1f7a4d;color:transparent}
-#lab-board .tx li.on .ck::before{content:'';position:absolute;left:6.5px;top:2.5px;width:4px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
 #lab-board .tx>:first-child{margin-top:0}
 #lab-board .tx h1{font-size:26px;line-height:1.25;margin:0 0 14px;font-weight:650}
 #lab-board .tx h2{font-size:20px;line-height:1.3;margin:24px 0 10px;font-weight:650}

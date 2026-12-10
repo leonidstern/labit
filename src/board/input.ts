@@ -7,7 +7,7 @@ import type { BoardWidget, Ctx, Down } from './state.ts';
 export function input(b: Ctx) {
   const { on } = b;
   const focused = () => (b.scope instanceof ShadowRoot ? b.scope.activeElement : document.activeElement) as HTMLElement | null;
-  const ours = (e: Event) => b.inside(e, b.zoomBox) || e.composedPath().some((t) => t instanceof Element && (t.classList.contains('vf') || t.classList.contains('fd') || t.classList.contains('od') || t.matches('.tx li[data-o]'))); // its own clicks (the zoom, a flip, find, a proposal's options), not the board's
+  const ours = (e: Event) => b.inside(e, b.zoomBox) || e.composedPath().some((t) => t instanceof Element && (t.classList.contains('vf') || t.classList.contains('fd') || t.classList.contains('od'))); // its own clicks (the zoom, a flip, find, an option's drawer), not the board's
   // Points are the box's own: the screen's less where the box is.
   const at = (e: { clientX: number; clientY: number }) => b.cardAt(e.clientX, e.clientY)?.f.id || '';
   const mine = (e: Event) => b.inside(e, b.root) || b.inside(e, handLayer);
@@ -74,11 +74,7 @@ export function input(b: Ctx) {
   b.root.addEventListener('pointerleave', () => b.hover && ((b.hover = ''), b.paint()), { signal: b.signal });
 
   on('pointerdown', (e: PointerEvent) => {
-    // A finger, the middle or a side button, or Space on a proposal's option are the board's too: they pan from there (Leo,
-    // 10 Dec: "stucking panning by fingers on options", "dragging by mouse3 also stuck there"); a tap or a plain click on it
-    // is still the option's.
-    const optionTouch = (e.pointerType === 'touch' || e.button !== 0 || b.space) && e.composedPath().some((t) => t instanceof Element && t.matches('.tx li[data-o]'));
-    if (!mine(e) || (ours(e) && !optionTouch)) return;
+    if (!mine(e) || ours(e)) return;
     // labit's right-click menu open (a video's motion menu): this press only closes it, as on a page. The board's press
     // listener comes before the widget's, and stopped the press, so the menu stayed (Leo, 9 Dec: "its stuck").
     if (boardWidget()?.menuPress?.(e)) return void eat(e);
