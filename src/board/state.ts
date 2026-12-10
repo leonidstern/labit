@@ -1,5 +1,5 @@
 // What the parts of one board share. mountBoard (mount.ts) makes one Ctx and hands it to each part: pictures.ts (the
-// pages' pictures), paint.ts (the canvas), move.ts (the camera), frames.ts (the board read, laid out and written back),
+// pages' pictures), live.ts (a page live in its frame, zoomed in), paint.ts (the canvas), move.ts (the camera), frames.ts (the board read, laid out and written back),
 // input.ts (pointer, wheel, pinch), keys.ts, add.ts (pictures put on the board) and api.ts (what the widget asks). Each
 // reads and writes the board's state on it, and its jobs are put on it for the others to call.
 import type { Box, Cam } from './camera.ts';
@@ -7,11 +7,11 @@ import type { Renderer, Tex } from './draw.ts';
 import type { Ghost } from '../widget/pinghost.ts';
 import type { Row } from './rows.ts';
 
-type Shot = { key: string; preview?: string; v: number; w: number; h: number; iw: number; ih: number; spots?: Record<string, [number, number]> }; // a page's picture (lib/shots.ts): h, the page's height at its width
+type Shot = { key: string; preview?: string; v: number; w: number; h: number; iw: number; ih: number; tiles?: { n: number; sh: number; s: number }; spots?: Record<string, [number, number]> }; // a page's picture (lib/shots.ts): h, the page's height at its width
 export type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; video?: string; videoSrc?: string; previewSrc?: string; sync?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot; row?: string; status?: string; branch?: string; versions?: { file: string; at: string; label?: string; iw?: number; ih?: number }[] };
 export type Board = { rev: number; frames: Frame[]; of?: string; shots?: boolean } & Record<string, unknown>;
 export type Pic = { tex?: Tex; at?: number; job?: number; want?: number; near?: boolean; v?: string; wantV?: string; from?: string }; // (from: the address fetched for the one drawn: v's preview while it is drawn small)
-export type Card = Pic & { s: Frame; f: Frame; box: HTMLElement; tall?: boolean; vid?: HTMLVideoElement; vok?: boolean; vcv?: HTMLCanvasElement }; // (vid: a video frame's video while it plays, vok: it has a frame to draw, vcv: that frame at its size on the screen, in 2D) // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
+export type Card = Pic & { strips?: Pic[]; s: Frame; f: Frame; box: HTMLElement; tall?: boolean; vid?: HTMLVideoElement; vok?: boolean; vcv?: HTMLCanvasElement; live?: HTMLIFrameElement }; // (strips: its page's sharp strips, drawn over its picture where it is shown big: pictures.ts) (live: its page in an iframe, zoomed in: live.ts) (vid: a video frame's video while it plays, vok: it has a frame to draw, vcv: that frame at its size on the screen, in 2D) // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
 export type Spot = { left: number; top: number; zone: { left: number; top: number; width: number; height: number } | null; clipped?: boolean };
 export type Undo = { items: { id: string; x?: number; y?: number }[]; archived: boolean; at?: number };
 export type FramePin = { frame?: string; fx?: number; fy?: number; selector?: string; zw?: number };
@@ -20,7 +20,7 @@ export type FramePin = { frame?: string; fx?: number; fy?: number; selector?: st
 export type Down = { x: number; y: number; id: string; far: boolean; at: number; t: number; held?: boolean; hand?: boolean; mid?: boolean; shift?: boolean; mode?: 'marq' | 'move'; base?: Set<string>; start?: Map<string, { x: number; y: number }> };
 export type Key = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey'> & { repeat?: boolean };
 // The widget's side of the board (comments.js sets it): what a press on the board can be for it.
-export type BoardWidget = { dismiss?: () => boolean; menuPress?: (e: Event) => boolean; pinning: () => boolean; drawing?: () => boolean; holding?: () => boolean; hold?: (x: number, y: number, lift?: boolean) => void; place: (x: number, y: number) => void };
+export type BoardWidget = { dismiss?: () => boolean; menuPress?: (e: Event) => boolean; pinning: () => boolean; drawing?: () => boolean; holding?: () => boolean; hold?: (x: number, y: number, lift?: boolean) => void; place: (x: number, y: number) => void; pointer?: (e: PointerEvent) => void };
 
 export type MountOpts = {
   of?: string; // the page this board is about (the API's ?page=, and where back goes on the board page)
@@ -119,4 +119,5 @@ export type Ctx = {
   videos: () => void; // videos.ts
   tapped: (id: string) => void;
   vids: ReturnType<typeof import('./videos.ts').videos>['api']; // what labit's motion sees of the videos (api.ts)
+  live: ReturnType<typeof import('./live.ts').lives>; // live.ts: the pages live in their frames, zoomed in
 };

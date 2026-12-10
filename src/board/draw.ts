@@ -4,8 +4,11 @@
 // Everything is in the screen's px (CSS px of the board's box): mount.ts works out where each frame is from the camera, and
 // one frame of the camera is one write of the items and one draw (Leo, 5 Dec: boards drawn by the GPU, at 120 fps).
 
-/** A picture the renderer holds: a page's, a pasted one's, or a name's. */
-export type Tex = { w: number; h: number; id: number };
+/** A picture the renderer holds: a page's, a pasted one's, or a name's. One bigger than the GPU takes (max) is held in parts,
+ *  each its px x, y, w, h of the whole, and drawn part by part (expand): squeezed into one, a long page was blurred at every
+ *  zoom (Leo, 9 Dec). */
+export type Tex = { w: number; h: number; id: number; parts?: Part[] };
+type Part = { x: number; y: number; w: number; h: number; t: Tex };
 // An item's parts as the GPU reads them, when it has none of its own.
 const NO_CLIP = [-1e9, -1e9, 1e9, 1e9] as const;
 const ALL_UV = [0, 0, 1, 1] as const;
@@ -40,9 +43,9 @@ type Scene = { w: number; h: number; dpr: number; bg: RGBA; dots?: { x: number; 
 export type Renderer = {
   kind: 'webgpu' | '2d';
   canvas: HTMLCanvasElement;
-  /** The longest side a picture may have here. */
+  /** The longest side of one texture here: a picture bigger than that is held in parts. */
   max: number;
-  /** Takes the picture (an ImageBitmap is closed once it is on the GPU). */
+  /** Takes the picture, of any size (an ImageBitmap is closed once it is on the GPU). */
   texture: (src: ImageBitmap | HTMLCanvasElement | Raw) => Tex;
   drop: (t: Tex | undefined) => void;
   draw: (s: Scene) => void;
@@ -62,6 +65,32 @@ const size = (cv: HTMLCanvasElement, s: Scene) => {
   if (cv.height !== h) cv.height = h;
 };
 let ids = 0;
+// A picture w × h cut into parts no side over max, left to right, top to bottom.
+const grid = (w: number, h: number, max: number) => {
+  const out: { x: number; y: number; w: number; h: number }[] = [];
+  for (let y = 0; y < h; y += max) for (let x = 0; x < w; x += max) out.push({ x, y, w: Math.min(max, w - x), h: Math.min(max, h - y) });
+  return out;
+};
+// The items as drawn: one whose picture is in parts becomes one item per part it shows (its fill and line first, alone), each
+// that part's share of the item's place and of its uv.
+const expand = (items: Item[]) => {
+  if (!items.some((it) => it.tex?.parts)) return items;
+  return items.flatMap((it) => {
+    const t = it.tex;
+    if (!t?.parts) return [it];
+    const [u0, v0, u1, v1] = it.uv || [0, 0, 1, 1];
+    const out: Item[] = it.fill || it.line ? [{ ...it, tex: undefined, uv: undefined }] : [];
+    for (const p of t.parts) {
+      const [pu0, pv0, pu1, pv1] = [p.x / t.w, p.y / t.h, (p.x + p.w) / t.w, (p.y + p.h) / t.h];
+      const [a0, b0, a1, b1] = [Math.max(u0, pu0), Math.max(v0, pv0), Math.min(u1, pu1), Math.min(v1, pv1)];
+      if (a1 <= a0 || b1 <= b0) continue;
+      const [x0, y0] = [it.x + ((a0 - u0) / (u1 - u0)) * it.w, it.y + ((b0 - v0) / (v1 - v0)) * it.h];
+      const [x1, y1] = [it.x + ((a1 - u0) / (u1 - u0)) * it.w, it.y + ((b1 - v0) / (v1 - v0)) * it.h];
+      out.push({ ...it, x: x0, y: y0, w: x1 - x0, h: y1 - y0, fill: undefined, line: undefined, tex: p.t, uv: [(a0 - pu0) / (pu1 - pu0), (b0 - pv0) / (pv1 - pv0), (a1 - pu0) / (pu1 - pu0), (b1 - pv0) / (pv1 - pv0)] });
+    }
+    return out;
+  });
+};
 
 // ---------- WebGPU ----------
 // One pipeline, one draw per item (a few hundred at most): the item's place comes from a storage buffer by its instance, its
@@ -172,37 +201,50 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     held.set(id, { t, group });
     return { w, h, id };
   };
-  const upload = (src: ImageBitmap | HTMLCanvasElement | Raw | null) => {
-    const [w, h] = src ? [Math.max(1, src.width), Math.max(1, src.height)] : [1, 1];
+  const max = Math.min(8192, adapter.limits?.maxTextureDimension2D || 8192);
+  // One texture of the picture's part at x, y, w × h.
+  const part = (src: ImageBitmap | HTMLCanvasElement | Raw, x: number, y: number, w: number, h: number) => {
     const t = make(w, h);
-    if (!src) device.queue.writeTexture({ texture: t }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4 }, [1, 1]);
     // Its pixels: queued as they are. Safari's copyExternalImageToTexture waits on its GPU process, 0.2 ms a picture and now
     // and then 20 to 40 ms, small or big; a zoom out that brought 300 pictures held frames up to 55 ms (Leo, 9 Dec: "120fps").
-    else if ('data' in src) device.queue.writeTexture({ texture: t }, src.data, { bytesPerRow: w * 4 }, [w, h]);
+    if ('data' in src) device.queue.writeTexture({ texture: t }, src.data, { offset: (y * src.width + x) * 4, bytesPerRow: src.width * 4 }, [w, h]);
     // A canvas of ours (a frame's name, a pin while a zoom goes) in Safari: its pixels too, premultiplied.
     else if (SAFARI && 'getContext' in src && src.getContext('2d')) {
-      const d = src.getContext('2d')!.getImageData(0, 0, w, h).data;
+      const d = src.getContext('2d')!.getImageData(x, y, w, h).data;
       premultiply(d);
       device.queue.writeTexture({ texture: t }, d, { bytesPerRow: w * 4 }, [w, h]);
-    }
-    else {
+    } else {
       try {
-        device.queue.copyExternalImageToTexture({ source: src }, { texture: t, premultipliedAlpha: true }, [w, h]);
+        device.queue.copyExternalImageToTexture({ source: src, origin: { x, y } }, { texture: t, premultipliedAlpha: true }, [w, h]);
       } catch (e) {
         fail(e);
       }
     }
-    if (src && 'close' in src) src.close();
     return hold(t, w, h);
   };
+  const upload = (src: ImageBitmap | HTMLCanvasElement | Raw | null): Tex => {
+    const [w, h] = src ? [Math.max(1, src.width), Math.max(1, src.height)] : [1, 1];
+    let out: Tex;
+    if (!src) {
+      const t = make(1, 1);
+      device.queue.writeTexture({ texture: t }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4 }, [1, 1]);
+      out = hold(t, 1, 1);
+    } else if (w <= max && h <= max) out = part(src, 0, 0, w, h);
+    else out = { w, h, id: ++ids, parts: grid(w, h, max).map((r) => ({ ...r, t: part(src, r.x, r.y, r.w, r.h) })) };
+    if (src && 'close' in src) src.close();
+    return out;
+  };
   const white = upload(null); // (an item with no picture samples this)
-  const max = Math.min(8192, adapter.limits?.maxTextureDimension2D || 8192);
   return {
     kind: 'webgpu',
     canvas,
     max,
     texture: upload,
     drop: (t) => {
+      for (const p of t?.parts || []) {
+        held.get(p.t.id)?.t.destroy();
+        held.delete(p.t.id);
+      }
       const h = t && held.get(t.id);
       if (!h || t!.id === white.id) return;
       held.delete(t!.id);
@@ -211,7 +253,8 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     draw: (s) => {
       if (gone) return;
       size(canvas, s);
-      const list = s.dots ? [{ x: 0, y: 0, w: s.w, h: s.h, line: s.dots.color, dot: true } as Item & { dot?: boolean }, ...s.items] : s.items;
+      const items = expand(s.items);
+      const list = s.dots ? [{ x: 0, y: 0, w: s.w, h: s.h, line: s.dots.color, dot: true } as Item & { dot?: boolean }, ...items] : items;
       room(list.length);
       // (written in place: a new array for each of 800 items a frame was garbage Safari stopped to collect mid-zoom)
       for (let i = 0; i < list.length; i++) {
@@ -281,22 +324,40 @@ function plain(): Renderer {
   const tx = tile.getContext('2d')!;
   let tileFor = '';
   let pattern: CanvasPattern | null = null;
+  const max = 8192; // (Safari's canvas takes bigger, but a picture's part is no bigger than the GPU's)
+  const keep = (src: ImageBitmap | HTMLCanvasElement) => {
+    const id = ++ids;
+    held.set(id, src);
+    return { w: src.width, h: src.height, id };
+  };
+  const letGo = (t: Tex) => {
+    const src = held.get(t.id);
+    if (!src) return;
+    held.delete(t.id);
+    if ('close' in src) src.close();
+    else Object.assign(src, { width: 0, height: 0 });
+  };
   return {
     kind: '2d',
     canvas,
-    max: 16384,
+    max,
     texture: (src) => {
       if ('data' in src) throw new Error('2d: a picture, not its pixels'); // (only WebGPU asks for pixels: pictures.ts)
-      const id = ++ids;
-      held.set(id, src);
-      return { w: src.width, h: src.height, id };
+      if (src.width <= max && src.height <= max) return keep(src);
+      // In parts, as the GPU holds one (each part drawn into a canvas of its own).
+      const parts = grid(src.width, src.height, max).map((r) => {
+        const cv = Object.assign(document.createElement('canvas'), { width: r.w, height: r.h });
+        cv.getContext('2d')?.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+        return { ...r, t: keep(cv) };
+      });
+      const [w, h] = [src.width, src.height];
+      if ('close' in src) src.close();
+      return { w, h, id: ++ids, parts };
     },
     drop: (t) => {
-      const src = t && held.get(t.id);
-      if (!src) return;
-      held.delete(t!.id);
-      if ('close' in src) src.close();
-      else Object.assign(src, { width: 0, height: 0 });
+      if (!t) return;
+      for (const p of t.parts || []) letGo(p.t);
+      letGo(t);
     },
     draw: (s) => {
       size(canvas, s);
@@ -323,7 +384,7 @@ function plain(): Renderer {
         x.fillStyle = pattern || 'transparent';
         x.fillRect(0, 0, s.w, s.h);
       }
-      for (const it of s.items) {
+      for (const it of expand(s.items)) {
         const src = it.vid || (it.tex && held.get(it.tex.id));
         if (it.tex && !src) continue;
         x.save();

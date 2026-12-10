@@ -1,6 +1,7 @@
 // A board's pages as pictures: the lab takes a screenshot of each in a headless Chrome of this computer (no dependency:
 // the browser's own DevTools protocol over a pipe, so it ends with the lab), the whole page at the frame's width. The
-// board draws the picture; no page is ever live inside it (Leo, 5 Dec: "i dont like iframes").
+// board draws the picture; zoomed in, the few frames in the middle of the view are their page live in an iframe over it
+// (src/board/live.ts; Leo, 9 Dec: live when zoomed in).
 // Kept in .lab/shots/<key>.webp. A shot that is out of date is shown until the new one is there.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -8,12 +9,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-type Shot = { v: number; w: number; h: number; iw: number; ih: number; spots?: Record<string, [number, number]>; at?: number; build?: string };
+// tiles: the page again, sharp (TILE_PIXELS), in strips of sh page px drawn s times bigger, as <key>-<n>.webp: a long page's
+// picture is made small to fit SIDE (a page 15040 tall: 697 px wide for a frame 1280 wide), and the board drew it blurred at any
+// zoom (Leo, 9 Dec: "why its live page why not webgpu?"). The board draws the strips over it where it is shown big.
+type Tiles = { n: number; sh: number; s: number };
+type Shot = { v: number; w: number; h: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string };
 type Ask = { src: string; w: number; h: number };
 type Anchor = Record<string, unknown>;
 
 const SIDE = 8192; // the longest side of a picture: what every GPU takes as one texture
 const PIXELS = 24e6; // and the most of one: a very long page is drawn less sharp, not held at 200 MB
+const SHARP = 2; // a page's strips are drawn at twice its px (a 2x screen at 100 %)…
+const TILE_PIXELS = 80e6; // …as long as they are no more than this together (a page 30000 tall, the most there is: 1.44x)
 const IDLE = 30_000; // the browser is closed once nothing has been asked of it for this long
 const WAIT = 20_000; // the most any one step of it may take
 
@@ -207,6 +214,8 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       const run = async (expression: string) => (await send<{ result: { value: number } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value;
       await send('Page.enable');
       await send('Network.enable');
+      // Light, whatever the computer is set to: the board's live page is shown light too (src/board/live.ts), so the two match.
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
       await send('Network.setExtraHTTPHeaders', { headers: { 'x-lab-shot': '1' } });
       await send('Page.addScriptToEvaluateOnNewDocument', { source: MARK });
       await size(a.h, 1);
@@ -244,6 +253,25 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
     }).finally(() => (small.length ? make() : (making = false)));
   };
 
+  // The strips of a page drawn sharper than its picture (see Tiles above): none when the picture is sharp enough already.
+  const tilesFor = (w: number, h: number, scale: number): Tiles | undefined => {
+    const s = Math.min(SHARP, SIDE / w, Math.sqrt(TILE_PIXELS / (w * h)));
+    if (s <= scale * 1.05) return undefined;
+    const sh = Math.floor(SIDE / s);
+    return { n: Math.ceil(h / sh), sh, s: +s.toFixed(4) };
+  };
+  const tileFile = (key: string, n: number) => path.join(o.dir, `${key}-${n}.webp`);
+  // Each strip taken in the page as it is laid out (only its clip drawn bigger: the page itself is the same).
+  const shootTiles = async (send: Send, key: string, w: number, h: number, t: Tiles | undefined) => {
+    for (let n = 0; n < (t?.n || 0); n++) {
+      const y = n * t!.sh;
+      const { data } = await send<{ data: string }>('Page.captureScreenshot', { format: 'webp', quality: 86, clip: { x: 0, y, width: w, height: Math.min(t!.sh, h - y), scale: t!.s } });
+      fs.writeFileSync(tileFile(key, n), Buffer.from(data, 'base64'));
+    }
+    for (let n = t?.n || 0; fs.existsSync(tileFile(key, n)); n++) fs.rmSync(tileFile(key, n), { force: true }); // (a page grown shorter: its last ones go)
+  };
+  const tilesThere = (key: string, t: Tiles | undefined) => !t || Array.from({ length: t.n }, (_, n) => fs.existsSync(tileFile(key, n))).every(Boolean);
+
   // Where each pin of the page is now: its element found again by the widget in the page (src/widget/frame.ts).
   const spotKey = (a: Anchor) => `${a.fx},${a.fy},${a.selector}`;
   const take = (a: Ask, key: string) =>
@@ -266,14 +294,18 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       const at = Date.now();
       fresh.set(key, at);
       const build = o.kept?.().build;
+      const tiles = tilesFor(a.w, h, scale);
+      if (tiles && !(same && was && JSON.stringify(was.tiles) === JSON.stringify(tiles) && tilesThere(key, tiles))) same = false;
       if (same && was) {
         const kept = { ...was, at, build };
         fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(kept));
         metas.set(key, kept);
         return false;
       }
-      const next = { src: a.src, v: Math.max(at, (was?.v || 0) + 1), w: a.w, h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(Object.keys(spots).length && { spots }), at, build };
+      const next = { src: a.src, v: Math.max(at, (was?.v || 0) + 1), w: a.w, h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(tiles && { tiles }), ...(Object.keys(spots).length && { spots }), at, build };
       fs.mkdirSync(o.dir, { recursive: true });
+      await size(h, 1);
+      await shootTiles(send, key, a.w, h, tiles);
       fs.writeFileSync(file(key), bytes);
       fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(next));
       metas.set(key, next);
@@ -283,7 +315,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
   return {
     /** No browser on this computer: boards show title cards. */
     can: Boolean(chrome),
-    file: (key: string) => (/^[a-f0-9]{16}$/.test(key) ? file(key) : null),
+    file: (key: string) => (/^[a-f0-9]{16}$/.test(key) ? file(key) : /^[a-f0-9]{16}-\d{1,2}$/.test(key) ? path.join(o.dir, `${key}.webp`) : null), // (<key>-<n>: a strip of it)
     /** The shot there is of a page at a size (null: none yet). One that was never taken in this run, or older than
      *  maxAge ms, is taken again behind it; done() says when there is a new picture. */
     get(a: Ask, maxAge = Infinity): (Shot & { key: string }) | null {

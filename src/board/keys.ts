@@ -51,7 +51,9 @@ export function keys(b: Ctx) {
     else if (e.key === 'Escape') {
       // Heard in the frame, which keeps an Esc its page used (a menu closing) to itself: this one is ours.
       // Mid-drag it cancels the drag: moved frames go back unsaved, a box being drawn goes and the pick is as before it.
-      if (b.down?.mode) {
+      // A live page that has the pointer gives it back first (live.ts).
+      if (b.live.inside()) b.live.leave();
+      else if (b.down?.mode) {
         const d = b.down;
         b.down = null;
         if (d.mode === 'marq') b.pickFrames([...d.base!]);

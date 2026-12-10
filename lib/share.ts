@@ -118,6 +118,7 @@ async function boardFiles(root: string, name: string, die: (m: string) => never)
     const shot = f.shot?.key && /^[a-f0-9]{16}$/.test(f.shot.key) && path.join(lab?.dir || root, '.lab/shots', `${f.shot.key}.webp`);
     if (shot && fs.existsSync(shot)) out.push([`shots/${f.shot!.key}.webp`, shot]);
     else delete f.shot;
+    if (f.shot) delete (f.shot as { tiles?: unknown }).tiles; // (its sharp strips stay on the computer: a share draws the picture alone, as before)
   }
   // Each picture's preview, made by the lab (local.mjs previewOf), as p/<frame id or shot key>.webp: the view draws it
   // while the frame is small (src/board/pictures.ts). One the lab can't make (no browser there) isn't sent: the view

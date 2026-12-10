@@ -81,8 +81,8 @@ try {
       };
       const spread = (rows, i) => Math.max(...rows.map((r) => r[i])) - Math.min(...rows.map((r) => r[i]));
 
-      // ----- the canvas: one, under the frames' boxes (empty, never painted), as big as the board's box at the screen's px
-      const canvas = () => p.evaluate(() => { const r = document.querySelector('[data-lab-board-view]')?.shadowRoot; const c = r?.querySelector('#lab-board canvas.gl'); const box = r?.querySelector('#lab-board').getBoundingClientRect(); return c && { n: r.querySelectorAll('canvas').length, w: c.width, h: c.height, bw: Math.round(box.width * devicePixelRatio), bh: Math.round(box.height * devicePixelRatio), empty: [...r.querySelectorAll('#lab-board .f')].every((f) => !f.children.length), gpu: window.__labBoard.drawn().gpu }; });
+      // ----- the canvas: one, under the frames' boxes (empty, never painted: at most a page live in its frame, board/live.ts), as big as the board's box at the screen's px
+      const canvas = () => p.evaluate(() => { const r = document.querySelector('[data-lab-board-view]')?.shadowRoot; const c = r?.querySelector('#lab-board canvas.gl'); const box = r?.querySelector('#lab-board').getBoundingClientRect(); return c && { n: r.querySelectorAll('canvas').length, w: c.width, h: c.height, bw: Math.round(box.width * devicePixelRatio), bh: Math.round(box.height * devicePixelRatio), empty: [...r.querySelectorAll('#lab-board .f')].every((f) => [...f.children].every((n) => n.matches('iframe.live'))), gpu: window.__labBoard.drawn().gpu }; });
       const k0 = await canvas();
       check(eng, 'the board is drawn on one canvas the size of its box; the frames\' boxes are empty', Boolean(k0) && k0.n === 1 && Math.abs(k0.w - k0.bw) <= 1 && Math.abs(k0.h - k0.bh) <= 1 && k0.empty && Boolean(k0.gpu), JSON.stringify(k0));
       // ----- the board fills the window over its page (Leo, 23 Nov, #422): no half, no edge to drag
