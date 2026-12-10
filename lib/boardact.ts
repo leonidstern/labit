@@ -376,7 +376,7 @@ function work(action: string, a: Ask, e: Env): Done {
     }
     if (labPath(t) && !isFile) f.src = t;
     else {
-      if (!t || !/\.html?$/i.test(file) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return no(`${t || 'nothing'}: give a frame id, a page like /cart, an .html file to copy in, a picture, a video or words (.md, .txt).`);
+      if (!t || !/\.html?$/i.test(file) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return no(`${t || 'nothing'}: give a frame id, a page like /cart, an .html file to copy in, words (.md, .txt), a picture or a video.`);
       copyIn(e, b.name, id, fs.readFileSync(file, 'utf8'));
       f.src = route(b.name, id);
     }
