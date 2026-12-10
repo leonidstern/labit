@@ -8,7 +8,7 @@ import type { Ghost } from '../widget/pinghost.ts';
 import type { Row } from './rows.ts';
 
 type Shot = { key: string; preview?: string; v: number; w: number; h: number; iw: number; ih: number; spots?: Record<string, [number, number]> }; // a page's picture (lib/shots.ts): h, the page's height at its width
-export type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; video?: string; videoSrc?: string; previewSrc?: string; sync?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot };
+export type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; video?: string; videoSrc?: string; previewSrc?: string; sync?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot; row?: string; status?: string; branch?: string; versions?: { file: string; at: string; label?: string; iw?: number; ih?: number }[] };
 export type Board = { rev: number; frames: Frame[]; of?: string; shots?: boolean } & Record<string, unknown>;
 export type Pic = { tex?: Tex; at?: number; job?: number; want?: number; near?: boolean; v?: string; wantV?: string; from?: string }; // (from: the address fetched for the one drawn: v's preview while it is drawn small)
 export type Card = Pic & { s: Frame; f: Frame; box: HTMLElement; tall?: boolean; vid?: HTMLVideoElement; vok?: boolean; vcv?: HTMLCanvasElement }; // (vid: a video frame's video while it plays, vok: it has a frame to draw, vcv: that frame at its size on the screen, in 2D) // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
@@ -56,6 +56,7 @@ export type Ctx = {
   latest: Board | null; // the board as last read: its rev and frames, for a change written back (a picture taken off)
   cards: Card[];
   rows: Row[] | null; // a phone's rows (rows.ts), top to bottom
+  areas: Row[] | null; // a computer's rows of a board made with rows (an app's screens): each one's frames, its band and name drawn behind them
   edited: Record<string, string>; // page path -> when its file was saved
   cam: Cam;
   view: { w: number; h: number };

@@ -90,7 +90,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     root, world, scope, name, opts, signal, on,
     inside: (e, n) => Boolean(n) && e.composedPath().includes(n!),
     hovers: matchMedia('(hover: hover)').matches,
-    gl: null, of: opts.of || '', latest: null, cards: [], rows: null, edited: {},
+    gl: null, of: opts.of || '', latest: null, cards: [], rows: null, areas: null, edited: {},
     cam: { x: 0, y: 0, z: 1 }, view: { w: 1, h: 1 }, ox: 0, oy: 0,
     shown: false, moved: false, kept: false, focus: false, whole: false,
     selected: '', picks: new Set(), hover: '', pressed: '', down: null, space: false, last: null, alt: false, ghosts: null, taken: [],
