@@ -319,6 +319,7 @@ export function painter(b: Ctx) {
       // pressed or picked (Leo, 23 Nov: "dont show picture names files always"); no size (Leo, 26 Nov).
       // Its status, a dot in front of its name that keeps its size at any zoom (none: the app as it is today): there with
       // no name too, far out, where it is what tells a frame that needs someone from the rest (Leo, 10 Dec).
+      if ((w < 40) !== Boolean(c.small)) c.box.classList.toggle('small', (c.small = w < 40)); // (its version flip goes with its name)
       const mark = f.status === 'pick' || f.status === 'built' ? statusDot(f.status) : null;
       const nx = mark ? x + 10 : x;
       if (mark && w >= 6) names.push({ x, y: w >= 40 ? y - 4 - 11 : y - 9, w: 6, h: 6, tex: mark }); // (beside its name; with none, close over its frame so it reads as that frame's, not the row's above)

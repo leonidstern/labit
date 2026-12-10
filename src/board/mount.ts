@@ -31,8 +31,8 @@ const css = `
 #lab-board.grab.grabbing,#lab-board.grab.grabbing *{cursor:grabbing!important}
 #lab-board .f{position:absolute}
 #lab-board .vo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
-/* (its own size on the screen up close; further out it shrinks with its screen, not left the same over a smaller one: Leo, 10 Dec) */
-#lab-board .vf{--vz:min(var(--iz,1),2.5);position:absolute;left:50%;top:100%;translate:-50% 0;margin-top:calc(6px*var(--vz));display:flex;align-items:center;gap:calc(2px*var(--vz));font:500 calc(12px*var(--vz))/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:.7}
+/* (as a frame's name: 12 px on the screen at any zoom, cut to the frame's width, gone once the frame is under 40 px: Leo, 10 Dec "should be same behavior as text") */
+#lab-board .vf{--vz:var(--iz,1);max-width:100%;overflow:hidden;position:absolute;left:50%;top:100%;translate:-50% 0;margin-top:calc(6px*var(--vz));display:flex;align-items:center;gap:calc(2px*var(--vz));font:500 calc(12px*var(--vz))/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:.7}
 #lab-board .vf button{font:inherit;color:inherit;background:none;border:0;border-radius:calc(6px*var(--vz));padding:calc(4px*var(--vz)) calc(8px*var(--vz));cursor:pointer}
 #lab-board .vf button:hover{background:rgba(127,127,127,.15)}
 #lab-board .vf button:disabled{opacity:.3;cursor:default;background:none}
@@ -46,7 +46,8 @@ const css = `
 #lab-board .f.t.off{content-visibility:hidden}
 #lab-board .tx{padding:28px 36px 32px;font:16px/1.55 system-ui,-apple-system,sans-serif;color:#1d1d1b;pointer-events:none;overflow-wrap:anywhere}
 #lab-board .far .tx{visibility:hidden}
-#lab-board .far .vf{display:none} /* (far out it would be bigger than the screen it flips: Leo, 10 Dec) */
+#lab-board .small .vf{display:none}
+#lab-board .vf .m{overflow:hidden;text-overflow:ellipsis;min-width:0}
 #lab-board .tx mark{background:rgba(255,214,26,.55);color:inherit;border-radius:2px}
 #lab-board .sum{display:none;position:absolute;inset:0;padding:calc(min(12px*var(--tz,1),40px)) calc(min(14px*var(--tz,1),44px));font-size:calc(min(13px*var(--tz,1),64px));line-height:1.3;color:#1d1d1b;overflow:hidden;pointer-events:none}
 #lab-board .far .sum{display:flex;flex-direction:column}
