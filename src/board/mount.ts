@@ -45,6 +45,7 @@ const css = `
 #lab-board .f.t.off{content-visibility:hidden}
 #lab-board .tx{padding:28px 36px 32px;font:16px/1.55 system-ui,-apple-system,sans-serif;color:#1d1d1b;pointer-events:none;overflow-wrap:anywhere}
 #lab-board .far .tx{visibility:hidden}
+#lab-board .tx mark{background:rgba(255,214,26,.55);color:inherit;border-radius:2px}
 #lab-board .sum{display:none;position:absolute;inset:0;padding:calc(min(12px*var(--tz,1),40px)) calc(min(14px*var(--tz,1),44px));font-size:calc(min(13px*var(--tz,1),64px));line-height:1.3;color:#1d1d1b;overflow:hidden;pointer-events:none}
 #lab-board .far .sum{display:flex;flex-direction:column}
 #lab-board .sum b{order:0}#lab-board .sum i{order:1;display:block;margin-bottom:.4em}#lab-board .sum span{order:2}

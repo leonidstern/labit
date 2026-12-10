@@ -16,7 +16,7 @@ const GRID = 32;
 // visible"), and a hairline round each frame so a white page still has an edge on it; green round what a click picks
 // (hover) and what is picked (Leo, 23 Nov: "just same as hover").
 // (#f7f7f7, #1b1b1a, black and white at a tenth, white, #f6f5f1, black at .08, #1f7a4d: as shares of 255)
-const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1], band: [0, 0, 0, 0.025], join: [0, 0, 0, 0.28], bandDark: [1, 1, 1, 0.03] };
+const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1], band: [0, 0, 0, 0.025], join: [0, 0, 0, 0.28], mark: [1, 0.84, 0.1, 0.55], bandDark: [1, 1, 1, 0.03] };
 
 // A worker's: words drawn as sprite() draws them, and handed back as premultiplied RGBA (as WebGPU's copy would make it).
 const wordsJob = ({ data }: MessageEvent) => {
@@ -194,6 +194,23 @@ export function painter(b: Ctx) {
     spent += performance.now() - t0;
     return cut ? sprite([{ t: cut, font, lh: 16 }], ink()) : null;
   };
+  // The words ⌘F looks for, marked under a frame's name as it is shown (cut to its width): where each one starts and how wide.
+  const spans = new Map<string, [number, number][]>();
+  const marksIn = (t: string, font: string, max: number, ws: string[]) => {
+    if (!measurer) return [];
+    const fit = Math.floor(max / 8) * 8 - 2;
+    const shown = cuts.get(`${font}|${fit}|${t}`) ?? t;
+    const key = `${font}|${shown}|${ws.join(' ')}`;
+    const had = spans.get(key);
+    if (had) return had;
+    measurer.font = font;
+    const low = shown.toLowerCase();
+    const out: [number, number][] = [];
+    for (const w of ws) for (let i = low.indexOf(w); i >= 0 && w; i = low.indexOf(w, i + w.length)) out.push([measurer.measureText(shown.slice(0, i)).width, measurer.measureText(shown.slice(i, i + w.length)).width]);
+    if (spans.size > 2000) spans.clear();
+    spans.set(key, out);
+    return out;
+  };
   let paintedZ = 0;
   // The status dots' pictures, one a colour: drawn once, 4x, and shown 6 px.
   const dots = new Map<string, Tex>();
@@ -313,6 +330,8 @@ export function painter(b: Ctx) {
         const s = zooming && had && !had.gone ? null : title(pre ? full.slice(pre.length) : full, `12px ${FONT}`, w - (nx - x));
         const was = s || (owed || late ? had : undefined); // (not made yet: the one it had, no wider than the frame)
         if (s) named.set(c, s);
+        const m = b.marks;
+        if (was && m?.hits.has(f.id)) for (const [mx, mw] of marksIn(pre ? full.slice(pre.length) : full, `12px ${FONT}`, w - (nx - x), m.words)) if (mx < w - (nx - x)) names.push({ x: nx + mx - 1, y: y - 4 - was.h, w: Math.min(mw + 2, w - (nx - x) - mx), h: was.h, fill: C.mark });
         if (was && (s || held(was))) names.push({ x: nx, y: y - 4 - was.h, w: was.w, h: was.h, tex: was.tex, alpha: 0.75, ...(!s && { clip: [nx, -1e9, x + w, 1e9] as const }) });
       }
     }
