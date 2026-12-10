@@ -54,6 +54,28 @@ export function boardApi(b: Ctx) {
       const url = f.kind === 'image' ? `${f.src}${f.v ? `?v=${f.v}` : ''}` : f.shot ? `/_lab/shot/${f.shot.key}?v=${f.shot.v}` : '';
       return url ? { url, name: f.label || f.file || f.id } : null;
     },
+    /** What the right-click menu offers for the frame at a screen point (widget/motion.ts): its status, and its row on a
+     *  board of rows. The same as labit board set, from the board (Leo, 10 Dec: tools for people and agents alike). */
+    frameMenu: (sx: number, sy: number): [string, () => void][] => {
+      b.measure();
+      const f = b.inBox(sx, sy) ? b.cardAt(sx, sy)?.f : undefined;
+      if (!f || !b.latest) return [];
+      const id = f.id;
+      const mark = (status?: 'pick' | 'built') => () => void b.write((g) => (g.id === id ? { status, ...(status !== 'built' && { branch: undefined }) } : undefined));
+      const now = f.status || 'today';
+      const said = (s: string, l: string) => `${now === s ? '✓ ' : ''}${l}`;
+      const rows: [string, () => void][] = [[said('pick', 'needs a pick'), mark('pick')], [said('built', 'built, not shipped'), mark('built')], [said('today', 'the app today'), mark(undefined)]];
+      const names = (Array.isArray(b.latest.rows) ? (b.latest.rows as unknown[]) : []).filter((r): r is string => typeof r === 'string' && Boolean(r));
+      const mine = f.row || names.find((r) => f.label?.startsWith(`${r} · `)) || '';
+      // Moved to another row: after that row's last frame, its name losing the old row in front.
+      for (const r of names) if (r !== mine) rows.push([`move to ${r}`, () => {
+        const there = b.cards.map((c) => c.f).filter((g) => g.id !== id && (g.row || names.find((n) => g.label?.startsWith(`${n} · `))) === r);
+        const at = there.length ? { x: Math.max(...there.map((g) => g.x + g.w)) + 40, y: Math.min(...there.map((g) => g.y)) } : null;
+        const label = mine && f.label?.startsWith(`${mine} · `) ? f.label.slice(mine.length + 3) : f.label;
+        void b.write((g) => (g.id === id ? { row: r, label, ...(at && { ...at, auto: false }) } : undefined));
+      }]);
+      return rows;
+    },
     /** The widget's pins drawn by the board (a zoom: widget/pinghost.ts), or not (null); drawn now, in this frame. */
     ghost: (list: Ghost[] | null) => {
       b.ghosts = list;
