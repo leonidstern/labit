@@ -16,12 +16,13 @@ const pw = playwright();
 
 const PORT = claimPort(9200, 30);
 const B = `http://localhost:${PORT}`;
-const counter = '<!doctype html><meta charset="utf-8"><title>Counter</title><body style="margin:0;font:16px system-ui"><h1 id="t">not run</h1>' +
+const counter = '<!doctype html><meta charset="utf-8"><title>Counter</title><link rel="stylesheet" href="counter.css"><body style="margin:0;font:16px system-ui"><h1 id="t">not run</h1>' +
   '<button id="b" style="position:absolute;left:40px;top:120px;width:200px;height:60px">0</button>' +
   '<script>document.getElementById("t").textContent = "ran"; b.onclick = () => (b.textContent = +b.textContent + 1);</script>';
 const plain = (t) => `<!doctype html><meta charset="utf-8"><title>${t}</title><h1>${t}</h1>`;
 const L = freshLab('labit-boardlive-', (dir) => {
   fs.writeFileSync(path.join(dir, 'counter.html'), counter);
+  fs.writeFileSync(path.join(dir, 'counter.css'), 'h1{color:rgb(0,0,0)}\n');
   for (const n of ['two', 'three', 'four', 'five']) fs.writeFileSync(path.join(dir, `${n}.html`), plain(n));
   fs.writeFileSync(path.join(dir, 'labit.json'), JSON.stringify({ port: PORT }));
 }, { base: B });
@@ -124,6 +125,18 @@ try {
       for (let i = 0; i < 60 && !saved; i++) { await sleep(150); saved = (await (await fetch(`${B}/_lab/api/comments?page=/_board/live`)).json()).comments?.find((c) => c.text === 'pin on a live page'); }
       check(eng, 'an ⌥-click over a live page is a pin on its frame', saved?.anchor?.frame === 'a', JSON.stringify(saved?.anchor));
       check(eng, 'and not a click in the page', (await count()) === '1', String(await count()));
+      // A save of its stylesheet reaches the live page at once, in place (Leo, 10 Dec: "use iframes for html"): the page is not
+      // loaded again (its count stays), and its frame shows it over the old picture till the new one is in.
+      fs.appendFileSync(path.join(L.dir, 'counter.css'), 'h1{color:rgb(200,0,0)}\n');
+      let color = '';
+      for (let i = 0; i < 40 && color !== 'rgb(200, 0, 0)'; i++) { await sleep(100); color = (await fr()?.evaluate(() => getComputedStyle(document.getElementById('t')).color).catch(() => '')) || ''; }
+      check(eng, 'a save of its stylesheet shows in the live page at once', color === 'rgb(200, 0, 0)', color);
+      check(eng, 'without loading it again', (await count()) === '1', String(await count()));
+      // A save of the page itself loads it again (as a page with scripts does in a tab).
+      fs.writeFileSync(path.join(L.dir, 'counter.html'), counter.replace('not run', 'not run yet'));
+      let again = '';
+      for (let i = 0; i < 40 && again !== '0'; i++) { await sleep(100); again = (await count().catch(() => '')) || ''; }
+      check(eng, 'a save of the page loads it again', again === '0', again);
       await p.keyboard.press('Escape');
 
       await p.keyboard.press('Shift+Digit1');

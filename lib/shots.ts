@@ -13,7 +13,7 @@ import path from 'node:path';
 // picture is made small to fit SIDE (a page 15040 tall: 697 px wide for a frame 1280 wide), and the board drew it blurred at any
 // zoom (Leo, 9 Dec: "why its live page why not webgpu?"). The board draws the strips over it where it is shown big.
 type Tiles = { n: number; sh: number; s: number };
-type Shot = { v: number; w: number; h: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string };
+type Shot = { v: number; w: number; h: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string; uses?: string[] };
 type Ask = { src: string; w: number; h: number };
 type Anchor = Record<string, unknown>;
 
@@ -37,7 +37,7 @@ const findChrome = () => {
 /** One headless browser, spoken to over its pipe: send() a command, once() an event of a page. */
 function browser(bin: string) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'labit-shots-'));
-  const child: ChildProcess = spawn(bin, ['--headless', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--hide-scrollbars', '--mute-audio', ...(process.getuid?.() === 0 || process.env.CI ? ['--no-sandbox'] : [])], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const child: ChildProcess = spawn(bin, ['--headless', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--hide-scrollbars', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', /* (tabs side by side: a tab not in front ran its timers and frames at a crawl, so they went one at a time) */ ...(process.getuid?.() === 0 || process.env.CI ? ['--no-sandbox'] : [])], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   const to = child.stdio[3] as NodeJS.WritableStream;
   const from = child.stdio[4] as NodeJS.ReadableStream;
   let id = 0;
@@ -163,7 +163,12 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
   const chrome = o.chrome === undefined ? findChrome() : o.chrome;
   let b: ReturnType<typeof browser> | null = null;
   let idle: ReturnType<typeof setTimeout> | undefined;
-  let queue: Promise<unknown> = Promise.resolve();
+  // Tabs at once: up to four in the one browser (one at a time, a save to a stylesheet of 12 pages took 6.5 s to reach the
+  // last: ~0.5 s each, most of it the page loading and its fonts, which tabs side by side wait for together).
+  const SLOTS = +(process.env.LABIT_SHOT_TABS || 0) || Math.max(1, Math.min(4, Math.floor((os.availableParallelism?.() || 2) / 2)));
+  let running = 0;
+  const waitingTabs: (() => void)[] = [];
+  const inFlight = new Set<Promise<unknown>>();
   let busy = 0;
   const asked = new Set<string>(); // keys waiting to be taken
   const fresh = new Map<string, number>(); // key -> when its shot was taken in this run (a lab started again takes them again)
@@ -183,28 +188,38 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
   };
 
   type Send = <R = never>(method: string, params?: object) => Promise<R>;
-  /** One tab in the browser, one after another. once(event): the next time the tab says it. */
+  /** One tab in the browser (SLOTS of them at once). once(event): the next time the tab says it. */
   const inTab = <T,>(fn: (send: Send, once: (method: string) => Promise<void>) => Promise<T>): Promise<T> => {
     busy++;
     clearTimeout(idle);
-    const run = queue.then(async () => {
-      if (!b || b.dead) b = browser(chrome!);
-      const { targetId } = await b.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
+    const run = (async () => {
+      if (running >= SLOTS) await new Promise<void>((r) => waitingTabs.push(r));
+      running++;
       try {
-        const { sessionId } = await b.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
-        return await fn(<R,>(method: string, params?: object) => b!.send<R>(method, params, sessionId), (method) => b!.once(method, sessionId));
+        if (!b || b.dead) b = browser(chrome!);
+        const br = b;
+        const { targetId } = await br.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank', newWindow: true }) /* (a window each: a tab behind another gets no frames, and the page waits on them) */;
+        try {
+          const { sessionId } = await br.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+          return await fn(<R,>(method: string, params?: object) => br.send<R>(method, params, sessionId), (method) => br.once(method, sessionId));
+        } finally {
+          await br.send('Target.closeTarget', { targetId }).catch(() => {});
+        }
       } finally {
-        await b.send('Target.closeTarget', { targetId }).catch(() => {});
+        running--;
+        waitingTabs.shift()?.();
       }
-    });
-    queue = run.catch(() => {
-      b?.end(); // whatever state it is in, the next one gets a new browser
-      b = null;
+    })();
+    const done = run.catch(() => {
+      // A browser that ended: the next one gets a new browser. (A page that failed alone leaves the others' tabs be.)
+      if (b?.dead) b = null;
     }).finally(() => {
+      inFlight.delete(done);
       if (--busy) return;
       idle = setTimeout(() => (b?.end(), (b = null)), IDLE);
       idle.unref?.();
     });
+    inFlight.add(done);
     return run;
   };
   /** One page in the browser, one after another. fn gets the page as drawn whole. */
@@ -285,6 +300,8 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         const { result } = await send<{ result: { value: ({ left: number; top: number } | null)[] } }>('Runtime.evaluate', { expression: call(spotsOf, pins), awaitPromise: true, returnByValue: true });
         pins.forEach((p, i) => result.value?.[i] && (spots[spotKey(p)] = [Math.round(result.value[i]!.left), Math.round(result.value[i]!.top)]));
       }
+      // The files it loaded (its stylesheets, pictures, fonts, scripts): a save of one of them is what makes it out of date.
+      const uses = (await send<{ result: { value?: string[] } }>('Runtime.evaluate', { expression: `[...new Set(performance.getEntriesByType('resource').map((e) => { try { return decodeURIComponent(new URL(e.name).pathname) } catch { return '' } }).filter(Boolean))].slice(0, 400)`, returnByValue: true })).result.value || [];
       const bytes = Buffer.from(data, 'base64');
       const was = meta(key);
       let same = false;
@@ -297,12 +314,12 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       const tiles = tilesFor(a.w, h, scale);
       if (tiles && !(same && was && JSON.stringify(was.tiles) === JSON.stringify(tiles) && tilesThere(key, tiles))) same = false;
       if (same && was) {
-        const kept = { ...was, at, build };
+        const kept = { ...was, at, build, uses };
         fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(kept));
         metas.set(key, kept);
         return false;
       }
-      const next = { src: a.src, v: Math.max(at, (was?.v || 0) + 1), w: a.w, h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(tiles && { tiles }), ...(Object.keys(spots).length && { spots }), at, build };
+      const next = { src: a.src, v: Math.max(at, (was?.v || 0) + 1), w: a.w, h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(tiles && { tiles }), ...(Object.keys(spots).length && { spots }), at, build, uses };
       fs.mkdirSync(o.dir, { recursive: true });
       await size(h, 1);
       await shootTiles(send, key, a.w, h, tiles);
@@ -339,12 +356,14 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       }
       return had && fs.existsSync(file(key)) ? { ...had, key } : null;
     },
-    /** These pages changed (null: any may have): their shots are taken again the next time they are asked for. */
-    stale(srcs: ((src: string) => boolean) | null = null) {
+    /** These pages changed (null: any may have; srcs gets each one's page and the files it loaded when last taken): their
+     *  shots are taken again the next time they are asked for. */
+    stale(srcs: ((src: string, uses: string[] | undefined) => boolean) | null = null) {
       const out = new Set<string>();
       for (const key of fresh.keys()) {
-        const src = meta(key)?.src || '';
-        if (srcs && !srcs(src)) continue;
+        const m = meta(key);
+        const src = m?.src || '';
+        if (srcs && !srcs(src, m?.uses)) continue;
         fresh.delete(key);
         if (src) out.add(src);
       }
@@ -369,7 +388,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
     },
     spotKey,
     /** Done once nothing is waiting (tests). */
-    idle: () => queue,
+    idle: () => Promise.allSettled([...inFlight]),
     close() {
       clearTimeout(idle);
       b?.end();

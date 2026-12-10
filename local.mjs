@@ -1944,8 +1944,15 @@ const previewed = async (url, file) => {
 // a script or a picture can change any page.
 const shotsSaved = (files) => {
   newestSaved = null;
-  const pagesOnly = files && [...files].every((f) => /\.html?$/i.test(f));
-  const gone = shots.stale(pagesOnly ? (src) => files.has(`/${(fileFor(boardPage(src.split(/[?#]/)[0])) || '').split(path.sep).join('/')}`) || src.startsWith('/_lab/board/') : null);
+  // A stylesheet, a picture or a font is fetched by its address: only the pages that loaded it are out of date (a save to a
+  // stylesheet of 12 pages took every page on every board again). A page's own file: that page. Anything else (a script,
+  // a component a dev server builds the page from): any page may use it, so all.
+  const ASSET = /\.(css|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf)$/i;
+  const narrow = files && [...files].every((f) => /\.html?$/i.test(f) || ASSET.test(f));
+  const gone = shots.stale(narrow ? (src, uses) => {
+    const own = `/${(fileFor(boardPage(src.split(/[?#]/)[0])) || '').split(path.sep).join('/')}`;
+    return src.startsWith('/_lab/board/') || [...files].some((f) => (/\.html?$/i.test(f) ? f === own : !uses || uses.includes(f)));
+  } : null);
   // The boards they are on read themselves again (the timer's broadcast tells them), which asks for the new pictures.
   const names = [...new Set([...gone].flatMap(boardsOf))];
   if (names.length) version = { ...version, boards: version.boards + 1, boardNames: names };
