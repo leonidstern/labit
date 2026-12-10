@@ -2,6 +2,7 @@
 // on the board, where a board pin is now, and the camera brought to one. One part of a board (state.ts).
 import { pinScale } from './camera.ts';
 import { READ } from './move.ts';
+import { applyWorking, type Working } from './working.ts';
 import type { Card, Ctx, Frame, FramePin, Key, Spot } from './state.ts';
 import type { Ghost } from '../widget/pinghost.ts';
 
@@ -31,6 +32,7 @@ const inFrame = (c: Card | undefined, a: FramePin): [number, number] | null => {
 };
 
 export function boardApi(b: Ctx) {
+  setInterval(() => applyWorking(b), 60000); // (a placeholder turns "not built yet" with time alone)
   const asked = new Map<string, Promise<Record<string, unknown>>>(); // a new pin's point -> what it is on in its page
   const onPage = (c: Card, x: number, y: number, key: string) => {
     const q = fetch('/_lab/api/shot', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src: c.s.src, w: c.s.ow || c.s.w, h: c.s.oh || c.s.h, x, y }) })
@@ -45,6 +47,11 @@ export function boardApi(b: Ctx) {
   };
   return {
     name: b.name,
+    /** The frames Claude is changing now, from the widget's pins (widget/boardcam.ts): drawn as updating (working.ts). */
+    working: (w: Working) => {
+      b.working = w;
+      applyWorking(b);
+    },
     /** The picture drawn at a screen point (a picture's frame, or a page's screenshot; not a video): its file, at full size,
      *  for the right-click menu's "copy picture" (widget/motion.ts). */
     pictureAt: (sx: number, sy: number) => {

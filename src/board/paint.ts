@@ -16,7 +16,7 @@ const GRID = 32;
 // visible"), and a hairline round each frame so a white page still has an edge on it; green round what a click picks
 // (hover) and what is picked (Leo, 23 Nov: "just same as hover").
 // (#f7f7f7, #1b1b1a, black and white at a tenth, white, #f6f5f1, black at .08, #1f7a4d: as shares of 255)
-const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1], band: [0, 0, 0, 0.025], bandDark: [1, 1, 1, 0.03] };
+const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1], band: [0, 0, 0, 0.025], join: [0, 0, 0, 0.28], mark: [1, 0.84, 0.1, 0.55], bandDark: [1, 1, 1, 0.03] };
 
 // A worker's: words drawn as sprite() draws them, and handed back as premultiplied RGBA (as WebGPU's copy would make it).
 const wordsJob = ({ data }: MessageEvent) => {
@@ -194,6 +194,23 @@ export function painter(b: Ctx) {
     spent += performance.now() - t0;
     return cut ? sprite([{ t: cut, font, lh: 16 }], ink()) : null;
   };
+  // The words ⌘F looks for, marked under a frame's name as it is shown (cut to its width): where each one starts and how wide.
+  const spans = new Map<string, [number, number][]>();
+  const marksIn = (t: string, font: string, max: number, ws: string[]) => {
+    if (!measurer) return [];
+    const fit = Math.floor(max / 8) * 8 - 2;
+    const shown = cuts.get(`${font}|${fit}|${t}`) ?? t;
+    const key = `${font}|${shown}|${ws.join(' ')}`;
+    const had = spans.get(key);
+    if (had) return had;
+    measurer.font = font;
+    const low = shown.toLowerCase();
+    const out: [number, number][] = [];
+    for (const w of ws) for (let i = low.indexOf(w); i >= 0 && w; i = low.indexOf(w, i + w.length)) out.push([measurer.measureText(shown.slice(0, i)).width, measurer.measureText(shown.slice(i, i + w.length)).width]);
+    if (spans.size > 2000) spans.clear();
+    spans.set(key, out);
+    return out;
+  };
   let paintedZ = 0;
   // The status dots' pictures, one a colour: drawn once, 4x, and shown 6 px.
   const dots = new Map<string, Tex>();
@@ -218,6 +235,7 @@ export function painter(b: Ctx) {
   dark.addEventListener('change', () => b.paint(), { signal: b.signal });
   // The board as it is now, in one draw: the dots, then each frame on the screen (its white page or title card, its picture,
   // its outline), then the names over them all.
+  let tz = 0;
   const paintNow = () => {
     const gl = b.gl;
     if (!gl || b.signal.aborted) return;
@@ -227,6 +245,10 @@ export function painter(b: Ctx) {
     // Mid-zoom a frame keeps the name it has, held to its width, and it is cut anew once the zoom stops: each cut is a new
     // picture of words, and Safari stopped up to 25 ms reading one back (Leo, 9 Dec: "120fps"). A name not drawn yet is made.
     const zooming = z !== paintedZ;
+    // Far out a text frame's words are under 2 px: the page shows blank, its name over it, and nothing lays out the words.
+    if (b.world.classList.contains('far') !== z < 0.14) b.world.classList.toggle('far', z < 0.14);
+    // (its summary's size, 1 / zoom, written at rest: each write lays out every summary again)
+    if (!zooming && tz !== z) b.world.style.setProperty('--tz', String(1 / (tz = z)));
     paintedZ = z;
     const d = dark.matches;
     const [W, H] = [b.view.w, b.view.h];
@@ -250,16 +272,36 @@ export function painter(b: Ctx) {
       const p = Math.max(8, 60 * z);
       if (l - p < W && t - up < H && rt + p > 0 && bt + down > 0) items.push({ x: l - p, y: t - up, w: rt - l + p * 2, h: bt - t + up + down, fill: d ? C.bandDark : C.band });
     });
+    // A proposal joined to the screen it changes: a thin line from that screen's right edge to the proposal's left one,
+    // stepped where they are not level (Leo, 10 Dec).
+    for (const c of b.cards) {
+      const s = c.f.for && !c.f.option ? at.get(c.f.for) : null; // (an option's mock stands in its column: no line)
+      if (!s) continue;
+      const p = c.f;
+      const [ax, ay] = [(s.x + s.w + cam.x) * z, (s.y + cam.y) * z + Math.min(40, (s.h * z) / 2)];
+      const [bx, by] = [(p.x + cam.x) * z, (p.y + cam.y) * z + Math.min(40, (p.h * z) / 2)];
+      const lw = 1.5;
+      const col = picks.has(p.id) ? C.ring : C.join;
+      const mx = (ax + bx) / 2;
+      if (Math.max(ax, bx) < 0 || Math.min(ax, bx) > W || Math.max(ay, by) < 0 || Math.min(ay, by) > H) continue;
+      items.push({ x: Math.min(ax, mx), y: ay - lw / 2, w: Math.abs(mx - ax), h: lw, fill: col });
+      if (Math.abs(by - ay) > 0.5) items.push({ x: mx - lw / 2, y: Math.min(ay, by), w: lw, h: Math.abs(by - ay), fill: col });
+      items.push({ x: Math.min(mx, bx), y: by - lw / 2, w: Math.abs(bx - mx), h: lw, fill: col });
+    }
     const rowNames = (b.areas || []).map((r) => `${r.name} · `);
     for (const c of b.cards) {
       const f = c.f;
       const [x, y, w, h] = [(f.x + cam.x) * z, (f.y + cam.y) * z, f.w * z, f.h * z];
-      if (x > W || y - 24 > H || x + w < 0 || y + h < 0) continue;
+      const off = x > W || y - 24 > H || x + w < 0 || y + h < 0;
+      // A text frame out of view skips its words altogether: none of them laid out or drawn while it is off the screen.
+      if (f.kind === 'text' && c.box.classList.contains('off') !== off) c.box.classList.toggle('off', off);
+      if (off) continue;
       const clip = [x, y, x + w, y + h] as const;
       const img = f.kind === 'image';
       const t = c.tex;
+      const words = f.kind === 'text';
       const sharp = c.strips?.some((p) => p.tex);
-      if (!img) items.push({ x, y, w, h, fill: t || sharp ? C.page : C.card });
+      if (!img) items.push({ x, y, w, h, fill: t || words || sharp ? C.page : C.card });
       if ((t || c.vok) && img) {
         // whole and centred in its frame (onPicture, api.ts, reads a point of it so); a video playing in place of its poster (videos.ts)
         const [tw, th] = c.vok ? [f.iw || 1, f.ih || 1] : [t!.w, t!.h];
@@ -273,7 +315,7 @@ export function painter(b: Ctx) {
         const k = s ? w / s.w : 0;
         if (s && tl) c.strips?.forEach((p, n) => p.tex && items.push({ x, y: y + n * tl.sh * k, w, h: Math.min(tl.sh, s.h - n * tl.sh) * k, tex: p.tex, clip }));
       }
-      else if (!img) {
+      else if (!img && !words) {
         const s = cardSprite(c);
         if (s) items.push({ x: x + 20, y: y + 20, w: s.w, h: s.h, tex: s.tex, clip });
       }
@@ -283,17 +325,20 @@ export function painter(b: Ctx) {
       // pressed or picked (Leo, 23 Nov: "dont show picture names files always"); no size (Leo, 26 Nov).
       // Its status, a dot in front of its name that keeps its size at any zoom (none: the app as it is today): there with
       // no name too, far out, where it is what tells a frame that needs someone from the rest (Leo, 10 Dec).
+      if ((w < 40) !== Boolean(c.small)) c.box.classList.toggle('small', (c.small = w < 40)); // (its version flip goes with its name)
       const mark = f.status === 'pick' || f.status === 'built' ? statusDot(f.status) : null;
       const nx = mark ? x + 10 : x;
       if (mark && w >= 6) names.push({ x, y: w >= 40 ? y - 4 - 11 : y - 9, w: 6, h: 6, tex: mark }); // (beside its name; with none, close over its frame so it reads as that frame's, not the row's above)
       if (w >= 40 && (!img || f.label || picks.has(f.id) || f.id === b.pressed)) {
         const had = named.get(c);
         // (in a row of its own name, the name without it: "Home · Loaded" is "Loaded" in row Home)
-        const full = label(c.s) || '';
+        const full = b.renamed?.get(f.id) ?? (label(c.s) || '');
         const pre = rowNames.find((n) => full.startsWith(n));
         const s = zooming && had && !had.gone ? null : title(pre ? full.slice(pre.length) : full, `12px ${FONT}`, w - (nx - x));
         const was = s || (owed || late ? had : undefined); // (not made yet: the one it had, no wider than the frame)
         if (s) named.set(c, s);
+        const m = b.marks;
+        if (was && m?.hits.has(f.id)) for (const [mx, mw] of marksIn(pre ? full.slice(pre.length) : full, `12px ${FONT}`, w - (nx - x), m.words)) if (mx < w - (nx - x)) names.push({ x: nx + mx - 1, y: y - 4 - was.h, w: Math.min(mw + 2, w - (nx - x) - mx), h: was.h, fill: C.mark });
         if (was && (s || held(was))) names.push({ x: nx, y: y - 4 - was.h, w: was.w, h: was.h, tex: was.tex, alpha: 0.75, ...(!s && { clip: [nx, -1e9, x + w, 1e9] as const }) });
       }
     }

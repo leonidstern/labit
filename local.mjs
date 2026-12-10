@@ -43,9 +43,10 @@ import { shipsWithSite } from './lib/shipping.ts';
 import { newer, fetchNotes } from './lib/update.ts';
 
 // The package's folder: this file's, or its parent when this is the built copy in dist/ (what npm ships).
-const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
+// (npm's copy runs unpacked from dist/labit.mjs.br by dist/local.mjs, which says where it is: scripts/unpack.mjs.)
+const ME = globalThis.__labitBin || fileURLToPath(import.meta.url);
+const SELF_DIR = path.dirname(ME);
 const REPO = path.basename(SELF_DIR) === 'dist' ? path.dirname(SELF_DIR) : SELF_DIR;
-const ME = fileURLToPath(import.meta.url);
 // How to call this again: `npx @leonidstern/labit` once installed from npm, else the script's own path.
 const CMD = REPO.split(path.sep).includes('node_modules') ? 'npx @leonidstern/labit@latest' : `node ${ME}`;
 const VERSION = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version;
@@ -87,8 +88,8 @@ For the agent:
   labit pin --file points.json | --board <name> [--frame <id>] <selector|-> "text"
   labit board new topic --of /page [--variants 3|--widths 390,820|--flow /a,/b] | list [board]
   labit board new topic --rows "Home,Trade,…"   (an app's screens, row by row)
-  labit board add <board> <frame|/page|file|image|video> [--label] [--row] [--status pick|built --branch] [--replaces <frame>] [--width] [--after] [--sync] [--poster-at]
-  labit board set <board> <frame> [--label] [--row] [--status pick|built|today] [--branch]
+  labit board add <board> <frame|/page|file|image|video|words.md|placeholder> [--for <frame>] [--label] [--row] [--status pick|built --branch] [--replaces <frame>] [--width] [--after] [--sync] [--poster-at]
+  labit board set <board> <frame> [--label] [--row] [--status pick|built|today] [--branch] [--picked 1,2|none] [--for <proposal> --option N]
   labit board find [board] "words" [--status pick|built|today] | list <board> --status pick
   labit board sync <board> [--repo <folder>]   (built frames whose branch merged go back to today)
   labit board move <board> <frame> --after <frame> | pick <board> <frame>
@@ -1948,7 +1949,7 @@ const shotsSaved = (files) => {
   if (names.length) version = { ...version, boards: version.boards + 1, boardNames: names };
 };
 /** A frame as the board draws it: a page's frame with its picture (none yet: a title card; no browser here: none ever). */
-const withShot = (f) => (f.kind === 'image' || !shots.can ? f : { ...f, shot: shots.get({ src: f.src, w: f.w, h: f.h }) || undefined });
+const withShot = (f) => (f.kind || !shots.can ? f : { ...f, shot: shots.get({ src: f.src, w: f.w, h: f.h }) || undefined });
 
 // Comments people made that Claude hasn't been given yet, whole threads, as the agent text shows them.
 // (seen: the one "given up to" time of labs before 17 Nov, kept as it was; nothing moves it now.)

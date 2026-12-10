@@ -8,6 +8,7 @@
   },
   "files": [
     "dist/local.mjs",
+    "dist/labit.mjs.br",
     "public/_lab/comments.js.br",
     "public/_lab/components.js.br",
     "public/_lab/switcher.js.br",

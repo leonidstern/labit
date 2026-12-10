@@ -76,18 +76,17 @@ try {
           await sleep(400);
           s = await look();
           check(eng, `${where}, ${m}: a click on a frame closes it too, selecting nothing and starting no comment`, !s.card && !s.draft && s.sel === s0.sel, JSON.stringify(s));
-          // ----- a pan is no click: two fingers on the trackpad (the wheel) move the board and close nothing; nor does a
-          // drag (a drag draws an area, as on a page)
+          // ----- a pan is no click: two fingers on the trackpad (the wheel) move the board. An open thread with nothing typed
+          // closes instead of riding along (Leo, 10 Dec: "dont grab window with text with pan pls"); nothing else closes
           await open();
           const c0 = (await look()).cam;
           await p.mouse.move(empty.x, empty.y);
           await p.mouse.wheel(40, 30);
           await sleep(300);
           s = await look();
-          const ok = s.card && (s.cam.x !== c0.x || s.cam.y !== c0.y);
-          check(eng, `${where}, ${m}: a pan closes nothing`, ok, JSON.stringify([c0, s]));
-          await p.keyboard.press('Escape');
-          await sleep(250);
+          const ok = !s.card && !s.draft && (s.cam.x !== c0.x || s.cam.y !== c0.y);
+          check(eng, `${where}, ${m}: a pan moves the board and closes the empty thread, starting nothing`, ok, JSON.stringify([c0, s]));
+          // (no Escape: nothing is open, and Escape with nothing open leaves the board)
           await p.keyboard.press('Shift+Digit1');
           await sleep(350);
           // ----- the chat

@@ -501,6 +501,10 @@ kbd, .onb { transition: opacity var(--_t-quick) var(--_ease-out); } /* .onb: wha
 .bar .mode .plus { fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; }
 .bar .mode .on .body { fill: currentColor; }
 .bar .mode .on .plus { stroke: var(--_bg); }
+/* Claude is on your pins: the green tool breathes until a reply comes (Leo, 10 Dec) */
+.bar.working .mode button.on svg { animation: lab-working 1.4s ease-in-out infinite; }
+@keyframes lab-working { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .bar.working .mode button.on svg { animation: none; opacity: .6; } }
 @media (hover: hover) { .bar .mode button:not(.on):hover { color: color-mix(in srgb, var(--_fg) 75%, var(--_muted)); } }
 /* Hover, pressed and "its menu is open" are the first grey step after white (soft), not the second: on the white
    bar the second read as a dirty block (Leo, 16 Nov). */

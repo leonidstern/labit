@@ -7,7 +7,7 @@ import type { BoardWidget, Ctx, Down } from './state.ts';
 export function input(b: Ctx) {
   const { on } = b;
   const focused = () => (b.scope instanceof ShadowRoot ? b.scope.activeElement : document.activeElement) as HTMLElement | null;
-  const ours = (e: Event) => b.inside(e, b.zoomBox) || e.composedPath().some((t) => t instanceof Element && (t.classList.contains('vf') || t.classList.contains('fd'))); // its own clicks (the zoom), not the board's
+  const ours = (e: Event) => b.inside(e, b.zoomBox) || e.composedPath().some((t) => t instanceof Element && (t.classList.contains('vf') || t.classList.contains('fd') || t.classList.contains('od'))); // its own clicks (the zoom, a flip, find, an option's drawer), not the board's
   // Points are the box's own: the screen's less where the box is.
   const at = (e: { clientX: number; clientY: number }) => b.cardAt(e.clientX, e.clientY)?.f.id || '';
   const mine = (e: Event) => b.inside(e, b.root) || b.inside(e, handLayer);
@@ -140,7 +140,10 @@ export function input(b: Ctx) {
       clearTimeout(holdTimer);
     }
     if (down?.held) return; // the hold made a pin: the finger lifting off doesn't pan
-    if (down?.far && down.hand) b.go(panBy(b.cam, dx, dy), true, true); // a finger or the hand: the board stops at its edge
+    if (down?.far && down.hand) {
+      boardWidget()?.panned?.(); // an empty comment window closes, not carried along (boardcam.ts)
+      b.go(panBy(b.cam, dx, dy), true, true); // a finger or the hand: the board stops at its edge
+    }
     else if (down?.far) drag(down, e);
   }, true);
   // The box over the canvas (in the box's own px) while one is drawn.
@@ -236,6 +239,7 @@ export function input(b: Ctx) {
     if (d.far && coarse && b.focus && e.type === 'pointerup' && Math.max(Math.abs(sx), Math.abs(sy)) > 48 && Math.max(Math.abs(sx), Math.abs(sy)) > 2 * Math.min(Math.abs(sx), Math.abs(sy))) return Math.abs(sx) > Math.abs(sy) ? b.swipe(sx < 0 ? 1 : -1, 0) : b.swipe(0, sy < 0 ? 1 : -1);
     if (d.far && !d.hand) return drop(d, e.type === 'pointercancel'); // a box drawn, or frames moved
     if (d.far || e.type === 'pointercancel') return;
+    if (b.tapOver?.(e.clientX, e.clientY)) return;
     const widget = boardWidget();
     // An open comment or the chat: this tap only closes it, as a click outside one does on a page (Leo, 19 Nov: "clicking
     // outside comment should work here same as on page", "same with chat"). A drag (a pan) is no tap and closes nothing.
@@ -294,7 +298,10 @@ export function input(b: Ctx) {
     if (e.ctrlKey || e.metaKey) {
       const dy = Math.max(-24, Math.min(24, e.deltaY * unit));
       b.go(zoomAt(b.cam, x - b.ox, y - b.oy, b.cam.z * Math.exp(-dy * 0.01), b.boxes(), b.view));
-    } else b.go(panBy(b.cam, -(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * unit, e.shiftKey && !e.deltaX ? 0 : -e.deltaY * unit), true, true);
+    } else {
+      boardWidget()?.panned?.();
+      b.go(panBy(b.cam, -(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * unit, e.shiftKey && !e.deltaX ? 0 : -e.deltaY * unit), true, true);
+    }
   };
   on('wheel', (e: WheelEvent) => (mine(e) || overPin(e) || ((e.ctrlKey || e.metaKey) && b.shown && b.inBox(e.clientX, e.clientY))) && wheel(e), { passive: false, capture: true }); // (a pinch or ⌘ zoom over a comment on the board too: not the page's zoom)
   // Safari's pinch.

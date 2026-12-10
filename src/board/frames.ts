@@ -1,8 +1,10 @@
 // The board's frames: read from the lab (GET /_lab/api/board), laid out in the world, picked, opened, and written back
 // (a move, a frame taken off, ⌘Z). One part of a board (state.ts).
-import { fitAll } from './camera.ts';
+import { fitAll, fitFrame } from './camera.ts';
 import { coarse, label, text } from './state.ts';
 import { phoneRows } from './rows.ts';
+import { md } from './md.ts';
+import { applyWorking } from './working.ts';
 import type { Board, Card, Ctx, Frame, Undo } from './state.ts';
 
 export function frames(b: Ctx) {
@@ -12,18 +14,43 @@ export function frames(b: Ctx) {
   const lay = (fit = true) => {
     if (b.down?.mode) return;
     const by = [...b.cards].sort((p, q) => p.s.y - q.s.y);
-    for (const [i, c] of by.entries()) {
-      const s = c.s;
-      const h = Math.max(s.h, s.shot ? Math.round((s.shot.h * s.w) / s.shot.w) : 0);
-      let y = s.y;
-      // A frame put by hand stays where it was dropped: only a frame grown into it moves it down (Leo, 30 Nov: the board
-      // "auto-snapping" a dropped frame to 160 px under the one above was weird). The lab's own rows keep their gap.
-      for (const g of by.slice(0, i)) {
-        const end = g.f.y + g.f.h;
-        if (g.s.y < s.y && g.s.x < s.x + s.w && s.x < g.s.x + g.s.w && (s.auto || s.y < end)) y = Math.max(y, end + Math.min(s.y - g.s.y - g.s.h, 160));
+    // (a text frame: as tall as its words, measured as they were drawn)
+    const hOf = (c: Card) => (c.th ? Math.max(200, c.th) : Math.max(c.s.h, c.s.shot ? Math.round((c.s.shot.h * c.s.w) / c.s.shot.w) : 0));
+    // The board in bands, top to bottom: a band ends where no frame of it reaches further down. A frame grown taller than
+    // stored moves every band under it down together, the gap kept, never just the frames in its column (Leo, 10 Dec: a long
+    // proposal pushed three Alerts screens down out of their row: "this is not pretty to push like this").
+    const bands: Card[][] = [];
+    let bottom = -Infinity;
+    for (const c of by) {
+      if (!bands.length || c.s.y >= bottom) {
+        bands.push([]);
+        bottom = -Infinity;
       }
-      c.f = { ...s, y, h, ...(s.oh && { oh: Math.round((s.oh * h) / s.h) }) }; // (a phone's frame keeps its scale of the stored one)
-      Object.assign(c.box.style, { left: `${c.f.x}px`, top: `${y}px`, width: `${c.f.w}px`, height: `${h}px` });
+      bands[bands.length - 1].push(c);
+      bottom = Math.max(bottom, c.s.y + c.s.h);
+    }
+    let offset = 0;
+    const done: Card[] = [];
+    for (const band of bands) {
+      const top = Math.min(...band.map((c) => c.s.y));
+      for (const g of done) {
+        const gap = Math.max(0, Math.min(top - g.s.y - g.s.h, 160));
+        offset = Math.max(offset, g.f.y + g.f.h + gap - top);
+      }
+      for (const [i, c] of band.entries()) {
+        const s = c.s;
+        const h = hOf(c);
+        let y = s.y + offset;
+        // In a band, a frame put by hand stays where it was dropped: only a frame grown into it moves it down (Leo, 30 Nov:
+        // the board "auto-snapping" a dropped frame to 160 px under the one above was weird).
+        for (const g of band.slice(0, i)) {
+          const end = g.f.y + g.f.h;
+          if (g.s.y < s.y && g.s.x < s.x + s.w && s.x < g.s.x + g.s.w && (s.auto || s.y + offset < end)) y = Math.max(y, end + Math.min(s.y - g.s.y - g.s.h, 160));
+        }
+        c.f = { ...s, y, h, ...(s.oh && { oh: Math.round((s.oh * h) / s.h) }) }; // (a phone's frame keeps its scale of the stored one)
+        Object.assign(c.box.style, { left: `${c.f.x}px`, top: `${y}px`, width: `${c.f.w}px`, height: `${h}px` });
+      }
+      done.push(...band);
     }
     if (fit && !b.moved && !b.kept) b.cam = fitAll(b.boxes(), b.view);
     // (No move here: show() moves the camera once it knows where, the address's camera too. Moved to the fit first, the
@@ -31,13 +58,48 @@ export function frames(b: Ctx) {
   };
 
   // ---------- frames in the world ----------
+  // The top screen of an option's column has the option over it: its number (yellow: recommended), its title and two lines
+  // of its words, all of them on hover. Each screen under it is named by its own last words ("Spot Buy"), not the whole
+  // "Order form trim · 6 · Spot Buy" (Leo, 10 Dec: options right away, the description on top of them).
+  function caption(c: Card, laid: Map<string, Frame>) {
+    const f = c.f;
+    const k = f.option && f.for ? `${f.for} ${f.option}` : '';
+    let oc = c.box.querySelector<HTMLElement>(':scope > .oc');
+    if (k && laid.has(k)) {
+      b.renamed ??= new Map();
+      b.renamed.set(f.id, (f.label || '').split(' · ').pop() || '');
+    } else if (b.renamed?.has(f.id) && !inPlace) b.renamed.delete(f.id);
+    if (!k || laid.get(k) !== f) return void oc?.remove();
+    const part = optionParts(f.for!, f.option!);
+    const key = `${f.option}|${part.title}|${part.desc}|${part.rec}`;
+    if (oc?.dataset.k === key) return;
+    if (!oc) c.box.append((oc = Object.assign(document.createElement('div'), { className: 'oc' })));
+    oc.style.setProperty('--oz', String(1 / b.cam.z));
+    oc.dataset.k = key;
+    oc.classList.toggle('rec', part.rec);
+    oc.replaceChildren();
+    const head = document.createElement('b');
+    text('i', String(f.option), head);
+    head.append(part.title);
+    oc.append(head);
+    if (part.desc) text('p', part.desc, oc);
+  }
   let opened = false; // shown once
   function show(board: Board) {
     if (b.signal.aborted) return;
     b.latest = board;
     b.of = b.of || (board.of || '').split('#')[0];
     if (typeof board.home === 'string' && board.of) b.opts.home?.(board.home, board.of);
-    const shown = board.frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x));
+    const shown = board.frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x)); // (an option's mock not laid out yet: on hover)
+    const mocks = new Map<string, number>(); // "<proposal> <option>" → how many mocks kept off the board, shown on hover
+    // An option's mocks laid out beside its proposal (lib/board.ts layOptions): a column of screens under the option's words.
+    const cols = new Map<string, Frame>(); // "<proposal> <option>" → its column's top mock
+    for (const f of board.frames) {
+      if (!f.option || !f.for || f.state === 'archived') continue;
+      const k = `${f.for} ${f.option}`;
+      if (!Number.isFinite(f.x)) mocks.set(k, (mocks.get(k) || 0) + 1);
+      else if (!cols.get(k) || cols.get(k)!.y! > f.y!) cols.set(k, f);
+    }
     // A phone shows each frame at a phone's width, side by side in its row, the board's rows kept top to bottom (rows.ts;
     // Leo, 8 Dec: one strip of 156 was "all one row"). Only how it's drawn here. A picture can't reflow to a phone's width:
     // it keeps its own shape, never a tall phone box with the picture small in its middle (Leo, 8 Dec).
@@ -58,7 +120,44 @@ export function frames(b: Ctx) {
         was.box.remove();
         b.release(was);
       }
-      c.box.className = f.kind === 'image' ? 'f i' : 'f';
+      c.box.className = f.kind === 'image' ? 'f i' : f.kind === 'text' ? 'f t' : 'f';
+      // A text frame's words are text in its box, over the canvas's white page: sharp at any zoom (Leo, 10 Dec: proposals
+      // with lots of text). Written again only when they change.
+      if (f.kind === 'text' && c.words !== f.text) {
+        c.words = f.text;
+        let tx = c.box.querySelector<HTMLElement>('.tx');
+        if (!tx) c.box.prepend((tx = Object.assign(document.createElement('div'), { className: 'tx' })));
+        tx.innerHTML = md(f.text || '');
+        c.th = 0;
+        c.ticks = undefined;
+        // Far out, the words are a summary in its place: the gist and how many options, ticked or not (Leo, 10 Dec).
+        let sum = c.box.querySelector<HTMLElement>('.sum');
+        if (!sum) c.box.append((sum = Object.assign(document.createElement('div'), { className: 'sum' })));
+        const paras = (f.text || '').split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p && !/^(#|\d+[.)]\s|[-*+]\s|>|```)/.test(p));
+        sum.replaceChildren();
+        text('b', (f.label || label(f) || '').trim(), sum);
+        text('span', (paras[0] || '').replace(/[*_`]/g, '').slice(0, 140), sum);
+      }
+      if (f.kind === 'text') {
+        const lis = [...c.box.querySelectorAll<HTMLElement>('.tx li[data-o]')];
+        const ticks = `${lis.map((li) => `${mocks.get(`${f.id} ${li.dataset.o}`) || 0}${cols.has(`${f.id} ${li.dataset.o}`) ? 'L' : ''}`).join(',')}`;
+        const n = c.box.querySelectorAll('.tx li[data-o]').length;
+        if (c.ticks !== ticks) {
+          c.ticks = ticks;
+          for (const li of lis) {
+            const m = mocks.get(`${f.id} ${li.dataset.o}`) || 0;
+            li.classList.toggle('mk', m > 0); // (a phone mark and how many: hover shows its mocks)
+            li.dataset.m = m ? String(m) : '';
+            // (an option laid out as screens beside it is said there, over its column: the proposal keeps its question)
+            li.hidden = cols.has(`${f.id} ${li.dataset.o}`);
+          }
+          const sum = c.box.querySelector('.sum')!;
+          sum.querySelector('i')?.remove();
+          const recs = lis.filter((li) => li.classList.contains('rec')).map((li) => li.dataset.o);
+          if (n) text('i', `${n} options${recs.length ? ` · rec ${recs.join(', ')}` : ''}`, sum);
+        }
+      }
+      caption(c as Card, cols);
       c.box.dataset.id = f.id;
       c.box.setAttribute('role', 'img');
       c.box.setAttribute('aria-label', label(f) || '');
@@ -70,6 +169,10 @@ export function frames(b: Ctx) {
       b.release(c);
     }
     for (const c of b.cards) flips(c);
+    applyWorking(b);
+    // (each text frame's height, read once its words are in: one layout for all of them)
+    for (const c of b.cards) if (c.words !== undefined && !c.th) c.box.style.width = `${c.s.w}px`; // (at its width: a new box has none yet)
+    for (const c of b.cards) if (c.words !== undefined && !c.th) c.th = Math.ceil(c.box.querySelector<HTMLElement>('.tx')?.offsetHeight || 0);
     // A frame's first picture may make it taller: the board fits again (until the camera is moved). After that the camera
     // stays where it is, a page saved or a frame added (a pasted picture lands under the pointer and stays there).
     const first = b.cards.some((c) => c.s.shot && !c.tall);
@@ -207,13 +310,204 @@ export function frames(b: Ctx) {
   // zoomed in, live.ts, and this still opens it); the board keeps its camera for the way back. A picture is only looked at.
   function open(id: string) {
     const c = find(id);
-    if (!c || c.f.kind === 'image') return;
+    if (!c || c.f.kind === 'image' || c.f.kind === 'text') return; // (a text frame is read where it is)
     b.moved = true;
     b.keepCam();
     if (b.opts.hash) b.writeHash();
     location.assign(c.f.src);
   }
 
+  // A phone has no hover: a tap on an option does what hovering it does on a computer (Leo, 10 Dec: "can be similar to
+  // desktop"): the view goes to its screen, its mocks shown there in turn under its name. A tap on the screen shows the
+  // next; any other tap puts the screen back and the view where it was. Options are not ticked: a pin on one says what
+  // to do with it (Leo, 10 Dec: "dont need to pick on choices i can do pin there better"), so a click or a hold on an
+  // option is the board's, as anywhere on a frame (input.ts), and this runs from its tap (tapOver, below).
+  const optionTap = (li: HTMLElement): boolean => {
+    const id = li.closest<HTMLElement>('.f')?.dataset.id;
+    if (!id) return false;
+    const o = +li.dataset.o!;
+    const ms = mocksOf(id, o);
+    if (!ms.length) return false;
+    const forId = b.latest?.frames.find((f) => f.id === id)?.for;
+    const scr = forId ? find(forId) : undefined;
+    if (!scr || scr.f.kind !== 'image') return drawer(id, o, ms), true;
+    const goBack = phoneBack; // (from one option to the next: back, after, to where the first tap was)
+    phoneBack = null;
+    hidePop();
+    const was = { ...b.cam };
+    showInPlace(scr, ms, o, true);
+    phoneBack = goBack || (() => b.go(was, true));
+    b.go(fitFrame(scr.s, b.view), true); // (where it is laid: a phone lays the board out its own way)
+    return true;
+  };
+  // An option hovered: its mocks (pictures kept off the board, board set --option) shown beside the proposal, over the board,
+  // gone as the pointer leaves the option (Leo, 10 Dec: "can they be on hover?").
+  let pop: HTMLElement | null = null;
+  let popKey = '';
+  // A proposal joined to its screen (--for) shows them in that screen's place instead, one after another while the option
+  // stays hovered, and the screen as it is again after (Leo, 10 Dec: "can hover be instead of old/current screen?").
+  let inPlace: { box: HTMLElement; timer: number } | null = null;
+  let nextMock: (() => void) | null = null;
+  let phoneBack: (() => void) | null = null; // (the view before a phone's tap went to a screen)
+  const hidePop = () => {
+    const back = phoneBack;
+    phoneBack = null;
+    if (back) setTimeout(back, 0);
+    pop?.remove();
+    pop = null;
+    popKey = '';
+    if (inPlace) {
+      clearInterval(inPlace.timer);
+      for (const el of inPlace.box.querySelectorAll('.mo')) el.remove();
+      b.renamed?.delete(inPlace.box.dataset.id || '');
+      inPlace = null;
+      nextMock = null;
+      b.paint();
+    }
+  };
+  const showInPlace = (scr: Card, ms: Frame[], o: number, tapped = false) => {
+    const img = Object.assign(document.createElement('img'), { className: 'mo', alt: '', decoding: 'async' });
+    // (its name says what is shown, in the option's own words, not a tag over the picture: Leo, 10 Dec)
+    const opt = optionWords(ms[0].for || '', o);
+    b.renamed ??= new Map();
+    let i = 0;
+    const step = () => {
+      const m = ms[i % ms.length];
+      img.src = `${m.src}${m.v ? `?v=${m.v}` : ''}`;
+      b.renamed!.set(scr.f.id, `${o} · ${opt}${ms.length > 1 ? ` · ${(m.label || '').split(' · ').pop() || ''} ${(i % ms.length) + 1}/${ms.length}` : ''}`);
+      b.paint();
+      i++;
+    };
+    step();
+    scr.box.append(img);
+    // (on a phone they go on at a tap, not a clock: time to look at each)
+    inPlace = { box: scr.box, timer: ms.length > 1 && !tapped ? window.setInterval(step, 1400) : 0 };
+    if (tapped) nextMock = step;
+  };
+  const mocksOf = (id: string, o: number) => (b.latest?.frames || []).filter((f) => f.for === id && f.option === o && f.state !== 'archived' && !Number.isFinite(f.x));
+  // An option's line as its title (its bold words, or all of it) and the rest, its description; "recommended" said apart.
+  const optionParts = (id: string, o: number) => {
+    const line = (b.latest?.frames.find((f) => f.id === id)?.text || '').split('\n').filter((l) => /^\d+[.)]\s+\S/.test(l))[o - 1]?.replace(/^\d+[.)]\s+/, '') || '';
+    const rec = /\brecommended\b/i.test(line);
+    const clean = (t: string) => t.replace(/[*_`]/g, '').replace(/\s*\(?\brecommended\b[^).]*\)?\.?/i, '').replace(/\s+([.,;:])/g, '$1').trim();
+    const bold = /^\*\*(.+?)\*\*\s*(.*)$/.exec(line);
+    return { title: clean(bold ? bold[1] : line).replace(/[.:]$/, ''), desc: bold ? clean(bold[2]) : '', rec };
+  };
+  const optionWords = (id: string, o: number) => optionParts(id, o).title;
+  // The phone's drawer of an option's mocks: a handle, the option's words, the mocks side by side to swipe through. Pulled
+  // down or tapped outside, it goes (no close button: a phone's overlays are drawers, Leo 20 Nov).
+  const drawer = (id: string, o: number, ms: Frame[]) => {
+    const back = Object.assign(document.createElement('div'), { className: 'od' });
+    const sheet = document.createElement('div');
+    sheet.className = 'sh';
+    sheet.innerHTML = '<div class="hd"></div>';
+    const part = optionParts(id, o);
+    // (quiet: its number grey, a yellow dot for recommended, two lines of its description that open on a tap)
+    const head = document.createElement('b');
+    text('i', String(o), head);
+    head.append(part.title);
+    if (part.rec) head.className = 'rec'; // (its number in yellow, the board's mark for recommended)
+    sheet.append(head);
+    if (part.desc) {
+      const ds = text('p', part.desc, sheet) as HTMLElement;
+      ds.className = 'ds';
+      ds.addEventListener('click', () => ds.classList.toggle('open'));
+    }
+    const strip = document.createElement('div');
+    strip.className = 'st';
+    for (const m of ms) {
+      const fig = document.createElement('figure');
+      const img = Object.assign(document.createElement('img'), { src: `${m.src}${m.v ? `?v=${m.v}` : ''}`, alt: m.label || '', decoding: 'async' });
+      img.style.aspectRatio = `${m.iw || m.w} / ${m.ih || m.h}`;
+      fig.append(img);
+      text('figcaption', (m.label || '').split(' · ').pop() || '', fig);
+      strip.append(fig);
+    }
+    sheet.append(strip);
+    back.append(sheet);
+    const close = () => {
+      sheet.style.transform = 'translateY(100%)';
+      back.style.opacity = '0';
+      setTimeout(() => back.remove(), 220);
+    };
+    // (a touch outside it: on its way down, as the board's own touch handling takes the pointer after)
+    back.addEventListener('pointerdown', (e) => e.target === back && close(), { capture: true });
+    // (pulled down by its handle or title)
+    let y0 = -1;
+    sheet.addEventListener('pointerdown', (e) => {
+      if (strip.contains(e.target as Node)) return;
+      y0 = e.clientY;
+      sheet.setPointerCapture(e.pointerId);
+    });
+    sheet.addEventListener('pointermove', (e) => {
+      if (y0 >= 0) sheet.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`;
+    });
+    sheet.addEventListener('pointerup', (e) => {
+      if (y0 < 0) return;
+      const d = e.clientY - y0;
+      y0 = -1;
+      if (d > 70) close();
+      else sheet.style.transform = '';
+    });
+    for (const t of ['pointerdown', 'wheel', 'touchstart', 'touchmove', 'gesturestart']) back.addEventListener(t, (e) => e.stopPropagation(), { signal: b.signal });
+    b.root.append(back);
+    requestAnimationFrame(() => back.classList.add('in'));
+  };
+  b.world.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return; // (a finger's tap opens the drawer instead)
+    const li = e.composedPath().find((t): t is HTMLElement => t instanceof HTMLElement && t.matches('.tx li[data-o]'));
+    const box = li?.closest<HTMLElement>('.f');
+    const id = box?.dataset.id;
+    if (!li || !box || !id) return void hidePop();
+    const o = +li.dataset.o!;
+    if (popKey === `${id} ${o}`) return;
+    hidePop();
+    const ms = mocksOf(id, o);
+    if (!ms.length) return;
+    popKey = `${id} ${o}`;
+    const forId = b.latest?.frames.find((f) => f.id === id)?.for;
+    const scr = forId ? find(forId) : undefined;
+    if (scr && scr.f.kind === 'image') return void showInPlace(scr, ms, o);
+    pop = Object.assign(document.createElement('div'), { className: 'om' });
+    for (const m of ms) {
+      const fig = document.createElement('figure');
+      const img = Object.assign(document.createElement('img'), { src: `${m.src}${m.v ? `?v=${m.v}` : ''}`, alt: m.label || '', decoding: 'async' });
+      img.style.aspectRatio = `${m.iw || m.w} / ${m.ih || m.h}`;
+      fig.append(img);
+      text('figcaption', (m.label || '').split(' · ').pop() || '', fig);
+      pop.append(fig);
+    }
+    // (in the window's own coordinates: the board's root reaches past the window's edges)
+    const [VW, VH] = [innerWidth, innerHeight];
+    const r = box.getBoundingClientRect();
+    const at = li.getBoundingClientRect();
+    b.root.append(pop);
+    const pw = pop.offsetWidth;
+    // Right of the proposal, else left of it, whichever has more room; smaller when neither holds them all.
+    const roomR = VW - 8 - (r.right + 16);
+    const roomL = r.left - 16 - 8;
+    const room = Math.max(roomR, roomL, 200);
+    if (pw > room) for (const img of pop.querySelectorAll('img')) img.style.height = `${Math.max(120, img.offsetHeight * (room - 24) / (pw - 24))}px`;
+    const [w2, h2] = [pop.offsetWidth, pop.offsetHeight];
+    const left = roomR >= w2 || roomR >= roomL ? r.right + 16 : r.left - 16 - w2;
+    pop.style.left = `${Math.max(8, Math.min(VW - w2 - 8, left))}px`;
+    pop.style.top = `${Math.max(8, Math.min(VH - h2 - 8, at.top + at.height / 2 - h2 / 2))}px`;
+  }, { signal: b.signal });
+  b.world.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && hidePop(), { signal: b.signal }); // (a finger leaves at each lift)
+  // A phone's tap while an option's mocks are in a screen's place: on that screen, the next one; anywhere else, done (the
+  // board's own tap, input.ts: no click comes off the canvas).
+  b.tapOver = (x, y) => {
+    if (!nextMock || !inPlace) {
+      if (!coarse) return false;
+      const li = (b.world.getRootNode() as Document | ShadowRoot).elementsFromPoint(x, y).find((t): t is HTMLElement => t instanceof HTMLElement && t.matches('.tx li[data-o]'));
+      return li ? optionTap(li) : false;
+    }
+    const r = inPlace.box.getBoundingClientRect();
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) nextMock();
+    else hidePop();
+    return true;
+  };
+  b.root.addEventListener('wheel', hidePop, { signal: b.signal, passive: true });
   const note = (t: string) => {
     const n = text('div', t, b.root);
     n.className = 'note';

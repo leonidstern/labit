@@ -4,8 +4,29 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **A smaller package.** npm ships the command line and server packed with brotli (12 KB less to download); the first run unpacks it once, beside itself or in your own cache folder.
+- **A proposal's options are screens you see at once.** Each option's mocks stand in a column beside the proposal, under the option's number, title and two lines of its words (all of them on hover); the proposal keeps only its question. The row after it moves right and the rows under it move down to make room. `board set <board> <proposal>` lays out an older one. The long way stays for options that are mostly words: `--layout text` keeps them as a list with their mocks on hover.
+- **Screens being built show it.** A screen Claude is changing glows faintly (an opacity fade, drawn by the compositor alone) from its first sign on a pin there until it answers, grey once it goes quiet; nothing for the agent to remember. A new screen gets a placeholder first: `board add <board> placeholder --label "…" --after <frame>` lays a dashed "Claude is building" box shaped like the screen before it, grey after 20 minutes without its picture; `--replaces <placeholder>` puts the picture in, keeping no blank version.
+- **Panning closes an empty comment window**, instead of carrying it along; one with a reply being typed stays.
+- **The green tool blinks while Claude is on your pins**, and the labit mark shows from the start ("Connecting") instead of leaving the bar empty.
+- **Option mocks on a phone.** No hover there: a tap on an option's words does what hovering it does on a computer, when its proposal has a screen: the view goes to that screen, the mocks show in its place under the option's name, a tap on the screen shows the next, any other tap puts it back. Without a screen, it opens its mocks in a bottom drawer (its title, Recommended tag and description over them, a handle, swipe through them, pull down or tap outside to close).
+
+- **Mocks in the screen's place.** Hovering an option of a proposal joined to its screen (`--for`) shows the option's mocks in that screen's place, one after another, the name over it reading as the option meanwhile; the screen comes back when the pointer leaves. A proposal with no screen keeps the side popup.
+
+- **A tall frame moves the rows under it together.** A proposal (or page) taller than stored moves every band under it down by the same amount, the gaps kept; before, only the frames in its column moved, out of their row.
+
+- **Recommended options stand out.** An option whose words say "recommended" gets a yellow tint and a Recommended tag in place of the word; far out the summary says "rec 8", and `board list` says `recommended 8`.
+
+- **An option's mocks on hover.** `board add <board> mock.png --for <proposal> --option N` (or `board set <frame> --for <proposal> --option N`) keeps a picture off the board; hovering option N in the proposal shows its mocks beside it, and the option carries a small phone mark with how many.
+
+- **`--after` on a board laid out by hand.** A picture or page added (or moved) `--after` a frame now goes right beside it in its row, the frames to its right moving over; it used to land far away.
+
+- **⌘F marks what it found.** The words you type are marked in yellow in the names over the screens it found and inside proposals, and a screen it flies to keeps its name in view under the bar.
+
 - **Tools for boards of an app's screens.** `board new --rows "Home,Trade,…"` gives a board rows, `board add --row` puts a screen in one (a new name makes a new row), `--status pick` or `--status built --branch <b>` marks it, and `--replaces <frame>` swaps a screen's picture keeping the old one as a version. `board set` changes them. Nothing is refused for how a screen is named or placed: the answer adds `tip:` lines instead.
 - **Find a screen on a board, and mark it from the board.** ⌘F finds frames by name, row, status or id; Enter (⇧Enter back) flies to each, picked. Right-click a picture: needs a pick, built, the app today, or move it to another row (on a board of rows).
+- **Proposals on a board as words.** `board add <board> proposal.md --row Token --status pick` makes a text frame: its words drawn as text, sharp at any zoom, named by its first heading; `--replaces <frame>` puts new words in it. No more screenshots of a page of text.
+- **Proposals on a board as words.** `board add <board> proposal.md --row Token --status pick` makes a text frame: its words drawn as text, sharp at any zoom, named by its first heading; `--replaces <frame>` puts new words in it. No more screenshots of a page of text. `--for <frame>` puts it right beside the screen it changes, joined by a thin line, the frames after it moved over. Far out it shows its name, how many options and which are picked, and its gist. Its numbered items are options. They are not ticked: a pin on an option (the pin tool, Alt-click, or a hold on a phone) says what to do with it, as anywhere on the board; `board set <board> <frame> --picked 1,3` still notes a pick for `board list`.
 
 - **Boards of an app's screens keep their shape.** `board new --rows "Home,Trade,…"` fixes a board's rows; `board add` puts a screen in one (`--row`), refuses a second frame for a screen already there (`--replaces <frame>` swaps its picture and keeps the old one as a version), names without the row or a status word, and takes the status as `--status pick` or `--status built --branch <b>`. `board set` changes them. Boards without rows work as before.
 - **A board of rows reads from far out.** Every other row has a faint band, and each row's name shows over it, or to its left when zoomed far out. A frame waiting for a pick has an orange dot before its name, a built one not yet shipped a green one; the dots keep their size at any zoom. In a row, a name drops the row's own name from its front.

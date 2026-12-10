@@ -8,10 +8,10 @@ import type { Ghost } from '../widget/pinghost.ts';
 import type { Row } from './rows.ts';
 
 type Shot = { key: string; preview?: string; v: number; w: number; h: number; iw: number; ih: number; tiles?: { n: number; sh: number; s: number }; spots?: Record<string, [number, number]> }; // a page's picture (lib/shots.ts): h, the page's height at its width
-export type Frame = { id: string; src: string; auto?: boolean; ow?: number; oh?: number; kind?: string; file?: string; video?: string; videoSrc?: string; previewSrc?: string; sync?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot; row?: string; status?: string; branch?: string; versions?: { file: string; at: string; label?: string; iw?: number; ih?: number }[] };
+export type Frame = { id: string; src: string; building?: string; auto?: boolean; ow?: number; oh?: number; kind?: string; text?: string; for?: string; option?: number; picked?: number[]; file?: string; video?: string; videoSrc?: string; previewSrc?: string; sync?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot; row?: string; status?: string; branch?: string; versions?: { file: string; at: string; label?: string; iw?: number; ih?: number }[] };
 export type Board = { rev: number; frames: Frame[]; of?: string; shots?: boolean } & Record<string, unknown>;
 export type Pic = { tex?: Tex; at?: number; job?: number; want?: number; near?: boolean; v?: string; wantV?: string; from?: string }; // (from: the address fetched for the one drawn: v's preview while it is drawn small)
-export type Card = Pic & { strips?: Pic[]; s: Frame; f: Frame; box: HTMLElement; tall?: boolean; vid?: HTMLVideoElement; vok?: boolean; vcv?: HTMLCanvasElement; live?: HTMLIFrameElement }; // (strips: its page's sharp strips, drawn over its picture where it is shown big: pictures.ts) (live: its page in an iframe, zoomed in: live.ts) (vid: a video frame's video while it plays, vok: it has a frame to draw, vcv: that frame at its size on the screen, in 2D) // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
+export type Card = Pic & { strips?: Pic[]; s: Frame; f: Frame; box: HTMLElement; small?: boolean; tall?: boolean; words?: string; th?: number; ticks?: string; vid?: HTMLVideoElement; vok?: boolean; vcv?: HTMLCanvasElement; live?: HTMLIFrameElement }; // (vid: a video frame's video while it plays, vok: it has a frame to draw, vcv: that frame at its size on the screen, in 2D) // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
 export type Spot = { left: number; top: number; zone: { left: number; top: number; width: number; height: number } | null; clipped?: boolean };
 export type Undo = { items: { id: string; x?: number; y?: number }[]; archived: boolean; at?: number };
 export type FramePin = { frame?: string; fx?: number; fy?: number; selector?: string; zw?: number };
@@ -20,7 +20,7 @@ export type FramePin = { frame?: string; fx?: number; fy?: number; selector?: st
 export type Down = { x: number; y: number; id: string; far: boolean; at: number; t: number; held?: boolean; hand?: boolean; mid?: boolean; shift?: boolean; mode?: 'marq' | 'move'; base?: Set<string>; start?: Map<string, { x: number; y: number }> };
 export type Key = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey'> & { repeat?: boolean };
 // The widget's side of the board (comments.js sets it): what a press on the board can be for it.
-export type BoardWidget = { dismiss?: () => boolean; menuPress?: (e: Event) => boolean; pinning: () => boolean; drawing?: () => boolean; holding?: () => boolean; hold?: (x: number, y: number, lift?: boolean) => void; place: (x: number, y: number) => void; pointer?: (e: PointerEvent) => void };
+export type BoardWidget = { dismiss?: () => boolean; panned?: () => void; menuPress?: (e: Event) => boolean; pinning: () => boolean; drawing?: () => boolean; holding?: () => boolean; hold?: (x: number, y: number, lift?: boolean) => void; place: (x: number, y: number) => void; pointer?: (e: PointerEvent) => void };
 
 export type MountOpts = {
   of?: string; // the page this board is about (the API's ?page=, and where back goes on the board page)
@@ -33,7 +33,7 @@ export type MountOpts = {
 
 export const coarse = matchMedia('(pointer: coarse)').matches;
 
-export const label = (f: Frame) => f.label || (f.kind === 'image' ? f.file : f.src);
+export const label = (f: Frame) => f.label || (f.kind === 'image' ? f.file : f.kind === 'text' ? f.text?.split('\n')[0].replace(/^#+\s*/, '') : f.src);
 export const text = (tag: string, t: string, to: Node) => to.appendChild(Object.assign(document.createElement(tag), { textContent: t }));
 
 export type Ctx = {
@@ -42,6 +42,7 @@ export type Ctx = {
   world: HTMLElement; // one element with one transform, an empty box per frame in it (what the widget ties pins to)
   scope: Document | ShadowRoot; // where its parts live: a view's shadow root, or the page
   name: string;
+  working?: Map<string, { line: string; stale: boolean }>; // frames Claude is changing now (working.ts)
   opts: MountOpts;
   signal: AbortSignal; // aborted by destroy(): every listener goes with it
   on: <K extends string>(type: K, fn: (e: never) => void, o?: AddEventListenerOptions | boolean) => void; // a window listener, let go on destroy()
@@ -68,6 +69,8 @@ export type Ctx = {
   focus: boolean; // the camera is fitted to one frame (a phone's first view, Tab): a swipe goes to the next
   whole: boolean; // the next camera write is not the camera alone
   selected: string; // the frame Tab last moved to
+  marks?: { words: string[]; hits: Set<string> } | null; // ⌘F's words, marked in the names of the frames it found
+  renamed?: Map<string, string>; // a frame's name for now (an option's mock shown in its place): drawn instead of its own
   picks: Set<string>; // the frames a click or a box picked (their ring): Backspace or Delete takes them off the board, a drag moves them
   hover: string; // the frame under a mouse (Leo, 21 Nov: "cursor should have selection")
   pressed: string; // the frame a press started on: a picture's name shows as the press starts (Leo, 23 Nov: "it appears with delay?")
@@ -118,6 +121,7 @@ export type Ctx = {
   spot: (a: FramePin) => Spot; // api.ts
   videos: () => void; // videos.ts
   tapped: (id: string) => void;
+  tapOver?: (x: number, y: number) => boolean; // a tap someone else takes first (an option's mocks on a phone: frames.ts)
   vids: ReturnType<typeof import('./videos.ts').videos>['api']; // what labit's motion sees of the videos (api.ts)
   live: ReturnType<typeof import('./live.ts').lives>; // live.ts: the pages live in their frames, zoomed in
 };
