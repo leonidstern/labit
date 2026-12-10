@@ -325,7 +325,7 @@ export function painter(b: Ctx) {
       if (w >= 40 && (!img || f.label || picks.has(f.id) || f.id === b.pressed)) {
         const had = named.get(c);
         // (in a row of its own name, the name without it: "Home · Loaded" is "Loaded" in row Home)
-        const full = label(c.s) || '';
+        const full = b.renamed?.get(f.id) ?? (label(c.s) || '');
         const pre = rowNames.find((n) => full.startsWith(n));
         const s = zooming && had && !had.gone ? null : title(pre ? full.slice(pre.length) : full, `12px ${FONT}`, w - (nx - x));
         const was = s || (owed || late ? had : undefined); // (not made yet: the one it had, no wider than the frame)

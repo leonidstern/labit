@@ -303,22 +303,27 @@ export function frames(b: Ctx) {
     popKey = '';
     if (inPlace) {
       clearInterval(inPlace.timer);
-      for (const el of inPlace.box.querySelectorAll('.mo, .mt')) el.remove();
+      for (const el of inPlace.box.querySelectorAll('.mo')) el.remove();
+      b.renamed?.delete(inPlace.box.dataset.id || '');
       inPlace = null;
+      b.paint();
     }
   };
   const showInPlace = (scr: Card, ms: Frame[], o: number) => {
     const img = Object.assign(document.createElement('img'), { className: 'mo', alt: '', decoding: 'async' });
-    const tag = Object.assign(document.createElement('div'), { className: 'mt' });
+    // (its name says what is shown, in the option's own words, not a tag over the picture: Leo, 10 Dec)
+    const opt = (b.latest?.frames.find((f) => f.id === ms[0].for)?.text || '').split('\n').filter((l) => /^\d+[.)]\s+\S/.test(l))[o - 1]?.replace(/^\d+[.)]\s+/, '').replace(/[*_`]/g, '').replace(/\s*\(?\brecommended\b[^)]*\)?/i, '').trim() || '';
+    b.renamed ??= new Map();
     let i = 0;
     const step = () => {
       const m = ms[i % ms.length];
       img.src = `${m.src}${m.v ? `?v=${m.v}` : ''}`;
-      tag.textContent = `Option ${o} · ${(m.label || '').split(' · ').pop() || ''}${ms.length > 1 ? `  ${(i % ms.length) + 1}/${ms.length}` : ''}`;
+      b.renamed!.set(scr.f.id, `${o} · ${opt}${ms.length > 1 ? ` · ${(m.label || '').split(' · ').pop() || ''} ${(i % ms.length) + 1}/${ms.length}` : ''}`);
+      b.paint();
       i++;
     };
     step();
-    scr.box.append(img, tag);
+    scr.box.append(img);
     inPlace = { box: scr.box, timer: ms.length > 1 ? window.setInterval(step, 1400) : 0 };
   };
   b.world.addEventListener('pointerover', (e) => {

@@ -69,6 +69,7 @@ export type Ctx = {
   whole: boolean; // the next camera write is not the camera alone
   selected: string; // the frame Tab last moved to
   marks?: { words: string[]; hits: Set<string> } | null; // ⌘F's words, marked in the names of the frames it found
+  renamed?: Map<string, string>; // a frame's name for now (an option's mock shown in its place): drawn instead of its own
   picks: Set<string>; // the frames a click or a box picked (their ring): Backspace or Delete takes them off the board, a drag moves them
   hover: string; // the frame under a mouse (Leo, 21 Nov: "cursor should have selection")
   pressed: string; // the frame a press started on: a picture's name shows as the press starts (Leo, 23 Nov: "it appears with delay?")
