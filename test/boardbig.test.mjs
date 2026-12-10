@@ -213,7 +213,7 @@ test('on a board laid out by hand, a picture added or moved --after a frame goes
   assert.equal(b.frames.find((f) => f.id === mock.id).x, o2.x + o2.w + 40);
 });
 
-test('a picture set --for a proposal --option N is that option\'s mock: off the board, its gap closed, listed as a mock', () => {
+test('a picture set --for a proposal --option N is that option\'s mock: in its option\'s column beside the proposal, listed as a mock', () => {
   act('new', { topic: 'Mocks', rows: 'Token' }, env);
   const one = act('add', { name: 'mocks', target: shot('m1.png'), row: 'Token', label: 'Chart' }, env);
   assert.ok(!one.error);
@@ -229,13 +229,19 @@ test('a picture set --for a proposal --option N is that option\'s mock: off the 
   const got = read(DIR, 'mocks').frames.find((f) => f.id === mk.id);
   assert.equal(got.option, 2);
   assert.equal(got.for, p.id);
-  assert.equal(got.x, undefined);
-  assert.match(act('list', { name: 'mocks' }, env).text, new RegExp(`mock of ${p.id} option 2`));
+  const pp = read(DIR, 'mocks').frames.find((f) => f.id === p.id);
+  assert.ok(got.x > pp.x + pp.w, 'right of the proposal');
+  assert.ok(got.y > pp.y, 'under room for its option\'s words');
+  assert.match(act('list', { name: 'mocks' }, env).text, new RegExp(`mock of ${p.id} option 2(?!, shown on hover)`));
   assert.match(act('list', { name: 'mocks' }, env).text, /1 mock\b/);
   // added straight in as a mock
   const n = act('add', { name: 'mocks', target: shot('m3.png'), for: p.id, option: 1, label: 'Mock 1' }, env);
-  assert.match(n.text, /mock of/);
-  assert.equal(read(DIR, 'mocks').frames.find((f) => f.label === 'Mock 1').x, undefined);
+  assert.match(n.text, /mock of.*column/);
+  // option 1's column comes before option 2's, which moved right to make room; the screen after the proposal too
+  const bd = read(DIR, 'mocks');
+  const [c1, c2] = [bd.frames.find((f) => f.label === 'Mock 1'), bd.frames.find((f) => f.id === mk.id)];
+  assert.ok(c1.x < c2.x);
+  assert.equal(c1.y, c2.y);
   assert.match(act('add', { name: 'mocks', target: shot('m4.png'), for: s1.id, option: 1 }, env).text, /--option goes with --for <proposal>/);
 });
 

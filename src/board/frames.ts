@@ -58,15 +58,47 @@ export function frames(b: Ctx) {
   };
 
   // ---------- frames in the world ----------
+  // The top screen of an option's column has the option over it: its number (yellow: recommended), its title and two lines
+  // of its words, all of them on hover. Each screen under it is named by its own last words ("Spot Buy"), not the whole
+  // "Order form trim · 6 · Spot Buy" (Leo, 10 Dec: options right away, the description on top of them).
+  function caption(c: Card, laid: Map<string, Frame>) {
+    const f = c.f;
+    const k = f.option && f.for ? `${f.for} ${f.option}` : '';
+    let oc = c.box.querySelector<HTMLElement>(':scope > .oc');
+    if (k && laid.has(k)) {
+      b.renamed ??= new Map();
+      b.renamed.set(f.id, (f.label || '').split(' · ').pop() || '');
+    } else if (b.renamed?.has(f.id) && !inPlace) b.renamed.delete(f.id);
+    if (!k || laid.get(k) !== f) return void oc?.remove();
+    const part = optionParts(f.for!, f.option!);
+    const key = `${f.option}|${part.title}|${part.desc}|${part.rec}`;
+    if (oc?.dataset.k === key) return;
+    if (!oc) c.box.append((oc = Object.assign(document.createElement('div'), { className: 'oc' })));
+    oc.dataset.k = key;
+    oc.classList.toggle('rec', part.rec);
+    oc.replaceChildren();
+    const head = document.createElement('b');
+    text('i', String(f.option), head);
+    head.append(part.title);
+    oc.append(head);
+    if (part.desc) text('p', part.desc, oc);
+  }
   let opened = false; // shown once
   function show(board: Board) {
     if (b.signal.aborted) return;
     b.latest = board;
     b.of = b.of || (board.of || '').split('#')[0];
     if (typeof board.home === 'string' && board.of) b.opts.home?.(board.home, board.of);
-    const shown = board.frames.filter((f) => f.state !== 'archived' && !f.option && Number.isFinite(f.x)); // (an option's mock: on hover)
-    const mocks = new Map<string, number>(); // "<proposal> <option>" → how many mocks
-    for (const f of board.frames) if (f.option && f.for && f.state !== 'archived') mocks.set(`${f.for} ${f.option}`, (mocks.get(`${f.for} ${f.option}`) || 0) + 1);
+    const shown = board.frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x)); // (an option's mock not laid out yet: on hover)
+    const mocks = new Map<string, number>(); // "<proposal> <option>" → how many mocks kept off the board, shown on hover
+    // An option's mocks laid out beside its proposal (lib/board.ts layOptions): a column of screens under the option's words.
+    const cols = new Map<string, Frame>(); // "<proposal> <option>" → its column's top mock
+    for (const f of board.frames) {
+      if (!f.option || !f.for || f.state === 'archived') continue;
+      const k = `${f.for} ${f.option}`;
+      if (!Number.isFinite(f.x)) mocks.set(k, (mocks.get(k) || 0) + 1);
+      else if (!cols.get(k) || cols.get(k)!.y! > f.y!) cols.set(k, f);
+    }
     // A phone shows each frame at a phone's width, side by side in its row, the board's rows kept top to bottom (rows.ts;
     // Leo, 8 Dec: one strip of 156 was "all one row"). Only how it's drawn here. A picture can't reflow to a phone's width:
     // it keeps its own shape, never a tall phone box with the picture small in its middle (Leo, 8 Dec).
@@ -107,7 +139,7 @@ export function frames(b: Ctx) {
       }
       if (f.kind === 'text') {
         const lis = [...c.box.querySelectorAll<HTMLElement>('.tx li[data-o]')];
-        const ticks = `${lis.map((li) => mocks.get(`${f.id} ${li.dataset.o}`) || 0).join(',')}`;
+        const ticks = `${lis.map((li) => `${mocks.get(`${f.id} ${li.dataset.o}`) || 0}${cols.has(`${f.id} ${li.dataset.o}`) ? 'L' : ''}`).join(',')}`;
         const n = c.box.querySelectorAll('.tx li[data-o]').length;
         if (c.ticks !== ticks) {
           c.ticks = ticks;
@@ -115,6 +147,8 @@ export function frames(b: Ctx) {
             const m = mocks.get(`${f.id} ${li.dataset.o}`) || 0;
             li.classList.toggle('mk', m > 0); // (a phone mark and how many: hover shows its mocks)
             li.dataset.m = m ? String(m) : '';
+            // (an option laid out as screens beside it is said there, over its column: the proposal keeps its question)
+            li.hidden = cols.has(`${f.id} ${li.dataset.o}`);
           }
           const sum = c.box.querySelector('.sum')!;
           sum.querySelector('i')?.remove();
@@ -122,6 +156,7 @@ export function frames(b: Ctx) {
           if (n) text('i', `${n} options${recs.length ? ` · rec ${recs.join(', ')}` : ''}`, sum);
         }
       }
+      caption(c as Card, cols);
       c.box.dataset.id = f.id;
       c.box.setAttribute('role', 'img');
       c.box.setAttribute('aria-label', label(f) || '');
@@ -348,7 +383,7 @@ export function frames(b: Ctx) {
     inPlace = { box: scr.box, timer: ms.length > 1 && !tapped ? window.setInterval(step, 1400) : 0 };
     if (tapped) nextMock = step;
   };
-  const mocksOf = (id: string, o: number) => (b.latest?.frames || []).filter((f) => f.for === id && f.option === o && f.state !== 'archived');
+  const mocksOf = (id: string, o: number) => (b.latest?.frames || []).filter((f) => f.for === id && f.option === o && f.state !== 'archived' && !Number.isFinite(f.x));
   // An option's line as its title (its bold words, or all of it) and the rest, its description; "recommended" said apart.
   const optionParts = (id: string, o: number) => {
     const line = (b.latest?.frames.find((f) => f.id === id)?.text || '').split('\n').filter((l) => /^\d+[.)]\s+\S/.test(l))[o - 1]?.replace(/^\d+[.)]\s+/, '') || '';

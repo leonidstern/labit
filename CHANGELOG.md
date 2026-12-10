@@ -4,6 +4,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **A proposal's options are screens you see at once.** Each option's mocks stand in a column beside the proposal, under the option's number, title and two lines of its words (all of them on hover); the proposal keeps only its question. The row after it moves right and the rows under it move down to make room. `board set <board> <proposal>` lays out an older one.
 - **Screens being built show it.** A screen Claude is changing glows faintly (an opacity fade, drawn by the compositor alone) from its first sign on a pin there until it answers, grey once it goes quiet; nothing for the agent to remember. A new screen gets a placeholder first: `board add <board> placeholder --label "…" --after <frame>` lays a dashed "Claude is building" box shaped like the screen before it, grey after 20 minutes without its picture; `--replaces <placeholder>` puts the picture in, keeping no blank version.
 - **Panning closes an empty comment window**, instead of carrying it along; one with a reply being typed stays.
 - **The green tool blinks while Claude is on your pins**, and the labit mark shows from the start ("Connecting") instead of leaving the bar empty.

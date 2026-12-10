@@ -82,12 +82,13 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
       const ns = [...new Set(f.picked.filter((n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 99))].sort((p: any, q: any) => p - q).slice(0, 20) as number[];
       if (ns.length) out.picked = ns;
     }
-    // A mock of one of a proposal's options: kept off the board, shown as that option is hovered (Leo, 10 Dec: "can they be on hover?").
+    // A mock of one of a proposal's options: laid beside it in that option's column (layOptions), or, not laid yet, kept off
+    // the board and shown as the option is hovered.
     if (image && typeof f.for === 'string' && FRAME.test(f.for) && Number.isInteger(f.option) && f.option >= 1 && f.option <= 99) Object.assign(out, { for: f.for, option: f.option });
     if (image) Object.assign(out, { kind: 'image', file: f.file, iw: px(f.iw, 1, 16384), ih: px(f.ih, 1, 16384), ...(f.guest === true ? { guest: true } : {}) });
     // A video frame is a picture frame (its poster) with the video beside it, <id>.mp4 or .webm; frames of one sync group play together.
     if (image && typeof f.video === 'string' && VIDEO_FILE.test(f.video) && f.video.split('.')[0] === f.id) Object.assign(out, { video: f.video, ...(typeof f.sync === 'string' && SYNC.test(f.sync) && { sync: f.sync }) });
-    const auto = f.auto === true || out.option !== undefined || !Number.isFinite(f.x) || !Number.isFinite(f.y);
+    const auto = f.auto === true || !Number.isFinite(f.x) || !Number.isFinite(f.y);
     if (!auto) [out.x, out.y] = [px(f.x, -1e6, 1e6)!, px(f.y, -1e6, 1e6)!];
     if (one(f.label, 80)) out.label = one(f.label, 80);
     if (typeof f.variantOf === 'string' && FRAME.test(f.variantOf)) out.variantOf = f.variantOf;
@@ -131,7 +132,7 @@ export function place(board: Board): Board {
   let row = 0;
   const rows = new Map<string, { x: number; y: number }>();
   for (const f of board.frames) {
-    if (f.state === 'archived' || f.option || (Number.isFinite(f.x) && Number.isFinite(f.y))) continue; // (an option's mock has no place: shown on hover)
+    if (f.state === 'archived' || (Number.isFinite(f.x) && Number.isFinite(f.y)) || f.option) continue; // (an option's mock not laid yet: shown on hover)
     if (x && x + f.w > ROW) [x, y, row] = [0, y + row + GAP * 2, 0];
     rows.set(f.id, { x, y });
     x += f.w + GAP;
@@ -221,6 +222,45 @@ export const badName = (b: Board, label: string) => {
 };
 /** A frame's row: its own, else its name's start before " · " (boards made before rows were kept on frames). */
 export const rowOf = (b: Board, f: Frame) => f.row || (b.rows?.find((r) => f.label?.startsWith(`${r} · `)) ?? '');
+/** A proposal's options as screens, all in view at once (Leo, 10 Dec: "better show options right away and description
+ *  somewhere on top of them not endless html canvas"): right of the proposal, one column per option in its order, the
+ *  option's mocks one under another, room above each column for its title and words (drawn by the board). The frames of
+ *  its row after it move right to make room, and everything under the row moves down when the columns are taller than it.
+ *  Laid again from scratch each time (a mock added, board options): nothing moves that already has room. */
+export const OPTION_CAP = 150; // world px above a column: the option's number, title and two lines of its words
+export function layOptions(b: Board, p: Frame) {
+  if (p.kind !== 'text' || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
+  const mocks = b.frames.filter((f) => f.for === p.id && f.option && f.state !== 'archived');
+  if (!mocks.length) return false;
+  const cols = [...new Set(mocks.map((f) => f.option!))].sort((a, c) => a - c).map((o) => mocks.filter((f) => f.option === o));
+  const cw = Math.max(...mocks.map((f) => f.w));
+  const x0 = p.x! + p.w + GAP;
+  const y0 = p.y! + OPTION_CAP;
+  const row = rowOf(b, p);
+  let tall = 0;
+  cols.forEach((col, i) => {
+    let y = y0;
+    for (const f of col) {
+      Object.assign(f, { x: x0 + i * (cw + GAP), y, ...(row && { row }) });
+      delete f.auto;
+      y += f.h + GAP / 2;
+    }
+    tall = Math.max(tall, y - GAP / 2 - p.y!);
+  });
+  const right = x0 + cols.length * (cw + GAP);
+  const placed = b.frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x) && Number.isFinite(f.y) && f !== p && !mocks.includes(f));
+  // The rest of its row: on its band (its row, or across the proposal's top on a board without rows), right of the proposal.
+  const inRow = (f: Frame) => (row ? rowOf(b, f) === row : f.y! < p.y! + p.h && f.y! + f.h > p.y!) && f.x! >= p.x! + p.w;
+  const after = placed.filter(inRow);
+  const dx = after.length ? right - Math.min(...after.map((f) => f.x!)) : 0;
+  if (dx > 0) for (const f of after) f.x! += dx;
+  const band = [p, ...placed.filter((f) => (row ? rowOf(b, f) === row : f.y! < p.y! + p.h && f.y! + f.h > p.y!))];
+  const bottom = Math.max(...band.map((f) => f.y! + f.h));
+  const under = placed.filter((f) => !band.includes(f) && f.y! >= bottom);
+  const dy = under.length ? p.y! + tall + GAP * 2 - Math.min(...under.map((f) => f.y!)) : 0;
+  if (dy > 0) for (const f of under) f.y! += dy;
+  return true;
+}
 /** Where a new frame of a row goes: right of the row's last frame; a row with none yet goes under everything. */
 export const spotIn = (b: Board, row: string) => {
   const placed = b.frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x) && Number.isFinite(f.y));

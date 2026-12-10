@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import path from 'node:path';
 import { imageInfo, MAX_IMAGE } from './images.mjs';
 import { writeAtomic } from './files.ts';
-import { MAX_TEXT, optionsOf, recsOf, NAME, addImage, textHeight, textTitle, badName, check, heightFor, insert, nextId, labPath, names, nameOf, one, read, replaceImage, rowOf, save, spotIn, frameFile, type Big, type Board, type Frame } from './board.ts';
+import { MAX_TEXT, layOptions, optionsOf, recsOf, NAME, addImage, textHeight, textTitle, badName, check, heightFor, insert, nextId, labPath, names, nameOf, one, read, replaceImage, rowOf, save, spotIn, frameFile, type Big, type Board, type Frame } from './board.ts';
 
 const MAX_VARIANTS = 6;
 /** The query parameter that tells a live page which variant it is drawing (boards of a page that cannot be copied). */
@@ -49,7 +49,7 @@ const opts = (f: Frame) => {
   return `${os.length} options${rec.length ? `, recommended ${rec.join(', ')}` : ''}${f.picked?.length ? `, picked ${f.picked.map((n) => `${n} "${os[n - 1] || '?'}"`).join(', ')}` : ''}`;
 };
 /** One frame as a line of the board's text: its id, what it is, size, row, name, status, versions, pins. */
-const line = (b: Board, f: Frame, open = 0) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && !f.option && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.status && (f.branch ? `${f.status} on ${f.branch}` : f.status), f.versions?.length && `${f.versions.length} earlier`, f.for && (f.option ? `mock of ${f.for} option ${f.option}, shown on hover` : `for ${f.for}`), f.kind === 'text' && opts(f), f.kind === 'text' && b.frames.some((m) => m.for === f.id && m.option) && ((n) => `${n} mock${n > 1 ? 's' : ''}`)(b.frames.filter((m) => m.for === f.id && m.option).length), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
+const line = (b: Board, f: Frame, open = 0) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && !f.option && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.status && (f.branch ? `${f.status} on ${f.branch}` : f.status), f.versions?.length && `${f.versions.length} earlier`, f.for && (f.option ? `mock of ${f.for} option ${f.option}${Number.isFinite(f.x) ? '' : ', shown on hover'}` : `for ${f.for}`), f.kind === 'text' && opts(f), f.kind === 'text' && b.frames.some((m) => m.for === f.id && m.option) && ((n) => `${n} mock${n > 1 ? 's' : ''}`)(b.frames.filter((m) => m.for === f.id && m.option).length), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
 export function text(b: Board, o: { origin: string; file?: string | null; json?: boolean; home?: boolean; pins?: (f: Frame) => number; only?: (f: Frame) => boolean }): string {
   const lines = [`# Board ${b.name}${b.title ? ` · ${b.title}` : ''}`, `url: ${where(o.origin, b, o.home)}${o.home ? ' (the board opens over its page: its pins are that page\'s)' : ''}`];
   if (b.of) lines.push(`of: ${b.of.replace('#', ' #')}${o.file ? ` (file ${o.file})` : ''}`);
@@ -165,8 +165,9 @@ const beside = (b: Board, f: Frame, to: Frame | null | undefined) => {
   if (b.rows?.length && rowOf(b, to)) f.row = rowOf(b, to);
   return true;
 };
-/** --option N with --for <proposal>: the picture is a mock of that option, kept off the board and shown as the option is
- *  hovered in the proposal. The gap it leaves on a board laid out by hand closes. Why not, or ''. */
+/** --option N with --for <proposal>: the picture is a mock of that option, laid in that option's column beside the
+ *  proposal (layOptions; a proposal with no place yet: off the board, shown as the option is hovered). The gap it leaves on
+ *  a board laid out by hand closes. Why not, or ''. */
 const asMock = (b: Board, f: Frame, a: Ask) => {
   if (a.option === undefined) return '';
   const p = frameOf(b, a.for);
@@ -182,8 +183,10 @@ const asMock = (b: Board, f: Frame, a: Ask) => {
   delete f.row;
   delete f.status;
   delete f.branch;
+  layOptions(b, p);
   return '';
 };
+const mockSaid = (f: Frame) => (Number.isFinite(f.x) ? `in option ${f.option}'s column beside ${f.for}` : `off the board, shown as that option is hovered`);
 /** One command's work (new, add, move, pick) on the stored board; the answer is what the agent reads, its tips after it. */
 export function act(action: string, a: Ask, e: Env): Done {
   tips = [];
@@ -280,7 +283,7 @@ function work(action: string, a: Ask, e: Env): Done {
       // Mocks of a proposal's options came in as a dozen loose frames under everything (Leo's board, 10 Dec: "Island · A1 …"):
       // the tip names the way to keep them with their option.
       const props = b.frames.filter((x) => x.kind === 'text' && x.state !== 'archived' && x.status === 'pick').slice(-3).map((x) => x.id);
-      tips.push(`--row puts it in its area (${rows.join(', ')}); without one it goes under everything. A mock of a proposal's option goes with it instead, off the board and shown as that option is hovered: --for <proposal> --option N${props.length ? ` (open proposals: ${props.join(', ')})` : ''}`);
+      tips.push(`--row puts it in its area (${rows.join(', ')}); without one it goes under everything. A mock of a proposal's option goes in that option's column beside it instead: --for <proposal> --option N${props.length ? ` (open proposals: ${props.join(', ')})` : ''}`);
     }
     const label = a.label !== undefined ? one(a.label, 80) : f?.label || '';
     if (rows.length && !label) tips.push('--label "what differs", like "Limit 50%", names it on the board');
@@ -329,7 +332,9 @@ function work(action: string, a: Ask, e: Env): Done {
     }
     const bad = asMock(b, f, a);
     if (bad) return no(bad);
-    return done(f.option && a.option !== undefined ? `${f.id} is now a mock of ${f.for}'s option ${f.option}: off the board, shown as that option is hovered.` : `Changed ${f.id}.`);
+    // A proposal set: its options' mocks laid out again beside it (an older board kept them off it, shown on hover).
+    if (f.kind === 'text') layOptions(b, f);
+    return done(f.option && a.option !== undefined ? `${f.id} is now a mock of ${f.for}'s option ${f.option}: ${mockSaid(f)}.` : `Changed ${f.id}.`);
   }
   if (action === 'add') {
     const t = String(a.target || '');
@@ -463,7 +468,7 @@ function work(action: string, a: Ask, e: Env): Done {
         if (bad) return no(bad); // (the picture stays, a frame on the board: set it again)
         b.rev++;
         save(e.root, b);
-        return { text: `Added ${added.frame.id}, a mock of ${added.frame.for}'s option ${added.frame.option}: off the board, shown as that option is hovered.`, board: b };
+        return { text: `Added ${added.frame.id}, a mock of ${added.frame.for}'s option ${added.frame.option}: ${mockSaid(added.frame)}.`, board: b };
       }
       if (!('error' in added) && beside(b, added.frame, frameOf(b, a.after))) {
         b.rev++; // (a picture's board is saved as it is added)
@@ -477,7 +482,7 @@ function work(action: string, a: Ask, e: Env): Done {
       copyIn(e, b.name, id, fs.readFileSync(file, 'utf8'));
       // A page of words and pictures on a board of an app's screens is drawn as one screenshot: soft when zoomed in, its options
       // not pinnable or hoverable (Leo, 10 Dec: "why it created this low quality recs screens?").
-      if (b.rows?.length) tips.push(`a page on an app's board is one screenshot, soft when zoomed in. Options or a proposal go as words: board add ${b.name} options.md --for <screen> --status pick, each option's mocks with board add ${b.name} mock.png --for <proposal> --option N (sharp, shown as the option is hovered)`);
+      if (b.rows?.length) tips.push(`a page on an app's board is one screenshot, soft when zoomed in. Options or a proposal go as words: board add ${b.name} options.md --for <screen> --status pick, each option's mocks with board add ${b.name} mock.png --for <proposal> --option N (sharp, in a column per option beside it)`);
       f.src = route(b.name, id);
     }
     f.h = heightFor(f.w);

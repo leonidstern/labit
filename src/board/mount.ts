@@ -38,6 +38,14 @@ const css = `
 #lab-board .f.bld:not(.upd) .bldl{color:#8a8a8e}
 @keyframes lab-upd{to{opacity:1}}
 @media (prefers-reduced-motion:reduce){#lab-board .f.upd::before{animation:none;opacity:1}}
+#lab-board .oc{position:absolute;left:0;bottom:100%;width:100%;margin-bottom:calc(22px*var(--iz,1));font:15px/1.4 system-ui,-apple-system,sans-serif;color:#1d1d1b;pointer-events:auto}
+#lab-board .oc b{display:block;font-size:18px;font-weight:600;line-height:1.3;margin-bottom:4px}
+#lab-board .oc b i{font-style:normal;font-weight:500;opacity:.45;margin-right:8px}
+#lab-board .oc.rec b i{opacity:1;color:#d4a500}
+#lab-board .oc p{margin:0;opacity:.7;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#lab-board .oc:hover p{-webkit-line-clamp:unset;overflow:visible}
+#lab-board .far .oc{visibility:hidden}
+@media (prefers-color-scheme:dark){#lab-board .oc{color:#ecece9}}
 #lab-board .vo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 /* (as a frame's name: 12 px on the screen at any zoom, cut to the frame's width, gone once the frame is under 40 px: Leo, 10 Dec "should be same behavior as text") */
 #lab-board .vf{--vz:var(--iz,1);max-width:100%;overflow:hidden;position:absolute;left:50%;top:100%;translate:-50% 0;margin-top:calc(6px*var(--vz));display:flex;align-items:center;gap:calc(2px*var(--vz));font:500 calc(12px*var(--vz))/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:.7}
