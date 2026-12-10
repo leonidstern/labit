@@ -181,10 +181,10 @@ export const NAME_MAX = 40;
 export const badName = (b: Board, label: string) => {
   if (!b.rows?.length) return '';
   const row = b.rows.find((r) => r && label.toLowerCase().startsWith(r.toLowerCase()) && /^\s*[·:\-–]/.test(label.slice(r.length)));
-  if (row) return `the name starts with its row ("${row}"): the row already says it. Name only what differs, like "${label.slice(row.length).replace(/^\s*[·:\-–]\s*/, '')}"`;
+  if (row) return `the row already says "${row}": "${label.slice(row.length).replace(/^\s*[·:\-–]\s*/, '')}" alone shows more of what differs`;
   const word = STATUS_WORDS.exec(label);
-  if (word) return `"${word[0]}" is a status, not a name: give it with --status (pick, built) and leave it out of the name`;
-  if (label.length > NAME_MAX) return `the name is ${label.length} characters: keep it under ${NAME_MAX}, what differs first (it is cut to the frame's width on the board)`;
+  if (word) return `"${word[0]}" reads as a status: --status pick or --status built puts a dot on the frame instead, and the name keeps what differs`;
+  if (label.length > NAME_MAX) return `names over ${NAME_MAX} characters are cut to the frame's width: what differs first shows best`;
   return '';
 };
 /** A frame's row: its own, else its name's start before " · " (boards made before rows were kept on frames). */

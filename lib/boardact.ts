@@ -102,8 +102,16 @@ const no = (error: string): Done => ({ text: error, error });
 const frameOf = (b: Board, id: unknown) => b.frames.find((f) => f.id === id);
 const copyIn = (e: Env, name: string, id: string, html: string) => writeAtomic(frameFile(e.root, name, id), html);
 
-/** One command's work (new, add, move, pick) on the stored board; the answer is what the agent reads. */
+/** What a board of rows suggests about a frame just added or changed: never a refusal (Leo, 10 Dec: "need to give users
+ *  better tools not grab their processes"), only what would keep the board easy to find things on. */
+let tips: string[] = [];
+/** One command's work (new, add, move, pick) on the stored board; the answer is what the agent reads, its tips after it. */
 export function act(action: string, a: Ask, e: Env): Done {
+  tips = [];
+  const d = work(action, a, e);
+  return d.error || !tips.length ? d : { ...d, text: `${d.text}\n${tips.map((t) => `tip: ${t}`).join('\n')}` };
+}
+function work(action: string, a: Ask, e: Env): Done {
   const view = (b: Board, file: string | null) => text(b, { origin: e.origin, file, json: true, home: Boolean(b.of && (file || e.proxied)), pins: (f) => (f.src.startsWith('/_lab/') ? e.open(`/_board/${b.name}/${f.id}`) : 0) });
   if (action === 'list') {
     if (!a.name) return { text: names(e.root).map((n) => { const b = read(e.root, n); return b ? `${n}  ${b.frames.filter((f) => f.state !== 'archived').length} frames${b.of ? `  of ${b.of}` : ''}  ${where(e.origin, b, Boolean(b.of && (e.proxied || e.fileOf(b.of.split('#')[0]))))}` : ''; }).filter(Boolean).join('\n') || 'No boards yet. Make one: labit board new "<topic>" --of /page --variants 3' };
@@ -167,22 +175,24 @@ export function act(action: string, a: Ask, e: Env): Done {
     save(e.root, b);
     return { text: t, board: b, ...extra };
   };
-  // A board of rows (an app's screens): what a frame says about itself is checked here, so every agent's board stays one
-  // board (Leo, 10 Dec: "rules … to all users").
+  // A board of rows (an app's screens): a frame's row, status and branch, and tips on what would keep the board easy to
+  // read (a new row is made by naming it). Only a status that is none of the three is refused: a typo, not a habit.
   const big = (f: Frame | null): Big | string => {
-    const rows = b.rows || [];
-    if (a.row !== undefined && !rows.length) return `${b.name} has no rows: --row goes with a board made with --rows "A,B,C".`;
-    const row = a.row !== undefined ? one(a.row, 40) : f ? rowOf(b, f) : '';
-    if (rows.length && !f && !row) return `Say its row: --row "${rows[0]}" (one of: ${rows.join(', ')}).`;
-    if (row && !rows.includes(row)) return `No row "${row}" on ${b.name}: one of ${rows.join(', ')}. A row is made with the board, never by a frame.`;
-    const label = a.label !== undefined ? one(a.label, 80) : f?.label || '';
-    if (rows.length && !label) return 'Name it: --label "what differs", like "Limit 50%" (the row already says the area).';
-    const bad = a.label !== undefined && badName(b, label);
-    if (bad) return `Not added: ${bad}.`;
     if (a.status !== undefined && !['pick', 'built', 'today'].includes(String(a.status))) return '--status is pick (waits for a pick), built (on a branch, not shipped) or today (the app as it is).';
+    const row = a.row !== undefined ? one(a.row, 40) : f ? rowOf(b, f) : '';
+    if (row && !(b.rows || []).includes(row)) {
+      b.rows = [...(b.rows || []), row];
+      if ((b.rows.length > 1)) tips.push(`made a new row "${row}" (rows: ${b.rows.join(', ')})`);
+    }
+    const rows = b.rows || [];
+    if (rows.length && !f && !row) tips.push(`--row puts it in its area (${rows.join(', ')}); without one it goes under everything`);
+    const label = a.label !== undefined ? one(a.label, 80) : f?.label || '';
+    if (rows.length && !label) tips.push('--label "what differs", like "Limit 50%", names it on the board');
+    const bad = a.label !== undefined && label && badName(b, label);
+    if (bad) tips.push(bad);
     const status = a.status === undefined ? f?.status : a.status === 'today' ? undefined : (a.status as 'pick' | 'built');
     const branch = a.branch !== undefined ? one(a.branch, 100) : f?.branch;
-    if (status === 'built' && !branch) return 'A built frame says its branch: --status built --branch <branch>.';
+    if (status === 'built' && !branch) tips.push('--branch <branch> says where it is built, so it can go back to today once that ships');
     return { ...(row && { row }), status, branch: status === 'built' ? branch : undefined };
   };
   if (action === 'set') {
@@ -204,7 +214,7 @@ export function act(action: string, a: Ask, e: Env): Done {
     if (typeof g === 'string') return no(g);
     if (g && !old && b.rows?.length) {
       const same = b.frames.find((f) => f.state !== 'archived' && rowOf(b, f) === g.row && f.label?.toLowerCase() === one(a.label, 80).toLowerCase());
-      if (same) return no(`${same.id} is already "${same.label}" in ${g.row}: a new picture of it replaces it (--replaces ${same.id}), its old one kept as a version. Never a second frame.`);
+      if (same) tips.push(`${same.id} is "${same.label}" in ${g.row} too: --replaces ${same.id} swaps its picture and keeps the old one as a version, one frame per screen`);
     }
     if (a.after && !frameOf(b, a.after)) return no(`No frame ${a.after} on ${b.name}.`);
     const w = a.width === undefined ? undefined : Math.round(Number(a.width));
