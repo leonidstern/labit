@@ -13,7 +13,7 @@ const MAX = 5; // earlier versions kept per section
 const MAX_HTML = 200_000; // a section's markup over this is not kept (a page pasted whole into one)
 const ID = /^[A-Za-z][\w:.-]{0,99}$/;
 
-export type Version = { at: string; html: string };
+type Version = { at: string; html: string };
 type Kept = { v: 1; sections: Record<string, Version[]> };
 
 /** Each innermost <section id> or <article id> of a page: its id and its inner markup. Plain markup only: a tag in a
