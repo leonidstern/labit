@@ -1344,6 +1344,12 @@ const sameOrigin = (req) => {
     return false;
   }
 };
+// A browser on this computer itself (its own address on the network counts: the lab's invite link opened here). Only it is
+// told how much memory there is (a board's live frames: src/board/live.ts); a laptop or phone on the same lab is not.
+const onThisMachine = (req) => {
+  const a = String(req.socket.remoteAddress || '').toLowerCase().replace(/^::ffff:/, '');
+  return a === '::1' || a.startsWith('127.') || Object.values(os.networkInterfaces()).flat().some((i) => i && i.address.toLowerCase() === a);
+};
 const isLoopback = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 // --wifi listens on every address, and a Mac on IPv6 has public ones (the Host check is easy to fake, so it isn't a lock):
 // only this computer and devices on the local network get in, whatever the router's firewall lets through. (The local
@@ -2616,7 +2622,7 @@ const updateAttr = () => (UPDATE ? ` data-update="${esc(JSON.stringify(UPDATE))}
 const widget = (page, admin, me = '', framed = false, req = null) => {
   if (!framed) markOpened(page); // a page loaded into a board's frame is not somebody opening it
   if (req && !framed && isNavigation(req.headers)) setErrors(page, deviceOf(req), []);
-  return `<script src="/_lab/comments.js" data-live="/_lab/live" data-on="1" data-page="${page}" data-version="${version.files}" data-hot="${version.hot || 0}" data-lab="${version.lab}" data-widget="${version.widget}" data-schema="${SCHEMA}" data-mem="${Math.round(os.totalmem() / 2 ** 30)}"` +
+  return `<script src="/_lab/comments.js" data-live="/_lab/live" data-on="1" data-page="${page}" data-version="${version.files}" data-hot="${version.hot || 0}" data-lab="${version.lab}" data-widget="${version.widget}" data-schema="${SCHEMA}"${req && onThisMachine(req) ? ` data-mem="${Math.round(os.totalmem() / 2 ** 30)}"` : ''}` +
   `${me ? ` data-me="${esc(me)}"` : ''}` +
   `${KEYS_ATTR}${actionsAttr()}${LABIT_ATTR}${updateAttr()}${PROXY ? ' data-proxied="1"' : ''} data-lab-name="${esc(LAB_NAME)}"` +
   `${admin ? ` data-admin="${TOKEN}"` : ''} defer></script>\n`;

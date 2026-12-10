@@ -20,7 +20,8 @@ import type { Card, Ctx, Pic } from './state.ts';
 
 // The most pages live at once. A phone: one, and only to look at (a finger always pans). Else by memory, each live page
 // ~50-100 MB: the browser's own word where it has one under 8 GB (Chrome's deviceMemory says no more than 8), else the lab's
-// machine (data-mem, GB: the board is mostly opened on it), 3 when neither says (Leo, 10 Dec: "do it" on more live frames).
+// machine's (data-mem, GB: given only to a browser on that machine itself, never a laptop or phone on the same lab), 3 when
+// neither says (Leo, 10 Dec: "do it" on more live frames).
 const mem = (() => {
   const dm = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
   const lab = +(document.querySelector<HTMLScriptElement>('script[data-live]')?.dataset.mem || 0);
