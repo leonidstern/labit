@@ -13,6 +13,7 @@
 // The page in it is told by the iframe's name (comments.js): its widget draws nothing, as in a picture's page.
 // Not on a shared board (co.vc.cv: a sandboxed page, its pages another origin): there frames stay pictures.
 // One part of a board (state.ts).
+import { morpher } from '../widget/morph.ts';
 import { READ } from './move.ts';
 import { coarse, label } from './state.ts';
 import type { Card, Ctx, Pic } from './state.ts';
@@ -230,6 +231,39 @@ export function lives(b: Ctx) {
       return '';
     }
   };
+  const loadAgain = (fr: HTMLIFrameElement, c: Card) => {
+    fr.classList.remove('on'); // (shown again once laid out: its load, in start)
+    fr.contentWindow!.location.reload();
+    show(c);
+  };
+  // A page's own scripts (not labit's): patching it would undo what they built, so it loads again instead (decided 21 Nov).
+  const scriptsOf = (d: Document) => [...d.querySelectorAll('script:not([data-lab])')].filter((x) => !/\/_lab\/comments\.js/.test(x.getAttribute('src') || '')).map((x) => x.getAttribute('src') || x.textContent || '');
+  const sheetsOf = (d: Document) => [...d.querySelectorAll('link[rel~="stylesheet"]')].map((l) => pathOf(l.getAttribute('href') || '', d.location?.href || location.href));
+  const plainDoc = (d: Document) => !scriptsOf(d).length && !d.querySelector('iframe[src], object[data], embed[src], video, audio');
+  const idOf = (x: Element) => (x.nodeType === 1 && x.getAttribute('id')) || '';
+  const selDirty = (n: HTMLSelectElement) => (n.multiple ? [...n.options].some((o) => o.selected !== o.defaultSelected) : n.selectedIndex !== Math.max(0, [...n.options].findIndex((o) => o.defaultSelected)));
+  const morphIn = async (doc: Document) => {
+    try {
+      const res = await fetch(doc.location.href.split('#')[0], { cache: 'no-store', headers: { accept: 'text/html', 'x-lab': '1' } });
+      if (!res.ok) return false;
+      const nd = new DOMParser().parseFromString(await res.text(), 'text/html');
+      if (!nd.body || scriptsOf(nd).length || sheetsOf(nd).join('\n') !== sheetsOf(doc).join('\n')) return false;
+      const { morphKids } = morpher({ doc, hit: () => {}, idOf, selDirty, keepOut: (n) => n.nodeType === 1 && n.localName === 'script', plain: (u) => u.replace(/[?&]lab-v=\w+/g, '') });
+      if (nd.title !== doc.title) doc.title = nd.title;
+      const olds = [...doc.head.querySelectorAll('style:not([data-lab])')];
+      const news = [...nd.head.querySelectorAll('style:not([data-lab])')];
+      news.forEach((n, i) => (olds[i] ? olds[i].textContent !== n.textContent && (olds[i].textContent = n.textContent) : doc.head.append(doc.importNode(n, true))));
+      for (const o of olds.slice(news.length)) o.remove();
+      for (const [from, to] of [[nd.body, doc.body], [nd.documentElement, doc.documentElement]] as const) {
+        for (const { name, value } of Array.from(from.attributes)) if (name !== 'style' || from === nd.body) to.getAttribute(name) !== value && to.setAttribute(name, value);
+        for (const { name } of Array.from(to.attributes)) if (!from.hasAttribute(name) && (name !== 'style' || from === nd.body)) to.removeAttribute(name);
+      }
+      morphKids(doc.body, nd.body);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const saved = (v: { hot?: number; hotFiles?: { path: string; kind: string }[]; files?: number; changed?: string[] | null }) => {
     const hot = v.hot ?? 0;
     const files = v.files ?? 0;
@@ -251,10 +285,16 @@ export function lives(b: Ctx) {
       const mine = (p: string) => p.replace(/\.html?$/i, '').replace(/\/index$/, '/') === here;
       // Loaded again: its own page saved, a font, a page or script it fetched, a save too big to list, or another file it uses.
       const again = of('html').some((p) => mine(p) || used.has(p)) || of('font').some((p) => used.has(p)) || (filesNew && (!v.changed || v.changed.some((p) => mine(p) || used.has(p))));
-      if (again) {
-        fr.classList.remove('on'); // (shown again once laid out: its load, in start)
-        fr.contentWindow!.location.reload();
+      // Its own page saved, and nothing else that would load it again: a plain page (no scripts of its own) changes in place,
+      // as in a tab (scroll, open things, typed text stay; reload.ts). One with scripts, or a morph that can't: it loads again.
+      const ownOnly = !filesNew && of('html').every((p) => mine(p)) && !of('font').some((p) => used.has(p));
+      if (again && ownOnly && plainDoc(doc)) {
         show(c);
+        void morphIn(doc).then((ok) => (ok ? void grow(fr, c).then(() => b.paint()) : loadAgain(fr, c)));
+        continue;
+      }
+      if (again) {
+        loadAgain(fr, c);
         continue;
       }
       let touched = false;

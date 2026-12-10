@@ -19,7 +19,7 @@ const B = `http://localhost:${PORT}`;
 const counter = '<!doctype html><meta charset="utf-8"><title>Counter</title><link rel="stylesheet" href="counter.css"><body style="margin:0;font:16px system-ui"><h1 id="t">not run</h1>' +
   '<button id="b" style="position:absolute;left:40px;top:120px;width:200px;height:60px">0</button>' +
   '<script>document.getElementById("t").textContent = "ran"; b.onclick = () => (b.textContent = +b.textContent + 1);</script>';
-const plain = (t) => `<!doctype html><meta charset="utf-8"><title>${t}</title><h1>${t}</h1>`;
+const plain = (t) => `<!doctype html><meta charset="utf-8"><title>${t}</title><h1>${t}</h1><input id="i">`;
 const L = freshLab('labit-boardlive-', (dir) => {
   fs.writeFileSync(path.join(dir, 'counter.html'), counter);
   fs.writeFileSync(path.join(dir, 'counter.css'), 'h1{color:rgb(0,0,0)}\n');
@@ -137,6 +137,17 @@ try {
       let again = '';
       for (let i = 0; i < 40 && again !== '0'; i++) { await sleep(100); again = (await count().catch(() => '')) || ''; }
       check(eng, 'a save of the page loads it again', again === '0', again);
+      // A plain page (no scripts of its own) saved: it changes in place, as in a tab. The same page, what was typed in it stays.
+      const two = () => p.frames().find((f) => f.name() === 'lab-live' && f.url().includes('/two'));
+      if (two()) {
+        await two().evaluate(() => { window.__same = 1; document.getElementById('i').value = 'typed'; });
+        fs.writeFileSync(path.join(L.dir, 'two.html'), plain('two').replace('<h1>two</h1>', '<h1>two, saved</h1>'));
+        let h = '';
+        for (let i = 0; i < 40 && h !== 'two, saved'; i++) { await sleep(100); h = (await two()?.evaluate(() => document.querySelector('h1').textContent).catch(() => '')) || ''; }
+        const kept = await two()?.evaluate(() => [window.__same, document.getElementById('i').value]).catch(() => []);
+        check(eng, 'a plain page saved changes in place', h === 'two, saved', h);
+        check(eng, 'not loaded again: what was typed stays', kept?.[0] === 1 && kept?.[1] === 'typed', JSON.stringify(kept));
+      } else check(eng, 'the plain page is live too', false, JSON.stringify(await live()));
       await p.keyboard.press('Escape');
 
       await p.keyboard.press('Shift+Digit1');

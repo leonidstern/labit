@@ -101,12 +101,32 @@ function browser(bin: string) {
 // page; what grew with it (sized by the window's height: 100vh) is held at the height it had in the device. Its height is the
 // device's: a phone's frame of a page laid out wider (a viewport tag of width=980) shows it scaled down, as a phone does.
 // Each is handed to the page as its own source (String(fn)): it must use nothing from here.
-const MARK = `window.__labShot = 1`;
+// Before the page's own scripts: what it still waits on. Its fetches and XHRs in flight, and its timers of under 300 ms not yet
+// run (a page that draws a moment after it loads), so the shot is taken once they are done, not after a fixed wait.
+const MARK = `window.__labShot = 1; (() => {
+  const w = window; w.__labBusy = 0;
+  const go = () => w.__labBusy++, done = () => w.__labBusy--;
+  const f = w.fetch; if (f) w.fetch = function () { go(); const p = f.apply(this, arguments); p.then(done, done); return p; };
+  const X = w.XMLHttpRequest && w.XMLHttpRequest.prototype, send = X && X.send;
+  if (send) X.send = function () { go(); this.addEventListener('loadend', done, { once: true }); return send.apply(this, arguments); };
+  const st = w.setTimeout, ct = w.clearTimeout, short = new Set();
+  let inTimer = false; // (one set from a timer is a loop going on: an animation never ends, so it isn't waited for)
+  w.setTimeout = function (fn, ms) { if (+ms > 300) return st.apply(w, arguments); const count = !inTimer, args = [].slice.call(arguments, 2); const id = st.call(w, () => { if (count && short.delete(id)) done(); inTimer = true; try { typeof fn === 'function' ? fn.apply(w, args) : (0, eval)(String(fn)); } finally { inTimer = false; } }, ms); if (count) (short.add(id), go()); return id; };
+  w.clearTimeout = function (id) { short.delete(id) && done(); return ct.call(w, id); };
+})()`;
 type Page = Window & { __labWas: [HTMLElement, number][]; __labSpot?: { anchor: (x: number, y: number) => Anchor | null; spot: (a: Anchor) => { left: number; top: number } | null } };
 const settle = async () => {
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   await Promise.race([Promise.all([document.fonts?.ready, ...[...document.images].map((i) => ((i.loading = 'eager'), i.complete || new Promise((r) => (i.onload = i.onerror = r))))]), wait(5000)]);
-  await wait(250);
+  // Then till it is still: nothing it asked for or set to run soon is pending, and its height is the same three frames
+  // running (was a fixed 250 ms; at most 1.5 s, for a page that never stops).
+  const frame = () => new Promise((r) => requestAnimationFrame(() => r(Math.max(document.documentElement.scrollHeight, document.body.scrollHeight))));
+  const busy = () => ((window as unknown as { __labBusy?: number }).__labBusy || 0) > 0;
+  for (let t = performance.now(), last = -1, calm = 0; calm < 3 && performance.now() - t < 1500; ) {
+    const h = await frame();
+    calm = h === last && !busy() ? calm + 1 : 0;
+    last = h as number;
+  }
   document.documentElement.style.overflow = 'hidden';
   (window as unknown as Page).__labWas = [...document.body.querySelectorAll('*')].map((n) => [n as HTMLElement, (n as HTMLElement).offsetHeight]);
   return Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) * (visualViewport?.scale || 1);
@@ -115,8 +135,14 @@ const hold = async () => {
   const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   await frames();
   for (const [n, h] of (window as unknown as Page).__labWas) if (n.offsetHeight > h + 1) n.style.cssText += `;height:${h}px!important;min-height:0!important`;
-  await new Promise((r) => setTimeout(r, 100));
-  await frames();
+  // Till what grew with the window has settled (a page's own resize handler): the same height two frames running (was 100 ms).
+  const height = () => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+  for (let t = performance.now(), last = -1, calm = 0; calm < 2 && performance.now() - t < 500; ) {
+    await new Promise((r) => requestAnimationFrame(r));
+    const h = height();
+    calm = h === last ? calm + 1 : 0;
+    last = h;
+  }
   return Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) * (visualViewport?.scale || 1);
 };
 // The widget's finder in the page (src/widget/frame.ts), in page px: a point of the frame is one of the page scaled by the
@@ -198,7 +224,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       try {
         if (!b || b.dead) b = browser(chrome!);
         const br = b;
-        const { targetId } = await br.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank', newWindow: true }) /* (a window each: a tab behind another gets no frames, and the page waits on them) */;
+        const { targetId } = await br.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank', newWindow: true }); // (a window each: a tab behind another gets no frames, and the page waits on them)
         try {
           const { sessionId } = await br.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
           return await fn(<R,>(method: string, params?: object) => br.send<R>(method, params, sessionId), (method) => br.once(method, sessionId));
