@@ -1,4 +1,4 @@
-// A frame Claude is changing right now shows it: a soft shimmer over the screen, from the
+// A frame Claude is changing right now shows it: a faint glow over the screen (opacity only: no repaint while it fades), from the
 // moment it answers a pin on that frame "on it" (or sends a progress line) until its answer is in (Leo, 10 Dec: "add
 // placeholder for screens, so user would know it would be there while waiting"). The widget works it out from the pins
 // (boardcam.ts) and hands it over; a frame changed with --replaces clears it when the pin is answered.
