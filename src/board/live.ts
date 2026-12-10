@@ -13,12 +13,20 @@
 // The page in it is told by the iframe's name (comments.js): its widget draws nothing, as in a picture's page.
 // Not on a shared board (co.vc.cv: a sandboxed page, its pages another origin): there frames stay pictures.
 // One part of a board (state.ts).
-import { morpher } from '../widget/morph.ts';
+import { morpher, refonts } from '../widget/morph.ts';
 import { READ } from './move.ts';
 import { coarse, label } from './state.ts';
 import type { Card, Ctx, Pic } from './state.ts';
 
-const CAP = coarse ? 1 : 3; // the most pages live at once (a phone: one, and only to look at: a finger always pans)
+// The most pages live at once. A phone: one, and only to look at (a finger always pans). Else by memory, each live page
+// ~50-100 MB: the browser's own word where it has one under 8 GB (Chrome's deviceMemory says no more than 8), else the lab's
+// machine (data-mem, GB: the board is mostly opened on it), 3 when neither says (Leo, 10 Dec: "do it" on more live frames).
+const mem = (() => {
+  const dm = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const lab = +(document.querySelector<HTMLScriptElement>('script[data-live]')?.dataset.mem || 0);
+  return dm && dm < 8 ? dm : lab || dm || 0;
+})();
+const CAP = coarse ? 1 : mem >= 32 ? 8 : mem >= 16 ? 5 : 3;
 const OFF = 0.6; // a live page stays live down to this scale: no swapping back and forth at READ's edge
 const LIVE_NAME = 'lab-live'; // the iframe's name, which its page's widget reads (comments.js)
 
@@ -284,10 +292,10 @@ export function lives(b: Ctx) {
       const of = (kind: string) => hotNew.filter((f) => f.kind === kind).map((f) => f.path);
       const mine = (p: string) => p.replace(/\.html?$/i, '').replace(/\/index$/, '/') === here;
       // Loaded again: its own page saved, a font, a page or script it fetched, a save too big to list, or another file it uses.
-      const again = of('html').some((p) => mine(p) || used.has(p)) || of('font').some((p) => used.has(p)) || (filesNew && (!v.changed || v.changed.some((p) => mine(p) || used.has(p))));
+      const again = of('html').some((p) => mine(p) || used.has(p)) || (filesNew && (!v.changed || v.changed.some((p) => mine(p) || used.has(p))));
       // Its own page saved, and nothing else that would load it again: a plain page (no scripts of its own) changes in place,
       // as in a tab (scroll, open things, typed text stay; reload.ts). One with scripts, or a morph that can't: it loads again.
-      const ownOnly = !filesNew && of('html').every((p) => mine(p)) && !of('font').some((p) => used.has(p));
+      const ownOnly = !filesNew && of('html').every((p) => mine(p));
       if (again && ownOnly && plainDoc(doc)) {
         show(c);
         void morphIn(doc).then((ok) => (ok ? void grow(fr, c).then(() => b.paint()) : loadAgain(fr, c)));
@@ -321,6 +329,16 @@ export function lives(b: Ctx) {
           im.src = u.href;
           touched = true;
         }
+      }
+      // A font: swapped in place, as in a tab (it used to load the page again).
+      const fonts = of('font').filter((p) => used.has(p));
+      if (fonts.length) {
+        refonts(doc, (u) => fonts.includes(pathOf(u, base)), (u) => {
+          const x = new URL(u);
+          x.searchParams.set('lab-v', String(hot));
+          return x.href;
+        });
+        touched = true;
       }
       if (touched) show(c);
     }

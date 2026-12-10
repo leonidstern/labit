@@ -2616,7 +2616,7 @@ const updateAttr = () => (UPDATE ? ` data-update="${esc(JSON.stringify(UPDATE))}
 const widget = (page, admin, me = '', framed = false, req = null) => {
   if (!framed) markOpened(page); // a page loaded into a board's frame is not somebody opening it
   if (req && !framed && isNavigation(req.headers)) setErrors(page, deviceOf(req), []);
-  return `<script src="/_lab/comments.js" data-live="/_lab/live" data-on="1" data-page="${page}" data-version="${version.files}" data-hot="${version.hot || 0}" data-lab="${version.lab}" data-widget="${version.widget}" data-schema="${SCHEMA}"` +
+  return `<script src="/_lab/comments.js" data-live="/_lab/live" data-on="1" data-page="${page}" data-version="${version.files}" data-hot="${version.hot || 0}" data-lab="${version.lab}" data-widget="${version.widget}" data-schema="${SCHEMA}" data-mem="${Math.round(os.totalmem() / 2 ** 30)}"` +
   `${me ? ` data-me="${esc(me)}"` : ''}` +
   `${KEYS_ATTR}${actionsAttr()}${LABIT_ATTR}${updateAttr()}${PROXY ? ' data-proxied="1"' : ''} data-lab-name="${esc(LAB_NAME)}"` +
   `${admin ? ` data-admin="${TOKEN}"` : ''} defer></script>\n`;

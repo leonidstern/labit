@@ -75,3 +75,40 @@ export function morpher({ doc, hit, idOf, selDirty, keepOut, plain }: { doc: Doc
   };
   return { morphKids, morphNode };
 }
+
+// A font saved: each @font-face of the page that uses it is loaded again as a new face, which takes over from the old one
+// (no reload). saved(u): an address is the saved file; fresh(u): that address with a new version on it. In a frame's own
+// window (its rules and FontFace are its own: instanceof from here would not match them).
+export function refonts(doc: Document, saved: (u: string) => boolean, fresh: (u: string) => string) {
+  const win = doc.defaultView as (Window & typeof globalThis) | null;
+  if (!win) return;
+  const all = (rs: N, out: N[] = []) => {
+    for (const r of rs || []) {
+      out.push(r);
+      try {
+        all(r.styleSheet ? r.styleSheet.cssRules : r.cssRules, out);
+      } catch {}
+    }
+    return out;
+  };
+  for (const sheet of Array.from(doc.styleSheets)) {
+    let rules;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      continue; // another site's stylesheet
+    }
+    for (const r of all(rules)) {
+      if (r.type !== 5) continue; // (CSSRule.FONT_FACE_RULE)
+      const src = r.style.getPropertyValue('src');
+      const base = r.parentStyleSheet.href || doc.location.href;
+      if (!/url\(/.test(src) || ![...src.matchAll(/url\(["']?([^"')]+)/g)].some((m) => saved(new URL(m[1], base).href))) continue;
+      const again = src.replace(/url\(["']?([^"')]+)["']?\)/g, (whole: string, u: string) => (saved(new URL(u, base).href) ? `url("${fresh(new URL(u, base).href)}")` : whole));
+      const d = (k: string) => r.style.getPropertyValue(k) || undefined;
+      try {
+        const face = new win.FontFace(d('font-family')!.replace(/^["']|["']$/g, ''), again, { weight: d('font-weight'), style: d('font-style'), stretch: d('font-stretch'), unicodeRange: d('unicode-range'), display: d('font-display') } as N);
+        face.load().then((f: FontFace) => doc.fonts.add(f)).catch(() => {});
+      } catch {}
+    }
+  }
+}

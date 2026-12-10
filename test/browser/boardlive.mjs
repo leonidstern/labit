@@ -8,6 +8,7 @@
 // over it still zooms and pans the board, Esc gives the pointer back, and an ⌥-click over it is a pin on the frame.
 // Fitted again, no page is live.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
 import { playwright, engines, freshLab, sleep, check, finish, withAlt } from './harness.mjs';
@@ -22,7 +23,8 @@ const counter = '<!doctype html><meta charset="utf-8"><title>Counter</title><lin
 const plain = (t) => `<!doctype html><meta charset="utf-8"><title>${t}</title><h1>${t}</h1><input id="i">`;
 const L = freshLab('labit-boardlive-', (dir) => {
   fs.writeFileSync(path.join(dir, 'counter.html'), counter);
-  fs.writeFileSync(path.join(dir, 'counter.css'), 'h1{color:rgb(0,0,0)}\n');
+  fs.writeFileSync(path.join(dir, 'counter.css'), '@font-face{font-family:B;src:url(brand.woff2)}h1{font-family:B,system-ui;color:rgb(0,0,0)}\n');
+  fs.writeFileSync(path.join(dir, 'brand.woff2'), 'not a real font: the page asks for it, and asks again after a save');
   for (const n of ['two', 'three', 'four', 'five']) fs.writeFileSync(path.join(dir, `${n}.html`), plain(n));
   fs.writeFileSync(path.join(dir, 'labit.json'), JSON.stringify({ port: PORT }));
 }, { base: B });
@@ -66,7 +68,10 @@ try {
       await zoomTo(200, 200, 1);
       const on = await until((d) => has(d, 'a', { loaded: true }) && d.filter((x) => x.loaded).length >= 3);
       check(eng, 'zoomed in, the frame in the middle is its page, live', has(on, 'a', { loaded: true }), JSON.stringify(on));
-      check(eng, 'three pages live at most', on.length <= 3 && on.length >= 2, JSON.stringify(on));
+      // As many as the lab's machine has memory for (board/live.ts CAP): 3, 5 from 16 GB, 8 from 32 GB.
+      const gb = Math.round(os.totalmem() / 2 ** 30);
+      const cap = gb >= 32 ? 8 : gb >= 16 ? 5 : 3;
+      check(eng, `${cap} pages live at most`, on.length <= cap && on.length >= 2, JSON.stringify(on));
       const fr = () => p.frames().find((f) => f.name() === 'lab-live' && f.url().includes('/counter'));
       check(eng, 'its scripts run', (await fr()?.evaluate(() => document.getElementById('t').textContent)) === 'ran');
       check(eng, 'its widget draws nothing (the board has the pins)', await fr()?.evaluate(() => Boolean(window.__labSpot) && ![...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.pin, .bar, textarea'))));
@@ -132,6 +137,12 @@ try {
       for (let i = 0; i < 40 && color !== 'rgb(200, 0, 0)'; i++) { await sleep(100); color = (await fr()?.evaluate(() => getComputedStyle(document.getElementById('t')).color).catch(() => '')) || ''; }
       check(eng, 'a save of its stylesheet shows in the live page at once', color === 'rgb(200, 0, 0)', color);
       check(eng, 'without loading it again', (await count()) === '1', String(await count()));
+      // A font it uses saved: swapped in place too (it is asked for again), the page not loaded again.
+      fs.writeFileSync(path.join(L.dir, 'brand.woff2'), 'saved again');
+      let asked = false;
+      for (let i = 0; i < 40 && !asked; i++) { await sleep(100); asked = Boolean(await fr()?.evaluate(() => performance.getEntriesByType('resource').some((e) => /brand\.woff2\?lab-v=/.test(e.name))).catch(() => false)); }
+      check(eng, 'a save of its font is swapped in the live page', asked);
+      check(eng, 'without loading it again either', (await count()) === '1', String(await count()));
       // A save of the page itself loads it again (as a page with scripts does in a tab).
       fs.writeFileSync(path.join(L.dir, 'counter.html'), counter.replace('not run', 'not run yet'));
       let again = '';

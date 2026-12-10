@@ -2,7 +2,7 @@
 // reload). Part of the comment widget, its own file (public/_lab/reload.js), loaded by live.ts on the first save the page
 // hears about: a page nobody edits never downloads it. live.ts hands over what it shares (startLive's own helpers).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-import { morpher } from './morph.ts';
+import { morpher, refonts } from './morph.ts';
 
 type Ctx = { W: any; reload: () => void; loaded: (p: string, by?: RegExp) => boolean; samePath: (u: string, paths: string[] | null) => boolean; idOf: (x: any) => string; selDirty: (n: any) => boolean; board: boolean; scriptsOf: (doc: Document) => string[]; ownScripts: () => boolean; aroundMorph: (change: () => void) => void };
 export function reloader({ W, reload, loaded, samePath, idOf, selDirty, board, scriptsOf, ownScripts, aroundMorph }: Ctx) {
@@ -141,29 +141,7 @@ export function reloader({ W, reload, loaded, samePath, idOf, selDirty, board, s
     return urls.size;
   };
   // A font: each @font-face that uses it is loaded again as a new face, which takes over from the old one.
-  const reloadFonts = (paths) => {
-    for (const sheet of document.styleSheets) {
-      let rules;
-      try {
-        rules = sheet.cssRules;
-      } catch {
-        continue; // another site's stylesheet
-      }
-      const all = (rs, out = []) => { for (const r of rs || []) { out.push(r); try { all(r.styleSheet ? r.styleSheet.cssRules : r.cssRules, out); } catch {} } return out; };
-      for (const r of all(rules)) {
-        if (!(r instanceof CSSFontFaceRule)) continue;
-        const src = r.style.getPropertyValue('src');
-        const base = r.parentStyleSheet.href || location.href;
-        if (!/url\(/.test(src) || ![...src.matchAll(/url\(["']?([^"')]+)/g)].some((m) => samePath(new URL(m[1], base).href, paths))) continue;
-        const again = src.replace(/url\(["']?([^"')]+)["']?\)/g, (all, u) => (samePath(new URL(u, base).href, paths) ? `url("${fresh(new URL(u, base).href)}")` : all));
-        const d = (k) => r.style.getPropertyValue(k) || undefined;
-        try {
-          const face = new FontFace(d('font-family').replace(/^["']|["']$/g, ''), again, ({ weight: d('font-weight'), style: d('font-style'), stretch: d('font-stretch'), unicodeRange: d('unicode-range'), display: d('font-display') } as any));
-          face.load().then((f) => document.fonts.add(f)).catch(() => {});
-        } catch {}
-      }
-    }
-  };
+  const reloadFonts = (paths) => refonts(document, (u) => samePath(u, paths), fresh);
   // An HTML page: fetch it and change only what differs, in place (scroll, open things and typed text stay). A
   // changed script or stylesheet list can't be patched safely: then it's a normal reload.
   const sheetsOf = (doc) => [...doc.querySelectorAll('link[rel~="stylesheet"]:not([data-lab-swap])')].map((l) => { try { return new URL(l.getAttribute('href'), location.href).pathname; } catch { return ''; } });
