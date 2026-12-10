@@ -39,17 +39,16 @@ export const sized = (f: Frame) => `${f.kind === 'image' ? `${f.iw}×${f.ih} px 
 /** Where a board is opened: over its page when it is about one this lab has (one set of pins, the page's), else at its own address. */
 const where = (origin: string, b: Board, home?: boolean) => (home && b.of ? `${origin}${b.of.split('#')[0]}#board=${b.name}` : `${origin}/_lab/board/${b.name}`);
 /** The board as plain text: one line per frame, in order. `pins(frame)` is its open pins. */
-export function text(b: Board, o: { origin: string; file?: string | null; json?: boolean; home?: boolean; pins?: (f: Frame) => number }): string {
+/** One frame as a line of the board's text: its id, what it is, size, row, name, status, versions, pins. */
+const line = (b: Board, f: Frame, open = 0) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.status && (f.branch ? `${f.status} on ${f.branch}` : f.status), f.versions?.length && `${f.versions.length} earlier`, f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
+export function text(b: Board, o: { origin: string; file?: string | null; json?: boolean; home?: boolean; pins?: (f: Frame) => number; only?: (f: Frame) => boolean }): string {
   const lines = [`# Board ${b.name}${b.title ? ` · ${b.title}` : ''}`, `url: ${where(o.origin, b, o.home)}${o.home ? ' (the board opens over its page: its pins are that page\'s)' : ''}`];
   if (b.of) lines.push(`of: ${b.of.replace('#', ' #')}${o.file ? ` (file ${o.file})` : ''}`);
   if (o.json) lines.push(`file: .lab/boards/${b.name}.json`);
   if (b.frames.some((f) => f.src.startsWith('/_lab/') && f.kind !== 'image')) lines.push(`folder: .lab/boards/${b.name}/ (edit a frame's file; it reloads)`);
   if (b.frames.some(live)) lines.push(LIVE_SAID);
   if (b.rows?.length) lines.push(`rows: ${b.rows.join(' · ')} (a frame goes in one: --row; a screen already there is replaced: --replaces <frame>)`);
-  for (const f of b.frames) {
-    const open = o.pins?.(f) || 0;
-    lines.push([f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.status && (f.branch ? `${f.status} on ${f.branch}` : f.status), f.versions?.length && `${f.versions.length} earlier`, f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  '));
-  }
+  for (const f of b.frames) if (!o.only || o.only(f)) lines.push(line(b, f, o.pins?.(f) || 0));
   return lines.join('\n') + '\n';
 }
 /** The line a pin on a frame carries: which frame, of which board. A picked frame also says what to do. */
@@ -93,9 +92,22 @@ export function poster(file: string, at?: number): Buffer | string {
   return out?.length ? out : 'ffmpeg found no picture in it';
 }
 
+// ---------- has a branch shipped ----------
+/** Whether a branch is merged in the repo at `repo`: its pull request merged (gh), else the branch inside the default
+ *  branch (git, for a merge that kept its commits); null when neither can tell. */
+export function merged(branch: string, repo: string): boolean | null {
+  if (!/^[\w./-]{1,100}$/.test(branch) || branch.startsWith('-')) return null;
+  const gh = spawnSync('gh', ['pr', 'list', '--head', branch, '--state', 'merged', '--json', 'number', '-q', 'length'], { cwd: repo, encoding: 'utf8', timeout: 15000 });
+  if (!gh.error && gh.status === 0 && /^\d+$/.test(gh.stdout.trim())) return Number(gh.stdout.trim()) > 0;
+  const git = (...args: string[]) => spawnSync('git', args, { cwd: repo, encoding: 'utf8', timeout: 15000 });
+  const main = git('symbolic-ref', '--short', 'refs/remotes/origin/HEAD').stdout?.trim() || 'main';
+  if (git('rev-parse', '--verify', '-q', branch).status !== 0) return null;
+  return git('merge-base', '--is-ancestor', branch, main).status === 0;
+}
+
 // ---------- the changes ----------
-type Ask = { rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
-type Env = { root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean };
+type Ask = { query?: string; repo?: string; rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
+type Env = { merged?: (branch: string, repo: string) => boolean | null; root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean };
 type Done = { text: string; board?: Board; picked?: Frame; error?: string };
 
 const no = (error: string): Done => ({ text: error, error });
@@ -112,7 +124,19 @@ export function act(action: string, a: Ask, e: Env): Done {
   return d.error || !tips.length ? d : { ...d, text: `${d.text}\n${tips.map((t) => `tip: ${t}`).join('\n')}` };
 }
 function work(action: string, a: Ask, e: Env): Done {
-  const view = (b: Board, file: string | null) => text(b, { origin: e.origin, file, json: true, home: Boolean(b.of && (file || e.proxied)), pins: (f) => (f.src.startsWith('/_lab/') ? e.open(`/_board/${b.name}/${f.id}`) : 0) });
+  const only = a.status === undefined ? undefined : a.status === 'today' ? (f: Frame) => !f.status && f.state !== 'archived' : (f: Frame) => f.status === a.status;
+  if (a.status !== undefined && !['pick', 'built', 'today'].includes(String(a.status)) && (action === 'list' || action === 'find')) return no('--status is pick, built or today.');
+  const view = (b: Board, file: string | null) => text(b, { origin: e.origin, file, json: true, home: Boolean(b.of && (file || e.proxied)), pins: (f) => (f.src.startsWith('/_lab/') ? e.open(`/_board/${b.name}/${f.id}`) : 0), only });
+  // What an agent looks for before it adds a screen (one already there is replaced, not added twice): frames whose name, row
+  // or id has the words, on one board or on all of them.
+  if (action === 'find') {
+    const words = one(a.query, 80).toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return no('Say what to look for: labit board find [<board>] "limit form"');
+    const boards = a.name ? [read(e.root, a.name)].filter((b): b is Board => Boolean(b)) : names(e.root).flatMap((n) => read(e.root, n) || []);
+    if (a.name && !boards.length) return no(`No board ${a.name}. See: labit board list`);
+    const hits = boards.flatMap((b) => b.frames.filter((f) => f.state !== 'archived' && (!only || only(f)) && words.every((w) => `${f.id} ${rowOf(b, f)} ${f.label || ''}`.toLowerCase().includes(w))).map((f) => `${a.name ? '' : `${b.name}  `}${line(b, f)}`));
+    return { text: hits.length ? `${hits.length} found:\n${hits.slice(0, 50).join('\n')}${hits.length > 50 ? `\n… and ${hits.length - 50} more: say more words` : ''}` : `Nothing has "${words.join(' ')}"${a.name ? ` on ${a.name}` : ''}.` };
+  }
   if (action === 'list') {
     if (!a.name) return { text: names(e.root).map((n) => { const b = read(e.root, n); return b ? `${n}  ${b.frames.filter((f) => f.state !== 'archived').length} frames${b.of ? `  of ${b.of}` : ''}  ${where(e.origin, b, Boolean(b.of && (e.proxied || e.fileOf(b.of.split('#')[0]))))}` : ''; }).filter(Boolean).join('\n') || 'No boards yet. Make one: labit board new "<topic>" --of /page --variants 3' };
     const b = read(e.root, a.name);
@@ -195,6 +219,26 @@ function work(action: string, a: Ask, e: Env): Done {
     if (status === 'built' && !branch) tips.push('--branch <branch> says where it is built, so it can go back to today once that ships');
     return { ...(row && { row }), status, branch: status === 'built' ? branch : undefined };
   };
+  // Built frames whose branch has shipped go back to the app as it is today (their dot goes): asked of the repo the
+  // branches are in (--repo, else the lab's folder), by gh, else git.
+  if (action === 'sync') {
+    const repo = path.resolve(e.root, one(a.repo, 400) || '.');
+    const built = b.frames.filter((f) => f.status === 'built' && f.branch);
+    if (!built.length) return { text: `No built frames with a branch on ${b.name}.`, board: b };
+    const asked = new Map<string, boolean | null>();
+    const shipped = built.filter((f) => {
+      if (!asked.has(f.branch!)) asked.set(f.branch!, (e.merged || merged)(f.branch!, repo));
+      return asked.get(f.branch!) === true;
+    });
+    const unknown = [...asked].filter(([, v]) => v === null).map(([k]) => k);
+    const said = unknown.length ? ` Could not tell for ${unknown.join(', ')} (is ${repo} their repo? --repo <folder>).` : '';
+    if (!shipped.length) return { text: `Nothing shipped yet: ${built.length} built frame${built.length > 1 ? 's' : ''} still on their branch.${said}`, board: b };
+    for (const f of shipped) {
+      delete f.status;
+      delete f.branch;
+    }
+    return done(`${shipped.length} shipped, back to today: ${shipped.map((f) => f.id).join(', ')}.${said}`);
+  }
   if (action === 'set') {
     const f = frameOf(b, a.frame);
     if (!f) return no(`No frame ${a.frame} on ${b.name}.`);
@@ -312,5 +356,5 @@ function work(action: string, a: Ask, e: Env): Done {
     const gone = b.frames.filter((f) => f.state === 'archived').map((f) => f.id);
     return done(`${ids.length === 1 ? `Picked ${ids[0]}` : `Kept ${ids.join(', ')}`}.${gone.length ? ` Archived ${gone.join(', ')}${b.frames.some((f) => gone.includes(f.id) && f.src.startsWith('/_lab/') && f.kind !== 'image') ? ' (files kept)' : ''}.` : ''}`, ids.length === 1 ? { picked: frameOf(b, ids[0]) } : {});
   }
-  return no(`Unknown board action ${action}. Use new, add, set, move, pick or list.`);
+  return no(`Unknown board action ${action}. Use new, add, set, move, pick, list, find or sync.`);
 }

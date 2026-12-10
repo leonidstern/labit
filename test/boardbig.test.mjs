@@ -108,3 +108,35 @@ test('a board made with no rows: no tips; --row gives it its first row', () => {
   assert.ok(!act('add', { name: 'free', target: shot('i.png'), row: 'Home', label: 'Start' }, env).error);
   assert.deepEqual(read(DIR, 'free').rows, ['Home']);
 });
+
+test('find: by words in name, row or id, on one board or all; list and find by status', () => {
+  const name = board('Order forms,Perps');
+  const add = adder(name);
+  add({ label: 'Limit form, empty', row: 'Order forms' });
+  add({ label: 'Limit, target typed', row: 'Order forms', status: 'pick' });
+  add({ label: 'Close drawer', row: 'Perps', status: 'built', branch: 'fix/close' });
+  const one = act('find', { name, query: 'limit' }, env).text;
+  assert.match(one, /^2 found:/);
+  assert.match(one, /"Limit form, empty"/);
+  assert.match(act('find', { name, query: 'perps close' }, env).text, /1 found:\n\S+ .*"Close drawer"  built on fix\/close/);
+  assert.match(act('find', { query: 'close drawer' }, env).text, new RegExp(`1 found:\\n${name}  `), 'every board, each line with its board');
+  assert.match(act('find', { name, query: 'nothing here' }, env).text, /Nothing has "nothing here"/);
+  assert.match(act('find', { name, query: 'limit', status: 'pick' }, env).text, /^1 found:/);
+  const picks = act('list', { name, status: 'pick' }, env).text;
+  assert.match(picks, /"Limit, target typed"/);
+  assert.doesNotMatch(picks, /"Close drawer"/);
+  assert.match(act('list', { name, status: 'soon' }, env).error, /--status is pick/);
+});
+
+test('sync: built frames whose branch merged go back to today; unknown branches are said', () => {
+  const name = board('Home');
+  const add = adder(name);
+  add({ label: 'A', row: 'Home', status: 'built', branch: 'feat/done' });
+  add({ label: 'B', row: 'Home', status: 'built', branch: 'feat/open' });
+  add({ label: 'C', row: 'Home', status: 'built', branch: 'feat/lost' });
+  const merged = (branch) => (branch === 'feat/done' ? true : branch === 'feat/open' ? false : null);
+  const out = act('sync', { name }, { ...env, merged });
+  assert.match(out.text, /1 shipped, back to today: \S+\. Could not tell for feat\/lost/);
+  assert.deepEqual(read(DIR, name).frames.map((f) => f.status || 'today'), ['today', 'built', 'built']);
+  assert.match(act('sync', { name }, { ...env, merged: () => false }).text, /Nothing shipped yet: 2 built frames/);
+});
