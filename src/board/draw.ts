@@ -116,7 +116,7 @@ return o;
 }
 @fragment fn fs(v: V) -> @location(0) vec4f {
 let it = items[v.i];
-let t = textureSampleLevel(tex, smp, v.uv, 0.0);
+let t = textureSample(tex, smp, v.uv); // (its smaller copies when shown small: mips)
 if (v.p.x < it.clip.x || v.p.y < it.clip.y || v.p.x > it.clip.z || v.p.y > it.clip.w) { discard; }
 var c = vec4f(it.fill.rgb * it.fill.a, it.fill.a);
 if (it.misc.y == 2.0) {
@@ -137,6 +137,19 @@ c = vec4f(it.line.rgb * k, k) + c * (1.0 - k);
 return c;
 }`;
 const FLOATS = 24; // an item: six vec4f
+// A picture's smaller copies (mips), each half the one before, made on the GPU from it: one triangle over the whole of the
+// smaller one, each pixel the four under it averaged (a linear sample between them).
+const MIP = `@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var smp: sampler;
+struct V { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
+@vertex fn vs(@builtin(vertex_index) v: u32) -> V {
+let c = vec2f(f32((v << 1u) & 2u), f32(v & 2u));
+var o: V;
+o.pos = vec4f(c * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
+o.uv = c;
+return o;
+}
+@fragment fn fs(v: V) -> @location(0) vec4f { return textureSampleLevel(src, smp, v.uv, 0.0); }`;
 
 type GPU = { requestAdapter: (o?: object) => Promise<any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 // (the WebGPU constants, by value: the names are not in every browser's type list)
@@ -175,11 +188,30 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
   const vpipe = device.createRenderPipeline({
     layout: 'auto',
     vertex: { module, entryPoint: 'vs' },
-    fragment: { module: device.createShaderModule({ code: WGSL.replace('texture_2d<f32>', 'texture_external').replace('textureSampleLevel(tex, smp, v.uv, 0.0)', 'textureSampleBaseClampToEdge(tex, smp, v.uv)') }), entryPoint: 'fs', targets: [{ format, blend }] },
+    fragment: { module: device.createShaderModule({ code: WGSL.replace('texture_2d<f32>', 'texture_external').replace('textureSample(tex, smp, v.uv)', 'textureSampleBaseClampToEdge(tex, smp, v.uv)') }), entryPoint: 'fs', targets: [{ format, blend }] },
     primitive: { topology: 'triangle-strip' },
   });
   let vshared: any; // eslint-disable-line @typescript-eslint/no-explicit-any
-  const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+  // A picture shown smaller than it is reads its smaller copies, blended between two (Leo, 10 Dec: zoomed out, screens
+  // shimmered, as each pixel on the screen took one of many in the picture).
+  const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
+  const mipModule = device.createShaderModule({ code: MIP });
+  const mipPipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: mipModule, entryPoint: 'vs' }, fragment: { module: mipModule, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] }, primitive: { topology: 'triangle-list' } });
+  const mipSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+  const levels = (w: number, h: number) => Math.floor(Math.log2(Math.max(w, h))) + 1;
+  // Each smaller copy drawn from the one before it, in one command list for the picture.
+  const mips = (t: any, n: number) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    if (n < 2) return;
+    const enc = device.createCommandEncoder();
+    for (let l = 1; l < n; l++) {
+      const pass = enc.beginRenderPass({ colorAttachments: [{ view: t.createView({ baseMipLevel: l, mipLevelCount: 1 }), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } }] });
+      pass.setPipeline(mipPipe);
+      pass.setBindGroup(0, device.createBindGroup({ layout: mipPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: t.createView({ baseMipLevel: l - 1, mipLevelCount: 1 }) }, { binding: 1, resource: mipSampler }] }));
+      pass.draw(3);
+      pass.end();
+    }
+    device.queue.submit([enc.finish()]);
+  };
   const uniform = device.createBuffer({ size: 32, usage: USAGE.uniform | USAGE.copyDst });
   let cap = 0;
   let store: any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -194,7 +226,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     [shared, vshared] = [pipeline, vpipe].map((p) => device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: { buffer: store } }] }));
   };
   const held = new Map<number, { t: any; group: any }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
-  const make = (w: number, h: number) => device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: USAGE.texBind | USAGE.texCopyDst | USAGE.attach });
+  const make = (w: number, h: number, mipLevelCount = 1) => device.createTexture({ size: [w, h], format: 'rgba8unorm', mipLevelCount, usage: USAGE.texBind | USAGE.texCopyDst | USAGE.attach });
   const hold = (t: any, w: number, h: number) => { // eslint-disable-line @typescript-eslint/no-explicit-any
     const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(1), entries: [{ binding: 0, resource: t.createView() }, { binding: 1, resource: sampler }] });
     const id = ++ids;
@@ -204,7 +236,9 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
   const max = Math.min(8192, adapter.limits?.maxTextureDimension2D || 8192);
   // One texture of the picture's part at x, y, w × h.
   const part = (src: ImageBitmap | HTMLCanvasElement | Raw, x: number, y: number, w: number, h: number) => {
-    const t = make(w, h);
+    // A picture gets its smaller copies; a canvas of ours (a name, a pin while a zoom goes) is drawn at its own size: none.
+    const n = 'getContext' in src ? 1 : levels(w, h);
+    const t = make(w, h, n);
     // Its pixels: queued as they are. Safari's copyExternalImageToTexture waits on its GPU process, 0.2 ms a picture and now
     // and then 20 to 40 ms, small or big; a zoom out that brought 300 pictures held frames up to 55 ms (Leo, 9 Dec: "120fps").
     if ('data' in src) device.queue.writeTexture({ texture: t }, src.data, { offset: (y * src.width + x) * 4, bytesPerRow: src.width * 4 }, [w, h]);
@@ -220,6 +254,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
         fail(e);
       }
     }
+    mips(t, n);
     return hold(t, w, h);
   };
   const upload = (src: ImageBitmap | HTMLCanvasElement | Raw | null): Tex => {

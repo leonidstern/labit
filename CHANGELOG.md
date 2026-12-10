@@ -4,6 +4,8 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **Screens stay clean zoomed out.** Pictures on a board get smaller copies made on the GPU (mipmaps), so a zoomed-out screen of small text or thin lines reads as an even grey instead of shimmering dark lines.
+- Zooming out and back in no longer decodes pictures again (Safari: 80 decodes to 10 over four zooms).
 - **A smaller package.** npm ships the command line and server packed with brotli (12 KB less to download); the first run unpacks it once, beside itself or in your own cache folder.
 - **Pages show Claude at work, and earlier versions.** A section (a `<section>` named by its id or its heading's) that Claude is on glows faintly, and one the lab saw rewritten keeps what it said before: ‹ › at its corner shows the earlier words in place, view only.
 - **The status dots explain themselves.** A key beside the zoom names the dots the board has: your pick, built, not live.

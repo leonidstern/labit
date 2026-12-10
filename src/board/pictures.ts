@@ -263,7 +263,10 @@ export function pictures(b: Ctx) {
     // blurry"); a smaller one only once the camera rests.
     const old = (c.job ? c.wantV : c.v) !== url;
     if (want > have) paintPicture(c, p, Math.max(want, ask, settled ? rich : 0));
-    else if (settled && (old || rich > have || rich * 2 <= have)) paintPicture(c, p, rich);
+    // Bigger than it is shown: on the GPU it is drawn from its own smaller copies (draw.ts mips), as clean as one decoded at
+    // that size, so it is kept, not fetched and decoded again each time a zoom out rests (Leo, 10 Dec); only one far bigger
+    // than needed (4x and over 1024 px) is made smaller, for memory. The 2D canvas has no such copies: halved, as before.
+    else if (settled && (old || rich > have || (b.gl?.kind === 'webgpu' ? have > 1024 && rich * 4 <= have : rich * 2 <= have))) paintPicture(c, p, rich);
   };
   // A page's strips: near the view while its picture is shown bigger than it can show (see strip above).
   const sharpen = (c: Card, settled: boolean, ahead: number) => {
