@@ -276,7 +276,12 @@ function work(action: string, a: Ask, e: Env): Done {
       if ((b.rows.length > 1)) tips.push(`made a new row "${row}" (rows: ${b.rows.join(', ')})`);
     }
     const rows = b.rows || [];
-    if (rows.length && !f && !row) tips.push(`--row puts it in its area (${rows.join(', ')}); without one it goes under everything`);
+    if (rows.length && !f && !row && a.option === undefined) {
+      // Mocks of a proposal's options came in as a dozen loose frames under everything (Leo's board, 10 Dec: "Island · A1 …"):
+      // the tip names the way to keep them with their option.
+      const props = b.frames.filter((x) => x.kind === 'text' && x.state !== 'archived' && x.status === 'pick').slice(-3).map((x) => x.id);
+      tips.push(`--row puts it in its area (${rows.join(', ')}); without one it goes under everything. A mock of a proposal's option goes with it instead, off the board and shown as that option is hovered: --for <proposal> --option N${props.length ? ` (open proposals: ${props.join(', ')})` : ''}`);
+    }
     const label = a.label !== undefined ? one(a.label, 80) : f?.label || '';
     if (rows.length && !label) tips.push('--label "what differs", like "Limit 50%", names it on the board');
     const bad = a.label !== undefined && label && badName(b, label);
