@@ -41,6 +41,19 @@ const css = `
 #lab-board .fd input{width:220px;font:400 14px/1.2 system-ui,-apple-system,sans-serif;color:inherit;background:none;border:0;outline:0;padding:6px 8px}
 #lab-board .fd span{opacity:.55;min-width:2.5em;text-align:right}
 @media (prefers-color-scheme:dark){#lab-board .fd{background:#2a2a28}}
+#lab-board .f.t{overflow:hidden}
+#lab-board .tx{padding:28px 36px 32px;font:16px/1.55 system-ui,-apple-system,sans-serif;color:#1d1d1b;pointer-events:none;overflow-wrap:anywhere}
+#lab-board .far .tx{visibility:hidden}
+#lab-board .tx>:first-child{margin-top:0}
+#lab-board .tx h1{font-size:26px;line-height:1.25;margin:0 0 14px;font-weight:650}
+#lab-board .tx h2{font-size:20px;line-height:1.3;margin:24px 0 10px;font-weight:650}
+#lab-board .tx h3{font-size:17px;margin:20px 0 8px;font-weight:650}
+#lab-board .tx p,#lab-board .tx ul,#lab-board .tx ol,#lab-board .tx pre,#lab-board .tx blockquote{margin:0 0 12px}
+#lab-board .tx ul,#lab-board .tx ol{padding-left:24px}
+#lab-board .tx li{margin:4px 0}
+#lab-board .tx code{font:14px ui-monospace,Menlo,monospace;background:#f1f0ec;padding:1px 4px;border-radius:4px}
+#lab-board .tx pre{font:13px/1.5 ui-monospace,Menlo,monospace;background:#f6f5f1;padding:12px 14px;border-radius:6px;white-space:pre-wrap}
+#lab-board .tx blockquote{padding-left:14px;border-left:3px solid #e2e0da;color:#5a5955}
 #lab-board .marq{position:absolute;z-index:4;box-sizing:border-box;border:1px solid #1f7a4d;background:color-mix(in srgb,#1f7a4d 8%,transparent);pointer-events:none}
 #lab-board .none{position:absolute;inset:0;display:grid;place-items:center;opacity:.7}
 #lab-hand{position:fixed;z-index:2147483647;cursor:grab;touch-action:none}

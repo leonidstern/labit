@@ -3,6 +3,7 @@
 import { fitAll } from './camera.ts';
 import { coarse, label, text } from './state.ts';
 import { phoneRows } from './rows.ts';
+import { md } from './md.ts';
 import type { Board, Card, Ctx, Frame, Undo } from './state.ts';
 
 export function frames(b: Ctx) {
@@ -14,7 +15,8 @@ export function frames(b: Ctx) {
     const by = [...b.cards].sort((p, q) => p.s.y - q.s.y);
     for (const [i, c] of by.entries()) {
       const s = c.s;
-      const h = Math.max(s.h, s.shot ? Math.round((s.shot.h * s.w) / s.shot.w) : 0);
+      // (a text frame: as tall as its words, measured as they were drawn)
+      const h = c.th ? Math.max(200, c.th) : Math.max(s.h, s.shot ? Math.round((s.shot.h * s.w) / s.shot.w) : 0);
       let y = s.y;
       // A frame put by hand stays where it was dropped: only a frame grown into it moves it down (Leo, 30 Nov: the board
       // "auto-snapping" a dropped frame to 160 px under the one above was weird). The lab's own rows keep their gap.
@@ -58,7 +60,16 @@ export function frames(b: Ctx) {
         was.box.remove();
         b.release(was);
       }
-      c.box.className = f.kind === 'image' ? 'f i' : 'f';
+      c.box.className = f.kind === 'image' ? 'f i' : f.kind === 'text' ? 'f t' : 'f';
+      // A text frame's words are text in its box, over the canvas's white page: sharp at any zoom (Leo, 10 Dec: proposals
+      // with lots of text). Written again only when they change.
+      if (f.kind === 'text' && c.words !== f.text) {
+        c.words = f.text;
+        let tx = c.box.querySelector<HTMLElement>('.tx');
+        if (!tx) c.box.prepend((tx = Object.assign(document.createElement('div'), { className: 'tx' })));
+        tx.innerHTML = md(f.text || '');
+        c.th = 0;
+      }
       c.box.dataset.id = f.id;
       c.box.setAttribute('role', 'img');
       c.box.setAttribute('aria-label', label(f) || '');
@@ -70,6 +81,9 @@ export function frames(b: Ctx) {
       b.release(c);
     }
     for (const c of b.cards) flips(c);
+    // (each text frame's height, read once its words are in: one layout for all of them)
+    for (const c of b.cards) if (c.words !== undefined && !c.th) c.box.style.width = `${c.s.w}px`; // (at its width: a new box has none yet)
+    for (const c of b.cards) if (c.words !== undefined && !c.th) c.th = Math.ceil(c.box.querySelector<HTMLElement>('.tx')?.offsetHeight || 0);
     // A frame's first picture may make it taller: the board fits again (until the camera is moved). After that the camera
     // stays where it is, a page saved or a frame added (a pasted picture lands under the pointer and stays there).
     const first = b.cards.some((c) => c.s.shot && !c.tall);
@@ -207,7 +221,7 @@ export function frames(b: Ctx) {
   // board keeps its camera for the way back. A picture is only looked at.
   function open(id: string) {
     const c = find(id);
-    if (!c || c.f.kind === 'image') return;
+    if (!c || c.f.kind === 'image' || c.f.kind === 'text') return; // (a text frame is read where it is)
     b.moved = true;
     b.keepCam();
     if (b.opts.hash) b.writeHash();

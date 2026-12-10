@@ -227,6 +227,8 @@ export function painter(b: Ctx) {
     // Mid-zoom a frame keeps the name it has, held to its width, and it is cut anew once the zoom stops: each cut is a new
     // picture of words, and Safari stopped up to 25 ms reading one back (Leo, 9 Dec: "120fps"). A name not drawn yet is made.
     const zooming = z !== paintedZ;
+    // Far out a text frame's words are under 2 px: the page shows blank, its name over it, and nothing lays out the words.
+    if (b.world.classList.contains('far') !== z < 0.14) b.world.classList.toggle('far', z < 0.14);
     paintedZ = z;
     const d = dark.matches;
     const [W, H] = [b.view.w, b.view.h];
@@ -258,7 +260,8 @@ export function painter(b: Ctx) {
       const clip = [x, y, x + w, y + h] as const;
       const img = f.kind === 'image';
       const t = c.tex;
-      if (!img) items.push({ x, y, w, h, fill: t ? C.page : C.card });
+      const words = f.kind === 'text';
+      if (!img) items.push({ x, y, w, h, fill: t || words ? C.page : C.card });
       if ((t || c.vok) && img) {
         // whole and centred in its frame (onPicture, api.ts, reads a point of it so); a video playing in place of its poster (videos.ts)
         const [tw, th] = c.vok ? [f.iw || 1, f.ih || 1] : [t!.w, t!.h];
@@ -267,7 +270,7 @@ export function painter(b: Ctx) {
       } else if (t) {
         items.push({ x, y, w, h: (w * t.h) / t.w, tex: t, clip }); // a page from its top, as wide as its frame
       }
-      else if (!img) {
+      else if (!img && !words) {
         const s = cardSprite(c);
         if (s) items.push({ x: x + 20, y: y + 20, w: s.w, h: s.h, tex: s.tex, clip });
       }

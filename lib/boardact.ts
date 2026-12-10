@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { imageInfo, MAX_IMAGE } from './images.mjs';
 import { writeAtomic } from './files.ts';
-import { NAME, addImage, badName, check, heightFor, insert, nextId, labPath, names, nameOf, one, read, replaceImage, rowOf, save, spotIn, frameFile, type Big, type Board, type Frame } from './board.ts';
+import { MAX_TEXT, NAME, addImage, textHeight, textTitle, badName, check, heightFor, insert, nextId, labPath, names, nameOf, one, read, replaceImage, rowOf, save, spotIn, frameFile, type Big, type Board, type Frame } from './board.ts';
 
 const MAX_VARIANTS = 6;
 /** The query parameter that tells a live page which variant it is drawing (boards of a page that cannot be copied). */
@@ -33,7 +33,7 @@ export const atTop = (html: string, tag: string) => {
 
 // ---------- what an agent reads ----------
 /** What a frame is called to an agent: a picture says its file, a copy its .html, a page its path. */
-export const shown = (b: Board, f: Frame) => (f.video ? `video .lab/boards/${b.name}/${f.video} (poster ${f.file}${f.sync ? `, sync ${f.sync}` : ''})` : f.kind === 'image' ? `pasted image .lab/boards/${b.name}/${f.file}${f.guest ? ' from a wifi guest' : ''}` : f.src.startsWith('/_lab/') ? `${f.id}.html` : f.src);
+export const shown = (b: Board, f: Frame) => (f.kind === 'text' ? `text, ${f.text!.split(/\s+/).length} words` : f.video ? `video .lab/boards/${b.name}/${f.video} (poster ${f.file}${f.sync ? `, sync ${f.sync}` : ''})` : f.kind === 'image' ? `pasted image .lab/boards/${b.name}/${f.file}${f.guest ? ' from a wifi guest' : ''}` : f.src.startsWith('/_lab/') ? `${f.id}.html` : f.src);
 /** A frame's size: a picture says its file's own pixels first. */
 export const sized = (f: Frame) => `${f.kind === 'image' ? `${f.iw}×${f.ih} px shown at ` : ''}${f.w}×${f.h}`;
 /** Where a board is opened: over its page when it is about one this lab has (one set of pins, the page's), else at its own address. */
@@ -45,7 +45,7 @@ export function text(b: Board, o: { origin: string; file?: string | null; json?:
   const lines = [`# Board ${b.name}${b.title ? ` · ${b.title}` : ''}`, `url: ${where(o.origin, b, o.home)}${o.home ? ' (the board opens over its page: its pins are that page\'s)' : ''}`];
   if (b.of) lines.push(`of: ${b.of.replace('#', ' #')}${o.file ? ` (file ${o.file})` : ''}`);
   if (o.json) lines.push(`file: .lab/boards/${b.name}.json`);
-  if (b.frames.some((f) => f.src.startsWith('/_lab/') && f.kind !== 'image')) lines.push(`folder: .lab/boards/${b.name}/ (edit a frame's file; it reloads)`);
+  if (b.frames.some((f) => f.src.startsWith('/_lab/') && !f.kind)) lines.push(`folder: .lab/boards/${b.name}/ (edit a frame's file; it reloads)`);
   if (b.frames.some(live)) lines.push(LIVE_SAID);
   if (b.rows?.length) lines.push(`rows: ${b.rows.join(' · ')} (a frame goes in one: --row; a screen already there is replaced: --replaces <frame>)`);
   for (const f of b.frames) if (!o.only || o.only(f)) lines.push(line(b, f, o.pins?.(f) || 0));
@@ -56,7 +56,7 @@ export const frameLine = (b: Board, f: Frame, file?: string | null) => {
   const beside = b.frames.filter((g) => g.id !== f.id && g.state !== 'archived').map((g) => g.id);
   const gone = b.frames.filter((g) => g.state === 'archived').map((g) => g.id);
   const line = `frame: ${f.id} of board ${b.name} (${[b.of && `variant of ${b.of.replace('#', ' #')}`, sized(f), f.guest && 'from a wifi guest', f.state === 'archived' && 'archived', f.label && `"${f.label}"`, beside.length && `beside ${beside.slice(0, 6).join(', ')}`].filter(Boolean).join(', ')})`;
-  const copy = (g: Frame) => g.src.startsWith('/_lab/') && g.kind !== 'image';
+  const copy = (g: Frame) => g.src.startsWith('/_lab/') && !g.kind;
   const others = b.frames.filter((g) => g.id !== f.id);
   const page = file || b.of?.split('#')[0] || 'the page';
   // What to do about the pick. A copy's change goes into the page; a live variant's code is a branch in the page's own
@@ -252,6 +252,12 @@ function work(action: string, a: Ask, e: Env): Done {
   if (action === 'add') {
     const t = String(a.target || '');
     const had = frameOf(b, t);
+    // Words with no --label are named by their first heading (or first words).
+    if (!had && a.label === undefined && /\.(md|markdown|txt)$/i.test(t)) {
+      try {
+        a.label = textTitle(fs.readFileSync(t.startsWith('/') ? path.join(e.root, t) : path.resolve(e.root, t), 'utf8').slice(0, 2000)) || undefined;
+      } catch {}
+    }
     const old = a.replaces !== undefined ? frameOf(b, a.replaces) : null;
     if (a.replaces !== undefined && !old) return no(`No frame ${a.replaces} on ${b.name} to replace.`);
     const g = had ? null : big(old);
@@ -313,6 +319,28 @@ function work(action: string, a: Ask, e: Env): Done {
       const put = replaceImage(e.root, b, old, bytes, pic, { label: a.label, big: g || undefined });
       return 'error' in put ? no(put.error) : { text: `Replaced ${old.id}'s picture (${shown(b, old)}); the one before is kept as version ${old.versions!.length}.`, board: b };
     }
+    // Words (.md, .txt): a text frame, drawn as text and found by them; --replaces puts new words in a text frame.
+    if (isFile && /\.(md|markdown|txt)$/i.test(t)) {
+      if (size > MAX_TEXT * 4) return no(`${t}: a text frame keeps at most ${MAX_TEXT} characters.`);
+      const words = fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n').trim();
+      if (!words) return no(`${t} is empty.`);
+      if (old) {
+        if (old.kind !== 'text') return no(`${old.id} is no text frame: --replaces swaps a picture for a picture, words for words.`);
+        Object.assign(old, { text: words.slice(0, MAX_TEXT), h: textHeight(words, old.w) }, g || {});
+        if (a.label !== undefined) old.label = one(a.label, 80) || undefined;
+        return done(`Changed ${old.id}'s words (${shown(b, old)}).`);
+      }
+      Object.assign(f, { kind: 'text', text: words.slice(0, MAX_TEXT), src: `/_lab/board/${b.name}/${id}`, w: w ?? 640 });
+      f.h = textHeight(f.text!, f.w);
+      if (!f.label) f.label = textTitle(words) || undefined;
+      if (g) {
+        Object.assign(f, g);
+        for (const k of ['row', 'status', 'branch'] as const) if (f[k] === undefined) delete f[k];
+        if (g.row && !a.after) Object.assign(f, spotIn(b, g.row));
+      }
+      insert(b, f, a.after);
+      return done(`Added ${id} (${shown(b, f)})${a.after ? ` after ${a.after}` : ''}.`);
+    }
     if (old) return no('--replaces takes a picture: a new screenshot of the same screen.');
     if (bytes && pic) {
       const spot = g?.row && !a.after ? { ...spotIn(b, g.row), corner: true } : undefined;
@@ -321,7 +349,7 @@ function work(action: string, a: Ask, e: Env): Done {
     }
     if (labPath(t) && !isFile) f.src = t;
     else {
-      if (!t || !/\.html?$/i.test(file) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return no(`${t || 'nothing'}: give a frame id, a page like /cart, an .html file to copy in, a picture or a video.`);
+      if (!t || !/\.html?$/i.test(file) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return no(`${t || 'nothing'}: give a frame id, a page like /cart, an .html file to copy in, a picture, a video or words (.md, .txt).`);
       copyIn(e, b.name, id, fs.readFileSync(file, 'utf8'));
       f.src = route(b.name, id);
     }
@@ -354,7 +382,7 @@ function work(action: string, a: Ask, e: Env): Done {
     if (same) return { text: `${ids.join(', ')} is already ${ids.length === 1 ? 'picked' : 'kept'}.`, board: b };
     for (const f of b.frames) f.state = ids.includes(f.id) ? (ids.length === 1 ? 'picked' : 'live') : 'archived';
     const gone = b.frames.filter((f) => f.state === 'archived').map((f) => f.id);
-    return done(`${ids.length === 1 ? `Picked ${ids[0]}` : `Kept ${ids.join(', ')}`}.${gone.length ? ` Archived ${gone.join(', ')}${b.frames.some((f) => gone.includes(f.id) && f.src.startsWith('/_lab/') && f.kind !== 'image') ? ' (files kept)' : ''}.` : ''}`, ids.length === 1 ? { picked: frameOf(b, ids[0]) } : {});
+    return done(`${ids.length === 1 ? `Picked ${ids[0]}` : `Kept ${ids.join(', ')}`}.${gone.length ? ` Archived ${gone.join(', ')}${b.frames.some((f) => gone.includes(f.id) && f.src.startsWith('/_lab/') && !f.kind) ? ' (files kept)' : ''}.` : ''}`, ids.length === 1 ? { picked: frameOf(b, ids[0]) } : {});
   }
   return no(`Unknown board action ${action}. Use new, add, set, move, pick, list, find or sync.`);
 }

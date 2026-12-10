@@ -6,7 +6,7 @@ import path from 'node:path';
 import { putAside, writeAtomic } from './files.ts';
 import { boardScale, IMAGE_FILE, imageInfo } from './images.mjs';
 
-export type Frame = { id: string; src: string; kind?: 'image'; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
+export type Frame = { id: string; src: string; kind?: 'image' | 'text'; text?: string; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
 /** A frame on a big board (an app's screens, in rows): its row, its status (none: the app as it is today; pick: waits for
  *  someone to pick; built: done on a branch, not shipped) and the pictures it had before (versions, oldest first, each a
  *  file <id>-<n>.<ext> beside its own). */
@@ -40,6 +40,17 @@ const idOf = (n: number) => (n < 26 ? String.fromCharCode(97 + n) : `z${n - 24}`
 export const nextId = (frames: Frame[], taken?: (id: string) => boolean) => {
   for (let n = frames.length; ; n++) if (!frames.some((f) => f.id === idOf(n)) && !taken?.(idOf(n))) return idOf(n);
 };
+/** The most words a text frame keeps (about 3,000 words). */
+export const MAX_TEXT = 20000;
+/** About how tall a text frame of these words is at this width (the board measures it once it draws it). */
+export const textHeight = (text: string, w: number) => {
+  const per = Math.max(20, Math.floor((w - 64) / 8));
+  let h = 56;
+  for (const l of text.split('\n')) h += /^#{1,3} /.test(l) ? 40 : l.trim() ? Math.ceil(l.length / per) * 22 : 10;
+  return Math.min(Math.max(h, 200), 4000);
+};
+/** A text frame's name, when it is given none: its first heading, else its first words. */
+export const textTitle = (text: string) => one(text.split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '').replace(/[*_`]/g, ''), 80);
 export const one = (t: unknown, max: number) => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const px = (v: unknown, lo: number, hi: number) => (Number.isFinite(v) ? Math.min(Math.max(Math.round(v as number), lo), hi) : undefined);
 /** A page on this lab: a path, never another origin. */
@@ -54,9 +65,13 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
     if (!labPath(f.src)) return `frame ${f.id}: src is a path on this lab, like /pricing (got ${String(JSON.stringify(f.src)).slice(0, 60)})`;
     if (f.src.startsWith('/_lab/') && !f.src.startsWith(`/_lab/board/${name}/`)) return `frame ${f.id}: src may only be a page or one of this board's own variants`;
     const image = f.kind === 'image';
+    // A text frame is its own words, kept in the board (a proposal, a note): drawn as text, found by its words (Leo, 10 Dec).
+    const words = f.kind === 'text' && typeof f.text === 'string' ? f.text.replace(/\r\n?/g, '\n').trim().slice(0, MAX_TEXT) : '';
+    if (f.kind === 'text' && (f.src !== `/_lab/board/${name}/${f.id}` || !words)) return `frame ${f.id}: a text frame is its own words ("text"), at /_lab/board/${name}/${f.id}`;
     if (image && (f.src !== `/_lab/board/${name}/${f.id}` || typeof f.file !== 'string' || !IMAGE_FILE.test(f.file) || f.file.split('.')[0] !== f.id)) return `frame ${f.id}: an image frame is its own file <id>.<ext>`;
     const w = px(f.w, 200, 4000) ?? 1280;
     const out: Frame = { id: f.id, src: f.src, w, h: px(f.h, 200, 4000) ?? heightFor(w) };
+    if (words) Object.assign(out, { kind: 'text', text: words });
     if (image) Object.assign(out, { kind: 'image', file: f.file, iw: px(f.iw, 1, 16384), ih: px(f.ih, 1, 16384), ...(f.guest === true ? { guest: true } : {}) });
     // A video frame is a picture frame (its poster) with the video beside it, <id>.mp4 or .webm; frames of one sync group play together.
     if (image && typeof f.video === 'string' && VIDEO_FILE.test(f.video) && f.video.split('.')[0] === f.id) Object.assign(out, { video: f.video, ...(typeof f.sync === 'string' && SYNC.test(f.sync) && { sync: f.sync }) });

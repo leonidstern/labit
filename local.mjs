@@ -87,7 +87,7 @@ For the agent:
   labit pin --file points.json | --board <name> [--frame <id>] <selector|-> "text"
   labit board new topic --of /page [--variants 3|--widths 390,820|--flow /a,/b] | list [board]
   labit board new topic --rows "Home,Trade,…"   (an app's screens, row by row)
-  labit board add <board> <frame|/page|file|image|video> [--label] [--row] [--status pick|built --branch] [--replaces <frame>] [--width] [--after] [--sync] [--poster-at]
+  labit board add <board> <frame|/page|file|image|video|words.md> [--label] [--row] [--status pick|built --branch] [--replaces <frame>] [--width] [--after] [--sync] [--poster-at]
   labit board set <board> <frame> [--label] [--row] [--status pick|built|today] [--branch]
   labit board find [board] "words" [--status pick|built|today] | list <board> --status pick
   labit board sync <board> [--repo <folder>]   (built frames whose branch merged go back to today)
@@ -1948,7 +1948,7 @@ const shotsSaved = (files) => {
   if (names.length) version = { ...version, boards: version.boards + 1, boardNames: names };
 };
 /** A frame as the board draws it: a page's frame with its picture (none yet: a title card; no browser here: none ever). */
-const withShot = (f) => (f.kind === 'image' || !shots.can ? f : { ...f, shot: shots.get({ src: f.src, w: f.w, h: f.h }) || undefined });
+const withShot = (f) => (f.kind || !shots.can ? f : { ...f, shot: shots.get({ src: f.src, w: f.w, h: f.h }) || undefined });
 
 // Comments people made that Claude hasn't been given yet, whole threads, as the agent text shows them.
 // (seen: the one "given up to" time of labs before 17 Nov, kept as it was; nothing moves it now.)

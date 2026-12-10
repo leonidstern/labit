@@ -140,3 +140,23 @@ test('sync: built frames whose branch merged go back to today; unknown branches 
   assert.deepEqual(read(DIR, name).frames.map((f) => f.status || 'today'), ['today', 'built', 'built']);
   assert.match(act('sync', { name }, { ...env, merged: () => false }).text, /Nothing shipped yet: 2 built frames/);
 });
+
+test('words (.md) are a text frame: kept in the board, named by their heading, new words with --replaces', () => {
+  act('new', { topic: 'Notes', rows: 'Token' }, env);
+  fs.writeFileSync(path.join(DIR, 'chart.md'), '# Chart bigger\n\n1. Taller chart\n2. Lighter price axis\n');
+  const r = act('add', { name: 'notes', target: 'chart.md', row: 'Token', status: 'pick' }, env);
+  assert.ok(!r.error, r.text);
+  assert.match(r.text, /text, \d+ words/);
+  const f = read(DIR, 'notes').frames[0];
+  assert.equal(f.kind, 'text');
+  assert.equal(f.label, 'Chart bigger');
+  assert.equal(f.src, `/_lab/board/notes/${f.id}`);
+  assert.match(f.text, /Lighter price axis/);
+  assert.equal(f.status, 'pick');
+  fs.writeFileSync(path.join(DIR, 'chart2.md'), '# Chart bigger\n\n1. Taller chart only\n');
+  assert.ok(!act('add', { name: 'notes', target: 'chart2.md', replaces: f.id }, env).error);
+  assert.match(read(DIR, 'notes').frames[0].text, /Taller chart only/);
+  assert.equal(read(DIR, 'notes').frames.length, 1);
+  fs.writeFileSync(path.join(DIR, 'empty.md'), '  \n');
+  assert.match(act('add', { name: 'notes', target: 'empty.md', row: 'Token', label: 'Blank' }, env).text, /empty/);
+});
