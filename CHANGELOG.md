@@ -4,6 +4,8 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **Mocks in the screen's place.** Hovering an option of a proposal joined to its screen (`--for`) shows the option's mocks in that screen's place, one after another, with an "Option 8 · Spot Buy" tag; the screen comes back when the pointer leaves. A proposal with no screen keeps the side popup.
+
 - **A tall frame moves the rows under it together.** A proposal (or page) taller than stored moves every band under it down by the same amount, the gaps kept; before, only the frames in its column moved, out of their row.
 
 - **Recommended options stand out.** An option whose words say "recommended" gets a yellow tint and a Recommended tag in place of the word; far out the summary says "rec 8", and `board list` says `recommended 8`.

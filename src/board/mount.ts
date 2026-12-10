@@ -60,6 +60,8 @@ const css = `
 #lab-board .tx li.rec:hover{background:#fbefc4}
 #lab-board .tx li.rec .ck{background:#e8b400;border-color:#e8b400;color:#1d1d1b}
 #lab-board .tx .rt{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#e8b400;color:#1d1d1b;font-size:.72em;font-weight:600;line-height:1.5;vertical-align:.12em}
+#lab-board .mo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;pointer-events:none;z-index:2}
+#lab-board .mt{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:3;white-space:nowrap;padding:4px 10px;border-radius:999px;background:#e8b400;color:#1d1d1b;font:600 13px/18px system-ui,-apple-system,sans-serif;pointer-events:none}
 #lab-board .om{position:fixed;z-index:6;display:flex;gap:12px;padding:12px;background:#fff;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.18),0 0 0 1px rgba(0,0,0,.06);pointer-events:none;max-width:calc(100% - 16px);overflow:hidden}
 #lab-board .om figure{margin:0;display:flex;flex-direction:column;gap:6px;flex:none}
 #lab-board .om img{height:min(440px,62vh);width:auto;border-radius:10px;display:block;background:#000}

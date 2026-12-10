@@ -294,10 +294,32 @@ export function frames(b: Ctx) {
   // gone as the pointer leaves the option (Leo, 10 Dec: "can they be on hover?").
   let pop: HTMLElement | null = null;
   let popKey = '';
+  // A proposal joined to its screen (--for) shows them in that screen's place instead, one after another while the option
+  // stays hovered, and the screen as it is again after (Leo, 10 Dec: "can hover be instead of old/current screen?").
+  let inPlace: { box: HTMLElement; timer: number } | null = null;
   const hidePop = () => {
     pop?.remove();
     pop = null;
     popKey = '';
+    if (inPlace) {
+      clearInterval(inPlace.timer);
+      for (const el of inPlace.box.querySelectorAll('.mo, .mt')) el.remove();
+      inPlace = null;
+    }
+  };
+  const showInPlace = (scr: Card, ms: Frame[], o: number) => {
+    const img = Object.assign(document.createElement('img'), { className: 'mo', alt: '', decoding: 'async' });
+    const tag = Object.assign(document.createElement('div'), { className: 'mt' });
+    let i = 0;
+    const step = () => {
+      const m = ms[i % ms.length];
+      img.src = `${m.src}${m.v ? `?v=${m.v}` : ''}`;
+      tag.textContent = `Option ${o} · ${(m.label || '').split(' · ').pop() || ''}${ms.length > 1 ? `  ${(i % ms.length) + 1}/${ms.length}` : ''}`;
+      i++;
+    };
+    step();
+    scr.box.append(img, tag);
+    inPlace = { box: scr.box, timer: ms.length > 1 ? window.setInterval(step, 1400) : 0 };
   };
   b.world.addEventListener('pointerover', (e) => {
     const li = e.composedPath().find((t): t is HTMLElement => t instanceof HTMLElement && t.matches('.tx li[data-o]'));
@@ -310,6 +332,9 @@ export function frames(b: Ctx) {
     const ms = (b.latest?.frames || []).filter((f) => f.for === id && f.option === o && f.state !== 'archived');
     if (!ms.length) return;
     popKey = `${id} ${o}`;
+    const forId = b.latest?.frames.find((f) => f.id === id)?.for;
+    const scr = forId ? find(forId) : undefined;
+    if (scr && scr.f.kind === 'image') return void showInPlace(scr, ms, o);
     pop = Object.assign(document.createElement('div'), { className: 'om' });
     for (const m of ms) {
       const fig = document.createElement('figure');
