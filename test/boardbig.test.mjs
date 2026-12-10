@@ -182,3 +182,10 @@ test('a proposal --for a screen sits beside it in its row, the frames after it m
   assert.match(act('set', { name: 'props', frame: p.id, picked: '4' }, env).text, /1 to 3/);
   assert.match(act('set', { name: 'props', frame: s1.id, picked: '1' }, env).text, /no proposal/);
 });
+
+test('board find searches a proposal by its words', () => {
+  act('new', { topic: 'Search', rows: 'Token' }, env);
+  fs.writeFileSync(path.join(DIR, 'axis.md'), '# Axis\n\nThe price labels are too heavy.\n');
+  assert.ok(!act('add', { name: 'search', target: 'axis.md', row: 'Token' }, env).error);
+  assert.match(act('find', { name: 'search', query: 'labels heavy' }, env).text, /1 found/);
+});
