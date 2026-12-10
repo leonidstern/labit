@@ -42,6 +42,7 @@ const css = `
 #lab-board .fd span{opacity:.55;min-width:2.5em;text-align:right}
 @media (prefers-color-scheme:dark){#lab-board .fd{background:#2a2a28}}
 #lab-board .f.t{overflow:hidden}
+#lab-board .f.t.off{content-visibility:hidden}
 #lab-board .tx{padding:28px 36px 32px;font:16px/1.55 system-ui,-apple-system,sans-serif;color:#1d1d1b;pointer-events:none;overflow-wrap:anywhere}
 #lab-board .far .tx{visibility:hidden}
 #lab-board .sum{display:none;position:absolute;inset:0;padding:calc(min(12px*var(--tz,1),40px)) calc(min(14px*var(--tz,1),44px));font-size:calc(min(13px*var(--tz,1),64px));line-height:1.3;color:#1d1d1b;overflow:hidden;pointer-events:none}

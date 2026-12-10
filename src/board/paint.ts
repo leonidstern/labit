@@ -275,7 +275,10 @@ export function painter(b: Ctx) {
     for (const c of b.cards) {
       const f = c.f;
       const [x, y, w, h] = [(f.x + cam.x) * z, (f.y + cam.y) * z, f.w * z, f.h * z];
-      if (x > W || y - 24 > H || x + w < 0 || y + h < 0) continue;
+      const off = x > W || y - 24 > H || x + w < 0 || y + h < 0;
+      // A text frame out of view skips its words altogether: none of them laid out or drawn while it is off the screen.
+      if (f.kind === 'text' && c.box.classList.contains('off') !== off) c.box.classList.toggle('off', off);
+      if (off) continue;
       const clip = [x, y, x + w, y + h] as const;
       const img = f.kind === 'image';
       const t = c.tex;
