@@ -4,7 +4,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
-- **Option mocks on a phone.** No hover there: a tap on an option's words opens its mocks in a bottom drawer (its title, Recommended tag and description over them, a handle, swipe through them, pull down or tap outside to close); a tap on its number ticks it.
+- **Option mocks on a phone.** No hover there: a tap on an option's words does what hovering it does on a computer, when its proposal has a screen: the view goes to that screen, the mocks show in its place under the option's name, a tap on the screen shows the next, any other tap puts it back. Without a screen, it opens its mocks in a bottom drawer (its title, Recommended tag and description over them, a handle, swipe through them, pull down or tap outside to close); a tap on its number ticks it.
 
 - **Mocks in the screen's place.** Hovering an option of a proposal joined to its screen (`--for`) shows the option's mocks in that screen's place, one after another, the name over it reading as the option meanwhile; the screen comes back when the pointer leaves. A proposal with no screen keeps the side popup.
 

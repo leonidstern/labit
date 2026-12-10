@@ -1,6 +1,6 @@
 // The board's frames: read from the lab (GET /_lab/api/board), laid out in the world, picked, opened, and written back
 // (a move, a frame taken off, ⌘Z). One part of a board (state.ts).
-import { fitAll } from './camera.ts';
+import { fitAll, fitFrame } from './camera.ts';
 import { coarse, label, text } from './state.ts';
 import { phoneRows } from './rows.ts';
 import { md } from './md.ts';
@@ -290,7 +290,22 @@ export function frames(b: Ctx) {
     // A phone has no hover: a tap on an option's words opens its mocks in a drawer; its number ticks it (Leo, 10 Dec).
     const onNumber = e.composedPath().some((t) => t instanceof HTMLElement && t.classList.contains('ck'));
     const ms = mocksOf(id, o);
-    if (coarse && !onNumber && ms.length) return void drawer(id, o, ms);
+    // A phone has no hover: a tap on an option's words does what hovering it does on a computer (Leo, 10 Dec: "can be
+    // similar to desktop"): the view goes to its screen, its mocks shown there in turn under its name. A tap on the screen
+    // shows the next; any other tap puts the screen back and the view where it was.
+    if (coarse && !onNumber && ms.length) {
+      const forId = b.latest?.frames.find((f) => f.id === id)?.for;
+      const scr = forId ? find(forId) : undefined;
+      if (!scr || scr.f.kind !== 'image') return void drawer(id, o, ms);
+      const goBack = phoneBack; // (from one option to the next: back, after, to where the first tap was)
+      phoneBack = null;
+      hidePop();
+      const was = { ...b.cam };
+      showInPlace(scr, ms, o, true);
+      phoneBack = goBack || (() => b.go(was, true));
+      b.go(fitFrame(scr.s, b.view), true); // (where it is laid: a phone lays the board out its own way)
+      return;
+    }
     li.classList.toggle('on'); // (at once; the board read back confirms it)
     void write((f) => (f.id === id ? { picked: (f.picked || []).includes(o) ? (f.picked || []).filter((x) => x !== o) : [...(f.picked || []), o].sort((p, q) => p - q) } : undefined));
   }, { signal: b.signal });
@@ -301,7 +316,12 @@ export function frames(b: Ctx) {
   // A proposal joined to its screen (--for) shows them in that screen's place instead, one after another while the option
   // stays hovered, and the screen as it is again after (Leo, 10 Dec: "can hover be instead of old/current screen?").
   let inPlace: { box: HTMLElement; timer: number } | null = null;
+  let nextMock: (() => void) | null = null;
+  let phoneBack: (() => void) | null = null; // (the view before a phone's tap went to a screen)
   const hidePop = () => {
+    const back = phoneBack;
+    phoneBack = null;
+    if (back) setTimeout(back, 0);
     pop?.remove();
     pop = null;
     popKey = '';
@@ -310,10 +330,11 @@ export function frames(b: Ctx) {
       for (const el of inPlace.box.querySelectorAll('.mo')) el.remove();
       b.renamed?.delete(inPlace.box.dataset.id || '');
       inPlace = null;
+      nextMock = null;
       b.paint();
     }
   };
-  const showInPlace = (scr: Card, ms: Frame[], o: number) => {
+  const showInPlace = (scr: Card, ms: Frame[], o: number, tapped = false) => {
     const img = Object.assign(document.createElement('img'), { className: 'mo', alt: '', decoding: 'async' });
     // (its name says what is shown, in the option's own words, not a tag over the picture: Leo, 10 Dec)
     const opt = optionWords(ms[0].for || '', o);
@@ -328,7 +349,9 @@ export function frames(b: Ctx) {
     };
     step();
     scr.box.append(img);
-    inPlace = { box: scr.box, timer: ms.length > 1 ? window.setInterval(step, 1400) : 0 };
+    // (on a phone they go on at a tap, not a clock: time to look at each)
+    inPlace = { box: scr.box, timer: ms.length > 1 && !tapped ? window.setInterval(step, 1400) : 0 };
+    if (tapped) nextMock = step;
   };
   const mocksOf = (id: string, o: number) => (b.latest?.frames || []).filter((f) => f.for === id && f.option === o && f.state !== 'archived');
   // An option's line as its title (its bold words, or all of it) and the rest, its description; "recommended" said apart.
@@ -439,7 +462,16 @@ export function frames(b: Ctx) {
     pop.style.left = `${Math.max(8, Math.min(VW - w2 - 8, left))}px`;
     pop.style.top = `${Math.max(8, Math.min(VH - h2 - 8, at.top + at.height / 2 - h2 / 2))}px`;
   }, { signal: b.signal });
-  b.world.addEventListener('pointerleave', hidePop, { signal: b.signal });
+  b.world.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && hidePop(), { signal: b.signal }); // (a finger leaves at each lift)
+  // A phone's tap while an option's mocks are in a screen's place: on that screen, the next one; anywhere else, done (the
+  // board's own tap, input.ts: no click comes off the canvas).
+  b.tapOver = (x, y) => {
+    if (!nextMock || !inPlace) return false;
+    const r = inPlace.box.getBoundingClientRect();
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) nextMock();
+    else hidePop();
+    return true;
+  };
   b.root.addEventListener('wheel', hidePop, { signal: b.signal, passive: true });
   const note = (t: string) => {
     const n = text('div', t, b.root);

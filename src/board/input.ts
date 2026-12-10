@@ -233,6 +233,7 @@ export function input(b: Ctx) {
     if (d.far && coarse && b.focus && e.type === 'pointerup' && Math.max(Math.abs(sx), Math.abs(sy)) > 48 && Math.max(Math.abs(sx), Math.abs(sy)) > 2 * Math.min(Math.abs(sx), Math.abs(sy))) return Math.abs(sx) > Math.abs(sy) ? b.swipe(sx < 0 ? 1 : -1, 0) : b.swipe(0, sy < 0 ? 1 : -1);
     if (d.far && !d.hand) return drop(d, e.type === 'pointercancel'); // a box drawn, or frames moved
     if (d.far || e.type === 'pointercancel') return;
+    if (b.tapOver?.(e.clientX, e.clientY)) return;
     const widget = boardWidget();
     // An open comment or the chat: this tap only closes it, as a click outside one does on a page (Leo, 19 Nov: "clicking
     // outside comment should work here same as on page", "same with chat"). A drag (a pan) is no tap and closes nothing.

@@ -120,5 +120,6 @@ export type Ctx = {
   spot: (a: FramePin) => Spot; // api.ts
   videos: () => void; // videos.ts
   tapped: (id: string) => void;
+  tapOver?: (x: number, y: number) => boolean; // a tap someone else takes first (an option's mocks on a phone: frames.ts)
   vids: ReturnType<typeof import('./videos.ts').videos>['api']; // what labit's motion sees of the videos (api.ts)
 };
