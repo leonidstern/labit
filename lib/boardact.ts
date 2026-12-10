@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import path from 'node:path';
 import { imageInfo, MAX_IMAGE } from './images.mjs';
 import { writeAtomic } from './files.ts';
-import { MAX_TEXT, layOptions, optionsOf, recsOf, NAME, addImage, textHeight, textTitle, badName, check, heightFor, insert, nextId, labPath, names, nameOf, one, read, replaceImage, rowOf, save, spotIn, frameFile, type Big, type Board, type Frame } from './board.ts';
+import { MAX_TEXT, layOptions, optionsOf, recsOf, NAME, addImage, textHeight, textTitle, badName, check, heightFor, insert, leftIn, nextId, labPath, names, nameOf, one, read, replaceImage, rowOf, save, spotIn, frameFile, type Big, type Board, type Frame } from './board.ts';
 
 const MAX_VARIANTS = 6;
 /** The query parameter that tells a live page which variant it is drawing (boards of a page that cannot be copied). */
@@ -224,7 +224,8 @@ function work(action: string, a: Ask, e: Env): Done {
     const rows = [...new Set(String(a.rows || '').split(',').map((r) => one(r, 40)).filter(Boolean))];
     if (rows.length && (a.variants !== undefined || a.widths || a.flow)) return no('--rows makes a board of an app\'s screens, row by row: no --variants, --widths or --flow with it.');
     const b: Board = { v: 1, name: into, rev: 0, ...(topic ? { title: topic } : {}), ...(of ? { of } : {}), ...(rows.length ? { rows } : {}), frames: [] };
-    const add = (f: Omit<Frame, 'id' | 'h'> & { h?: number }) => b.frames.push({ ...f, id: nextId(b.frames), h: f.h ?? heightFor(f.w), state: 'live' });
+    const left = leftIn(e.root, into);
+    const add = (f: Omit<Frame, 'id' | 'h'> & { h?: number }) => b.frames.push({ ...f, id: nextId(b.frames, left), h: f.h ?? heightFor(f.w), state: 'live' });
     if (a.variants !== undefined) {
       const n = Math.round(Number(a.variants));
       if (!of || !(n >= 1 && n <= MAX_VARIANTS)) return no(`--variants takes 1 to ${MAX_VARIANTS} and goes with --of /page: labit board new "<topic>" --of /pricing --variants 3`);
@@ -234,11 +235,11 @@ function work(action: string, a: Ask, e: Env): Done {
       if (e.proxied || !/\.html?$/i.test(rel!)) {
         // Behind a dev server (or a page that is no plain .html file) it cannot be copied: each variant is the live page
         // itself with ?lab-variant=<frame>, and the page's own source branches on it.
-        for (let i = 0; i < n; i++) add({ src: `${page}${page.includes('?') ? '&' : '?'}${VARIANT}=${nextId(b.frames)}`, w: 1280 });
+        for (let i = 0; i < n; i++) add({ src: `${page}${page.includes('?') ? '&' : '?'}${VARIANT}=${nextId(b.frames, left)}`, w: 1280 });
       } else {
         const html = fs.readFileSync(path.join(e.root, rel!), 'utf8');
         for (let i = 0; i < n; i++) {
-          const id = nextId(b.frames);
+          const id = nextId(b.frames, left);
           copyIn(e, into, id, seed(html, rel!));
           add({ src: route(into, id), w: 1280 });
         }
@@ -371,7 +372,7 @@ function work(action: string, a: Ask, e: Env): Done {
       }
       return done(`Changed ${had.id}.`);
     }
-    const id = nextId(b.frames);
+    const id = nextId(b.frames, leftIn(e.root, b.name));
     const f: Frame = { id, src: '', w: w ?? 1280, h: 0, state: 'live', ...(a.label ? { label: one(a.label, 80) } : {}) };
     // /cart is a path on this lab, below the lab's folder (path.resolve would read it from the disk's root: "/" always exists there).
     const file = t.startsWith('/') ? path.join(e.root, t) : path.resolve(e.root, t);

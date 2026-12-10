@@ -226,7 +226,9 @@ export function startLive() {
         if (v && samePath(v.split('#')[0], [p])) return true;
       }
       // Anything else the page fetched while it ran: an ES module's imports, a worker, a script a script added, its data.
-      return loaded(p);
+      // Not a frame's page (the page's own iframes are found above): a board's live pages are the board's (board/live.ts),
+      // and a save of one loads that frame again, not the page under the board.
+      return loaded(p, /^(?!iframe$)/);
     };
     // A page with no tab icon of its own gets labit's: only in a local lab (this block), only when the page names
     // none and the project serves no /favicon.ico (a dev server may answer any path with its HTML, so the type counts).

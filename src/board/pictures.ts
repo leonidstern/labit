@@ -4,7 +4,8 @@ import { SAFARI, type Tex } from './draw.ts';
 import { previewWidth } from '../../lib/images.mjs';
 import type { Card, Ctx, Frame, Pic } from './state.ts';
 
-// A picture, in a worker (its own source: String(job)): fetched, decoded at the width asked, no side over max, and handed
+// A picture, in a worker (its own source: String(job)): fetched, decoded at the width asked, no more px than most (bigger than
+// the GPU takes in one texture, the renderer holds it in parts: draw.ts), and handed
 // back as an ImageBitmap. Safari decoded on the page's own thread, 11 to 32 ms a picture, and a zoom decodes many (Leo,
 // 5 Dec: "steel lagging on zoom without pins"). WebGPU copies it on the GPU (copyExternalImageToTexture): writing its
 // pixels from the page in strips held Chrome's zoom frames up to 14 ms at 4x CPU, the bitmap 2.7 (bench/boardfps.mjs).
@@ -16,7 +17,7 @@ type Px = { w: number; h: number; b?: ImageBitmap; px?: ArrayBuffer };
 const job = async ({ data }: MessageEvent) => {
   const asks: Map<number, AbortController> = ((self as unknown as { asks?: Map<number, AbortController> }).asks ||= new Map());
   if (data.cancel) return void asks.get(data.cancel)?.abort();
-  const { id, url, w, max, raw } = data;
+  const { id, url, w, most, raw } = data;
   const send = (W: number, H: number, bm: ImageBitmap) => {
     if (!raw) return (self as unknown as Worker).postMessage({ id, w: W, h: H, b: bm }, [bm]);
     const g = new OffscreenCanvas(W, H).getContext('2d')!;
@@ -42,7 +43,7 @@ const job = async ({ data }: MessageEvent) => {
     } catch {
       bmp = await createImageBitmap(b);
     }
-    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const k = Math.min(1, Math.sqrt(most / (bmp.width * bmp.height)));
     const [W, H] = [Math.max(1, Math.floor(bmp.width * k)), Math.max(1, Math.floor(bmp.height * k))];
     if (k === 1) return send(W, H, bmp);
     const o = new OffscreenCanvas(W, H);
@@ -63,11 +64,23 @@ const job = async ({ data }: MessageEvent) => {
 // Leo, 4 Dec). A page's picture is the lab's screenshot of it, a pasted one its own file. Only a picture near the view has
 // one (near, from wake()); one far off lets it go once the camera rests. Sizes go in steps, so a zoom decodes a picture
 // again only now and then: a bigger one as soon as the zoom passes a step (the one there is scaled till it comes), a
-// smaller one once the camera rests and it is under half the one drawn. Never over the picture's own width, nor taller than the renderer takes.
+// smaller one once the camera rests and it is under half the one drawn. Never over the picture's own width, nor over MOST px.
 // Shown no wider than its preview (lib/images.mjs previewWidth: 160 to 320 px), a picture is its preview, fetched instead
 // of the whole file: zoomed out on a phone, a shared board of 369 screenshots fetched 39 MB of full pictures for frames
 // 30 px wide, and stood as empty outlines over 5G. Shown bigger, the picture itself, the preview drawn till it is there.
 const STEPS = [256, 512, 1024, 1536, 2048, 3072, 4096];
+const MOST = 40e6; // the most px of one decoded picture (160 MB): a 16384 px tall one is drawn 2441 wide at most
+// A page's sharp strips (lib/shots.ts tiles): shown bigger than its picture can show it, the strips on the screen and near it
+// are drawn over the picture, each decoded at the size it is shown, as a picture is; the rest let go once the camera rests.
+// So a long page is as sharp as a short one at any zoom (Leo, 9 Dec: "why its live page why not webgpu?"), and only the
+// strips in view are held (a 1280 × 15040 page at 90 % on a 2x screen: one or two of 2304 × 7373, not all four).
+type Shot = NonNullable<Frame['shot']>;
+const strip = (s: Shot, n: number): Src => {
+  const t = s.tiles!;
+  return { url: `/_lab/shot/${s.key}-${n}?v=${s.v}`, small: '', pw: 0, iw: Math.round(s.w * t.s), ih: Math.round(Math.min(t.sh, s.h - n * t.sh) * t.s) };
+};
+/** A picture with the frame it is in (a card, or one of its page's strips): where it is says how soon it is fetched. */
+type Placed = Pic & { f: Frame; vid?: HTMLVideoElement };
 type Src = { url: string; small: string; pw: number; iw: number; ih: number }; // url: the picture (and which one it is), small: its preview, pw wide
 const picOf = (f: Frame): Src | null => {
   if (f.kind === 'image') {
@@ -83,8 +96,8 @@ export function pictures(b: Ctx) {
     const need = fw * b.cam.z * devicePixelRatio * k;
     if (need <= p.pw) return p.pw; // (its preview is sharp enough)
     const s = STEPS.find((n) => n >= need) ?? STEPS[STEPS.length - 1];
-    const tallest = b.gl && p.iw && p.ih ? Math.floor((b.gl.max * p.iw) / p.ih) : s; // (a long page: as wide as its height lets it be)
-    return Math.max(1, Math.min(p.iw || s, s, tallest));
+    const most = p.iw && p.ih ? Math.floor(Math.sqrt((MOST * p.iw) / p.ih)) : s;
+    return Math.max(1, Math.min(p.iw || s, s, most));
   };
   // The worker, while it works: none where a page's rules forbid one (its pictures are decoded here then, as before).
   let worker: Worker | null = null;
@@ -102,13 +115,13 @@ export function pictures(b: Ctx) {
       replies.clear();
     };
   }
-  const inWorker = (c: Pic, url: string, w: number, max: number, raw: boolean) =>
+  const inWorker = (c: Pic, url: string, w: number, raw: boolean) =>
     new Promise<Px | 'gone' | null>((ok) => {
       if (!worker) return ok(null);
       const id = ++asks;
       asked.set(c, id);
       replies.set(id, (p) => (asked.get(c) === id && asked.delete(c), ok(p)));
-      worker.postMessage({ id, url: new URL(url, location.href).href, w, max, raw });
+      worker.postMessage({ id, url: new URL(url, location.href).href, w, most: MOST, raw });
     });
   // Pictures that came, put on the GPU at the start of a frame, 3 ms of them a frame at most (one at least): a zoom out
   // brings hundreds at once, and taking them all as they came held a 120 Hz screen's frames (8.3 ms) up to 30 ms.
@@ -130,8 +143,8 @@ export function pictures(b: Ctx) {
   // before the ones around it, and a far frame's small one after all of those: the newest first fetched frames the view had
   // already left (a zoom or a pan asks as it goes), and board order fetched off-screen frames before the ones in view
   // (a shared board over slow internet, 9 Dec). One let go of meanwhile (far, or asked again) is skipped.
-  const waiting: { c: Card; job: number; far: boolean; go: () => void }[] = [];
-  const rank = (c: Card, far: boolean) => {
+  const waiting: { c: Placed; job: number; far: boolean; go: () => void }[] = [];
+  const rank = (c: Placed, far: boolean) => {
     const { cam, view } = b;
     const f = c.f;
     const [l, t, w, h] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z, f.w * cam.z, f.h * cam.z];
@@ -153,7 +166,8 @@ export function pictures(b: Ctx) {
     if (at >= 0) waiting.splice(at, 1)[0].go();
   };
   let jobs = 0;
-  const release = (c: Pic) => {
+  const release = (c: Pic & { strips?: Pic[] }) => {
+    for (const st of c.strips || []) release(st);
     const id = asked.get(c);
     if (id) worker?.postMessage({ cancel: id }); // (on its way: its download stops)
     asked.delete(c);
@@ -162,7 +176,7 @@ export function pictures(b: Ctx) {
     c.at = c.job = 0;
   };
   // url says which picture it is (c.v, c.wantV); from is what is fetched: its preview when it is drawn no wider than that.
-  const paintPicture = (c: Card, p: Src, w: number, far = false) => {
+  const paintPicture = (c: Placed, p: Src, w: number, far = false) => {
     const url = p.url;
     const from = p.pw && w <= p.pw ? p.small : url;
     const job = (c.job = ++jobs);
@@ -177,7 +191,7 @@ export function pictures(b: Ctx) {
     const run = async () => {
       try {
         if (c.job !== job || b.signal.aborted || b.gl !== r) return;
-        const px = await inWorker(c, from, w, r.max, SAFARI && r.kind === 'webgpu');
+        const px = await inWorker(c, from, w, SAFARI && r.kind === 'webgpu');
         if (px === 'gone') return;
         if (px?.b || px?.px) {
           if (!useful()) return void px.b?.close();
@@ -198,8 +212,8 @@ export function pictures(b: Ctx) {
         }
         if (!useful()) return void bmp.close();
         let pic: ImageBitmap | HTMLCanvasElement = bmp;
-        if (bmp.width > r.max || bmp.height > r.max) {
-          const k = r.max / Math.max(bmp.width, bmp.height);
+        if (bmp.width * bmp.height > MOST) {
+          const k = Math.sqrt(MOST / (bmp.width * bmp.height));
           pic = Object.assign(document.createElement('canvas'), { width: Math.floor(bmp.width * k), height: Math.floor(bmp.height * k) });
           pic.getContext('2d')?.drawImage(bmp, 0, 0, pic.width, pic.height);
           bmp.close();
@@ -232,7 +246,7 @@ export function pictures(b: Ctx) {
   // ask: the width asked for when one is (zooming in, a step ahead: ahead); want, the one the screen needs now, says when.
   // rich: the width it is kept at once the camera rests, in the view: twice what the screen needs, so a zoom in up to 2x
   // starts sharp and stays sharp while the sharper one comes (Leo, 9 Dec: "no blur on zoom retina pictures quality").
-  const keep = (c: Card, near: boolean | undefined, p: Src, want: number, settled: boolean, small = 0, ask = want, rich = want) => {
+  const keep = (c: Placed, near: boolean | undefined, p: Src, want: number, settled: boolean, small = 0, ask = want, rich = want) => {
     const url = p.url;
     c.near = near;
     if (!near) {
@@ -251,6 +265,29 @@ export function pictures(b: Ctx) {
     if (want > have) paintPicture(c, p, Math.max(want, ask, settled ? rich : 0));
     else if (settled && (old || rich > have || rich * 2 <= have)) paintPicture(c, p, rich);
   };
+  // A page's strips: near the view while its picture is shown bigger than it can show (see strip above).
+  const sharpen = (c: Card, settled: boolean, ahead: number) => {
+    const s = c.f.kind !== 'image' ? c.f.shot : undefined;
+    const t = s?.tiles;
+    if (!s || !t) {
+      if (c.strips) for (const p of c.strips.splice(0)) release(p);
+      return;
+    }
+    if (c.strips?.length !== t.n) {
+      for (const p of c.strips || []) release(p);
+      c.strips = Array.from({ length: t.n }, (): Placed => ({ f: c.f }));
+    }
+    const { cam, view } = b;
+    const big = Boolean(c.near) && c.f.w * cam.z * devicePixelRatio > s.iw * 1.05;
+    const k = (c.f.w / s.w) * cam.z; // screen px per page px
+    const top = (c.f.y + cam.y) * cam.z;
+    const my = Math.max(200, view.h / 2);
+    c.strips.forEach((st, n) => {
+      const p = strip(s, n);
+      const [y0, y1] = [top + n * t.sh * k, top + (n * t.sh + Math.min(t.sh, s.h - n * t.sh)) * k];
+      keep(Object.assign(st, { f: c.f }), big && y1 > -my && y0 < view.h + my, p, widthFor(c.f.w, p), settled, 0, widthFor(c.f.w, p, ahead));
+    });
+  };
   // ahead: zooming in, a step ahead of the zoom, so the sharper one is there as it gets there (move.ts paintCam).
   const pictureOf = (c: Card, settled: boolean, ahead = 1) => {
     const p = picOf(c.f);
@@ -261,6 +298,7 @@ export function pictures(b: Ctx) {
     const seen = Boolean(view) && l < view.w && t < view.h && l + f.w * cam.z > 0 && t + f.h * cam.z > 0; // (no view: a test's board)
     const want = widthFor(f.w, p);
     keep(c, c.near, p, want, settled, p.pw || Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(f.w, p, ahead), seen ? widthFor(f.w, p, 2) : want);
+    sharpen(c, settled, ahead);
   };
   return { release, pictureOf, stop: () => worker?.terminate() };
 }

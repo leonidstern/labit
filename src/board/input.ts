@@ -78,6 +78,7 @@ export function input(b: Ctx) {
     // labit's right-click menu open (a video's motion menu): this press only closes it, as on a page. The board's press
     // listener comes before the widget's, and stopped the press, so the menu stayed (Leo, 9 Dec: "its stuck").
     if (boardWidget()?.menuPress?.(e)) return void eat(e);
+    b.live.leave(); // a press outside the page that had the pointer: the board's again (one in it never comes here)
     if (b.zoomBox.classList.contains('open')) b.zoomBox.classList.remove('open');
     b.measure();
     theirs = false;
@@ -120,6 +121,7 @@ export function input(b: Ctx) {
   on('pointermove', (e: PointerEvent) => {
     const p = pts.get(e.pointerId);
     if (!p) return;
+    boardWidget()?.pointer?.(e); // (the drawn pin pointer still follows the mouse: eaten, it stayed where the pan began)
     eat(e);
     const [dx, dy] = [e.clientX - p.x, e.clientY - p.y];
     if (pts.size === 2) {
@@ -199,6 +201,7 @@ export function input(b: Ctx) {
   let afterClick: (() => void) | null = null; // what the click that follows a hold's lift opens
   const up = (e: PointerEvent) => {
     if (!pts.delete(e.pointerId)) return;
+    boardWidget()?.pointer?.(e); // (and is shown again where the hand let go)
     eat(e);
     pinch = 0;
     const d = b.down;
@@ -248,7 +251,10 @@ export function input(b: Ctx) {
     // A double tap or double click opens the frame's page.
     const again = performance.now() - tap.at < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 24;
     tap = { at: performance.now(), x: e.clientX, y: e.clientY };
+    // A click on a live page (live.ts) hands it the pointer, once no second click comes.
+    if (!again && d.id && !d.hand && !d.shift) b.live.later(d.id);
     if (!again || !d.id) return;
+    b.live.leave();
     if (coarse && b.find(d.id)?.f.kind === 'image') b.focusOn(d.id); // (a phone: a picture fills the view)
     else b.open(d.id);
   };

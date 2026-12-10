@@ -306,8 +306,8 @@ export function frames(b: Ctx) {
     if (!pic) c.box.append((pic = Object.assign(document.createElement('img'), { className: 'vo', alt: '', decoding: 'async' })));
     pic.src = `${c.f.src}?version=${vs.length - n + 1}`;
   }
-  // A page's frame opens the page itself, in this tab (Leo, 5 Dec: no page is live inside a board, "i dont like iframes"); the
-  // board keeps its camera for the way back. A picture is only looked at.
+  // A double click on a page's frame opens the page itself, in this tab (Leo, 5 Dec: "i dont like iframes"; 9 Dec: live when
+  // zoomed in, live.ts, and this still opens it); the board keeps its camera for the way back. A picture is only looked at.
   function open(id: string) {
     const c = find(id);
     if (!c || c.f.kind === 'image' || c.f.kind === 'text') return; // (a text frame is read where it is)

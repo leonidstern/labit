@@ -341,6 +341,14 @@ const copyLink = (src: string) => {
   if (!navigator.clipboard?.writeText) return void W.say('copy needs https or localhost');
   navigator.clipboard.writeText(url).then(() => W.say('link copied'), () => W.say("couldn't copy"));
 };
+// The video file itself, on this computer: the lab puts it on the Mac's clipboard (a browser's takes no video file).
+// Anywhere else, or when the lab can't, its link.
+const copyVideo = (src: string) => {
+  const admin = document.querySelector<HTMLScriptElement>('script[data-admin]')?.dataset.admin || '';
+  fetch('/_lab/api/copy-video', { method: 'POST', headers: { 'content-type': 'application/json', 'x-lab-admin': admin }, body: JSON.stringify({ src: new URL(src, location.href).pathname }) })
+    .then((r) => (r.ok ? W.say('copied') : copyLink(src)), () => copyLink(src));
+};
+const mine = () => !(globalThis as { __LAB_CO__?: unknown }).__LAB_CO__ && Boolean(document.querySelector('script[data-admin]'));
 const hereRows = (rows: HTMLElement[]) => {
   const at = spot;
   const pic = board()?.pictureAt?.(at.x, at.y); // a board's picture there
@@ -379,9 +387,12 @@ const fill = () => {
     rows.push(speedRow(wantRate(target), (v) => setRate(target, v))); // its own, else what holds it, else the page's
     if (said && !under) rows.push(said);
     if (board()?.frameOf?.(target) && target.videoWidth) rows.push(item('copy frame', () => copyFrame(target), false)); // a board's video: the frame it shows
-    // and the video: a browser's clipboard takes no video file, so its link, the whole file at full size (Leo, 9 Dec: "copy
-    // frame + copy video")
-    if (board()?.frameOf?.(target) && /^https?:/.test(target.currentSrc || '')) rows.push(item('copy video link', () => copyLink(target.currentSrc), false));
+    // and the video: on this computer the file itself (copyVideo); a browser's clipboard takes no video file, so elsewhere
+    // its link, the whole file at full size (Leo, 9 Dec: "copy frame + copy video")
+    if (board()?.frameOf?.(target) && /^https?:/.test(target.currentSrc || '')) {
+      const src = target.currentSrc;
+      rows.push(mine() ? item('copy video', () => copyVideo(src), false) : item('copy video link', () => copyLink(src), false));
+    }
     if (!W.coarse) rows.push(W.el('hr', {}), item(S.paused ? 'play all motion' : 'pause all motion', () => setPause(!S.paused)));
   }
   if (under && !custom) { // the browser's own menu is a key away

@@ -1,0 +1,142 @@
+// A page's frame live when zoomed in (board/live.ts; Leo, 9 Dec: "can it be iframe?", "both"), in real browsers (WebKit
+// and Chrome's engine). Not part of `npm test`; CI runs it in the `browser` job.
+// Run: node test/browser/boardlive.mjs (needs playwright; NODE_PATH can point at a node_modules that has it).
+//
+// Fitted (zoomed out) every frame is its picture. Zoomed in till a page can be read, the frames nearest the middle are their
+// page in an iframe, three at most, its scripts run and its widget draws nothing. The iframe takes no pointer till its frame
+// is clicked: a click before that picks the frame and never reaches the page; after it the page's button works, the wheel
+// over it still zooms and pans the board, Esc gives the pointer back, and an ⌥-click over it is a pin on the frame.
+// Fitted again, no page is live.
+import fs from 'node:fs';
+import path from 'node:path';
+import { claimPort } from './port.mjs';
+import { playwright, engines, freshLab, sleep, check, finish, withAlt } from './harness.mjs';
+
+const pw = playwright();
+
+const PORT = claimPort(9200, 30);
+const B = `http://localhost:${PORT}`;
+const counter = '<!doctype html><meta charset="utf-8"><title>Counter</title><body style="margin:0;font:16px system-ui"><h1 id="t">not run</h1>' +
+  '<button id="b" style="position:absolute;left:40px;top:120px;width:200px;height:60px">0</button>' +
+  '<script>document.getElementById("t").textContent = "ran"; b.onclick = () => (b.textContent = +b.textContent + 1);</script>';
+const plain = (t) => `<!doctype html><meta charset="utf-8"><title>${t}</title><h1>${t}</h1>`;
+const L = freshLab('labit-boardlive-', (dir) => {
+  fs.writeFileSync(path.join(dir, 'counter.html'), counter);
+  for (const n of ['two', 'three', 'four', 'five']) fs.writeFileSync(path.join(dir, `${n}.html`), plain(n));
+  fs.writeFileSync(path.join(dir, 'labit.json'), JSON.stringify({ port: PORT }));
+}, { base: B });
+const put = (name, frames) => fetch(`${B}/_lab/api/board?name=${name}`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ v: 1, rev: 0, frames }) }).then((r) => r.json());
+try {
+  for (const eng of engines()) {
+    await L.up();
+    // five pages in a row, 400 px wide, 50 px apart: at 100 % the view (1200 px) has three or four of them
+    await put('live', ['counter', 'two', 'three', 'four', 'five'].map((n, i) => ({ id: 'abcde'[i], src: `/${n}`, w: 400, h: 400, x: i * 450, y: 0 })));
+    const browser = await pw[eng].launch();
+    try {
+      const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+      await ctx.addInitScript(() => { localStorage.setItem('lab-name', 'tester'); localStorage.setItem('lab-on', '1'); });
+      const p = await ctx.newPage();
+      const errors = [];
+      p.on('pageerror', (e) => errors.push(e.message));
+      const view = 'document.querySelector("[data-lab-board-view]").shadowRoot';
+      const live = () => p.evaluate(() => __labBoard.live());
+      const cam = () => p.evaluate(() => __labBoard.camera());
+      const until = async (ok, ms = 8000) => { let d; for (let t = 0; t < ms; t += 150) { d = await live(); if (ok(d)) return d; await sleep(150); } return d; };
+      const has = (d, id, more = {}) => d.find((x) => x.id === id && Object.entries(more).every(([k, v]) => x[k] === v));
+
+      await p.goto(B + '/_lab/board/live');
+      await p.waitForFunction(() => window.__labBoard?.drawn().shown, null, { timeout: 10000 });
+      await sleep(600);
+      check(eng, 'fitted, every frame is its picture: no page live', (await live()).length === 0, JSON.stringify(await live()));
+
+      const box = await p.evaluate((v) => { const r = new Function(`return ${v}`)().querySelector('#lab-board').getBoundingClientRect(); return [r.x, r.y]; }, view);
+      const zoomTo = async (wx, wy, z) => {
+        for (let i = 0; i < 80; i++) {
+          const c = await cam();
+          if (Math.abs(c.z - z) / z < 0.06) break;
+          await p.mouse.move(box[0] + (wx + c.x) * c.z, box[1] + (wy + c.y) * c.z);
+          await p.keyboard.down('Control');
+          await p.mouse.wheel(0, c.z < z ? -20 : 20);
+          await p.keyboard.up('Control');
+          await sleep(30);
+        }
+        await sleep(400);
+      };
+      await zoomTo(200, 200, 1);
+      const on = await until((d) => has(d, 'a', { loaded: true }) && d.filter((x) => x.loaded).length >= 3);
+      check(eng, 'zoomed in, the frame in the middle is its page, live', has(on, 'a', { loaded: true }), JSON.stringify(on));
+      check(eng, 'three pages live at most', on.length <= 3 && on.length >= 2, JSON.stringify(on));
+      const fr = () => p.frames().find((f) => f.name() === 'lab-live' && f.url().includes('/counter'));
+      check(eng, 'its scripts run', (await fr()?.evaluate(() => document.getElementById('t').textContent)) === 'ran');
+      check(eng, 'its widget draws nothing (the board has the pins)', await fr()?.evaluate(() => Boolean(window.__labSpot) && ![...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.pin, .bar, textarea'))));
+
+      // where the page's button is on the screen
+      const button = () => p.evaluate((v) => {
+        const f = new Function(`return ${v}`)().querySelector('#lab-board .f[data-id="a"] iframe');
+        const r = f.getBoundingClientRect();
+        const s = r.width / f.offsetWidth;
+        const q = f.contentDocument.getElementById('b').getBoundingClientRect();
+        return [r.x + (q.x + q.width / 2) * s, r.y + (q.y + q.height / 2) * s];
+      }, view);
+      const count = async () => fr()?.evaluate(() => document.getElementById('b').textContent);
+      const [bx, by] = await button();
+      await p.mouse.click(bx, by);
+      await sleep(80);
+      check(eng, 'a first click picks the frame and never reaches the page (the shield)', (await count()) === '0' && !has(await live(), 'a', { inside: true }), String(await count()));
+      const inside = await until((d) => has(d, 'a', { inside: true }), 2000);
+      check(eng, 'after it the page has the pointer', has(inside, 'a', { inside: true }), JSON.stringify(inside));
+      await p.mouse.click(bx, by);
+      await sleep(150);
+      check(eng, 'a click then is the page\'s: its button counts', (await count()) === '1', String(await count()));
+
+      // the wheel over the page is still the board's: a pinch (ctrl + wheel) zooms it, a plain wheel pans it
+      const c0 = await cam();
+      await p.mouse.move(bx, by);
+      await p.keyboard.down('Control');
+      for (let i = 0; i < 3; i++) await p.mouse.wheel(0, 10);
+      await p.keyboard.up('Control');
+      await sleep(200);
+      const c1 = await cam();
+      check(eng, 'a pinch over the page zooms the board', c1.z < c0.z - 0.02, JSON.stringify([c0, c1]));
+      await p.mouse.wheel(0, 60);
+      await sleep(200);
+      const c2 = await cam();
+      check(eng, 'a wheel over the page pans the board', Math.abs(c2.y - c1.y) > 20, JSON.stringify([c1, c2]));
+      await sleep(400);
+      check(eng, 'the page keeps the pointer meanwhile', has(await live(), 'a', { inside: true }), JSON.stringify(await live()));
+
+      await p.keyboard.press('Escape');
+      await sleep(150);
+      check(eng, 'Esc gives the pointer back to the board', !has(await live(), 'a', { inside: true }), JSON.stringify(await live()));
+      const [bx2, by2] = await button();
+      await p.mouse.click(bx2, by2);
+      await sleep(80);
+      check(eng, 'and its button is shielded again', (await count()) === '1', String(await count()));
+      await p.keyboard.press('Escape');
+      await sleep(400);
+
+      // an ⌥-click over the live page is a pin on its frame
+      await withAlt(p, () => p.mouse.click(bx2, by2 - 60));
+      await p.waitForFunction(() => Boolean([...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot.querySelector('textarea')), null, { timeout: 4000 }).catch(() => {});
+      await p.keyboard.type('pin on a live page');
+      await p.keyboard.press('Enter');
+      let saved;
+      for (let i = 0; i < 60 && !saved; i++) { await sleep(150); saved = (await (await fetch(`${B}/_lab/api/comments?page=/_board/live`)).json()).comments?.find((c) => c.text === 'pin on a live page'); }
+      check(eng, 'an ⌥-click over a live page is a pin on its frame', saved?.anchor?.frame === 'a', JSON.stringify(saved?.anchor));
+      check(eng, 'and not a click in the page', (await count()) === '1', String(await count()));
+      await p.keyboard.press('Escape');
+
+      await p.keyboard.press('Shift+Digit1');
+      const gone = await until((d) => d.length === 0, 4000);
+      check(eng, 'fitted again, no page is live', gone.length === 0, JSON.stringify(gone));
+      check(eng, 'no page errors', errors.length === 0, errors.join(' | '));
+      await ctx.close();
+    } finally {
+      await browser.close();
+    }
+  }
+} finally {
+  await L.stop();
+  fs.rmSync(L.dir, { recursive: true, force: true, maxRetries: 5 });
+}
+finish();

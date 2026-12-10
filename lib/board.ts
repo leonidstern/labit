@@ -160,6 +160,15 @@ const safeName = (name: string) => {
 };
 const fileOf = (root: string, name: string) => path.join(dirOf(root), `${safeName(name)}.json`);
 export const frameFile = (root: string, name: string, id: string) => path.join(dirOf(root), safeName(name), `${id}.html`);
+/** Whether a frame id still has files in its board's folder (a picture, a clip, a page's copy of a frame taken off): such an
+ *  id is not given out again, or the new frame showed the old one's picture (Leo, 9 Dec: "looks not good as page was"). */
+export const leftIn = (root: string, name: string) => {
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(path.join(dirOf(root), safeName(name)));
+  } catch {}
+  return (id: string) => names.some((n) => n.startsWith(`${id}.`));
+};
 /** An image frame's file, in its board's folder: a plain <id>.<ext> and nothing else. */
 export const imageFile = (root: string, name: string, file: string) => {
   if (!IMAGE_FILE.test(file) && !VIDEO_FILE.test(file)) throw new Error(`not an image file name: ${String(file).slice(0, 40)}`);
@@ -330,8 +339,7 @@ export const imageAt = (file: string) => {
  *  rev and file saved. All of it is synchronous, so nothing can come between the read and the write. */
 export function addImage(root: string, b: Board, bytes: Buffer, info: { ext: string; w: number; h: number }, at?: { x: number; y: number; corner?: boolean }, opts?: { label?: string; after?: string; guest?: boolean; width?: number; video?: { from: string; ext: string; sync?: string }; big?: Big }): { frame: Frame } | { error: string } {
   const dir = path.join(dirOf(root), safeName(b.name));
-  const left = (id: string) => { try { return fs.readdirSync(dir).some((n) => n.startsWith(`${id}.`)); } catch { return false; } };
-  const id = nextId(b.frames, left);
+  const id = nextId(b.frames, leftIn(root, b.name));
   const file = `${id}.${info.ext}`;
   // The size it is drawn at: the width asked for, else as a 2x picture (images.mjs boardScale); each side held to 200..4000.
   const k = opts?.width ? opts.width / info.w : boardScale(info.w, info.h);
