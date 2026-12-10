@@ -2752,8 +2752,13 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // board's own page (lib/share.ts): pins go on its frames and move with its camera, as on a lab's board page.
   bindBoardCam(W);
   // A page's sections get a board frame's signals (sections.ts): loaded only where there are sections, after the page is in.
-  const sections = () => document.querySelector('section, article') && void part('sections').then((m) => m.bindSections(W), () => {});
-  if (self === top && !globalThis.__LAB_CO__) (document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', sections, { once: true }) : sections());
+  const sections = () => {
+    if (document.querySelector('section, article')) void part('sections').then((m) => m.bindSections(W), () => {});
+  };
+  if (self === top && !globalThis.__LAB_CO__) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', sections, { once: true });
+    else sections();
+  }
   if (!globalThis.__LAB_CO__) startLive();
   // colabit has no live stream: others' comments come in every 15 s while the page is in view (and when it comes back,
   // as in the lab: visibilitychange, above).
