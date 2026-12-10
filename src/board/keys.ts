@@ -94,7 +94,7 @@ export function keys(b: Ctx) {
     const names = Array.isArray(b.latest?.rows) ? (b.latest!.rows as unknown[]).filter((r): r is string => typeof r === 'string') : [];
     const words = (id: string) => {
       const f = b.find(id)!.f;
-      return `${f.id} ${f.row || names.find((r) => f.label?.startsWith(`${r} · `)) || ''} ${f.label || ''} ${f.status === 'pick' ? 'pick' : f.status === 'built' ? `built ${f.branch || ''}` : ''}`.toLowerCase();
+      return `${f.id} ${f.row || names.find((r) => f.label?.startsWith(`${r} · `)) || ''} ${f.label || ''} ${f.status === 'pick' ? 'pick' : f.status === 'built' ? `built ${f.branch || ''}` : ''} ${f.text || ''}`.toLowerCase(); // (a proposal by its words too)
     };
     const go = (by: number) => {
       if (!hits.length) return;
