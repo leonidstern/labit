@@ -46,7 +46,7 @@ const opts = (f: Frame) => {
   return `${os.length} options, ${f.picked?.length ? `picked ${f.picked.map((n) => `${n} "${os[n - 1] || '?'}"`).join(', ')}` : 'none picked'}`;
 };
 /** One frame as a line of the board's text: its id, what it is, size, row, name, status, versions, pins. */
-const line = (b: Board, f: Frame, open = 0) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.status && (f.branch ? `${f.status} on ${f.branch}` : f.status), f.versions?.length && `${f.versions.length} earlier`, f.for && `for ${f.for}`, f.kind === 'text' && opts(f), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
+const line = (b: Board, f: Frame, open = 0) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && !f.option && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.status && (f.branch ? `${f.status} on ${f.branch}` : f.status), f.versions?.length && `${f.versions.length} earlier`, f.for && (f.option ? `mock of ${f.for} option ${f.option}, shown on hover` : `for ${f.for}`), f.kind === 'text' && opts(f), f.kind === 'text' && b.frames.some((m) => m.for === f.id && m.option) && ((n) => `${n} mock${n > 1 ? 's' : ''}`)(b.frames.filter((m) => m.for === f.id && m.option).length), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
 export function text(b: Board, o: { origin: string; file?: string | null; json?: boolean; home?: boolean; pins?: (f: Frame) => number; only?: (f: Frame) => boolean }): string {
   const lines = [`# Board ${b.name}${b.title ? ` · ${b.title}` : ''}`, `url: ${where(o.origin, b, o.home)}${o.home ? ' (the board opens over its page: its pins are that page\'s)' : ''}`];
   if (b.of) lines.push(`of: ${b.of.replace('#', ' #')}${o.file ? ` (file ${o.file})` : ''}`);
@@ -112,7 +112,7 @@ export function merged(branch: string, repo: string): boolean | null {
 }
 
 // ---------- the changes ----------
-type Ask = { for?: string; picked?: string | number[]; query?: string; repo?: string; rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
+type Ask = { for?: string; option?: string | number; picked?: string | number[]; query?: string; repo?: string; rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
 type Env = { merged?: (branch: string, repo: string) => boolean | null; root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean };
 type Done = { text: string; board?: Board; picked?: Frame; error?: string };
 
@@ -133,6 +133,25 @@ const beside = (b: Board, f: Frame, to: Frame | null | undefined) => {
   Object.assign(f, { x: x0 + to.w + 40, y: y0, auto: false });
   if (b.rows?.length && rowOf(b, to)) f.row = rowOf(b, to);
   return true;
+};
+/** --option N with --for <proposal>: the picture is a mock of that option, kept off the board and shown as the option is
+ *  hovered in the proposal. The gap it leaves on a board laid out by hand closes. Why not, or ''. */
+const asMock = (b: Board, f: Frame, a: Ask) => {
+  if (a.option === undefined) return '';
+  const p = frameOf(b, a.for);
+  if (!p || p.kind !== 'text') return `--option goes with --for <proposal>: the text frame whose numbered option this picture shows.`;
+  if (f.kind !== 'image') return `${f.id} is no picture: only a picture is an option's mock.`;
+  const n = Math.round(Number(a.option));
+  const most = optionsOf(p.text!).length;
+  if (!(n >= 1 && n <= most)) return `--option is one of ${p.id}'s options, 1 to ${most}.`;
+  if (!f.auto && Number.isFinite(f.x) && Number.isFinite(f.y)) for (const o of b.frames) if (o !== f && !o.auto && Number.isFinite(o.x) && o.x! > f.x! && Number.isFinite(o.y) && o.y! < f.y! + f.h && o.y! + o.h > f.y!) o.x! -= f.w + 40;
+  Object.assign(f, { for: p.id, option: n });
+  delete f.x;
+  delete f.y;
+  delete f.row;
+  delete f.status;
+  delete f.branch;
+  return '';
 };
 /** One command's work (new, add, move, pick) on the stored board; the answer is what the agent reads, its tips after it. */
 export function act(action: string, a: Ask, e: Env): Done {
@@ -272,7 +291,9 @@ function work(action: string, a: Ask, e: Env): Done {
       f.picked = [...new Set(ns)].sort((p, q) => p - q);
       if (!f.picked.length) delete f.picked;
     }
-    return done(`Changed ${f.id}.`);
+    const bad = asMock(b, f, a);
+    if (bad) return no(bad);
+    return done(f.option && a.option !== undefined ? `${f.id} is now a mock of ${f.for}'s option ${f.option}: off the board, shown as that option is hovered.` : `Changed ${f.id}.`);
   }
   if (action === 'add') {
     const t = String(a.target || '');
@@ -285,7 +306,8 @@ function work(action: string, a: Ask, e: Env): Done {
     }
     // --for <frame>: in that screen's row unless told another.
     const forF = a.for !== undefined ? frameOf(b, a.for) : null;
-    if (forF && a.row === undefined && b.rows?.length && rowOf(b, forF)) a.row = rowOf(b, forF);
+    if (a.option !== undefined && forF?.kind !== 'text') return no('--option goes with --for <proposal>: the text frame whose numbered option this picture shows.');
+    if (forF && a.option === undefined && a.row === undefined && b.rows?.length && rowOf(b, forF)) a.row = rowOf(b, forF);
     const old = a.replaces !== undefined ? frameOf(b, a.replaces) : null;
     if (a.replaces !== undefined && !old) return no(`No frame ${a.replaces} on ${b.name} to replace.`);
     const g = had ? null : big(old);
@@ -382,6 +404,13 @@ function work(action: string, a: Ask, e: Env): Done {
     if (bytes && pic) {
       const spot = g?.row && !a.after ? { ...spotIn(b, g.row), corner: true } : undefined;
       const added = addImage(e.root, b, bytes, pic, spot, { label: a.label, after: a.after, width: w, big: g || undefined });
+      if (!('error' in added) && a.option !== undefined) {
+        const bad = asMock(b, added.frame, a);
+        if (bad) return no(bad); // (the picture stays, a frame on the board: set it again)
+        b.rev++;
+        save(e.root, b);
+        return { text: `Added ${added.frame.id}, a mock of ${added.frame.for}'s option ${added.frame.option}: off the board, shown as that option is hovered.`, board: b };
+      }
       if (!('error' in added) && beside(b, added.frame, frameOf(b, a.after))) {
         b.rev++; // (a picture's board is saved as it is added)
         save(e.root, b);

@@ -4,6 +4,8 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **An option's mocks on hover.** `board add <board> mock.png --for <proposal> --option N` (or `board set <frame> --for <proposal> --option N`) keeps a picture off the board; hovering option N in the proposal shows its mocks beside it, and the option carries a small phone mark with how many.
+
 - **`--after` on a board laid out by hand.** A picture or page added (or moved) `--after` a frame now goes right beside it in its row, the frames to its right moving over; it used to land far away.
 
 - **⌘F marks what it found.** The words you type are marked in yellow in the names over the screens it found and inside proposals, and a screen it flies to keeps its name in view under the bar.

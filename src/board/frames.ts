@@ -39,7 +39,9 @@ export function frames(b: Ctx) {
     b.latest = board;
     b.of = b.of || (board.of || '').split('#')[0];
     if (typeof board.home === 'string' && board.of) b.opts.home?.(board.home, board.of);
-    const shown = board.frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x));
+    const shown = board.frames.filter((f) => f.state !== 'archived' && !f.option && Number.isFinite(f.x)); // (an option's mock: on hover)
+    const mocks = new Map<string, number>(); // "<proposal> <option>" → how many mocks
+    for (const f of board.frames) if (f.option && f.for && f.state !== 'archived') mocks.set(`${f.for} ${f.option}`, (mocks.get(`${f.for} ${f.option}`) || 0) + 1);
     // A phone shows each frame at a phone's width, side by side in its row, the board's rows kept top to bottom (rows.ts;
     // Leo, 8 Dec: one strip of 156 was "all one row"). Only how it's drawn here. A picture can't reflow to a phone's width:
     // it keeps its own shape, never a tall phone box with the picture small in its middle (Leo, 8 Dec).
@@ -79,11 +81,17 @@ export function frames(b: Ctx) {
         text('span', (paras[0] || '').replace(/[*_`]/g, '').slice(0, 140), sum);
       }
       if (f.kind === 'text') {
-        const ticks = (f.picked || []).join(',');
+        const lis = [...c.box.querySelectorAll<HTMLElement>('.tx li[data-o]')];
+        const ticks = `${(f.picked || []).join(',')}|${lis.map((li) => mocks.get(`${f.id} ${li.dataset.o}`) || 0).join(',')}`;
         const n = c.box.querySelectorAll('.tx li[data-o]').length;
         if (c.ticks !== ticks) {
           c.ticks = ticks;
-          for (const li of c.box.querySelectorAll<HTMLElement>('.tx li[data-o]')) li.classList.toggle('on', (f.picked || []).includes(+li.dataset.o!));
+          for (const li of lis) {
+            li.classList.toggle('on', (f.picked || []).includes(+li.dataset.o!));
+            const m = mocks.get(`${f.id} ${li.dataset.o}`) || 0;
+            li.classList.toggle('mk', m > 0); // (a phone mark and how many: hover shows its mocks)
+            li.dataset.m = m ? String(m) : '';
+          }
           const sum = c.box.querySelector('.sum')!;
           sum.querySelector('i')?.remove();
           if (n) text('i', f.picked?.length ? `picked ${f.picked.join(', ')} of ${n}` : `${n} options`, sum);
@@ -257,6 +265,53 @@ export function frames(b: Ctx) {
     li.classList.toggle('on'); // (at once; the board read back confirms it)
     void write((f) => (f.id === id ? { picked: (f.picked || []).includes(o) ? (f.picked || []).filter((x) => x !== o) : [...(f.picked || []), o].sort((p, q) => p - q) } : undefined));
   }, { signal: b.signal });
+  // An option hovered: its mocks (pictures kept off the board, board set --option) shown beside the proposal, over the board,
+  // gone as the pointer leaves the option (Leo, 10 Dec: "can they be on hover?").
+  let pop: HTMLElement | null = null;
+  let popKey = '';
+  const hidePop = () => {
+    pop?.remove();
+    pop = null;
+    popKey = '';
+  };
+  b.world.addEventListener('pointerover', (e) => {
+    const li = e.composedPath().find((t): t is HTMLElement => t instanceof HTMLElement && t.matches('.tx li[data-o]'));
+    const box = li?.closest<HTMLElement>('.f');
+    const id = box?.dataset.id;
+    if (!li || !box || !id) return void hidePop();
+    const o = +li.dataset.o!;
+    if (popKey === `${id} ${o}`) return;
+    hidePop();
+    const ms = (b.latest?.frames || []).filter((f) => f.for === id && f.option === o && f.state !== 'archived');
+    if (!ms.length) return;
+    popKey = `${id} ${o}`;
+    pop = Object.assign(document.createElement('div'), { className: 'om' });
+    for (const m of ms) {
+      const fig = document.createElement('figure');
+      const img = Object.assign(document.createElement('img'), { src: `${m.src}${m.v ? `?v=${m.v}` : ''}`, alt: m.label || '', decoding: 'async' });
+      img.style.aspectRatio = `${m.iw || m.w} / ${m.ih || m.h}`;
+      fig.append(img);
+      text('figcaption', (m.label || '').split(' · ').pop() || '', fig);
+      pop.append(fig);
+    }
+    // (in the window's own coordinates: the board's root reaches past the window's edges)
+    const [VW, VH] = [innerWidth, innerHeight];
+    const r = box.getBoundingClientRect();
+    const at = li.getBoundingClientRect();
+    b.root.append(pop);
+    const pw = pop.offsetWidth;
+    // Right of the proposal, else left of it, whichever has more room; smaller when neither holds them all.
+    const roomR = VW - 8 - (r.right + 16);
+    const roomL = r.left - 16 - 8;
+    const room = Math.max(roomR, roomL, 200);
+    if (pw > room) for (const img of pop.querySelectorAll('img')) img.style.height = `${Math.max(120, img.offsetHeight * (room - 24) / (pw - 24))}px`;
+    const [w2, h2] = [pop.offsetWidth, pop.offsetHeight];
+    const left = roomR >= w2 || roomR >= roomL ? r.right + 16 : r.left - 16 - w2;
+    pop.style.left = `${Math.max(8, Math.min(VW - w2 - 8, left))}px`;
+    pop.style.top = `${Math.max(8, Math.min(VH - h2 - 8, at.top + at.height / 2 - h2 / 2))}px`;
+  }, { signal: b.signal });
+  b.world.addEventListener('pointerleave', hidePop, { signal: b.signal });
+  b.root.addEventListener('wheel', hidePop, { signal: b.signal, passive: true });
   const note = (t: string) => {
     const n = text('div', t, b.root);
     n.className = 'note';

@@ -212,3 +212,29 @@ test('on a board laid out by hand, a picture added or moved --after a frame goes
   assert.equal(o2.x, s2.x);
   assert.equal(b.frames.find((f) => f.id === mock.id).x, o2.x + o2.w + 40);
 });
+
+test('a picture set --for a proposal --option N is that option\'s mock: off the board, its gap closed, listed as a mock', () => {
+  act('new', { topic: 'Mocks', rows: 'Token' }, env);
+  const one = act('add', { name: 'mocks', target: shot('m1.png'), row: 'Token', label: 'Chart' }, env);
+  assert.ok(!one.error);
+  const s1 = read(DIR, 'mocks').frames[0];
+  fs.writeFileSync(path.join(DIR, 'mopts.md'), '# Chart\n\n1. Taller\n2. Lighter\n');
+  assert.ok(!act('add', { name: 'mocks', target: 'mopts.md', for: s1.id }, env).error);
+  const p = read(DIR, 'mocks').frames.find((f) => f.kind === 'text');
+  const m = act('add', { name: 'mocks', target: shot('m2.png'), row: 'Token', label: 'Mock' }, env);
+  assert.ok(!m.error);
+  const mk = read(DIR, 'mocks').frames.find((f) => f.label === 'Mock');
+  assert.match(act('set', { name: 'mocks', frame: mk.id, for: p.id, option: 3 }, env).text, /1 to 2/);
+  assert.match(act('set', { name: 'mocks', frame: mk.id, for: p.id, option: 2 }, env).text, /mock of/);
+  const got = read(DIR, 'mocks').frames.find((f) => f.id === mk.id);
+  assert.equal(got.option, 2);
+  assert.equal(got.for, p.id);
+  assert.equal(got.x, undefined);
+  assert.match(act('list', { name: 'mocks' }, env).text, new RegExp(`mock of ${p.id} option 2`));
+  assert.match(act('list', { name: 'mocks' }, env).text, /1 mock\b/);
+  // added straight in as a mock
+  const n = act('add', { name: 'mocks', target: shot('m3.png'), for: p.id, option: 1, label: 'Mock 1' }, env);
+  assert.match(n.text, /mock of/);
+  assert.equal(read(DIR, 'mocks').frames.find((f) => f.label === 'Mock 1').x, undefined);
+  assert.match(act('add', { name: 'mocks', target: shot('m4.png'), for: s1.id, option: 1 }, env).text, /--option goes with --for <proposal>/);
+});

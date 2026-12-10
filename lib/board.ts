@@ -6,7 +6,7 @@ import path from 'node:path';
 import { putAside, writeAtomic } from './files.ts';
 import { boardScale, IMAGE_FILE, imageInfo } from './images.mjs';
 
-export type Frame = { id: string; src: string; kind?: 'image' | 'text'; text?: string; for?: string; picked?: number[]; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
+export type Frame = { id: string; src: string; kind?: 'image' | 'text'; text?: string; for?: string; option?: number; picked?: number[]; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
 /** A frame on a big board (an app's screens, in rows): its row, its status (none: the app as it is today; pick: waits for
  *  someone to pick; built: done on a branch, not shipped) and the pictures it had before (versions, oldest first, each a
  *  file <id>-<n>.<ext> beside its own). */
@@ -80,10 +80,12 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
       const ns = [...new Set(f.picked.filter((n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 99))].sort((p: any, q: any) => p - q).slice(0, 20) as number[];
       if (ns.length) out.picked = ns;
     }
+    // A mock of one of a proposal's options: kept off the board, shown as that option is hovered (Leo, 10 Dec: "can they be on hover?").
+    if (image && typeof f.for === 'string' && FRAME.test(f.for) && Number.isInteger(f.option) && f.option >= 1 && f.option <= 99) Object.assign(out, { for: f.for, option: f.option });
     if (image) Object.assign(out, { kind: 'image', file: f.file, iw: px(f.iw, 1, 16384), ih: px(f.ih, 1, 16384), ...(f.guest === true ? { guest: true } : {}) });
     // A video frame is a picture frame (its poster) with the video beside it, <id>.mp4 or .webm; frames of one sync group play together.
     if (image && typeof f.video === 'string' && VIDEO_FILE.test(f.video) && f.video.split('.')[0] === f.id) Object.assign(out, { video: f.video, ...(typeof f.sync === 'string' && SYNC.test(f.sync) && { sync: f.sync }) });
-    const auto = f.auto === true || !Number.isFinite(f.x) || !Number.isFinite(f.y);
+    const auto = f.auto === true || out.option !== undefined || !Number.isFinite(f.x) || !Number.isFinite(f.y);
     if (!auto) [out.x, out.y] = [px(f.x, -1e6, 1e6)!, px(f.y, -1e6, 1e6)!];
     if (one(f.label, 80)) out.label = one(f.label, 80);
     if (typeof f.variantOf === 'string' && FRAME.test(f.variantOf)) out.variantOf = f.variantOf;
@@ -99,6 +101,7 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
   }
   for (const f of frames) if (f.variantOf && !frames.some((g) => g.id === f.variantOf)) delete f.variantOf;
   for (const f of frames) if (f.for && (f.for === f.id || !frames.some((g) => g.id === f.for))) delete f.for;
+  for (const f of frames) if (f.option && (!f.for || frames.find((g) => g.id === f.for)?.kind !== 'text')) delete f.option;
   const gone = was?.frames.find((f) => !frames.some((g) => g.id === f.id));
   if (gone) return `frame ${gone.id} cannot be removed: archive it (state "archived")`;
   const board: Board = { v: 1, name, rev: (was?.rev ?? 0) + 1, frames };
@@ -123,7 +126,7 @@ export function place(board: Board): Board {
   let row = 0;
   const rows = new Map<string, { x: number; y: number }>();
   for (const f of board.frames) {
-    if (f.state === 'archived' || (Number.isFinite(f.x) && Number.isFinite(f.y))) continue;
+    if (f.state === 'archived' || f.option || (Number.isFinite(f.x) && Number.isFinite(f.y))) continue; // (an option's mock has no place: shown on hover)
     if (x && x + f.w > ROW) [x, y, row] = [0, y + row + GAP * 2, 0];
     rows.set(f.id, { x, y });
     x += f.w + GAP;
