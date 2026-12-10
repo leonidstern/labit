@@ -230,7 +230,9 @@ export function pictures(b: Ctx) {
   // empty frame, only one getting sharper (Leo, 5 Dec: "and loading/lazyloading"): asked for once the camera rests, after
   // the near ones; a sharp one far off is made small again.
   // ask: the width asked for when one is (zooming in, a step ahead: ahead); want, the one the screen needs now, says when.
-  const keep = (c: Card, near: boolean | undefined, p: Src, want: number, settled: boolean, small = 0, ask = want) => {
+  // rich: the width it is kept at once the camera rests, in the view: twice what the screen needs, so a zoom in up to 2x
+  // starts sharp and stays sharp while the sharper one comes (Leo, 9 Dec: "no blur on zoom retina pictures quality").
+  const keep = (c: Card, near: boolean | undefined, p: Src, want: number, settled: boolean, small = 0, ask = want, rich = want) => {
     const url = p.url;
     c.near = near;
     if (!near) {
@@ -246,14 +248,19 @@ export function pictures(b: Ctx) {
     // A sharper one is asked for mid-zoom, as soon as the one there is a step too small (Leo, 5 Dec: "zoom sometimes is
     // blurry"); a smaller one only once the camera rests.
     const old = (c.job ? c.wantV : c.v) !== url;
-    if (want > have) paintPicture(c, p, Math.max(want, ask));
-    else if (settled && (old || want * 2 <= have)) paintPicture(c, p, want);
+    if (want > have) paintPicture(c, p, Math.max(want, ask, settled ? rich : 0));
+    else if (settled && (old || rich > have || rich * 2 <= have)) paintPicture(c, p, rich);
   };
   // ahead: zooming in, a step ahead of the zoom, so the sharper one is there as it gets there (move.ts paintCam).
   const pictureOf = (c: Card, settled: boolean, ahead = 1) => {
     const p = picOf(c.f);
     if (!p || !b.gl) return;
-    keep(c, c.near, p, widthFor(c.f.w, p), settled, p.pw || Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(c.f.w, p, ahead));
+    const { cam, view } = b;
+    const f = c.f;
+    const [l, t] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z];
+    const seen = l < view.w && t < view.h && l + f.w * cam.z > 0 && t + f.h * cam.z > 0;
+    const want = widthFor(f.w, p);
+    keep(c, c.near, p, want, settled, p.pw || Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(f.w, p, ahead), seen ? widthFor(f.w, p, 2) : want);
   };
   return { release, pictureOf, stop: () => worker?.terminate() };
 }
