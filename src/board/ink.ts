@@ -10,7 +10,7 @@ type Ink = { pts: number[][]; w?: number[][] };
 // A drawing's segments, six floats each: x0, y0, x1, y1 (0–1000 of its area), its width in px, and its place in the list
 // (written as they are put together). Made once a drawing.
 const made = new WeakMap<object, Float32Array>();
-export function segsOf(ink: Ink) {
+function segsOf(ink: Ink) {
   let out = made.get(ink);
   if (out) return out;
   const all: number[] = [];
