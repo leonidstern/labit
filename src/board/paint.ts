@@ -275,7 +275,7 @@ export function painter(b: Ctx) {
     // A proposal joined to the screen it changes: a thin line from that screen's right edge to the proposal's left one,
     // stepped where they are not level (Leo, 10 Dec).
     for (const c of b.cards) {
-      const s = c.f.for ? at.get(c.f.for) : null;
+      const s = c.f.for && !c.f.option ? at.get(c.f.for) : null; // (an option's mock stands in its column: no line)
       if (!s) continue;
       const p = c.f;
       const [ax, ay] = [(s.x + s.w + cam.x) * z, (s.y + cam.y) * z + Math.min(40, (s.h * z) / 2)];

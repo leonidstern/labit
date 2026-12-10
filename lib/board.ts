@@ -227,7 +227,7 @@ export const rowOf = (b: Board, f: Frame) => f.row || (b.rows?.find((r) => f.lab
  *  option's mocks one under another, room above each column for its title and words (drawn by the board). The frames of
  *  its row after it move right to make room, and everything under the row moves down when the columns are taller than it.
  *  Laid again from scratch each time (a mock added, board options): nothing moves that already has room. */
-export const OPTION_CAP = 150; // world px above a column: the option's number, title and two lines of its words
+export const OPTION_CAP = 180; // world px above a column: the option's number, title and two lines of its words
 export function layOptions(b: Board, p: Frame) {
   if (p.kind !== 'text' || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
   const mocks = b.frames.filter((f) => f.for === p.id && f.option && f.state !== 'archived');
@@ -243,9 +243,9 @@ export function layOptions(b: Board, p: Frame) {
     for (const f of col) {
       Object.assign(f, { x: x0 + i * (cw + GAP), y, ...(row && { row }) });
       delete f.auto;
-      y += f.h + GAP / 2;
+      y += f.h + GAP;
     }
-    tall = Math.max(tall, y - GAP / 2 - p.y!);
+    tall = Math.max(tall, y - GAP - p.y!);
   });
   const right = x0 + cols.length * (cw + GAP);
   const placed = b.frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x) && Number.isFinite(f.y) && f !== p && !mocks.includes(f));
