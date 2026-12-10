@@ -69,6 +69,7 @@ export function frames(b: Ctx) {
       c.box.remove();
       b.release(c);
     }
+    for (const c of b.cards) flips(c);
     // A frame's first picture may make it taller: the board fits again (until the camera is moved). After that the camera
     // stays where it is, a page saved or a frame added (a pasted picture lands under the pointer and stays there).
     const first = b.cards.some((c) => c.s.shot && !c.tall);
@@ -155,6 +156,52 @@ export function frames(b: Ctx) {
     b.picks = new Set([...ids].filter((id) => find(id)));
     for (const c of b.cards) c.box.classList.toggle('pick', b.picks.has(c.f.id));
     b.paint();
+  }
+  // A frame with pictures before (versions, lib/board.ts replaceImage) has ‹ › under it: they show an earlier picture in
+  // the frame itself, over its own, and back. Nothing opens over the board (Leo, 10 Dec: "idk about overlays", "1 maybe").
+  const flipped = new Map<string, number>(); // frame id -> how many back it shows (0: the picture it has now)
+  function flips(c: Card) {
+    const vs = c.f.kind === 'image' ? c.f.versions || [] : [];
+    let bar = c.box.querySelector<HTMLElement>('.vf');
+    let pic = c.box.querySelector<HTMLImageElement>('.vo');
+    if (!vs.length) {
+      bar?.remove();
+      pic?.remove();
+      flipped.delete(c.f.id);
+      return;
+    }
+    const n = Math.min(flipped.get(c.f.id) || 0, vs.length);
+    if (!bar) {
+      bar = Object.assign(document.createElement('div'), { className: 'vf' });
+      bar.innerHTML = '<button type="button" class="b" aria-label="Earlier picture">‹</button><button type="button" class="m"></button><button type="button" class="f" aria-label="Later picture">›</button>';
+      const [back, mid, on] = bar.querySelectorAll('button');
+      const step = (d: number) => () => {
+        const all = c.f.versions?.length || 0;
+        flipped.set(c.f.id, Math.max(0, Math.min(all, (flipped.get(c.f.id) || 0) + d)));
+        flips(c);
+      };
+      back.addEventListener('click', step(1), { signal: b.signal });
+      on.addEventListener('click', step(-1), { signal: b.signal });
+      // One picture before: the name itself toggles between it and now (Leo, 10 Dec: "if just one version flip is toggle").
+      mid.addEventListener('click', () => {
+        if (c.f.versions?.length !== 1) return;
+        flipped.set(c.f.id, flipped.get(c.f.id) ? 0 : 1);
+        flips(c);
+      }, { signal: b.signal });
+      c.box.append(bar);
+    }
+    const v = n ? vs[vs.length - n] : null;
+    const one = vs.length === 1;
+    bar.classList.toggle('one', one);
+    const [back, mid, on] = bar.querySelectorAll('button');
+    mid.textContent = one ? `${v ? v.at : 'now'} ⇄` : v ? `${v.at} · ${vs.length - n + 1}/${vs.length + 1}` : `now · ${vs.length + 1}/${vs.length + 1}`;
+    mid.tabIndex = one ? 0 : -1;
+    mid.setAttribute('aria-label', one ? (v ? 'Show now' : 'Show the picture before') : '');
+    back.disabled = n >= vs.length;
+    on.disabled = n === 0;
+    if (!v) return void pic?.remove();
+    if (!pic) c.box.append((pic = Object.assign(document.createElement('img'), { className: 'vo', alt: '', decoding: 'async' })));
+    pic.src = `${c.f.src}?version=${vs.length - n + 1}`;
   }
   // A page's frame opens the page itself, in this tab (Leo, 5 Dec: no page is live inside a board, "i dont like iframes"); the
   // board keeps its camera for the way back. A picture is only looked at.
