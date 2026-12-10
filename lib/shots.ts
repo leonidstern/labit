@@ -414,7 +414,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
     },
     spotKey,
     /** Done once nothing is waiting (tests). */
-    idle: () => Promise.allSettled([...inFlight]),
+    idle: () => Promise.allSettled(inFlight),
     close() {
       clearTimeout(idle);
       b?.end();

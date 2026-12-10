@@ -230,7 +230,10 @@ export function lives(b: Ctx) {
       c?.box.classList.remove('fresh');
       freshFrom.delete(id);
     }
-    if (!freshFrom.size) (clearInterval(watching), (since = 0));
+    if (!freshFrom.size) {
+      clearInterval(watching);
+      since = 0;
+    }
     b.paint();
   };
   const pathOf = (u: string, base: string) => {
@@ -264,7 +267,7 @@ export function lives(b: Ctx) {
       news.forEach((n, i) => (olds[i] ? olds[i].textContent !== n.textContent && (olds[i].textContent = n.textContent) : doc.head.append(doc.importNode(n, true))));
       for (const o of olds.slice(news.length)) o.remove();
       for (const [from, to] of [[nd.body, doc.body], [nd.documentElement, doc.documentElement]] as const) {
-        for (const { name, value } of Array.from(from.attributes)) if (name !== 'style' || from === nd.body) to.getAttribute(name) !== value && to.setAttribute(name, value);
+        for (const { name, value } of Array.from(from.attributes)) if ((name !== 'style' || from === nd.body) && to.getAttribute(name) !== value) to.setAttribute(name, value);
         for (const { name } of Array.from(to.attributes)) if (!from.hasAttribute(name) && (name !== 'style' || from === nd.body)) to.removeAttribute(name);
       }
       morphKids(doc.body, nd.body);
