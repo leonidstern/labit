@@ -75,7 +75,7 @@ const watchBoards = () => {
 // screen, so its frame stays as it is (Leo, 10 Dec: "i did ask a question and u shimmering screen which is missleading").
 // Handed over only when it changes.
 const ASKS = /\?\s*$|^\s*(why|what|how|is|are|was|were|can|could|does|did|will|wont|won't|would|should|where|when|which|who|whats|hows|isnt|arent)\b/i;
-const asks = (c: { id: string; text?: string }) => {
+export const asks = (c: { id: string; text?: string }) => {
   const mine = [c, ...(W.repliesOf(c.id) as { text?: string; session?: string }[])].filter((m) => !(m as { session?: string }).session);
   return ASKS.test(String(mine.at(-1)?.text || ''));
 };

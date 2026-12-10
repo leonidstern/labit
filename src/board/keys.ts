@@ -85,33 +85,6 @@ export function keys(b: Ctx) {
   // ⌘F: a frame by the words of its name, row, status or id, and Enter (⇧Enter back) flies to each in turn, picked
   // (Leo, 10 Dec: names "useful … to find" screens on a big board). Esc closes it; the board keeps the last one in view.
   let box: HTMLElement | null = null;
-  // Each proposal's words that ⌘F looks for, in <mark> (the ones before taken out first).
-  const markText = (q: string[]) => {
-    for (const tx of b.world.querySelectorAll<HTMLElement>('.tx')) {
-      for (const m of tx.querySelectorAll('mark')) m.replaceWith(...m.childNodes);
-      tx.normalize();
-      if (!q.length) continue;
-      const walk = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
-      const nodes: Text[] = [];
-      for (let n = walk.nextNode(); n; n = walk.nextNode()) nodes.push(n as Text);
-      for (const n of nodes) {
-        const low = (n.data || '').toLowerCase();
-        const at: [number, number][] = [];
-        for (const w of q) for (let i = low.indexOf(w); i >= 0; i = low.indexOf(w, i + w.length)) at.push([i, i + w.length]);
-        if (!at.length) continue;
-        at.sort((p, r) => p[0] - r[0]);
-        const frag = document.createDocumentFragment();
-        let from = 0;
-        for (const [s, e] of at) {
-          if (s < from) continue;
-          frag.append(n.data.slice(from, s), Object.assign(document.createElement('mark'), { textContent: n.data.slice(s, e) }));
-          from = e;
-        }
-        frag.append(n.data.slice(from));
-        n.replaceWith(frag);
-      }
-    }
-  };
   const find = () => {
     if (box) return void box.querySelector('input')!.select();
     box = Object.assign(document.createElement('div'), { className: 'fd' });
@@ -123,7 +96,7 @@ export function keys(b: Ctx) {
     const names = Array.isArray(b.latest?.rows) ? (b.latest!.rows as unknown[]).filter((r): r is string => typeof r === 'string') : [];
     const words = (id: string) => {
       const f = b.find(id)!.f;
-      return `${f.id} ${f.row || names.find((r) => f.label?.startsWith(`${r} · `)) || ''} ${f.label || ''} ${f.status === 'pick' ? 'pick' : f.status === 'built' ? `built ${f.branch || ''}` : ''} ${f.text || ''}`.toLowerCase(); // (a proposal by its words too)
+      return `${f.id} ${f.row || names.find((r) => f.label?.startsWith(`${r} · `)) || ''} ${f.label || ''} ${f.status === 'pick' ? 'pick' : f.status === 'built' ? `built ${f.branch || ''}` : ''} ${(f.options || []).map((o) => `${o.t} ${o.d || ''}`).join(' ')}`.toLowerCase(); // (a proposal by its options too)
     };
     const go = (by: number) => {
       if (!hits.length) return;
@@ -139,7 +112,6 @@ export function keys(b: Ctx) {
       count.textContent = q.length ? (hits.length ? `${hits.length}` : 'none') : '';
       // The words marked where they were found: in the names over the frames (paint.ts), and in a proposal's words.
       b.marks = q.length ? { words: q, hits: new Set(hits) } : null;
-      markText(q);
       b.paint();
       if (hits.length) go(1);
     };
@@ -147,7 +119,6 @@ export function keys(b: Ctx) {
       box?.remove();
       box = null;
       b.marks = null;
-      markText([]);
       b.paint();
     };
     input.addEventListener('input', look, { signal: b.signal });

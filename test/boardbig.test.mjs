@@ -141,24 +141,20 @@ test('sync: built frames whose branch merged go back to today; unknown branches 
   assert.match(act('sync', { name }, { ...env, merged: () => false }).text, /Nothing shipped yet: 2 built frames/);
 });
 
-test('words (.md) are a text frame: kept in the board, named by their heading, new words with --replaces', () => {
+test('a proposal page given again with --replaces: its copy changes, the frame stays', () => {
   act('new', { topic: 'Notes', rows: 'Token' }, env);
-  fs.writeFileSync(path.join(DIR, 'chart.md'), '# Chart bigger\n\n1. Taller chart\n2. Lighter price axis\n');
-  const r = act('add', { name: 'notes', target: 'chart.md', row: 'Token', status: 'pick' }, env);
-  assert.ok(!r.error, r.text);
-  assert.match(r.text, /text, \d+ words/);
-  const f = read(DIR, 'notes').frames[0];
-  assert.equal(f.kind, 'text');
-  assert.equal(f.label, 'Chart bigger');
-  assert.equal(f.src, `/_lab/board/notes/${f.id}`);
-  assert.match(f.text, /Lighter price axis/);
-  assert.equal(f.status, 'pick');
-  fs.writeFileSync(path.join(DIR, 'chart2.md'), '# Chart bigger\n\n1. Taller chart only\n');
-  assert.ok(!act('add', { name: 'notes', target: 'chart2.md', replaces: f.id }, env).error);
-  assert.match(read(DIR, 'notes').frames[0].text, /Taller chart only/);
-  assert.equal(read(DIR, 'notes').frames.length, 1);
-  fs.writeFileSync(path.join(DIR, 'empty.md'), '  \n');
-  assert.match(act('add', { name: 'notes', target: 'empty.md', row: 'Token', label: 'Blank' }, env).text, /empty/);
+  assert.ok(!act('add', { name: 'notes', target: shot('n1.png'), row: 'Token', label: 'Chart' }, env).error);
+  const s1 = read(DIR, 'notes').frames[0];
+  fs.writeFileSync(path.join(DIR, 'chart.html'), '<h1>Chart bigger</h1><ol><li>Taller chart</li><li>Lighter price axis</li></ol>');
+  assert.ok(!act('add', { name: 'notes', target: 'chart.html', for: s1.id, label: 'Chart bigger' }, env).error);
+  const p = read(DIR, 'notes').frames.find((f) => f.for === s1.id);
+  assert.equal(p.kind, undefined);
+  assert.equal(p.src, `/_lab/board/notes/${p.id}`);
+  assert.match(act('list', { name: 'notes' }, env).text, /2 options/);
+  fs.writeFileSync(path.join(DIR, 'chart2.html'), '<h1>Chart bigger</h1><ol><li>Taller chart only</li></ol>');
+  assert.match(act('add', { name: 'notes', target: 'chart2.html', replaces: p.id }, env).text, /Changed/);
+  assert.equal(read(DIR, 'notes').frames.length, 2);
+  assert.match(act('list', { name: 'notes' }, env).text, /1 option\b/);
 });
 
 test('a proposal --for a screen sits beside it in its row, the frames after it moved over; --picked ticks its options', () => {
@@ -167,11 +163,11 @@ test('a proposal --for a screen sits beside it in its row, the frames after it m
   const two = act('add', { name: 'props', target: shot('p2.png'), row: 'Token', label: 'Orders' }, env);
   assert.ok(!one.error && !two.error);
   const [s1, s2] = read(DIR, 'props').frames;
-  fs.writeFileSync(path.join(DIR, 'opts.md'), '# Bigger chart\n\nWhy.\n\n1. Taller\n2. Lighter axis\n3. Full width\n');
-  const r = act('add', { name: 'props', target: 'opts.md', for: s1.id }, env);
+  fs.writeFileSync(path.join(DIR, 'opts.html'), '<h1>Bigger chart</h1><p>Why.</p><ol><li>Taller</li><li>Lighter axis</li><li><b>Full width</b> hide the side</li></ol>');
+  const r = act('add', { name: 'props', target: 'opts.html', for: s1.id }, env);
   assert.match(r.text, new RegExp(`beside ${s1.id}`));
   const b = read(DIR, 'props');
-  const p = b.frames.find((f) => f.kind === 'text');
+  const p = b.frames.find((f) => f.for === s1.id);
   assert.equal(p.for, s1.id);
   assert.equal(p.row, 'Token');
   assert.equal(p.x, s1.x + s1.w + 40);
@@ -183,10 +179,11 @@ test('a proposal --for a screen sits beside it in its row, the frames after it m
   assert.match(act('set', { name: 'props', frame: s1.id, picked: '1' }, env).text, /no proposal/);
 });
 
-test('board find searches a proposal by its words', () => {
+test('board find searches a proposal by its options', () => {
   act('new', { topic: 'Search', rows: 'Token' }, env);
-  fs.writeFileSync(path.join(DIR, 'axis.md'), '# Axis\n\nThe price labels are too heavy.\n');
-  assert.ok(!act('add', { name: 'search', target: 'axis.md', row: 'Token' }, env).error);
+  assert.ok(!act('add', { name: 'search', target: shot('f1.png'), row: 'Token', label: 'Axis' }, env).error);
+  fs.writeFileSync(path.join(DIR, 'axis.html'), '<h1>Axis</h1><ol><li><b>Lighter</b> the price labels are too heavy</li></ol>');
+  assert.ok(!act('add', { name: 'search', target: 'axis.html', for: read(DIR, 'search').frames[0].id }, env).error);
   assert.match(act('find', { name: 'search', query: 'labels heavy' }, env).text, /1 found/);
 });
 
@@ -218,9 +215,9 @@ test('a picture set --for a proposal --option N is that option\'s mock: in its o
   const one = act('add', { name: 'mocks', target: shot('m1.png'), row: 'Token', label: 'Chart' }, env);
   assert.ok(!one.error);
   const s1 = read(DIR, 'mocks').frames[0];
-  fs.writeFileSync(path.join(DIR, 'mopts.md'), '# Chart\n\n1. Taller\n2. Lighter\n');
-  assert.ok(!act('add', { name: 'mocks', target: 'mopts.md', for: s1.id }, env).error);
-  const p = read(DIR, 'mocks').frames.find((f) => f.kind === 'text');
+  fs.writeFileSync(path.join(DIR, 'mopts.html'), '<h1>Chart</h1><ol><li>Taller</li><li>Lighter</li></ol>');
+  assert.ok(!act('add', { name: 'mocks', target: 'mopts.html', for: s1.id }, env).error);
+  const p = read(DIR, 'mocks').frames.find((f) => f.for === s1.id && !f.option);
   const m = act('add', { name: 'mocks', target: shot('m2.png'), row: 'Token', label: 'Mock' }, env);
   assert.ok(!m.error);
   const mk = read(DIR, 'mocks').frames.find((f) => f.label === 'Mock');
@@ -247,8 +244,9 @@ test('a picture set --for a proposal --option N is that option\'s mock: in its o
 
 test('board list says which options are recommended', () => {
   act('new', { topic: 'Recs', rows: 'Token' }, env);
-  fs.writeFileSync(path.join(DIR, 'recs.md'), '# Axis\n\n1. Lighter\n2. Hidden (recommended)\n3. Both\n');
-  assert.ok(!act('add', { name: 'recs', target: 'recs.md', row: 'Token' }, env).error);
+  assert.ok(!act('add', { name: 'recs', target: shot('r1.png'), row: 'Token', label: 'Axis' }, env).error);
+  fs.writeFileSync(path.join(DIR, 'recs.html'), '<h1>Axis</h1><ol><li>Lighter</li><li>Hidden (recommended)</li><li>Both</li></ol>');
+  assert.ok(!act('add', { name: 'recs', target: 'recs.html', for: read(DIR, 'recs').frames[0].id }, env).error);
   assert.match(act('list', { name: 'recs' }, env).text, /3 options, recommended 2\b(?!, none)/);
 });
 
@@ -271,28 +269,10 @@ test('a placeholder: an empty frame shaped like the screen it follows, marked bu
   assert.equal(f.status, 'built');
 });
 
-test('an .html page added to a board of rows gets the tip to send words and mocks instead', () => {
+test('an .html page added to a board of rows gets the tip to put it beside its screen as a proposal', () => {
   const name = board('Token');
   fs.writeFileSync(path.join(DIR, 'opts.html'), '<!doctype html><h1>Options</h1>');
   const r = act('add', { name, target: 'opts.html', row: 'Token' }, env);
   assert.ok(!r.error, r.error);
-  assert.match(r.text + (r.tips || []).join(' '), /one screenshot, soft when zoomed in.*options\.md --for <screen>.*--option N/);
-});
-
-test('a proposal shown long (--layout text) keeps its mocks off the board, on hover; --layout screens lays them out again', () => {
-  act('new', { topic: 'Long', rows: 'Token' }, env);
-  assert.ok(!act('add', { name: 'long', target: shot('l1.png'), row: 'Token', label: 'Chart' }, env).error);
-  fs.writeFileSync(path.join(DIR, 'lopts.md'), '# Chart\n\n1. Taller\n2. Lighter\n');
-  const s1 = read(DIR, 'long').frames[0];
-  assert.ok(!act('add', { name: 'long', target: 'lopts.md', for: s1.id }, env).error);
-  const p = read(DIR, 'long').frames.find((f) => f.kind === 'text');
-  assert.ok(!act('add', { name: 'long', target: shot('l2.png'), for: p.id, option: 1 }, env).error);
-  const mock = () => read(DIR, 'long').frames.find((f) => f.option === 1);
-  assert.ok(Number.isFinite(mock().x));
-  assert.match(act('set', { name: 'long', frame: p.id, layout: 'text' }, env).text, /Changed/);
-  assert.equal(mock().x, undefined);
-  assert.match(act('list', { name: 'long' }, env).text, /shown as text/);
-  assert.match(act('set', { name: 'long', frame: p.id, layout: 'wide' }, env).error || '', /screens .* or text/);
-  act('set', { name: 'long', frame: p.id, layout: 'screens' }, env);
-  assert.ok(Number.isFinite(mock().x));
+  assert.match(r.text + (r.tips || []).join(' '), /one screenshot.*proposal\.html --for <screen>.*--option N/);
 });

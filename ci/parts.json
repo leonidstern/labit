@@ -38,7 +38,8 @@
     "trial.ts": "a question's choices tried in the sentence: which row is tried, kept over a redraw and put back; the swap itself is tryout.ts",
     "tryout.ts": "the swap of trial.ts: the differing words swapped in place, the block's height held, the page put back exactly; its own file (public/_lab/tryout.js), loaded as a card with rows to try in place is drawn",
     "goto.ts": "a block named in a message (#id): scrolled into view and marked for a moment; its own file (public/_lab/goto.js), loaded on the first such link followed",
-    "types.d.ts": "types shared by the modules"
+    "types.d.ts": "types shared by the modules",
+    "sections.ts": "a page's sections with a board frame's signals: the blue new dot until seen (this browser only), the faint glow on a section Claude is on, ‹ › to its earlier versions (lib/sections.ts); its own file (public/_lab/sections.js), loaded only on a page with sections"
   },
   "classes": {
     "at": "where a pins-panel row's pin is (in a dialog, on another view, lost): a span in the row's grey line, styled as its other spans; tests read it",
@@ -97,7 +98,8 @@
     "code": {
       "anchoring.ts: rgb(1, 2, 3)": "a sentinel colour to tell whether the page set one, never drawn",
       "sheetmove.ts: cubic-bezier(": "a sheet let go carries on at the speed it had: the curve is worked out from that speed and the way left (docs/motion.md), so no token can hold it",
-      "comments.js: rgba(52, 199, 89, .3)": "the selection highlight, drawn in the page document where the widget tokens are not"
+      "comments.js: rgba(52, 199, 89, .3)": "the selection highlight, drawn in the page document where the widget tokens are not",
+      "sections.ts: #2f6fed": "the blue \"new\" dot: a section (sections.ts) or a board frame (board/paint.ts) changed since you last looked; the status dots are orange and green, so new has a colour of its own"
     }
   }
 }

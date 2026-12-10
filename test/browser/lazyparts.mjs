@@ -43,7 +43,7 @@ try {
       const still = await asked('still.html');
       // A computer's right-click menu is the motion file's (Leo, 26 Nov): every page asks for it once it has loaded.
       is('a page with nothing moving asks for motion only (its right-click menu)', still.got, 'motion');
-      is('a page with 3 sections asks for motion only', (await asked('sections.html')).got, 'motion');
+      is('a page with 3 sections asks for motion and its sections\' signals (new, working, versions)', (await asked('sections.html')).got, 'motion+sections');
       is('a page with a looping animation asks for motion only', (await asked('moving.html')).got, 'motion');
       is('a page with a video asks for motion only', (await asked('video.html')).got, 'motion');
 

@@ -42,7 +42,7 @@ import { stickToEnd } from './widget/stick.ts';
 import { fitInk, inkSvg } from './widget/ink.ts';
 import { bindActions } from './widget/actions.ts';
 import { bindDrag, draftHasText, drawOnce, endDrag, inkSaid, offerSelection, startDrag } from './widget/drag.ts';
-import { bindBoardCam, newBoard, pressBoard, showBoard } from './widget/boardcam.ts';
+import { asks, bindBoardCam, newBoard, pressBoard, showBoard } from './widget/boardcam.ts';
 import { bindFramework, overFramework, scanForFramework } from './widget/framework.ts';
 import { bindKeys } from './widget/keys.ts';
 import { followTap, liftTarget } from './widget/lifttap.ts';
@@ -120,6 +120,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     workState,
     needsReply,
     lineUp,
+    asks,
+    findTarget,
     dlgKit,
     get pinsPart() { return pinsPart; },
     get boardsBtn() { return boardsBtn; },
@@ -1218,6 +1220,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     const dragged = S.grabbing;
     S.line = null; // where each thread stands with the agent is worked out again (list.ts lineUp)
     W.boardWorking?.(); // a board draws the frames Claude is changing now (boardcam.ts)
+    W.pageWorking?.(); // and a page its sections (sections.ts)
     // A question's choice tried in the page (thread.ts): the page's own words are back before anything is read or drawn;
     // the same card drawn again tries the same row again.
     pauseTry(S.on ? S.openId : null);
@@ -2748,6 +2751,14 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // colabit has no live stream: the build leaves it out (globalThis.__LAB_CO__ is its constant). Its boards are a shared
   // board's own page (lib/share.ts): pins go on its frames and move with its camera, as on a lab's board page.
   bindBoardCam(W);
+  // A page's sections get a board frame's signals (sections.ts): loaded only where there are sections, after the page is in.
+  const sections = () => {
+    if (document.querySelector('section, article')) void part('sections').then((m) => m.bindSections(W), () => {});
+  };
+  if (self === top && !globalThis.__LAB_CO__) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', sections, { once: true });
+    else sections();
+  }
   if (!globalThis.__LAB_CO__) startLive();
   // colabit has no live stream: others' comments come in every 15 s while the page is in view (and when it comes back,
   // as in the lab: visibilitychange, above).

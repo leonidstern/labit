@@ -11,6 +11,10 @@ const ago = (iso?: string) => {
   return !(s >= 0) ? '' : s < 60 ? 'edited just now' : s < 3600 ? `edited ${Math.floor(s / 60)}m ago` : s < 86400 ? `edited ${Math.floor(s / 3600)}h ago` : `edited ${Math.floor(s / 86400)}d ago`;
 };
 const FONT = 'system-ui,-apple-system,sans-serif';
+// A frame's status dot, and what the key beside the zoom calls it. New: changed since you last looked (this browser).
+const DOT = { new: '#2f6fed', pick: '#e8590c', built: '#1f7a4d' } as const;
+const KEY = { new: 'new', pick: 'your pick', built: 'built, not live' } as const;
+const SEE_MS = 1200; // on the screen this long, big enough to see: seen
 const GRID = 32;
 // The board's colours: near white, 1 px dots at a tenth of black (Leo, 19 Nov: "more whiter pls and smaller dots less
 // visible"), and a hairline round each frame so a white page still has an edge on it; green round what a click picks
@@ -220,13 +224,50 @@ export function painter(b: Ctx) {
     const cv = Object.assign(document.createElement('canvas'), { width: 24, height: 24 });
     const x = cv.getContext('2d', { willReadFrequently: true });
     if (!x) return null;
-    x.fillStyle = status === 'pick' ? '#e8590c' : '#1f7a4d';
+    x.fillStyle = DOT[status as keyof typeof DOT];
     x.beginPath();
     x.arc(12, 12, 12, 0, Math.PI * 2);
     x.fill();
     const t = b.gl.texture(cv);
     dots.set(status, t);
     return t;
+  };
+  // New since you last looked (Leo, 10 Dec: "status on new screens that disappears"): a frame added or changed since this
+  // browser last showed it carries a blue dot until it has been on the screen, big enough to see, for a moment. Kept in
+  // this browser only (localStorage), never in the board: each person, guest or shared viewer has their own, and losing it
+  // costs nothing but a dot shown again. The first visit marks what is there as seen: a board isn't all new.
+  const seenKey = `lab-board-seen:${b.name}`;
+  const ver = (f: Frame) => `${f.v ?? ''}|${f.file ?? ''}|${f.versions?.length ?? 0}`;
+  let seen: Record<string, string> | null = null;
+  try {
+    seen = JSON.parse(localStorage.getItem(seenKey) as string);
+  } catch {}
+  const looking = new Map<string, number>(); // a new frame on the screen: since when
+  let lookAgain: ReturnType<typeof setTimeout> | undefined;
+  let seenSaved: ReturnType<typeof setTimeout> | undefined;
+  const sawIt = (f: Frame) => {
+    seen![f.id] = ver(f);
+    clearTimeout(seenSaved);
+    seenSaved = setTimeout(() => {
+      try {
+        localStorage.setItem(seenKey, JSON.stringify(seen));
+      } catch {}
+    }, 300);
+  };
+  // What the dots mean, beside the zoom, for the dots the board has (Leo, 10 Dec: the dots alone were confusing).
+  let keyHas = '';
+  const keyFor = (has: string) => {
+    if (has === keyHas) return;
+    keyHas = has;
+    const zm = b.root.querySelector('.zm');
+    let k = b.root.querySelector<HTMLElement>('.zm .key');
+    if (!zm) return;
+    if (!k) zm.append((k = Object.assign(document.createElement('span'), { className: 'key' })));
+    k.replaceChildren(...(['new', 'pick', 'built'] as const).filter((t) => has.includes(t)).map((t) => {
+      const i = Object.assign(document.createElement('span'), { textContent: KEY[t] });
+      i.style.setProperty('--dot', DOT[t]);
+      return i;
+    }));
   };
   const named = new WeakMap<Card, Sprite>(); // each frame's name as last drawn
   const held = (s: Sprite) => !s.gone && ((s.used = paints), true);
@@ -235,7 +276,6 @@ export function painter(b: Ctx) {
   dark.addEventListener('change', () => b.paint(), { signal: b.signal });
   // The board as it is now, in one draw: the dots, then each frame on the screen (its white page or title card, its picture,
   // its outline), then the names over them all.
-  let tz = 0;
   const paintNow = () => {
     const gl = b.gl;
     if (!gl || b.signal.aborted) return;
@@ -245,10 +285,8 @@ export function painter(b: Ctx) {
     // Mid-zoom a frame keeps the name it has, held to its width, and it is cut anew once the zoom stops: each cut is a new
     // picture of words, and Safari stopped up to 25 ms reading one back (Leo, 9 Dec: "120fps"). A name not drawn yet is made.
     const zooming = z !== paintedZ;
-    // Far out a text frame's words are under 2 px: the page shows blank, its name over it, and nothing lays out the words.
+    // Far out an option's title over its column is under 2 px: it goes, the screens' names say enough.
     if (b.world.classList.contains('far') !== z < 0.14) b.world.classList.toggle('far', z < 0.14);
-    // (its summary's size, 1 / zoom, written at rest: each write lays out every summary again)
-    if (!zooming && tz !== z) b.world.style.setProperty('--tz', String(1 / (tz = z)));
     paintedZ = z;
     const d = dark.matches;
     const [W, H] = [b.view.w, b.view.h];
@@ -289,19 +327,24 @@ export function painter(b: Ctx) {
       items.push({ x: Math.min(mx, bx), y: by - lw / 2, w: Math.abs(bx - mx), h: lw, fill: col });
     }
     const rowNames = (b.areas || []).map((r) => `${r.name} · `);
+    if (!seen && b.cards.length) {
+      seen = {};
+      for (const c of b.cards) sawIt(c.f);
+    }
+    const now = performance.now();
+    let wait = Infinity;
+    const isNew = (f: Frame) => Boolean(seen && !f.building && seen[f.id] !== ver(f));
+    keyFor(['new', 'pick', 'built'].filter((t) => b.cards.some((c) => (t === 'new' ? isNew(c.f) && c.f.status !== 'pick' : c.f.status === t))).join(' '));
     for (const c of b.cards) {
       const f = c.f;
       const [x, y, w, h] = [(f.x + cam.x) * z, (f.y + cam.y) * z, f.w * z, f.h * z];
       const off = x > W || y - 24 > H || x + w < 0 || y + h < 0;
-      // A text frame out of view skips its words altogether: none of them laid out or drawn while it is off the screen.
-      if (f.kind === 'text' && c.box.classList.contains('off') !== off) c.box.classList.toggle('off', off);
       if (off) continue;
       const clip = [x, y, x + w, y + h] as const;
       const img = f.kind === 'image';
       const t = c.tex;
-      const words = f.kind === 'text';
       const sharp = c.strips?.some((p) => p.tex);
-      if (!img) items.push({ x, y, w, h, fill: t || words || sharp ? C.page : C.card });
+      if (!img) items.push({ x, y, w, h, fill: t || sharp ? C.page : C.card });
       if ((t || c.vok) && img) {
         // whole and centred in its frame (onPicture, api.ts, reads a point of it so); a video playing in place of its poster (videos.ts)
         const [tw, th] = c.vok ? [f.iw || 1, f.ih || 1] : [t!.w, t!.h];
@@ -315,7 +358,7 @@ export function painter(b: Ctx) {
         const k = s ? w / s.w : 0;
         if (s && tl) c.strips?.forEach((p, n) => p.tex && items.push({ x, y: y + n * tl.sh * k, w, h: Math.min(tl.sh, s.h - n * tl.sh) * k, tex: p.tex, clip }));
       }
-      else if (!img && !words) {
+      else if (!img) {
         const s = cardSprite(c);
         if (s) items.push({ x: x + 20, y: y + 20, w: s.w, h: s.h, tex: s.tex, clip });
       }
@@ -326,7 +369,15 @@ export function painter(b: Ctx) {
       // Its status, a dot in front of its name that keeps its size at any zoom (none: the app as it is today): there with
       // no name too, far out, where it is what tells a frame that needs someone from the rest (Leo, 10 Dec).
       if ((w < 40) !== Boolean(c.small)) c.box.classList.toggle('small', (c.small = w < 40)); // (its version flip goes with its name)
-      const mark = f.status === 'pick' || f.status === 'built' ? statusDot(f.status) : null;
+      // (a pick waits on someone: it wins; a screen being built isn't new yet)
+      const fresh = isNew(f);
+      if (fresh && w >= 120 && x >= -w / 2 && x + w / 2 <= W && y >= -h / 2 && y + h / 2 <= H) {
+        const since = looking.get(f.id) ?? looking.set(f.id, now).get(f.id)!;
+        if (now - since >= SEE_MS) sawIt(f);
+        else wait = Math.min(wait, SEE_MS - (now - since));
+      } else looking.delete(f.id);
+      const kind = f.status === 'pick' ? 'pick' : isNew(f) ? 'new' : f.status === 'built' ? 'built' : '';
+      const mark = kind ? statusDot(kind) : null;
       const nx = mark ? x + 10 : x;
       if (mark && w >= 6) names.push({ x, y: w >= 40 ? y - 4 - 11 : y - 9, w: 6, h: 6, tex: mark }); // (beside its name; with none, close over its frame so it reads as that frame's, not the row's above)
       if (w >= 40 && (!img || f.label || picks.has(f.id) || f.id === b.pressed)) {
@@ -342,6 +393,8 @@ export function painter(b: Ctx) {
         if (was && (s || held(was))) names.push({ x: nx, y: y - 4 - was.h, w: was.w, h: was.h, tex: was.tex, alpha: 0.75, ...(!s && { clip: [nx, -1e9, x + w, 1e9] as const }) });
       }
     }
+    // A new frame being looked at loses its dot once it has been seen long enough: paint again then.
+    if (wait < Infinity && !lookAgain) lookAgain = setTimeout(() => ((lookAgain = undefined), b.paint()), wait + 20);
     // A phone's rows (rows.ts), and a computer's of a board of rows: each one's name over it, bold, held at the left edge
     // while the row is scrolled sideways.
     let below = -1e9; // the row above's bottom: far out, a name that would lie over it is not drawn

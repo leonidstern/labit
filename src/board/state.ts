@@ -8,10 +8,10 @@ import type { Ghost } from '../widget/pinghost.ts';
 import type { Row } from './rows.ts';
 
 type Shot = { key: string; preview?: string; v: number; w: number; h: number; iw: number; ih: number; tiles?: { n: number; sh: number; s: number }; spots?: Record<string, [number, number]> }; // a page's picture (lib/shots.ts): h, the page's height at its width
-export type Frame = { id: string; src: string; building?: string; auto?: boolean; ow?: number; oh?: number; kind?: string; text?: string; for?: string; option?: number; picked?: number[]; file?: string; video?: string; videoSrc?: string; previewSrc?: string; sync?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot; row?: string; status?: string; branch?: string; versions?: { file: string; at: string; label?: string; iw?: number; ih?: number }[] };
+export type Frame = { id: string; src: string; building?: string; auto?: boolean; ow?: number; oh?: number; kind?: string; for?: string; options?: { t: string; d?: string; r?: true }[]; option?: number; picked?: number[]; file?: string; video?: string; videoSrc?: string; previewSrc?: string; sync?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot; row?: string; status?: string; branch?: string; versions?: { file: string; at: string; label?: string; iw?: number; ih?: number }[] };
 export type Board = { rev: number; frames: Frame[]; of?: string; shots?: boolean } & Record<string, unknown>;
 export type Pic = { tex?: Tex; at?: number; job?: number; want?: number; near?: boolean; v?: string; wantV?: string; from?: string }; // (from: the address fetched for the one drawn: v's preview while it is drawn small)
-export type Card = Pic & { strips?: Pic[]; s: Frame; f: Frame; box: HTMLElement; small?: boolean; tall?: boolean; words?: string; th?: number; ticks?: string; vid?: HTMLVideoElement; vok?: boolean; vcv?: HTMLCanvasElement; live?: HTMLIFrameElement }; // (vid: a video frame's video while it plays, vok: it has a frame to draw, vcv: that frame at its size on the screen, in 2D) // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
+export type Card = Pic & { strips?: Pic[]; s: Frame; f: Frame; box: HTMLElement; small?: boolean; tall?: boolean; vid?: HTMLVideoElement; vok?: boolean; vcv?: HTMLCanvasElement; live?: HTMLIFrameElement }; // (vid: a video frame's video while it plays, vok: it has a frame to draw, vcv: that frame at its size on the screen, in 2D) // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
 export type Spot = { left: number; top: number; zone: { left: number; top: number; width: number; height: number } | null; clipped?: boolean };
 export type Undo = { items: { id: string; x?: number; y?: number }[]; archived: boolean; at?: number };
 export type FramePin = { frame?: string; fx?: number; fy?: number; selector?: string; zw?: number };
@@ -33,7 +33,7 @@ export type MountOpts = {
 
 export const coarse = matchMedia('(pointer: coarse)').matches;
 
-export const label = (f: Frame) => f.label || (f.kind === 'image' ? f.file : f.kind === 'text' ? f.text?.split('\n')[0].replace(/^#+\s*/, '') : f.src);
+export const label = (f: Frame) => f.label || (f.kind === 'image' ? f.file : f.src);
 export const text = (tag: string, t: string, to: Node) => to.appendChild(Object.assign(document.createElement(tag), { textContent: t }));
 
 export type Ctx = {

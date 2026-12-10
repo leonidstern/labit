@@ -31,6 +31,7 @@ for (const f of outputFiles) {
   const z = zlib.constants;
   const body = code.replace(/^#!.*\n/, '') + '\n';
   fs.writeFileSync(path.join(path.dirname(f.path), 'labit.mjs.br'), zlib.brotliCompressSync(body, { params: { [z.BROTLI_PARAM_QUALITY]: 11, [z.BROTLI_PARAM_LGWIN]: 24, [z.BROTLI_PARAM_MODE]: z.BROTLI_MODE_TEXT, [z.BROTLI_PARAM_SIZE_HINT]: body.length } }));
-  fs.writeFileSync(f.path, fs.readFileSync('scripts/unpack.mjs', 'utf8'));
+  const bin = await terser.minify(fs.readFileSync('scripts/unpack.mjs', 'utf8'), { module: true, compress: true, mangle: true, format: { comments: false } }); // (its comments are for this repo)
+  fs.writeFileSync(f.path, `${bin.code}\n`); // (terser keeps the #! line)
   fs.chmodSync(f.path, 0o755);
 }

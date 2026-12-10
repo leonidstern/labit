@@ -33,6 +33,7 @@ import { findDevServer, tilde, othersNote } from './lib/devserver.ts';
 import * as B from './lib/board.ts';
 import { putAside as moveAside, writeAtomic as writeWhole } from './lib/files.ts';
 import * as act from './lib/boardact.ts';
+import * as SEC from './lib/sections.ts';
 import { headTags, pageHas } from './lib/page-head.mjs';
 import { shooter } from './lib/shots.ts';
 import { imageInfo, MAX_IMAGE, previewWidth } from './lib/images.mjs';
@@ -1736,6 +1737,7 @@ const fileSaved = (file) => {
     }
     // A burst too big to list (a branch switch, a build), in either list: no list, so every page reloads, as it always did.
     const savedNow = new Set([...hotSaved.keys(), ...otherSaved]);
+    if (!bigBurst) sectionsSaved([...savedNow].filter((f) => /\.html?$/i.test(f)).slice(0, 50)); // (a section rewritten keeps what it said: lib/sections.ts)
     shotsSaved(bigBurst || hotSaved.size > 50 || otherSaved.size > 50 ? null : savedNow); // (a board asks for them again: below)
     refreshText(pages().filter((p) => {
       const file = fileFor(p);
@@ -2900,7 +2902,7 @@ const boardApi = async (req, res, url) => {
       const say = 'Say which page the board is about: labit board new "<topic>" --of /page (it is a pin on that page).';
       if (!b.of) return json(422, { error: say, text: say });
     }
-    const env = { root: ROOT, origin, proxied: Boolean(PROXY), guest: !isMac(req) && !isAgent(req), open: (key) => commentsOf(key).filter((c) => !c.parent && !c.resolved).length, titleOf: (p) => { const f = fileFor(boardPage(p)); return f ? titleOf(path.join(ROOT, f)) : ''; }, fileOf: (p) => fileFor(boardPage(p)) };
+    const env = { root: ROOT, origin, proxied: Boolean(PROXY), guest: !isMac(req) && !isAgent(req), open: (key) => commentsOf(key).filter((c) => !c.parent && !c.resolved).length, pins: (bd, g) => [...(g.src.startsWith('/_lab/') ? commentsOf(`/_board/${bd.name}/${g.id}`) : []), ...[`/_board/${bd.name}`, boardHome(bd)].filter(Boolean).flatMap((k) => commentsOf(k).filter((c) => c.anchor?.board === bd.name && c.anchor.frame === g.id))].filter((c) => !c.parent && !c.resolved).length, titleOf: (p) => { const f = fileFor(boardPage(p)); return f ? titleOf(path.join(ROOT, f)) : ''; }, fileOf: (p) => fileFor(boardPage(p)) };
     const out = act.act(String(b.action), b, env);
     boardCache.clear();
     boardList = null;
@@ -2925,7 +2927,10 @@ const boardApi = async (req, res, url) => {
       const [ax, ay] = (url.searchParams.get('at') || '').split(',').map(Number);
       const far = (f) => (Number.isFinite(ax) && Number.isFinite(ay) ? Math.hypot(f.x + f.w / 2 - ax, f.y + f.h / 2 - ay) : 0);
       const shown = new Map([...out.frames].sort((p, q) => far(p) - far(q)).map((f) => [f, f.state === 'archived' ? f : withShot(f)]));
-      return json(200, { ...out, frames: out.frames.map((f) => shown.get(f)), exists: true, home: boardHome(was), status: boardStatus(was), shots: shots.can });
+      // A proposal's options, read from its page (its first numbered list: lib/board.ts optionsIn), for the board to draw over
+      // their columns. Never stored: the page is where they are.
+      const opts = (f) => { const o = B.optionsOf(ROOT, was, f, (p) => fileFor(boardPage(p))); return o.length ? { ...f, options: o } : f; };
+      return json(200, { ...out, frames: out.frames.map((f) => opts(shown.get(f))), exists: true, home: boardHome(was), status: boardStatus(was), shots: shots.can });
     }
     if (!page) return json(404, { error: `no board ${name}` });
     return json(200, { ...B.place(boardFor(name, page)), exists: false });
@@ -3535,6 +3540,44 @@ const onAgentText = async (req, res, url, pathname) => {
   const said = await agentText(pathname.slice('/_lab/agent'.length), url.searchParams.get('thread') || ''); // ?thread=<id>: that thread whole, resolved too
   return res.end(isLoopback(req) || isAgent(req) ? said : forGuestText(said));
 };
+// A page's sections as the lab last read them (file -> id -> markup), from when the page asked for its versions: a save
+// compares against these, and a section that changed keeps its old markup (lib/sections.ts). Nothing for a page the lab
+// never read before the save.
+const sectionsSeen = new Map();
+const readSections = (file) => {
+  try {
+    return SEC.sectionsOf(fs.readFileSync(path.join(ROOT, file), 'utf8'));
+  } catch {
+    return null;
+  }
+};
+const sectionsSaved = (files) => {
+  for (const f of files) {
+    const file = f.replace(/^\//, '').split('/').join(path.sep);
+    const was = sectionsSeen.get(file);
+    if (!was) continue;
+    const now = readSections(file);
+    if (!now) continue;
+    try {
+      SEC.keepChanged(ROOT, file, was, now);
+    } catch {}
+    sectionsSeen.set(file, now);
+  }
+};
+// GET ?page=: the ids of the page's sections with earlier versions, and when each was; with &id=&n=, that version's markup.
+const onVersions = async (req, res, url, _pathname) => {
+  const page = url.searchParams.get('page') || '';
+  const file = page.startsWith('/_') ? null : fileFor(page);
+  if (!file || !/\.html?$/i.test(file)) return answer(res, { sections: {} });
+  if (!sectionsSeen.has(file)) {
+    const s = readSections(file);
+    if (s) sectionsSeen.set(file, s);
+  }
+  const kept = SEC.versionsOf(ROOT, file);
+  const id = url.searchParams.get('id');
+  if (id !== null) return answer(res, { html: kept[id]?.[Number(url.searchParams.get('n'))]?.html ?? null });
+  return answer(res, { sections: Object.fromEntries(Object.entries(kept).map(([k, v]) => [k, v.map((x) => x.at)])) });
+};
 const onChanges = async (req, res, url, _pathname) => {
   const out = commentChangesSince(url.searchParams.get('page') || '', Number(url.searchParams.get('since')));
   if (out && !isLoopback(req)) out.set = out.set.map(forGuests);
@@ -3767,6 +3810,7 @@ const ROUTES = [
   { method: ['GET', 'HEAD'], start: '/_lab/attachments/', run: onAttachment },
   { start: '/_lab/agent/', run: onAgentText },
   { method: 'GET', path: '/_lab/api/changes', run: onChanges },
+  { method: 'GET', path: '/_lab/api/versions', run: onVersions },
   { path: '/_lab/api/reads', run: onReads },
   { path: '/_lab/api/comments', run: onComments },
 ];
