@@ -74,9 +74,10 @@ export function input(b: Ctx) {
   b.root.addEventListener('pointerleave', () => b.hover && ((b.hover = ''), b.paint()), { signal: b.signal });
 
   on('pointerdown', (e: PointerEvent) => {
-    // A finger on a proposal's option is the board's too (Leo, 10 Dec: "stucking panning by fingers on options"): it pans
-    // from there; a tap on it is still the option's click.
-    const optionTouch = e.pointerType === 'touch' && e.composedPath().some((t) => t instanceof Element && t.matches('.tx li[data-o]'));
+    // A finger, the middle or a side button, or Space on a proposal's option are the board's too: they pan from there (Leo,
+    // 10 Dec: "stucking panning by fingers on options", "dragging by mouse3 also stuck there"); a tap or a plain click on it
+    // is still the option's.
+    const optionTouch = (e.pointerType === 'touch' || e.button !== 0 || b.space) && e.composedPath().some((t) => t instanceof Element && t.matches('.tx li[data-o]'));
     if (!mine(e) || (ours(e) && !optionTouch)) return;
     // labit's right-click menu open (a video's motion menu): this press only closes it, as on a page. The board's press
     // listener comes before the widget's, and stopped the press, so the menu stayed (Leo, 9 Dec: "its stuck").
