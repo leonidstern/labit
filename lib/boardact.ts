@@ -48,8 +48,8 @@ const opts = (f: Frame, os: Opt[]) => {
   const rec = os.flatMap((o, i) => (o.r ? [i + 1] : []));
   return `${os.length} option${os.length > 1 ? "s" : ""}${rec.length ? `, recommended ${rec.join(', ')}` : ''}${f.picked?.length ? `, picked ${f.picked.map((n) => `${n} "${os[n - 1]?.t || '?'}"`).join(', ')}` : ''}`;
 };
-/** One frame as a line of the board's text: its id, what it is, size, row, name, status, versions, pins. */
-const line = (b: Board, f: Frame, open = 0, o: { options?: (f: Frame) => Opt[] } = {}) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && !f.option && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.status && (f.branch ? `${f.status} on ${f.branch}` : f.status), f.versions?.length && `${f.versions.length} earlier`, f.for && (f.option ? `mock of ${f.for} option ${f.option}${Number.isFinite(f.x) ? '' : ', shown on hover'}` : `for ${f.for}`), isProposal(f) && opts(f, o.options?.(f) || []), isProposal(f) && b.frames.some((m) => m.for === f.id && m.option) && ((n) => `${n} mock${n > 1 ? 's' : ''}`)(b.frames.filter((m) => m.for === f.id && m.option).length), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
+/** One frame as a line of the board's text: its id, what it is, size, row, name, versions, pins. */
+const line = (b: Board, f: Frame, open = 0, o: { options?: (f: Frame) => Opt[] } = {}) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && !f.option && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.versions?.length && `${f.versions.length} earlier`, f.for && (f.option ? `mock of ${f.for} option ${f.option}${Number.isFinite(f.x) ? '' : ', shown on hover'}` : `for ${f.for}`), isProposal(f) && opts(f, o.options?.(f) || []), isProposal(f) && b.frames.some((m) => m.for === f.id && m.option) && ((n) => `${n} mock${n > 1 ? 's' : ''}`)(b.frames.filter((m) => m.for === f.id && m.option).length), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
 export function text(b: Board, o: { origin: string; file?: string | null; json?: boolean; home?: boolean; pins?: (f: Frame) => number; only?: (f: Frame) => boolean; options?: (f: Frame) => Opt[] }): string {
   const lines = [`# Board ${b.name}${b.title ? ` · ${b.title}` : ''}`, `url: ${where(o.origin, b, o.home)}${o.home ? ' (the board opens over its page: its pins are that page\'s)' : ''}`];
   if (b.of) lines.push(`of: ${b.of.replace('#', ' #')}${o.file ? ` (file ${o.file})` : ''}`);
@@ -101,19 +101,6 @@ export function poster(file: string, at?: number): Buffer | string {
   return out?.length ? out : 'ffmpeg found no picture in it';
 }
 
-// ---------- has a branch shipped ----------
-/** Whether a branch is merged in the repo at `repo`: its pull request merged (gh), else the branch inside the default
- *  branch (git, for a merge that kept its commits); null when neither can tell. */
-export function merged(branch: string, repo: string): boolean | null {
-  if (!/^[\w./-]{1,100}$/.test(branch) || branch.startsWith('-')) return null;
-  const gh = spawnSync('gh', ['pr', 'list', '--head', branch, '--state', 'merged', '--json', 'number', '-q', 'length'], { cwd: repo, encoding: 'utf8', timeout: 15000 });
-  if (!gh.error && gh.status === 0 && /^\d+$/.test(gh.stdout.trim())) return Number(gh.stdout.trim()) > 0;
-  const git = (...args: string[]) => spawnSync('git', args, { cwd: repo, encoding: 'utf8', timeout: 15000 });
-  const main = git('symbolic-ref', '--short', 'refs/remotes/origin/HEAD').stdout?.trim() || 'main';
-  if (git('rev-parse', '--verify', '-q', branch).status !== 0) return null;
-  return git('merge-base', '--is-ancestor', branch, main).status === 0;
-}
-
 // ---------- the changes ----------
 /** A see-through PNG w×h: a placeholder's picture (board add <board> placeholder), drawn as a dashed "building" box. */
 function blankPng(w: number, h: number): Buffer {
@@ -143,8 +130,8 @@ function blankPng(w: number, h: number): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-type Ask = { for?: string; option?: string | number; picked?: string | number[]; query?: string; repo?: string; rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; beside?: boolean; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
-type Env = { merged?: (branch: string, repo: string) => boolean | null; root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean; pins?: (b: Board, f: Frame) => number; looks?: Record<string, number[]> };
+type Ask = { for?: string; option?: string | number; picked?: string | number[]; query?: string; rows?: string; row?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; beside?: boolean; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
+type Env = { root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean; pins?: (b: Board, f: Frame) => number; looks?: Record<string, number[]> };
 type Done = { text: string; board?: Board; picked?: Frame; error?: string };
 
 const no = (error: string): Done => ({ text: error, error });
@@ -181,8 +168,6 @@ const asMock = (b: Board, f: Frame, a: Ask, e: Env) => {
   delete f.x;
   delete f.y;
   delete f.row;
-  delete f.status;
-  delete f.branch;
   layOptions(b, p);
   return '';
 };
@@ -216,8 +201,7 @@ export function act(action: string, a: Ask, e: Env): Done {
   return d.error || !tips.length ? d : { ...d, text: `${d.text}\n${tips.map((t) => `tip: ${t}`).join('\n')}` };
 }
 function work(action: string, a: Ask, e: Env): Done {
-  const only = a.status === undefined ? undefined : a.status === 'today' ? (f: Frame) => !f.status && f.state !== 'archived' : (f: Frame) => f.status === a.status;
-  if (a.status !== undefined && !['pick', 'built', 'today'].includes(String(a.status)) && (action === 'list' || action === 'find')) return no('--status is pick, built or today.');
+  const only = undefined;
   const view = (b: Board, file: string | null) => text(b, { options: (f) => optionsOf(e.root, b, f, e.fileOf), origin: e.origin, file, json: true, home: Boolean(b.of && (file || e.proxied)), pins: (f) => (f.src.startsWith('/_lab/') ? e.open(`/_board/${b.name}/${f.id}`) : 0), only });
   // What an agent looks for before it adds a screen (one already there is replaced, not added twice): frames whose name, row
   // or id has the words (a proposal's words too), on one board or on all of them.
@@ -305,10 +289,9 @@ function work(action: string, a: Ask, e: Env): Done {
     save(e.root, b);
     return { text: t, board: b, ...extra };
   };
-  // A board of rows (an app's screens): a frame's row, status and branch, and tips on what would keep the board easy to
-  // read (a new row is made by naming it). Only a status that is none of the three is refused: a typo, not a habit.
+  // A board of rows (an app's screens): a frame's row, and tips on what would keep the board easy to read (a new row is
+  // made by naming it).
   const big = (f: Frame | null): Big | string => {
-    if (a.status !== undefined && !['pick', 'built', 'today'].includes(String(a.status))) return '--status is pick (waits for a pick), built (on a branch, not shipped) or today (the app as it is).';
     const row = a.row !== undefined ? one(a.row, 40) : f ? rowOf(b, f) : '';
     if (row && !(b.rows || []).includes(row)) {
       b.rows = [...(b.rows || []), row];
@@ -318,38 +301,15 @@ function work(action: string, a: Ask, e: Env): Done {
     if (rows.length && !f && !row && a.option === undefined) {
       // Mocks of a proposal's options came in as a dozen loose frames under everything (Leo's board, 10 Dec: "Island · A1 …"):
       // the tip names the way to keep them with their option.
-      const props = b.frames.filter((x) => isProposal(x) && x.state !== 'archived' && x.status === 'pick').slice(-3).map((x) => x.id);
+      const props = b.frames.filter((x) => isProposal(x) && x.state !== 'archived' && !x.picked?.length).slice(-3).map((x) => x.id);
       tips.push(`--row puts it in its area (${rows.join(', ')}); without one it goes under everything. A mock of a proposal's option goes in that option's column beside it instead: --for <proposal> --option N${props.length ? ` (open proposals: ${props.join(', ')})` : ''}`);
     }
     const label = a.label !== undefined ? one(a.label, 80) : f?.label || '';
     if (rows.length && !label) tips.push('--label "what differs", like "Limit 50%", names it on the board');
     const bad = a.label !== undefined && label && badName(b, label);
     if (bad) tips.push(bad);
-    const status = a.status === undefined ? f?.status : a.status === 'today' ? undefined : (a.status as 'pick' | 'built');
-    const branch = a.branch !== undefined ? one(a.branch, 100) : f?.branch;
-    if (status === 'built' && !branch) tips.push('--branch <branch> says where it is built, so it can go back to today once that ships');
-    return { ...(row && { row }), status, branch: status === 'built' ? branch : undefined };
+    return { ...(row && { row }) };
   };
-  // Built frames whose branch has shipped go back to the app as it is today (their dot goes): asked of the repo the
-  // branches are in (--repo, else the lab's folder), by gh, else git.
-  if (action === 'sync') {
-    const repo = path.resolve(e.root, one(a.repo, 400) || '.');
-    const built = b.frames.filter((f) => f.status === 'built' && f.branch);
-    if (!built.length) return { text: `No built frames with a branch on ${b.name}.`, board: b };
-    const asked = new Map<string, boolean | null>();
-    const shipped = built.filter((f) => {
-      if (!asked.has(f.branch!)) asked.set(f.branch!, (e.merged || merged)(f.branch!, repo));
-      return asked.get(f.branch!) === true;
-    });
-    const unknown = [...asked].filter(([, v]) => v === null).map(([k]) => k);
-    const said = unknown.length ? ` Could not tell for ${unknown.join(', ')} (is ${repo} their repo? --repo <folder>).` : '';
-    if (!shipped.length) return { text: `Nothing shipped yet: ${built.length} built frame${built.length > 1 ? 's' : ''} still on their branch.${said}`, board: b };
-    for (const f of shipped) {
-      delete f.status;
-      delete f.branch;
-    }
-    return done(`${shipped.length} shipped, back to today: ${shipped.map((f) => f.id).join(', ')}.${said}`);
-  }
   if (action === 'set') {
     const f = frameOf(b, a.frame);
     if (!f) return no(`No frame ${a.frame} on ${b.name}.`);
@@ -357,7 +317,7 @@ function work(action: string, a: Ask, e: Env): Done {
     if (typeof g === 'string') return no(g);
     Object.assign(f, g);
     if (a.label !== undefined) f.label = one(a.label, 80) || undefined;
-    for (const k of ['row', 'status', 'branch'] as const) if (f[k] === undefined) delete f[k];
+    if (f.row === undefined) delete f.row;
     if (a.picked !== undefined) {
       if (!isProposal(f)) return no(`${f.id} is no proposal: --picked sets the numbered options of a proposal page.`);
       const n = optionsOf(e.root, b, f, e.fileOf).length;
@@ -517,10 +477,10 @@ function work(action: string, a: Ask, e: Env): Done {
       if (!a.width) f.w = 640;
       f.h = heightFor(f.w);
       if (b.rows?.length) tips.push(`its options are its page's first numbered list (<ol>); each one's mocks go in a column beside it: board add ${b.name} mock.png --for ${id} --option N`);
-    } else if (b.rows?.length) tips.push(`a page on an app's board is one screenshot. A proposal for a screen goes beside it: board add ${b.name} proposal.html --for <screen> --status pick, its options its first numbered list, each option's mocks with board add ${b.name} mock.png --for <proposal> --option N`);
+    } else if (b.rows?.length) tips.push(`a page on an app's board is one screenshot. A proposal for a screen goes beside it: board add ${b.name} proposal.html --for <screen>, its options its first numbered list, each option's mocks with board add ${b.name} mock.png --for <proposal> --option N`);
     if (g) {
       Object.assign(f, g);
-      for (const k of ['row', 'status', 'branch'] as const) if (f[k] === undefined) delete f[k];
+      if (f.row === undefined) delete f.row;
       if (g.row && !a.after) Object.assign(f, spotIn(b, g.row));
     }
     beside(b, f, scr || frameOf(b, a.after));
@@ -567,7 +527,7 @@ function work(action: string, a: Ask, e: Env): Done {
       const open = e.pins?.(b, f) || 0;
       if (f.state === 'archived') continue;
       if (open) kept.push(`${i} (${open} open pin${open > 1 ? 's' : ''}: answer or resolve them first)`);
-      else if (f.status === 'pick') kept.push(`${i} (waits for the person's pick: archive it only once they say so, then board set ${b.name} ${i} --status today first)`);
+      else if (isProposal(f) && !f.picked?.length) kept.push(`${i} (a proposal waiting for the person's pick: archive it only once they say so)`);
       else off.push(i);
     }
     for (const i of off) frameOf(b, i)!.state = 'archived';
@@ -583,9 +543,9 @@ function work(action: string, a: Ask, e: Env): Done {
       if (f.building && Date.now() - Date.parse(f.building) > 2 * hour) say(f, 'a placeholder never filled (over 2 h old)');
       if (/\b(debug|overlay|test shot|before|old|draft|tmp|temp)\b/i.test(f.label || '')) say(f, `its name says "${(f.label || '').match(/\b(debug|overlay|test shot|before|old|draft|tmp|temp)\b/i)![0]}"`);
     }
-    // A proposal that's built: its options the person didn't pick are history.
-    for (const p of live.filter((f) => isProposal(f) && f.status === 'built' && f.picked?.length))
-      for (const m of live.filter((f) => f.for === p.id && f.option && !p.picked!.includes(f.option))) say(m, `option ${m.option} of ${p.id}, built with ${p.picked!.join(', ')}`);
+    // A proposal that's picked: its options the person didn't pick are history.
+    for (const p of live.filter((f) => isProposal(f) && f.picked?.length))
+      for (const m of live.filter((f) => f.for === p.id && f.option && !p.picked!.includes(f.option))) say(m, `option ${m.option} of ${p.id}, picked ${p.picked!.join(', ')}`);
     // The same screen twice in a row: the older ones (the newest stays).
     const seen = new Map<string, Frame>();
     for (const f of [...live].reverse()) {
@@ -600,7 +560,7 @@ function work(action: string, a: Ask, e: Env): Done {
       const w = why.get(f.id);
       if (!w) continue;
       const open = e.pins?.(b, f) || 0;
-      if (open || f.status === 'pick') held.push(`${f.id} (${open ? `${open} open pin${open > 1 ? 's' : ''}` : 'waits for a pick'})`);
+      if (open || (isProposal(f) && !f.picked?.length)) held.push(`${f.id} (${open ? `${open} open pin${open > 1 ? 's' : ''}` : 'waits for a pick'})`);
       else rows.push(`${f.id}${f.label ? ` "${f.label}"` : ''}: ${w}`);
     }
     const twins = alike(live, e.looks || {}).filter(([f, g]) => !why.get(f.id)?.includes(g.id) && !why.get(g.id)?.includes(f.id));

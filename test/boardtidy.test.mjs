@@ -48,32 +48,28 @@ test('tidy names what could go and why, and changes nothing', () => {
   assert.equal(fs.readFileSync(path.join(DIR, '.lab/boards', `${name}.json`), 'utf8'), before, 'the board file is untouched');
 });
 
-test('tidy keeps frames with open pins or waiting on a pick out of its list', () => {
+test('tidy keeps frames with open pins out of its list', () => {
   const name = board();
   const asked = add(name, { label: 'old Home', row: 'Home' });
-  const waits = add(name, { label: 'draft Trade', row: 'Trade', status: 'pick' });
   pinned.add(asked);
   const out = act('tidy', { name }, env);
   assert.match(out.text, new RegExp(`${asked} \\(1 open pin\\)`));
-  assert.match(out.text, new RegExp(`${waits} \\(waits for a pick\\)`));
   assert.doesNotMatch(out.text, /^Could go/);
   pinned.delete(asked);
 });
 
-test('archive: off the board with its file and place kept; open pins and picks refused; restore puts it back', () => {
+test('archive: off the board with its file and place kept; open pins refused; restore puts it back', () => {
   const name = board();
   const a = add(name, { label: 'Loaded', row: 'Home' });
   const b = add(name, { label: 'Scrolled', row: 'Home' });
-  const c = add(name, { label: 'Pick me', row: 'Home', status: 'pick' });
   const at = read(DIR, name).frames.find((f) => f.id === b);
   pinned.add(a);
-  const out = act('archive', { name, frames: [a, b, c] }, env);
+  const out = act('archive', { name, frames: [a, b] }, env);
   assert.ok(!out.error, out.text);
   assert.match(out.text, new RegExp(`Archived ${b}: off the board, files kept`));
   assert.match(out.text, new RegExp(`Kept: ${a} \\(1 open pin`));
-  assert.match(out.text, new RegExp(`${c} \\(waits for the person's pick`));
   const after = read(DIR, name).frames;
-  assert.deepEqual(after.map((f) => f.state), ['live', 'archived', 'live']);
+  assert.deepEqual(after.map((f) => f.state), ['live', 'archived']);
   assert.ok(fs.existsSync(path.join(DIR, '.lab/boards', name, after[1].file)), 'the picture stays on disk');
   assert.match(act('restore', { name }, env).text, new RegExp(`1 archived on ${name}[^\\n]*\\n${b} `));
   assert.match(act('restore', { name, frames: [b] }, env).text, new RegExp(`Back on ${name}: ${b}`));

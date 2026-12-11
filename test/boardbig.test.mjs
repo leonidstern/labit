@@ -1,6 +1,5 @@
-// Big boards (an app's screens, row by row): rows, --row, --status (built with its branch), --replaces keeping the old
-// picture as a version. Nothing is refused for how it is named or placed: the answer gives tips (Leo, 10 Dec: "better
-// tools not grab their processes"); only a --status that is none of the three is.
+// Big boards (an app's screens, row by row): rows, --row, --replaces keeping the old picture as a version. Nothing is
+// refused for how it is named or placed: the answer gives tips (Leo, 10 Dec: "better tools not grab their processes").
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -51,12 +50,12 @@ test('no row, or a row not there yet: added all the same, with a tip; the new ro
   assert.deepEqual(read(DIR, name).rows, ['Home', 'Trade', 'Perps']);
 });
 
-test('names: a row in front, a status word or a long name are added, with a tip', () => {
+test('names: a row in front, a state word or a long name are added, with a tip', () => {
   const name = board('Home');
   const add = adder(name);
   assert.match(add({ label: 'Home · Positions', row: 'Home' }).text, /tip: the row already says "Home": "Positions" alone/);
-  assert.match(add({ label: 'Positions (built)', row: 'Home' }).text, /tip: "built" reads as a status/);
-  assert.match(add({ label: 'Slider: option 4 after', row: 'Home' }).text, /tip: "option 4" reads as a status/);
+  assert.match(add({ label: 'Positions (built)', row: 'Home' }).text, /tip: "built" says a state/);
+  assert.match(add({ label: 'Slider: option 4 after', row: 'Home' }).text, /tip: "option 4" says a state/);
   assert.match(add({ label: 'Positions, with a very long name that says far too much', row: 'Home' }).text, /tip: names over 40/);
   assert.equal(read(DIR, name).frames.length, 4);
   assert.doesNotMatch(add({ label: 'Orders', row: 'Home' }).text, /tip:/, 'a good name gets none');
@@ -64,19 +63,15 @@ test('names: a row in front, a status word or a long name are added, with a tip'
   assert.equal(badName({ rows: ['Home'] }, 'Homework list'), '', 'a word that only starts like a row is fine');
 });
 
-test('status: built without its branch gets a tip; a typo is refused; today clears it', () => {
+test('a stored status and branch (frame status went, 11 Dec) are dropped as the board is read', () => {
   const name = board('Home');
-  const add = adder(name);
-  const nob = add({ label: 'Orders', row: 'Home', status: 'built' });
-  assert.ok(!nob.error);
-  assert.match(nob.text, /tip: --branch/);
-  assert.match(add({ label: 'Orders', row: 'Home', status: 'done' }).error, /--status is pick/);
-  assert.ok(!add({ label: 'Fills', row: 'Home', status: 'built', branch: 'feat/orders' }).error);
-  let f = read(DIR, name).frames.at(-1);
-  assert.deepEqual([f.status, f.branch], ['built', 'feat/orders']);
-  assert.ok(!act('set', { name, frame: f.id, status: 'today' }, env).error);
-  f = read(DIR, name).frames.at(-1);
-  assert.deepEqual([f.status, f.branch], [undefined, undefined]);
+  assert.ok(!adder(name)({ label: 'Orders', row: 'Home' }).error);
+  const file = path.join(DIR, '.lab/boards', `${name}.json`);
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  Object.assign(raw.frames[0], { status: 'built', branch: 'feat/orders' });
+  fs.writeFileSync(file, JSON.stringify(raw));
+  const f = read(DIR, name).frames[0];
+  assert.deepEqual([f.status, f.branch, f.label], [undefined, undefined, 'Orders']);
 });
 
 test('the same screen twice gets a tip; --replaces keeps the old picture as a version, the frame its place and id', () => {
@@ -87,17 +82,17 @@ test('the same screen twice gets a tip; --replaces keeps the old picture as a ve
   const twice = add({ label: 'loaded', row: 'Home' });
   assert.ok(!twice.error);
   assert.match(twice.text, new RegExp(`tip: ${before.id} is "Loaded" in Home too: --replaces ${before.id}`));
-  const out = add({ replaces: before.id, status: 'built', branch: 'feat/home' });
+  const out = add({ replaces: before.id });
   assert.ok(!out.error, out.text);
   assert.match(out.text, /kept as version 1/);
   const f = read(DIR, name).frames.find((g) => g.id === before.id);
-  assert.deepEqual([f.x, f.y, f.w, f.label, f.status], [before.x, before.y, before.w, 'Loaded', 'built']);
+  assert.deepEqual([f.x, f.y, f.w, f.label], [before.x, before.y, before.w, 'Loaded']);
   assert.equal(f.versions.length, 1);
   assert.equal(f.versions[0].label, 'Loaded');
   assert.ok(fs.existsSync(path.join(DIR, '.lab/boards', name, f.versions[0].file)), 'the old picture is kept');
   assert.ok(fs.existsSync(path.join(DIR, '.lab/boards', name, f.file)));
   assert.equal(read(DIR, name).frames.length, 2, 'no frame added by the replace');
-  assert.match(act('list', { name }, env).text, /built on feat\/home {2}1 earlier/);
+  assert.match(act('list', { name }, env).text, /"Loaded" {2}1 earlier/);
 });
 
 test('a board made with no rows: no tips; --row gives it its first row', () => {
@@ -109,36 +104,18 @@ test('a board made with no rows: no tips; --row gives it its first row', () => {
   assert.deepEqual(read(DIR, 'free').rows, ['Home']);
 });
 
-test('find: by words in name, row or id, on one board or all; list and find by status', () => {
+test('find: by words in name, row or id, on one board or all', () => {
   const name = board('Order forms,Perps');
   const add = adder(name);
   add({ label: 'Limit form, empty', row: 'Order forms' });
-  add({ label: 'Limit, target typed', row: 'Order forms', status: 'pick' });
-  add({ label: 'Close drawer', row: 'Perps', status: 'built', branch: 'fix/close' });
+  add({ label: 'Limit, target typed', row: 'Order forms' });
+  add({ label: 'Close drawer', row: 'Perps' });
   const one = act('find', { name, query: 'limit' }, env).text;
   assert.match(one, /^2 found:/);
   assert.match(one, /"Limit form, empty"/);
-  assert.match(act('find', { name, query: 'perps close' }, env).text, /1 found:\n\S+ .*"Close drawer"  built on fix\/close/);
+  assert.match(act('find', { name, query: 'perps close' }, env).text, /1 found:\n\S+ .*"Close drawer"/);
   assert.match(act('find', { query: 'close drawer' }, env).text, new RegExp(`1 found:\\n${name}  `), 'every board, each line with its board');
   assert.match(act('find', { name, query: 'nothing here' }, env).text, /Nothing has "nothing here"/);
-  assert.match(act('find', { name, query: 'limit', status: 'pick' }, env).text, /^1 found:/);
-  const picks = act('list', { name, status: 'pick' }, env).text;
-  assert.match(picks, /"Limit, target typed"/);
-  assert.doesNotMatch(picks, /"Close drawer"/);
-  assert.match(act('list', { name, status: 'soon' }, env).error, /--status is pick/);
-});
-
-test('sync: built frames whose branch merged go back to today; unknown branches are said', () => {
-  const name = board('Home');
-  const add = adder(name);
-  add({ label: 'A', row: 'Home', status: 'built', branch: 'feat/done' });
-  add({ label: 'B', row: 'Home', status: 'built', branch: 'feat/open' });
-  add({ label: 'C', row: 'Home', status: 'built', branch: 'feat/lost' });
-  const merged = (branch) => (branch === 'feat/done' ? true : branch === 'feat/open' ? false : null);
-  const out = act('sync', { name }, { ...env, merged });
-  assert.match(out.text, /1 shipped, back to today: \S+\. Could not tell for feat\/lost/);
-  assert.deepEqual(read(DIR, name).frames.map((f) => f.status || 'today'), ['today', 'built', 'built']);
-  assert.match(act('sync', { name }, { ...env, merged: () => false }).text, /Nothing shipped yet: 2 built frames/);
 });
 
 test('a proposal page given again with --replaces: its copy changes, the frame stays', () => {
@@ -261,12 +238,11 @@ test('a placeholder: an empty frame shaped like the screen it follows, marked bu
   assert.ok(pid, p.text);
   let f = read(DIR, name).frames.find((x) => x.id === pid);
   assert.ok(f.building && f.kind === 'image' && f.h > f.w, 'a phone-shaped blank, being built');
-  const r = act('add', { name, target: shot('done.png', 360, 780), replaces: pid, status: 'built', branch: 'b' }, env);
+  const r = act('add', { name, target: shot('done.png', 360, 780), replaces: pid }, env);
   assert.match(r.text, /Put the picture in placeholder/);
   f = read(DIR, name).frames.find((x) => x.id === pid);
   assert.equal(f.building, undefined);
   assert.equal(f.versions, undefined, 'the blank is no version');
-  assert.equal(f.status, 'built');
 });
 
 test('an .html page added to a board of rows gets the tip to put it beside its screen as a proposal', () => {

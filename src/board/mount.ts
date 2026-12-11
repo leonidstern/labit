@@ -89,10 +89,6 @@ const css = `
 #lab-board .zm .zi{white-space:nowrap}
 #lab-board .zm .zo{min-width:3.2em;text-align:right}
 #lab-board .zm:not(.open) .zc{display:none}
-#lab-board .zm .key{display:flex;gap:10px;margin-right:6px;opacity:.6;white-space:nowrap;pointer-events:none}
-#lab-board .zm .key:empty{display:none}
-#lab-board .zm .key span::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--dot);margin-right:5px;vertical-align:1px}
-#lab-board .zm.open .key{display:none}
 @media (prefers-color-scheme:dark){#lab-board .zm button:hover,#lab-board .zm.open button{background:rgba(255,255,255,.08)}}
 #lab-board.drop{outline:2px solid #1f7a4d;outline-offset:-2px}
 #lab-board .ghost{position:absolute;width:200px;height:120px;margin:-60px 0 0 -100px;display:grid;place-items:center;border:calc(1px*var(--iz,1)) dashed currentColor;background:rgba(127,127,127,.12);font-size:calc(14px*var(--iz,1));opacity:.8;pointer-events:none}
