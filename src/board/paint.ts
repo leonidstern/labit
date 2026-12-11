@@ -251,17 +251,27 @@ export function painter(b: Ctx) {
         b.gl.updateShapes(shp, shapesAt(c.shpData, c.shpAnim, performance.now() - (c.shpT0 || 0)));
         owed = true;
       }
-      items.push({ x, y, w, h, shp, sk: w / f.w, clip });
       const k = w / f.w; // its words over its shapes, each run where it is in the frame
       // (its words' own animations: each moved and faded as they say now)
       const wa = c.wordsAt ? shapesAt(c.wordsAt.base, c.wordsAt.anim, performance.now() - (c.shpT0 || 0)) : null;
       if (wa) owed = true;
-      (c.words?.items || []).forEach((r, i) => {
+      // (a picture the browser drew in among the shapes: the shapes before it, it, then the rest over it)
+      const runs = c.words?.items || [];
+      let from = 0;
+      const among = runs.map((r, i) => [r, i] as const).filter(([r]) => r.z != null).sort((p, q) => p[0].z! - q[0].z!);
+      const word = (r: (typeof runs)[number], i: number) => {
         const [dx, dy, a] = wa ? [wa[i * 3], wa[i * 3 + 1], wa[i * 3 + 2]] : [0, 0, 1];
         // (a run in a clipped group: cut to that box too, a rect on the screen)
         const rc = r.cl && clip ? ([Math.max(clip[0], x + r.cl[0] * k), Math.max(clip[1], y + r.cl[1] * k), Math.min(clip[2], x + (r.cl[0] + r.cl[2]) * k), Math.min(clip[3], y + (r.cl[1] + r.cl[3]) * k)] as const) : clip;
         if (a > 0.003) items.push({ x: x + (r.x + dx) * k, y: y + (r.y + dy) * k, w: r.w * k, h: r.h * k, tex: c.words!.tex, uv: r.uv, clip: rc, ...(r.sdf ? { sdf: r.sdf } : {}), ...(a < 1 ? { alpha: a } : {}) });
-      });
+      };
+      for (const [r, i] of among) {
+        if (r.z! > from) items.push({ x, y, w, h, shp, sk: k, clip, shFrom: from, shN: r.z! - from });
+        from = Math.max(from, r.z!);
+        word(r, i);
+      }
+      items.push({ x, y, w, h, shp, sk: k, clip, shFrom: from });
+      runs.forEach((r, i) => r.z == null && word(r, i));
       return void items.push({ x: x - 1, y: y - 1, w: w + 2, h: h + 2, line, lw: 1 });
     }
     if ((t || c.vok) && img) {

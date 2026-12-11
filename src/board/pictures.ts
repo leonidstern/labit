@@ -102,7 +102,8 @@ const rgbaOf = (c: string): [number, number, number, number] => {
 };
 // (img: a picture, drawn into the words' picture at its box, cut to its clip's rounded box; cl: the clip of the group it is in,
 // frame px x, y, w, h, r: the GPU cuts its run to that box)
-export type Words = { x: number; y: number; size: number; weight: string; fill: string; anchor: string; str: string; op: number; family: string; icon?: Icon; img?: { b?: ImageBitmap; w: number; h: number }; cl?: number[] };
+export type Words = { x: number; y: number; size: number; weight: string; fill: string; anchor: string; str: string; op: number; family: string; icon?: Icon; img?: { b?: ImageBitmap; w: number; h: number }; cl?: number[]; z?: number };
+// (z: a picture drawn by the browser in among the shapes, after the first z of them: the shapes after it go over it)
 const ICON_PAD = 6; // (px each side: a stroke may reach past its viewBox)
 // An icon: a nested <svg x y width height viewBox> of paths, drawn into the words' picture (Path2D) as a word is.
 type Icon = { w: number; h: number; vb: number[]; color: string; paths: { d: string; fill: string | null; stroke: string | null; sw: number; rule: string; cap: string; join: string; op: number }[] };
@@ -141,7 +142,7 @@ export const shapesAt = (base: Float32Array, anim: Track[], ms: number) => {
   }
   return d;
 };
-const SHN = 28; // floats a shape: draw.ts SH
+const SHN = 32; // floats a shape: draw.ts SH
 // a path's box (the browser's own: a scratch svg, out of sight)
 let scratch: SVGSVGElement | null = null;
 const boxOf = (d: string): DOMRect | null => {
@@ -158,9 +159,13 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
   const svg = els.length === 1 && els[0].localName === 'svg' ? els[0] : null;
   if (!svg) return null;
   const grads = new Map<string, number[]>();
+  // (a gradient the shader has: two colours, corner to corner. Any other, a pattern: the shape drawn by the browser)
+  const fancy = new Set<string>();
+  for (const g of svg.querySelectorAll('radialGradient, pattern')) fancy.add(g.id);
   for (const g of svg.querySelectorAll('linearGradient')) {
     const st = [...g.querySelectorAll('stop')];
     if (st.length < 1) continue;
+    if (st.length > 2 || g.getAttribute('gradientTransform') || ['x1', 'y1', 'x2', 'y2'].some((a) => g.hasAttribute(a))) { fancy.add(g.id); continue; }
     grads.set(g.id, [...rgbaOf(st[0].getAttribute('stop-color') || '#000').slice(0, 3), ...rgbaOf(st.at(-1)!.getAttribute('stop-color') || '#000').slice(0, 3)]);
   }
   const blurs = new Map<string, number>();
@@ -171,6 +176,9 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     const d = f.querySelector('feDropShadow');
     if (d) drops.set(f.id, { dx: Number(d.getAttribute('dx') ?? 2), dy: Number(d.getAttribute('dy') ?? 2), blur: Number(d.getAttribute('stdDeviation') ?? 2), color: d.getAttribute('flood-color') || '#000', op: Number(d.getAttribute('flood-opacity') ?? 1) });
   }
+  // (an inner shadow: data-inset="dx dy blur colour" on its filter, the SVG filter itself for the page)
+  const insets = new Map<string, number[]>();
+  for (const f of svg.querySelectorAll('filter[data-inset]')) { const [dx, dy, bl, c] = f.getAttribute('data-inset')!.split(/\s+/); insets.set(f.id, [+dx || 0, +dy || 0, +bl || 0, ...rgbaOf(c || '#000')]); }
   // (a clip: a group's clip-path, one rect or circle, as a rounded box x, y, w, h, r; its shapes cut to it on the GPU)
   const clips = new Map<string, number[]>();
   for (const c of svg.querySelectorAll('clipPath')) {
@@ -189,7 +197,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
   const wanim: Track[] = [];
   const num = (n: Element, k: string) => Number(n.getAttribute(k)) || 0;
   // one shape: its box, corners, turn (degrees, about its middle), fill, stroke and the rest from the element
-  const put = (n: Element, x: number, y: number, w: number, h: number, r: number, deg: number, fillAttr?: string | null) => {
+  const put = (n: Element, x: number, y: number, w: number, h: number, r: number, deg: number, fillAttr?: string | null) => { // eslint-disable-line prefer-const
     const fill = fillAttr ?? n.getAttribute('fill') ?? '#000';
     const g = /^url\(#([^)]+)\)$/.exec(fill);
     const fa = g ? 1 : fill === 'none' ? 0 : rgbaOf(fill)[3];
@@ -202,9 +210,18 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     // (no fill, a stroke only: the shape's own colour is the stroke's, the fill see-through: drawn as a ring)
     const ring = fill === 'none' && sw > 0;
     const drop = fid && drops.get(fid[1]);
-    if (drop) { const dc = rgbaOf(drop.color); out.push(x + drop.dx, y + drop.dy, w, h, r, (deg * Math.PI) / 180, ...dc.slice(0, 3), ...dc.slice(0, 3), 0, 0, 0, 0, drop.blur, op * dc[3] * drop.op, 0, 0, ...(CL ?? [0, 0, -1, -1, 0]), 0, 0, 0); }
+    const inset = fid && insets.get(fid[1]);
+    // (its corners: data-r="top-left top-right bottom-right bottom-left"; data-smooth: Apple's smooth ones; its dashes)
+    const rr = (n.getAttribute('data-r') || '').split(/[\s,]+/).filter(Boolean).map(Number);
+    if (rr.length === 4) r = rr[0];
+    const corners = rr.length === 4 ? rr.slice(1) : [-1, -1, -1];
+    const kind = n.hasAttribute('data-smooth') ? 1 : 0;
+    const da = (n.getAttribute('stroke-dasharray') || '').split(/[\s,]+/).filter(Boolean).map(Number);
+    const tail = (k: number, dash = [0, 0]) => [...(CL ?? [0, 0, -1, -1, 0]), 0, ...dash, ...corners, k];
+    if (drop) { const dc = rgbaOf(drop.color); out.push(x + drop.dx, y + drop.dy, w, h, r, (deg * Math.PI) / 180, ...dc.slice(0, 3), ...dc.slice(0, 3), 0, 0, 0, 0, drop.blur, op * dc[3] * drop.op, 0, 0, ...tail(kind)); }
     const o = out.length;
-    out.push(x, y, w, h, r, (deg * Math.PI) / 180, ...cs, ...sc.slice(0, 3), sw, fid && !drop ? blurs.get(fid[1]) || 0 : 0, op, ring ? 1 : 1 - fa * Number(n.getAttribute('fill-opacity') ?? 1), sc[3] * Number(n.getAttribute('stroke-opacity') ?? 1), ...(CL ?? [0, 0, -1, -1, 0]), 0, 0, 0);
+    out.push(x, y, w, h, r, (deg * Math.PI) / 180, ...cs, ...sc.slice(0, 3), sw, fid && !drop && !inset ? blurs.get(fid[1]) || 0 : 0, op, ring ? 1 : 1 - fa * Number(n.getAttribute('fill-opacity') ?? 1), sc[3] * Number(n.getAttribute('stroke-opacity') ?? 1), ...tail(kind, da.length ? [da[0], da[1] ?? da[0]] : [0, 0]));
+    if (inset) out.push(x, y, w, h, r, (deg * Math.PI) / 180, ...inset.slice(3, 6), inset[0], inset[1], 0, 0, 0, 0, 0, Math.max(inset[2], 0.01), op * inset[6], 0, 0, ...tail(kind | 2));
     // its animations: each attribute as the floats it moves (a circle's centre and radius as its box)
     const circ = n.localName === 'circle';
     for (const m of n.children) {
@@ -232,13 +249,158 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
       anim.push({ at: how[0].map((i) => o + i), vals: raw.map(how[1]), times, ease: times.slice(1).map((_, i) => (sp[i]?.length === 4 ? sp[i] : null)), dur: secs(m.getAttribute('dur'), 1), begin: secs(m.getAttribute('begin')), rep: rc === 'indefinite' ? Infinity : Number(rc) || 1, freeze: m.getAttribute('fill') === 'freeze' });
     }
   };
+  // ---- what the shader does not draw (a turned group, a mask, a gradient of many colours, a pattern, a blend, a blur of
+  // what is behind): drawn by the browser into a picture of its box, in among the shapes where it is (z)
+  const NS = 'http://www.w3.org/2000/svg';
+  const pathOf = (n: Element) => { const p: number[] = []; for (let e: Element = n; e !== svg && e.parentElement; e = e.parentElement) p.unshift([...e.parentElement.children].indexOf(e)); return p; };
+  const at = (root: Element, p: number[]) => p.reduce<Element | undefined>((e, i) => e?.children[i], root);
+  let liveSvg: Element | null = null;
+  const boxIn = (n: Element) => {
+    if (!liveSvg) {
+      const hold = document.createElement('div');
+      hold.setAttribute('style', 'position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none');
+      liveSvg = svg.cloneNode(true) as Element;
+      hold.append(liveSvg);
+      document.body.append(hold);
+    }
+    const e = at(liveSvg, pathOf(n));
+    if (!e) return null;
+    const [a, b] = [e.getBoundingClientRect(), liveSvg.getBoundingClientRect()];
+    return a.width || a.height ? { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height } : null;
+  };
+  const DEFS = 'linearGradient, radialGradient, pattern, filter, clipPath, mask, marker, symbol';
+  const inline = async (root: Element) => { // (an SVG drawn as an image loads nothing: its pictures as data)
+    for (const im of root.querySelectorAll('image')) {
+      const h = im.getAttribute('href') || im.getAttribute('xlink:href');
+      if (!h || h.startsWith('data:')) continue;
+      const bl = await (await fetch(new URL(h, base), { signal })).blob();
+      im.setAttribute('href', await new Promise<string>((ok) => { const f = new FileReader(); f.onload = () => ok(String(f.result)); f.readAsDataURL(bl); }));
+    }
+  };
+  const K = 4;
+  const drawn = async (n: Element, how: string, [bx, by, bw, bh]: number[]): Promise<ImageBitmap> => {
+    const k = Math.min(K, 2048 / Math.max(bw, bh, 1));
+    const cv = new OffscreenCanvas(Math.max(1, Math.ceil(bw * k)), Math.max(1, Math.ceil(bh * k)));
+    const g = cv.getContext('2d')!;
+    if (how === 'conic') { // (an angular gradient: data-conic="degrees colour colour…", data-r its corners)
+      const [deg, ...cols] = (n.getAttribute('data-conic') || '0 #000 #fff').split(/\s+/);
+      const gr = g.createConicGradient(((+deg - 90) * Math.PI) / 180, cv.width / 2, cv.height / 2);
+      cols.forEach((c, i) => gr.addColorStop(i / Math.max(1, cols.length - 1), c));
+      g.fillStyle = gr;
+      g.beginPath(); g.roundRect(0, 0, cv.width, cv.height, (Number(n.getAttribute('data-r')) || 0) * k); g.fill();
+      return cv.transferToImageBitmap();
+    }
+    const root = document.createElementNS(NS, 'svg');
+    root.setAttribute('xmlns', NS);
+    root.setAttribute('width', String(cv.width)); root.setAttribute('height', String(cv.height));
+    root.setAttribute('viewBox', `${bx} ${by} ${bw} ${bh}`);
+    for (const d of svg.querySelectorAll(DEFS)) if (!d.parentElement?.closest(DEFS)) root.append(d.cloneNode(true));
+    if (how === 'self') root.append(n.cloneNode(true));
+    else { // (what is under it in its box, then it: blurred under a frosted one, mixed under a blend)
+      const before = svg.cloneNode(true) as Element;
+      let e = at(before, pathOf(n))!;
+      for (let q: Element = e; q !== before; q = q.parentElement!) while (q.nextElementSibling) q.nextElementSibling.remove();
+      e.remove();
+      const under = document.createElementNS(NS, 'g');
+      under.append(...before.childNodes);
+      if (how === 'backdrop') {
+        const f = document.createElementNS(NS, 'filter');
+        f.id = '__behind'; f.setAttribute('x', '-50%'); f.setAttribute('y', '-50%'); f.setAttribute('width', '200%'); f.setAttribute('height', '200%');
+        f.innerHTML = `<feGaussianBlur stdDeviation="${Number(n.getAttribute('data-backdrop')) / 2 || 5}"/>`;
+        root.append(f);
+        const cut = document.createElementNS(NS, 'clipPath'); cut.id = '__box';
+        e = n.cloneNode(true) as Element;
+        cut.innerHTML = `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="${Number(n.getAttribute('rx')) || 0}"/>`;
+        root.append(cut);
+        const gg = document.createElementNS(NS, 'g'); gg.setAttribute('clip-path', 'url(#__box)');
+        under.setAttribute('filter', 'url(#__behind)');
+        gg.append(under); root.append(gg, e);
+      } else {
+        const gg = document.createElementNS(NS, 'g'); gg.setAttribute('style', 'isolation:isolate');
+        gg.append(under, n.cloneNode(true)); root.append(gg);
+      }
+    }
+    for (const fo of root.querySelectorAll('foreignObject')) fo.remove(); // (HTML in an SVG image taints the picture: none)
+    await inline(root);
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(root)], { type: 'image/svg+xml' }));
+    try {
+      const im = new Image(); im.src = url; await im.decode();
+      g.drawImage(im, 0, 0, cv.width, cv.height);
+      return cv.transferToImageBitmap();
+    } finally { URL.revokeObjectURL(url); }
+  };
+  const pieceOf = (n: Element): string | null => {
+    const k = n.localName;
+    const url = (a: string) => /^url\(#([^)]+)\)$/.exec(n.getAttribute(a) || '')?.[1];
+    if (n.hasAttribute('data-backdrop')) return 'backdrop';
+    if (/mix-blend-mode/.test(n.getAttribute('style') || '')) return 'blend';
+    if (k === 'foreignObject' && n.hasAttribute('data-conic')) return 'conic';
+    if (k === 'g' && n.getAttribute('transform')) return 'self';
+    if (n.hasAttribute('mask')) return 'self';
+    const cp = url('clip-path');
+    if (cp && !clips.has(cp)) return 'self';
+    if ([url('fill'), url('stroke')].some((id) => id && fancy.has(id))) return 'self';
+    if (k !== 'g' && n.getAttribute('transform') && !/^\s*rotate\([^)]*\)\s*$/.test(n.getAttribute('transform')!)) return 'self';
+    return null;
+  };
+  const piece = (n: Element, how: string) => {
+    const bb = boxIn(n);
+    if (!bb) return;
+    const pad = how === 'self' ? 16 : 0;
+    const box = [bb.x - pad, bb.y - pad, bb.w + 2 * pad, bb.h + 2 * pad];
+    const iw: Words = { x: box[0], y: box[1], size: 0, weight: '400', fill: '#000', anchor: 'start', str: '', op: 1, family: '', img: { w: box[2], h: box[3] }, z: out.length / SHN, ...(CL ? { cl: CL } : {}) };
+    words.push(iw);
+    wd.push(0, 0, 1);
+    loads.push(drawn(n, how, box).then((b) => (iw.img!.b = b), (e) => console.warn('labit board: a piece the browser draws failed', how, e)));
+  };
+  // ---- a text that wraps (a foreignObject data-text, its div's words and spans): its lines worked out here, each run a word
+  const mt = new OffscreenCanvas(1, 1).getContext('2d')!;
+  const wrap = (n: Element) => {
+    const [x, y, W] = [num(n, 'x'), num(n, 'y'), num(n, 'width') || 300];
+    const size = Number(n.getAttribute('data-size')) || 14, lh = Number(n.getAttribute('data-lh')) || Math.round(size * 1.35);
+    const base = { weight: n.getAttribute('data-weight') || '400', fill: n.getAttribute('data-color') || '#fff' };
+    const family = n.getAttribute('data-family') || 'system-ui, -apple-system, sans-serif';
+    const toks: { s: string; weight: string; fill: string }[] = [];
+    const read = (e: Node, st: typeof base) => {
+      for (const c of e.childNodes) {
+        if (c.nodeType === 3) for (const w of (c.textContent || '').split(/(?<=\s)/)) { if (w) toks.push({ s: w, ...st }); }
+        else if (c instanceof Element) { const cs = (c as HTMLElement).style; read(c, { weight: cs?.fontWeight || (c.localName === 'b' || c.localName === 'strong' ? '700' : st.weight), fill: cs?.color || st.fill }); }
+      }
+    };
+    read(n, base);
+    const lines: (typeof toks)[] = [[]];
+    let used = 0;
+    for (const t of toks) {
+      mt.font = `${t.weight} ${size}px ${family}`;
+      const tw = mt.measureText(t.s.trimEnd()).width;
+      if (used + tw > W && lines.at(-1)!.length) { lines.push([]); used = 0; }
+      lines.at(-1)!.push(t);
+      used += mt.measureText(t.s).width;
+    }
+    lines.forEach((ln, i) => {
+      let cx = x;
+      const by = y + i * lh + lh / 2 + size * 0.35;
+      for (let j = 0; j < ln.length; ) { // (one run: the words in a row of one style)
+        let s2 = '';
+        const st = ln[j];
+        while (j < ln.length && ln[j].weight === st.weight && ln[j].fill === st.fill) s2 += ln[j++].s;
+        const str = j === ln.length ? s2.trimEnd() : s2;
+        words.push({ x: cx, y: by, size, weight: st.weight, fill: st.fill, anchor: 'start', str, op: 1, family, ...(CL ? { cl: CL } : {}) });
+        wd.push(0, 0, 1);
+        mt.font = `${st.weight} ${size}px ${family}`;
+        cx += mt.measureText(s2).width;
+      }
+    });
+  };
   const turn = (n: Element) => Number(/rotate\(\s*(-?[\d.]+)/.exec(n.getAttribute('transform') || '')?.[1] || 0);
   const walk = (kids: Iterable<Element>): boolean => {
   for (const n of kids) {
     const k = n.localName;
-    if (k === 'defs' || k === 'title' || k === 'desc' || k === 'clipPath' || k === 'filter' || k === 'linearGradient') continue;
+    if (k === 'defs' || k === 'title' || k === 'desc' || k === 'clipPath' || k === 'filter' || k === 'linearGradient' || k === 'radialGradient' || k === 'pattern' || k === 'mask' || k === 'style') continue;
+    const how = pieceOf(n);
+    if (how) { piece(n, how); continue; }
+    if (k === 'foreignObject' && n.hasAttribute('data-text')) { wrap(n); continue; }
     if (k === 'g') { // a group: its shapes, cut to its clip (inside an outer clip: the inner one)
-      if (n.getAttribute('transform')) return false;
       const was = CL;
       const cid = /^url\(#([^)]+)\)$/.exec(n.getAttribute('clip-path') || '');
       if (cid && clips.get(cid[1])) CL = clips.get(cid[1])!;
@@ -256,6 +418,11 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
       loads.push(fetch(new URL(href, base), { signal }).then((r) => r.blob()).then((bl) => createImageBitmap(bl)).then((b) => (iw.img!.b = b), () => {}));
       continue;
     }
+    if (k === 'path' && n.hasAttribute('data-box')) { // a box with its own corners (each its radius, or smooth): the shader's
+      const [bx, by, bw, bh] = n.getAttribute('data-box')!.split(/[\s,]+/).map(Number);
+      put(n, bx, by, bw, bh, 0, 0);
+      continue;
+    }
     if (k === 'path' || k === 'polygon') { // a free shape: drawn as an icon is, its box its own
       const d = k === 'path' ? n.getAttribute('d') || '' : 'M' + (n.getAttribute('points') || '').trim() + 'Z';
       const sk = n.getAttribute('stroke');
@@ -267,7 +434,6 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
       wd.push(0, 0, 1);
       continue;
     }
-    if (n.getAttribute('transform') && !/^\s*rotate\([^)]*\)\s*$/.test(n.getAttribute('transform')!)) return false;
     if (k === 'rect') put(n, num(n, 'x'), num(n, 'y'), num(n, 'width'), num(n, 'height'), num(n, 'rx') || num(n, 'ry'), turn(n));
     else if (k === 'circle') put(n, num(n, 'cx') - num(n, 'r'), num(n, 'cy') - num(n, 'r'), num(n, 'r') * 2, num(n, 'r') * 2, num(n, 'r'), 0);
     else if (k === 'ellipse') put(n, num(n, 'cx') - num(n, 'rx'), num(n, 'cy') - num(n, 'ry'), num(n, 'rx') * 2, num(n, 'ry') * 2, Math.min(num(n, 'rx'), num(n, 'ry')), 0);
@@ -315,7 +481,9 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
   }
   return true;
   };
-  if (!walk(svg.children)) return null;
+  const ok = walk(svg.children);
+  (liveSvg as Element | null)?.parentElement?.remove();
+  if (!ok) return null;
   await Promise.all(loads);
   return { d: new Float32Array(out), words, anim, wd: new Float32Array(wd), wanim };
 };
@@ -355,8 +523,8 @@ const FIELD_JS = `function field(px, W, cells, S) {
     edt(outer, w, h); edt(inner, w, h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, o = ((y0 + y) * W + x0 + x) * 4, dist = Math.sqrt(outer[i]) - Math.sqrt(inner[i]);
-      px[o] = px[o + 1] = px[o + 2] = 255;
       px[o + 3] = Math.max(0, Math.min(255, Math.round(255 * (0.5 - dist / (2 * S)))));
+      px[o] = px[o + 1] = px[o + 2] = px[o + 3]; // (premultiplied: a far pixel adds nothing where a neighbour's edge samples it)
     }
   }
   return px;
@@ -383,18 +551,24 @@ const oneColour = (ic: Icon): string | null => {
   return cs.size === 1 ? [...cs][0] : null;
 };
 const SDF = !/[?&]text=bitmap\b/.test(typeof location === 'undefined' ? '' : location.search);
-export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitmap: ImageBitmap | { data: Uint8Array; width: number; height: number }; items: { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string; sdf?: [number, number, number, number]; cl?: number[] }[] } | null> => {
+export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitmap: ImageBitmap | { data: Uint8Array; width: number; height: number }; items: { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string; sdf?: [number, number, number, number]; cl?: number[]; z?: number }[] } | null> => {
   words = words.filter((w) => !w.img || w.img.b); // (a picture that did not load: none)
   if (!words.length) return null;
   const m = new OffscreenCanvas(1, 1).getContext('2d')!;
   const runs = words.map((w) => {
     if (w.img) return { w, pw: Math.max(1, Math.ceil(w.img.w * k)) + 4, ph: Math.max(1, Math.ceil(w.img.h * k)) + 4, asc: 0, pad: 2 }; // (2 px clear round it: no neighbour bleeds in)
     if (w.icon) { const ip = sdf && oneColour(w.icon) ? Math.max(ICON_PAD, SPREAD + 2) : ICON_PAD; return { w, pw: Math.ceil(w.icon.w * k) + 2 * ip, ph: Math.ceil(w.icon.h * k) + 2 * ip, asc: 0, pad: ip }; }
+    // (its width as the page has it, at its own size: drawn k times bigger, a system font turns to its display cut, narrower;
+    // the letters spaced out to the page's width. A wrapped line's runs had gaps between them: Leo 11 Dec)
+    m.font = `${w.weight} ${w.size}px ${w.family}`;
+    const w1 = m.measureText(w.str).width * k;
     m.font = `${w.weight} ${w.size * k}px ${w.family}`;
-    const t = m.measureText(w.str);
+    const t0 = m.measureText(w.str);
+    const ls = w.str.length > 1 ? (w1 - t0.width) / w.str.length : 0;
+    const t = { width: Math.max(w1, t0.width), fontBoundingBoxAscent: t0.fontBoundingBoxAscent, fontBoundingBoxDescent: t0.fontBoundingBoxDescent };
     const [asc, desc] = [t.fontBoundingBoxAscent ?? w.size * k * 0.8, t.fontBoundingBoxDescent ?? w.size * k * 0.2];
     const pad = sdf ? SPREAD + 2 : 2;
-    return { w, pw: Math.ceil(t.width) + 2 * pad, ph: Math.ceil(asc + desc) + 2 * pad, asc, pad };
+    return { w, pw: Math.ceil(t.width) + 2 * pad, ph: Math.ceil(asc + desc) + 2 * pad, asc, pad, ls };
   });
   // As square as it packs (a page of many words in one narrow strip ran past 4096 and lost the rest: Leo, 11 Dec, a trade
   // page's order panel with no words on it)
@@ -428,7 +602,7 @@ export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitma
       const b = w.img.b!, sc = Math.max(iw / b.width, ih / b.height), [sw, sh] = [iw / sc, ih / sc];
       g.drawImage(b, (b.width - sw) / 2, (b.height - sh) / 2, sw, sh, ix, iy, iw, ih);
       g.restore();
-      return { x: w.x - r.pad / k, y: w.y - r.pad / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: '', ...cl };
+      return { x: w.x - r.pad / k, y: w.y - r.pad / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: '', ...cl, ...(w.z != null ? { z: w.z } : {}) };
     }
     if (w.icon) {
       const ic = w.icon;
@@ -456,7 +630,9 @@ export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitma
     g.fillStyle = sdf ? '#fff' : w.fill;
     g.globalAlpha = sdf ? 1 : w.op;
     g.textBaseline = 'alphabetic';
+    (g as unknown as { letterSpacing: string }).letterSpacing = `${r.ls || 0}px`;
     g.fillText(w.str, at[i].x + r.pad, at[i].y + r.pad + r.asc);
+    (g as unknown as { letterSpacing: string }).letterSpacing = '0px';
     const tw = (r.pw - 2 * r.pad) / k;
     const fx = w.anchor === 'middle' ? w.x - tw / 2 : w.anchor === 'end' ? w.x - tw : w.x;
     const col = sdf ? ((c) => [c[0], c[1], c[2], c[3] * w.op] as [number, number, number, number])(rgbaOf(w.fill)) : undefined;

@@ -39,7 +39,7 @@ function premultiply(d: Uint8Array | Uint8ClampedArray) {
 }
 export type RGBA = readonly [number, number, number, number]; // 0..1, not premultiplied
 /** One rectangle: filled, a picture (uv: the part of it, 0..1), and a line inside its edge, lw px wide; clip: l, t, r, b. */
-export type Item = { x: number; y: number; w: number; h: number; clip?: readonly [number, number, number, number]; fill?: RGBA; tex?: Tex; uv?: readonly [number, number, number, number]; alpha?: number; line?: RGBA; lw?: number; vid?: HTMLVideoElement | HTMLCanvasElement; shp?: Shp; sk?: number; sdf?: RGBA }; // (shp: a frame's shapes, drawn at x, y, sk screen px a frame px) // (vid: a video's current frame, in place of tex; in 2D, drawn at its size: videos.ts)
+export type Item = { x: number; y: number; w: number; h: number; clip?: readonly [number, number, number, number]; fill?: RGBA; tex?: Tex; uv?: readonly [number, number, number, number]; alpha?: number; line?: RGBA; lw?: number; vid?: HTMLVideoElement | HTMLCanvasElement; shp?: Shp; sk?: number; sdf?: RGBA; shFrom?: number; shN?: number }; // (shp: a frame's shapes, drawn at x, y, sk screen px a frame px) // (vid: a video's current frame, in place of tex; in 2D, drawn at its size: videos.ts)
 /** A frame drawn: the box's size and px ratio, its background, the dots (where the board's 0,0 is and its zoom) and the items, back to front. */
 type Scene = { w: number; h: number; dpr: number; bg: RGBA; dots?: { x: number; y: number; z: number; grid: number; color: RGBA }; items: Item[]; ink?: InkScene };
 /** Drawings' lines over everything (board/ink.ts): zones, two vec4f a drawing (its area on the screen, its colour and how
@@ -163,18 +163,20 @@ const FLOATS = 24; // an item: six vec4f
 // box's distance (soft over one screen px) and its gradient along the box's diagonal, as an SVG objectBoundingBox one.
 // SH floats a shape (five vec4f): x, y, w, h | corner radius, turn (radians), colour 1 rgb… | …colour 2 rgb | stroke rgb, its
 // width (on the edge, half in and half out, as SVG's) | blur (a soft edge that wide: shadows), opacity, -, - | its clip: a
-// rounded box x, y, w (less than 0: none), h | its radius, -, -, -.
-export const SH = 28;
+// rounded box x, y, w (less than 0: none), h | its radius, its stroke's place (-1 inside, 0 on, 1 outside the edge), dash, gap |
+// its corners top right, bottom right, bottom left (less than 0: as the first), its kind (+1 smooth corners, +2 an inner
+// shadow: the colour inside, where the shape moved by colour 2's first two floats does not reach, blurred over blur px).
+export const SH = 32;
 const SHAPES = `struct U { view: vec2f, dpr: f32, k: f32, org: vec2f, pad: vec2f, clip: vec4f };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> sh: array<vec4f>;
-struct V { @builtin(position) pos: vec4f, @location(0) l: vec2f, @location(5) @interpolate(flat) i: u32, @location(1) @interpolate(flat) hr: vec4f, @location(2) @interpolate(flat) c0: vec3f, @location(3) @interpolate(flat) c1: vec3f, @location(4) t: f32, @location(6) @interpolate(flat) st: vec4f, @location(7) @interpolate(flat) bo: vec4f, @location(8) w: vec2f, @location(9) @interpolate(flat) cb: vec4f, @location(10) @interpolate(flat) cr: f32 };
+struct V { @builtin(position) pos: vec4f, @location(0) l: vec2f, @location(5) @interpolate(flat) i: u32, @location(1) @interpolate(flat) hr: vec4f, @location(2) @interpolate(flat) c0: vec3f, @location(3) @interpolate(flat) c1: vec3f, @location(4) t: f32, @location(6) @interpolate(flat) st: vec4f, @location(7) @interpolate(flat) bo: vec4f, @location(8) w: vec2f, @location(9) @interpolate(flat) cb: vec4f, @location(10) @interpolate(flat) cx: vec4f, @location(11) @interpolate(flat) rs: vec4f, @location(12) @interpolate(flat) kd: u32 };
 @vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> V {
-let a = sh[i * 7u]; let b = sh[i * 7u + 1u]; let c = sh[i * 7u + 2u]; let s = sh[i * 7u + 3u]; let e = sh[i * 7u + 4u]; let f = sh[i * 7u + 5u]; let g = sh[i * 7u + 6u];
+let a = sh[i * 8u]; let b = sh[i * 8u + 1u]; let c = sh[i * 8u + 2u]; let s = sh[i * 8u + 3u]; let e = sh[i * 8u + 4u]; let f = sh[i * 8u + 5u]; let g = sh[i * 8u + 6u]; let h = sh[i * 8u + 7u];
 let half = a.zw * 0.5;
 var o: V;
-// (the quad: the shape, its stroke's outer half, its blur, and a px for the soft edge)
-let grow = s.w * 0.5 + e.x * 1.5 + 1.5 / (u.k * u.dpr);
+// (the quad: the shape, its stroke's outer part, its blur, and a px for the soft edge)
+let grow = s.w * (0.5 + 0.5 * max(g.y, 0.0)) + e.x * 1.5 + 1.5 / (u.k * u.dpr);
 let q = (vec2f(f32(v & 1u), f32(v >> 1u)) * 2.0 - 1.0) * (half + vec2f(grow));
 let r = b.y; let cs = cos(r); let sn = sin(r);
 let w = a.xy + half + vec2f(q.x * cs - q.y * sn, q.x * sn + q.y * cs);
@@ -184,29 +186,60 @@ let out = ctr.x < u.clip.x || ctr.y < u.clip.y || ctr.x > u.clip.z || ctr.y > u.
 o.pos = select(vec4f(p / u.view * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), vec4f(0.0), out);
 o.l = q;
 o.i = i;
-o.hr = vec4f(half, min(b.x, min(half.x, half.y)), u.k * u.dpr);
+o.hr = vec4f(half, b.x, u.k * u.dpr);
 o.c0 = vec3f(b.z, b.w, c.x); o.c1 = c.yzw;
 o.t = (q.x / max(a.z, 1e-3) + q.y / max(a.w, 1e-3)) * 0.5 + 0.5;
 o.st = s; o.bo = e;
-o.w = w; o.cb = f; o.cr = g.x;
+o.w = w; o.cb = f; o.cx = g;
+// (its four corners: top left, top right, bottom right, bottom left; each no more than half its short side)
+let m = min(half.x, half.y);
+o.rs = vec4f(min(b.x, m), min(select(h.x, b.x, h.x < 0.0), m), min(select(h.y, b.x, h.y < 0.0), m), min(select(h.z, b.x, h.z < 0.0), m));
+o.kd = u32(max(h.w, 0.0));
+o.rs = select(o.rs, -o.rs, (o.kd & 1u) == 1u); // (smooth corners: their radii negative, as a flag)
 return o;
 }
+// a rounded box's distance at p (from its middle): each corner its own radius; a negative one a smooth corner (a superellipse)
+fn rbox(p: vec2f, half: vec2f, rs: vec4f) -> f32 {
+var r = select(select(rs.w, rs.z, p.x > 0.0), select(rs.x, rs.y, p.x > 0.0), p.y < 0.0);
+let sm = r < 0.0;
+r = abs(r);
+if (sm) { r = min(r * 1.28, min(half.x, half.y)); }
+let q = abs(p) - half + vec2f(r);
+let k = max(q, vec2f(0.0));
+var len = length(k);
+if (sm && r > 0.0) { let z = k / r; len = r * pow(pow(z.x, 2.6) + pow(z.y, 2.6), 1.0 / 2.6); }
+return len + min(max(q.x, q.y), 0.0) - r;
+}
 @fragment fn fs(v: V) -> @location(0) vec4f {
-let q = abs(v.l) - v.hr.xy + vec2f(v.hr.z);
-let d = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - v.hr.z; // frame px outside the shape (less than 0: in it)
+let d = rbox(v.l, v.hr.xy, v.rs); // frame px outside the shape (less than 0: in it)
 let px = 1.0 / v.hr.w; // a screen px, in frame px
 let soft = max(v.bo.x, px); // blur: the edge spread over that many frame px
+if ((v.kd & 2u) == 2u) {
+// an inner shadow: inside the shape, where the shape moved by (dx, dy) does not reach, soft over the blur
+let ins = clamp(0.5 - d / px, 0.0, 1.0);
+let d2 = rbox(v.l - v.c1.xy, v.hr.xy, v.rs);
+let cov = clamp(0.5 - d2 / soft, 0.0, 1.0);
+let a = ins * (1.0 - cov) * (1.0 - v.bo.z) * v.bo.y;
+return vec4f(v.c0 * a, a);
+}
 let fill = clamp(0.5 - d / soft, 0.0, 1.0) * (1.0 - v.bo.z); // (bo.z: how see-through the fill is; 1: none, a ring)
 var col = mix(v.c0, v.c1, clamp(v.t, 0.0, 1.0)) * fill;
 var al = fill;
-if (v.st.w > 0.0) { // the stroke over the fill: its band, half each side of the edge
-let sa = clamp(0.5 - (abs(d) - v.st.w * 0.5) / px, 0.0, 1.0) * v.bo.w; // (bo.w: the stroke's alpha)
+if (v.st.w > 0.0) { // the stroke over the fill: its band, on the edge, inside it or outside it
+let off = v.cx.y * v.st.w * 0.5;
+var sa = clamp(0.5 - (abs(d - off) - v.st.w * 0.5) / px, 0.0, 1.0) * v.bo.w; // (bo.w: the stroke's alpha)
+if (v.cx.z > 0.0) { // dashes: along the side it is nearest
+let along = select(v.l.x + v.hr.x, v.l.y + v.hr.y, abs(v.l.x) / v.hr.x > abs(v.l.y) / v.hr.y);
+let per = v.cx.z + max(v.cx.w, 0.0);
+let f2 = along - floor(along / per) * per;
+sa = sa * clamp((v.cx.z - f2) / px + 0.5, 0.0, 1.0);
+}
 col = v.st.rgb * sa + col * (1.0 - sa);
 al = sa + al * (1.0 - sa);
 }
 var op = v.bo.y;
 if (v.cb.z >= 0.0) { // cut to its clip's rounded box
-let ch = v.cb.zw * 0.5; let cr = min(v.cr, min(ch.x, ch.y));
+let ch = v.cb.zw * 0.5; let cr = min(v.cx.x, min(ch.x, ch.y));
 let cq = abs(v.w - v.cb.xy - ch) - ch + vec2f(cr);
 let cd = length(max(cq, vec2f(0.0))) + min(max(cq.x, cq.y), 0.0) - cr;
 op = op * clamp(0.5 - cd / px, 0.0, 1.0);
@@ -403,7 +436,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
         device.queue.writeBuffer(sh.uni, 0, new Float32Array([sv.w, sv.h, sv.dpr, it.sk || 1, it.x, it.y, 0, 0, cl[0], cl[1], cl[2], cl[3]]));
         pass.setPipeline(shPipe);
         pass.setBindGroup(0, sh.group);
-        pass.draw(4, sh.n);
+        pass.draw(4, Math.min(it.shN ?? sh.n, sh.n - (it.shFrom || 0)), 0, it.shFrom || 0); // (a range of them: a picture goes between)
         pass.setPipeline(pipeline);
         pass.setBindGroup(0, shared);
         bound = -1;
