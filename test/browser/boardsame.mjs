@@ -98,6 +98,7 @@ try {
     check('lab', 'no GPU here: nothing found, nothing said', !c?.same && !/^same component:/m.test(text), JSON.stringify(c?.same));
     console.log('(no GPU WebGPU in Chrome here: the board\'s outlines are not checked)');
   }
+  let replied = 0;
   for (const eng of gpu ? engines() : []) {
     const browser = await pw[eng].launch();
     try {
@@ -111,7 +112,18 @@ try {
       await sleep(600);
       const outlines = () => p.evaluate(() => [...(document.querySelector('[data-lab-board-view]')?.shadowRoot || document).querySelectorAll('#lab-board .f > .same')].map((d) => { const r = d.getBoundingClientRect(); return { f: d.parentElement.dataset.id, w: Math.round(r.width) }; }));
       check(eng, 'nothing outlined while the pin is closed and not pointed at', !(await outlines()).length);
-      const pin = await p.evaluate(() => { const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot?.querySelector('button.pin')?.getBoundingClientRect(); return r && [r.x + r.width / 2, r.y + r.height / 2]; });
+      const pinAt = () => p.evaluate(() => { const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot?.querySelector('button.pin')?.getBoundingClientRect(); return r && [r.x + r.width / 2, r.y + r.height / 2]; });
+      let pin = await pinAt();
+      await p.mouse.move(pin[0], pin[1]);
+      await sleep(300);
+      if (!replied) check(eng, 'a pin that doesn\'t ask to mark them: no outlines, pointed at or not', !(await outlines()).length);
+      // the person asks for them, in a reply (once: the next engine finds it there)
+      if (!replied++) await fetch(`${B}/_lab/api/comments`, { method: 'POST', headers: j, body: JSON.stringify({ page: '/_board/same', name: 'tester', text: 'and mark the same ones', parent: id }) });
+      await sleep(600);
+      await p.reload();
+      await p.waitForFunction(() => window.__labBoard?.drawn()?.frames.every((f) => f.pic), null, { timeout: 15000 }).catch(() => {});
+      await sleep(600);
+      pin = await pinAt();
       await p.mouse.move(pin[0], pin[1]);
       await sleep(300);
       const hover = await outlines();
