@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write # the UI approval note (ci/ui-approval.mjs)
 
 defaults:
   run:
@@ -66,3 +67,18 @@ jobs:
         run: |
           node base/ci/metrics.mjs compare "$RUNNER_TEMP/pr.json" "$RUNNER_TEMP/base.json" \
             | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # What people see changes only with Leo's yes: the `ui-approved` label, for the UI lines he saw (ci/ui-approval.mjs).
+      - name: UI approval
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          ACTOR: ${{ github.actor }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          if [ ! -f base/ci/ui-approval.mjs ]; then echo "UI approval: not on the base branch yet"; exit 0; fi
+          node base/ci/ui-approval.mjs base pr | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"
