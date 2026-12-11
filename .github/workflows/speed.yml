@@ -1,0 +1,30 @@
+name: speed
+
+# ci/speed.mjs (Leo, 11 Dec: "keep those useful tools in ci"): what the scripts are made of, the lab's CPU with 500 and
+# 4,000 pins, Chrome's selector stats for pin mode, and Lighthouse on a lab page, in the job's summary. It fails only
+# when 8 times the pins cost more than 24 times the CPU; the rest are numbers and warnings. On a PR that changes the
+# widget, the lab or the build, and by hand.
+on:
+  pull_request:
+    paths: ['src/**', 'lib/**', 'local.mjs', 'scripts/**', 'package.json', 'ci/speed.mjs', '.github/workflows/speed.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-audit --no-fund playwright@1.65.1
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.65.1-Linux-chromium
+      - run: npx playwright install --with-deps chromium
+      - run: npm run speed

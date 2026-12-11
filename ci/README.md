@@ -72,6 +72,15 @@ On every release tag (and on demand), `npm run waste` reports duplicated blocks,
 properties, listeners added per redraw, state nothing reads, and the page script's gzip size with its biggest files. It
 only reports; it fails when `comments.js` is over its gzip cap.
 
+## Speed check (`.github/workflows/speed.yml`)
+
+On a PR that changes the widget, the lab or the build (and on demand), `npm run speed` puts four tools' findings in the
+job's summary: what the page script and the lab are made of (esbuild's analyzer), the lab's CPU for a wait, a pin's
+round trip and a page's agent text with 500 pins and with 4,000, Chrome's selector stats for pin mode on a
+12,600-element page, and Lighthouse on a lab page (score, blocking time, layout shift, the widget's unused bytes). It
+fails only when 8 times the pins cost more than 24 times the CPU (a loop over every pin for every pin); a pin-mode rule
+tried on every element, blocking time or layout shift is a warning. `ONLY=size,server` runs some of them.
+
 ## Numbers when this was set up (2026-11-16)
 
 | | before | now |
