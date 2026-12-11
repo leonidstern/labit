@@ -111,6 +111,23 @@ export function boardApi(b: Ctx) {
       b.root.classList.toggle('ghosting', Boolean(list)); // (a live page would hide the pins drawn under it: its picture meanwhile)
       b.paintNow();
     },
+    /** The copies of the pin open or pointed at, found on other frames (lib/same.ts: [frame, x, y, w, h] in each frame's px),
+     *  outlined faintly; null: none. A picture's frame has its picture whole and centred in it (paint.ts). */
+    same: (list: [string, number, number, number, number][] | null) => {
+      for (const d of b.world.querySelectorAll('.f>.same')) d.remove();
+      for (const [id, x, y, w, h] of list || []) {
+        const c = b.find(id);
+        if (!c) continue;
+        const { f, s } = c;
+        const k = f.kind === 'image' && f.iw && f.ih ? Math.min(f.w / f.iw, f.h / f.ih) : 0;
+        const z = k ? (f.iw! / s.w) * k : f.w / s.w; // drawn px per frame px
+        const [ox, oy] = k ? [(f.w - f.iw! * k) / 2, (f.h - f.ih! * k) / 2] : [0, 0];
+        const d = document.createElement('div');
+        d.className = 'same';
+        Object.assign(d.style, { left: `${((ox + x * z) / f.w) * 100}%`, top: `${((oy + y * z) / f.h) * 100}%`, width: `${((w * z) / f.w) * 100}%`, height: `${((h * z) / f.h) * 100}%` });
+        c.box.append(d);
+      }
+    },
     /** A board pin's size at zoom z (1: as on a page, 0: not shown): camera.ts pinScale. */
     pinScale,
     /** When the newest move or take-off ⌘Z would put back was made (0: none): one ⌘Z undoes only the newest thing, the board's or a pin's. */
