@@ -16,7 +16,6 @@
 import { READ } from './move.ts';
 import { coarse, label } from './state.ts';
 import type { Card, Ctx, Pic } from './state.ts';
-const DEMO_NO_ENTER = true;
 
 // The most pages live at once. A phone: one, and only to look at (a finger always pans). Else by memory, each live page
 // ~50-100 MB: the browser's own word where it has one under 8 GB (Chrome's deviceMemory says no more than 8), else the lab's
@@ -108,7 +107,6 @@ export function lives(b: Ctx) {
   const later = (id: string) => {
     clearTimeout(soon);
     if (!b.find(id)?.live) return;
-    if (DEMO_NO_ENTER) return; // (demo) a click never hands a frame the pointer: the board keeps its zoom and pan (Leo, 11 Dec)
     soon = window.setTimeout(() => b.picks.size === 1 && b.picks.has(id) && enter(id), 360);
   };
 
@@ -242,23 +240,18 @@ export function lives(b: Ctx) {
     c.box.prepend(fr); // (under anything else put in the box)
   };
 
-  // (demo) a page of shapes (a lay screen) is never live: the GPU draws all of it, and entering its bare page took the
-  // board's zoom away (Leo, 11 Dec: "it enters board also on this board i still have no zoom in out").
   // Which pages are live now: a page's frame on the screen and readable, nearest the middle first, CAP at most; the one with
   // the pointer first, while it is on the screen. Mid-move (load false) a live page only ever goes, never comes.
   const pick = (load = true) => {
     if (off || b.signal.aborted) return;
-    // (demo) no live page over a picture: nothing enters a page, and its iframe only flashed white while it loaded (Leo,
-    // 11 Dec: "still sometimes white")
-    // (only a frame no picture can be made of keeps its live page, shown, as its picture: Leo, 11 Dec, "empty")
     const { cam, view } = b;
-    const on = b.cards.filter((c) => c.f.kind !== 'image' && !c.f.video && c.f.src && !(c as Card & { shp?: unknown }).shp).flatMap((c) => {
+    const on = b.cards.filter((c) => c.f.kind !== 'image' && !c.f.video && c.f.src).flatMap((c) => {
       const f = c.f;
       const [x, y, w, h] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z, f.w * cam.z, f.h * cam.z];
       const seen = x < view.w && y < view.h && x + w > 0 && y + h > 0;
       // (demo) a frame no picture can be made of (pictures.ts: nopic) is its live page at every zoom: else it is a blank card
       const np = c.box.classList.contains('nopic');
-      return seen && (np || (!DEMO_NO_ENTER && cam.z * k(c) >= (c.live ? OFF : READ))) ? [{ c, d: c.f.id === inside ? -1 : Math.hypot(Math.max(0, Math.min(x + w, view.w) + Math.max(x, 0)) / 2 - view.w / 2, Math.max(0, Math.min(y + h, view.h) + Math.max(y, 0)) / 2 - view.h / 2) }] : [];
+      return seen && (np || cam.z * k(c) >= (c.live ? OFF : READ)) ? [{ c, d: c.f.id === inside ? -1 : Math.hypot(Math.max(0, Math.min(x + w, view.w) + Math.max(x, 0)) / 2 - view.w / 2, Math.max(0, Math.min(y + h, view.h) + Math.max(y, 0)) / 2 - view.h / 2) }] : [];
     });
     const np = (o: { c: Card }) => o.c.box.classList.contains('nopic');
     const want = [...on.filter(np).slice(0, 24), ...on.filter((o) => !np(o)).sort((p, q) => p.d - q.d).slice(0, CAP)].map((o) => o.c);

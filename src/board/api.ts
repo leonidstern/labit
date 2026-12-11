@@ -148,9 +148,6 @@ export function boardApi(b: Ctx) {
       b.measure();
       const c = b.find(id);
       if (!c || c.f.kind === 'image') return false;
-      // (demo) a page of shapes (a lay screen): nothing to enter, it only fits the view (Leo, 11 Dec: "we should avoid
-      // entering to level like this", a lay frame's bare page)
-      if (c.shp || c.shpBusy) return (b.focusOn(id), true);
       const f = c.f;
       const o = one(c);
       const z1 = o.z;

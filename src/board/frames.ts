@@ -304,7 +304,6 @@ export function frames(b: Ctx) {
   function open(id: string) {
     const c = find(id);
     if (!c || c.f.kind === 'image') return;
-    if (c.shp || c.shpBusy) return b.focusOn(id); // (demo) a lay frame (shapes) fits, never its bare page (Leo, 11 Dec); an HTML page opens
     const zi = (window as unknown as { __labBoardZoomInto?: (id: string) => boolean }).__labBoardZoomInto; // mock/page-board-zoom
     if (zi?.(id)) return;
     b.moved = true;
