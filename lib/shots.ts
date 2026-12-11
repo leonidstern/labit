@@ -380,16 +380,16 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
     const m = meta(key);
     if (!chrome || !m?.tiles || !fs.existsSync(file(key))) return Promise.resolve(false);
     if (tilesThere(key, m.tiles)) return Promise.resolve(true);
-    if (!striping.has(key)) {
-      const t = m.tiles;
-      const run = inPage({ src: m.src, w: m.w, h: m.ah || Math.min(m.h, 800) }, async (send, h, size) => {
-        await size(h, 1);
-        await shootTiles(send, key, m.w, Math.min(h, m.h), t);
-        return true;
-      }).catch(() => false).finally(() => striping.delete(key));
-      striping.set(key, run);
-    }
-    return striping.get(key)!;
+    // A run still closing its tab (its strips written, then gone): after it, looked at again.
+    if (striping.has(key)) return striping.get(key)!.then(() => stripsOf(key));
+    const t = m.tiles;
+    const run = inPage({ src: m.src, w: m.w, h: m.ah || Math.min(m.h, 800) }, async (send, h, size) => {
+      await size(h, 1);
+      await shootTiles(send, key, m.w, Math.min(h, m.h), t);
+      return true;
+    }).catch(() => false).finally(() => striping.delete(key));
+    striping.set(key, run);
+    return run;
   };
   // Pictures first: strips once no picture waits, a page at a time (pictures twice as soon; strips ready before a zoom).
   const later = new Set<string>();
