@@ -43,8 +43,9 @@ export function lives(b: Ctx) {
   // Its size in the page's own px: as wide as the page was laid out, and as tall as its whole page (tall: false, its device's
   // height, as the page first loads).
   const size = (c: Card, tall = true) => {
+    if (!c.live) return; // (its page went meanwhile: a height that lands after it left)
     const s = k(c);
-    Object.assign(c.live!.style, { width: `${c.f.w / s}px`, height: `${tall ? c.f.h / s : c.s.oh || c.s.h}px`, transform: s === 1 ? '' : `scale(${s})` });
+    Object.assign(c.live.style, { width: `${c.f.w / s}px`, height: `${tall ? c.f.h / s : c.s.oh || c.s.h}px`, transform: s === 1 ? '' : `scale(${s})` });
   };
   // Light, as its picture is (lib/shots.ts takes it light): the iframe's color-scheme does that in WebKit, but Chrome gives
   // the page the computer's scheme, and on a dark Mac it was dark over a light picture. Its own sheets' rules for a scheme
