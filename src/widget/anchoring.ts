@@ -1535,7 +1535,7 @@ function onPageFrame(anchor): { frame: string; fx: number; fy: number; selector?
   const sc = Math.min(1, W / pf.w); // the frame drawn as the page is: 1:1, centred (api.ts one)
   return { frame: pf.id, fx: Math.round((s.left - (W - pf.w * sc) / 2) / sc), fy: Math.round(s.top / sc) };
 }
-Object.assign(window, { __labOnPageFrame: (a) => { const at = onPageFrame(a); return at && 'frame' in at ? at : null; } });
+if (typeof window !== 'undefined') Object.assign(window, { __labOnPageFrame: (a) => { const at = onPageFrame(a); return at && 'frame' in at ? at : null; } });
 const drawnOnFrame = (anchor) => anchor.kind !== 'board' && anchor.kind !== 'page' && Boolean((window as unknown as { __labBoard?: { pageFrame?: unknown } }).__labBoard?.pageFrame) && !(window as unknown as { __labZoomOut?: boolean }).__labZoomOut;
 function spotOf(anchor): Spot {
   const B = (window as unknown as { __labBoard?: { name?: string; spot: (a: unknown) => Spot; pageFrame?: (p: string) => { id: string; w: number } | null } }).__labBoard;

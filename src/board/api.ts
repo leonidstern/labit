@@ -68,7 +68,10 @@ export function boardApi(b: Ctx) {
       b.go({ ...b.cam, z, x: (sx - b.ox) / z - px, y: (sy - b.oy) / z - py }, false, false, true);
       tick?.(t);
       if (t < 1) zooming = requestAnimationFrame(step);
-      else (dispatchEvent(new CustomEvent('lab-board-glide', { detail: false })), done?.());
+      else {
+        dispatchEvent(new CustomEvent('lab-board-glide', { detail: false }));
+        done?.();
+      }
     };
     step(t0);
   };

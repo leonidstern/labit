@@ -417,19 +417,6 @@ export function bindBoardCam(w: unknown) {
         .then((r) => (r.ok ? r.json() : null), () => null)
         .then((made) => (made?.board ? (void loadBoards(), zoomOut(made.board.name)) : W.say("the board couldn't be made")));
     };
-    // The board's view fading over the page in the move's first (or last) few frames, which hides what a frame can't match
-    // (the board's bar, the space beside a frame narrower than the window, a header that sticks).
-    const fadeView = (v: HTMLElement | null, from: number, to: number, done?: () => void) => {
-      if (!v || matchMedia('(prefers-reduced-motion: reduce)').matches) return void (v?.style.removeProperty('--bv-o'), done?.());
-      const t0 = performance.now();
-      const step = (now: number) => {
-        const k = Math.min(1, (now - t0) / 140);
-        v.style.setProperty('--bv-o', String(from + (to - from) * k));
-        if (k < 1) requestAnimationFrame(step);
-        else (to === 1 && v.style.removeProperty('--bv-o'), done?.());
-      };
-      requestAnimationFrame(step);
-    };
     // …and into a frame: the camera to the frame, then its page (api.zoomInto); this page's own frame: the board just goes.
     const zoomInto = (id: string) => {
       const B = theBoard() as { zoomInto?: (id: string, here: string, leave: (y: number) => void) => boolean } | undefined;
@@ -459,7 +446,10 @@ export function bindBoardCam(w: unknown) {
         e.preventDefault(); // (not the browser's zoom out meanwhile)
         if (e.timeStamp - at > 300) sum = 0;
         at = e.timeStamp;
-        if ((sum += e.deltaMode ? e.deltaY * 16 : e.deltaY) >= 4) (sum = -1e9), openMine(true); // (once per gesture: the board comes at 1:1 where the page is, and the gesture zooms it on)
+        if ((sum += e.deltaMode ? e.deltaY * 16 : e.deltaY) >= 4) {
+          sum = -1e9;
+          openMine(true);
+        } // (once per gesture: the board comes at 1:1 where the page is, and the gesture zooms it on)
       }, { capture: true, passive: false });
       // (A Mac's trackpad only: on a phone a pinch is the browser's, in and back out, and a zoomed page scrolls as it
       // should. Leo, 11 Dec: "if page is zoomed on mobile it breaks scroll": pinching a zoomed page back out took it to the
@@ -479,7 +469,7 @@ export function bindBoardCam(w: unknown) {
       const path = e.composedPath() as Element[];
       if (path.some((n) => n?.matches?.('input,textarea,select,[contenteditable=""],[contenteditable=true]'))) return;
       const r = W.host.shadowRoot as ShadowRoot | null;
-      const menu = r?.querySelector('.more-menu:not([hidden]), .motion-menu:not([hidden])');
+      const menu = r?.querySelector('[class$="-menu"]:not([hidden])');
       if (S.draft || S.openId || S.chatOpen || S.pinsOpen || S.labsOpen || S.motionOpen || menu || document.fullscreenElement) return;
       e.preventDefault();
       e.stopImmediatePropagation();
