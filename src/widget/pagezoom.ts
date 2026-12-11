@@ -20,11 +20,18 @@ export function bindPageZoom({ W, S, showBoard, loadBoards, theBoard, ghost, ung
     };
     requestAnimationFrame(tryIt);
   };
+  // Come here by zooming into a frame of a board: the board it came from (out again goes back to it, not this page's own).
+  const cameFrom = () => {
+    try {
+      const back = JSON.parse(sessionStorage.getItem('lab-zoom-back') || 'null');
+      return back?.page === here && typeof back.board === 'string' ? back.board : '';
+    } catch {
+      return '';
+    }
+  };
   const openMine = (still = false) => {
-    // Come here by zooming into a frame of a board: out again goes back to that board, not this page's own.
-    let back: { page?: string; board?: string } | null = null;
-    try { back = JSON.parse(sessionStorage.getItem('lab-zoom-back') || 'null'); } catch {}
-    if (back?.page === here && back.board) return void zoomOut(back.board, still);
+    const back = cameFrom();
+    if (back) return void zoomOut(back, still);
     const has = (S.pageBoards as Listed[])[0];
     if (has) return void zoomOut(has.name, still);
     void fetch('/_lab/api/board', { method: 'POST', headers: W.headers(), body: JSON.stringify({ action: 'new', of: S.page, beside: true }) })
@@ -78,7 +85,9 @@ export function bindPageZoom({ W, S, showBoard, loadBoards, theBoard, ghost, ung
   // corner button does, once nothing is open that Esc would close first (a comment, a menu, the chat, the list, labs),
   // and never while typing. Read before the widget's own Esc closes anything (capture, first): one Esc does one thing.
   addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || theBoard() || e.defaultPrevented) return;
+    // (Only on a page zoomed into from its board, as asked: "escape exit from zoomed in". A page opened as itself keeps
+    // Esc as it was: closing what is open, and nothing else.)
+    if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || theBoard() || e.defaultPrevented || !cameFrom()) return;
     const path = e.composedPath() as Element[];
     if (path.some((n) => n?.matches?.('input,textarea,select,[contenteditable=""],[contenteditable=true]'))) return;
     const r = W.host.shadowRoot as ShadowRoot | null;

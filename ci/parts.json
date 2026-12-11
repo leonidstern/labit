@@ -81,7 +81,8 @@
     "comments.js"
   ],
   "keyboardFit": [
-    "comments.js"
+    "comments.js",
+    "pagezoom.ts"
   ],
   "values": {
     "$comment": "Values written into a rule on purpose (ci/reuse.mjs part 6). Everything else comes from a token. Add one here with why, in the pull request that needs it.",
