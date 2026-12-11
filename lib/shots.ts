@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { refind } from './refind.ts';
 
 // tiles: the page again, sharp (TILE_PIXELS), in strips of sh page px drawn s times bigger, as <key>-<n>.webp: a long page's
 // picture is made small to fit SIDE (a page 15040 tall: 697 px wide for a frame 1280 wide), and the board drew it blurred at any
@@ -712,6 +713,16 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       return inPage(a, async (send) => {
         const expression = call(anchorAt, Number(x), Number(y));
         const { result } = await send<{ result: { value: Anchor | null } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+        return result.value || null;
+      }).catch(() => null);
+    },
+    /** Spots of a picture found again in the picture that replaced it (lib/refind.ts): where each is now (null: gone), or
+     *  null when it can't be told (no browser here, or it failed). */
+    refind(was: string, now: string, spots: number[][]): Promise<(number[] | null)[] | null> {
+      if (!chrome) return Promise.resolve(null);
+      return inTab(async (send) => {
+        const expression = call(refind, fs.readFileSync(was).toString('base64'), fs.readFileSync(now).toString('base64'), spots);
+        const { result } = await send<{ result: { value?: (number[] | null)[] } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
         return result.value || null;
       }).catch(() => null);
     },
