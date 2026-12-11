@@ -604,7 +604,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         const { result } = await send<{ result: { value?: number[][] | null } }>('Runtime.evaluate', { expression: call(changedAreas, before.toString('base64'), data), awaitPromise: true, returnByValue: true }).catch(() => ({ result: { value: undefined } }));
         if (result.value !== undefined) Object.assign(next, { changed: { v: next.v, boxes: result.value } });
         // A save that changed what it looks like: the picture from before it kept (<key>~<v>.webp), the last PAST of them, for
-        // the board's ‹ › under the frame (Leo, 11 Dec: picked "2", the frame steps back through its saves as a section does).
+        // the board's ‹ › on the frame's name line (Leo, 11 Dec: picked "2", the frame steps back through its saves as a section does).
         if (result.value === null || result.value?.length) {
           fs.writeFileSync(path.join(o.dir, `${key}~${was!.v}.webp`), before);
           const past = [...(was!.past || []), { v: was!.v, at: was!.at || at }];
