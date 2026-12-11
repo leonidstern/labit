@@ -564,6 +564,9 @@ kbd::before { content: '('; } kbd::after { content: ')'; } /* read as a hint: ch
    Leo, 21 Nov: "text selection only with shift"), and two quick taps on it are two taps, not Safari's zoom (Leo, 21 Nov:
    "clicking on menu two times zooming page"). A part that says how it is touched itself (a handle, the tabs) keeps that. */
 @media (pointer: coarse) { * { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  /* On the board a pinch or pan that starts on a pin (big when zoomed in) is the board's, never Safari's page zoom (Leo, 11 Dec:
+     "panning on top of page while on board sticking it to page zoom and glitching"): the board zooms by Safari's gesture events. */
+  :host([data-board]) .pin, :host([data-board]) .pin * { touch-action: none; }
   :is(textarea, input) { -webkit-user-select: text; user-select: text; }
   .box textarea, .who input { font-size: 16px; letter-spacing: -.019em; } kbd { display: none; }
   .box textarea { line-height: 22px; padding: 7px 0; } /* phones: 22 + 7 + 7 = 36, the send button's size */

@@ -320,6 +320,9 @@ export function input(b: Ctx) {
     }
   };
   on('wheel', (e: WheelEvent) => (mine(e) || overPin(e) || ((e.ctrlKey || e.metaKey) && b.shown && b.inBox(e.clientX, e.clientY))) && wheel(e), { passive: false, capture: true }); // (a pinch or ⌘ zoom over a comment on the board too: not the page's zoom)
+  // mock/page-board-zoom (Leo, 11 Dec: "panning on top of page while on board sticking it to page zoom and glitching"): two
+  // fingers on the board's screen are its pinch, never Safari's (its page zoom, or its tab overview when pinched in fast).
+  on('touchmove', (e: TouchEvent) => b.shown && e.touches.length > 1 && e.cancelable && e.preventDefault(), { passive: false, capture: true });
   // Safari's pinch.
   let g0 = 1;
   const pinch0 = (e: Event) => (e.preventDefault(), b.measure(), (g0 = b.cam.z));
