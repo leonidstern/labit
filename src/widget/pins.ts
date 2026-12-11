@@ -207,6 +207,9 @@ export const goTo = (w: unknown, c, keys = false, step = 0) => {
   // On its board, open: the camera goes to it (a frame is drawn whole: the board moves, no frame scrolls).
   const open = () => (view.__labBoard?.look?.(a), (W.S.openId = c.id), (W.S.draft = null), W.render());
   if (a.kind === 'board' && view.__labBoard && (W.S.board || view.__labBoard.name === a.board)) return void open();
+  // mock/page-board-zoom: a page pin with the board open is drawn on the page's frame: the camera goes there, as to a board pin.
+  const onFrame = view.__labBoard && a.kind !== 'board' && a.kind !== 'page' && (window as unknown as { __labOnPageFrame?: (a: unknown) => unknown }).__labOnPageFrame?.(a);
+  if (onFrame) return void (view.__labBoard?.look?.(onFrame), (W.S.openId = c.id), (W.S.draft = null), W.render());
   if (a.kind === 'board' && !W.S.board) {
     const was = W.S.openId;
     return void view.__labBoardView?.show(a.board).then(() => setTimeout(() => mine === stepAt && W.S.openId === was && open(), 300));

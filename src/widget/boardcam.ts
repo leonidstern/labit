@@ -387,7 +387,7 @@ export function bindBoardCam(w: unknown) {
       const t0 = performance.now();
       const tryIt = () => {
         const B = theBoard() as { zoomFrom?: (p: string, y: number) => boolean } | undefined;
-        if (B?.zoomFrom?.(here, y) || performance.now() - t0 > 1500) return void (view()?.style.removeProperty('--bv-o'), Object.assign(window, { __labZoomOut: false }));
+        if (B?.zoomFrom?.(here, y) || performance.now() - t0 > 1500) return void (Object.assign(window, { __labZoomOut: false }), fadeView(view(), 0, 1));
         requestAnimationFrame(tryIt);
       };
       requestAnimationFrame(tryIt);
@@ -399,10 +399,23 @@ export function bindBoardCam(w: unknown) {
         .then((r) => (r.ok ? r.json() : null), () => null)
         .then((made) => (made?.board ? (void loadBoards(), zoomOut(made.board.name)) : W.say("the board couldn't be made")));
     };
+    // The board's view fading over the page in the move's first (or last) few frames, which hides what a frame can't match
+    // (the board's bar, the space beside a frame narrower than the window, a header that sticks).
+    const fadeView = (v: HTMLElement | null, from: number, to: number, done?: () => void) => {
+      if (!v || matchMedia('(prefers-reduced-motion: reduce)').matches) return void (v?.style.removeProperty('--bv-o'), done?.());
+      const t0 = performance.now();
+      const step = (now: number) => {
+        const k = Math.min(1, (now - t0) / 140);
+        v.style.setProperty('--bv-o', String(from + (to - from) * k));
+        if (k < 1) requestAnimationFrame(step);
+        else (to === 1 && v.style.removeProperty('--bv-o'), done?.());
+      };
+      requestAnimationFrame(step);
+    };
     // …and into a frame: the camera to the frame, then its page (api.zoomInto); this page's own frame: the board just goes.
     const zoomInto = (id: string) => {
       const B = theBoard() as { zoomInto?: (id: string, here: string, leave: (y: number) => void) => boolean } | undefined;
-      return !!B?.zoomInto?.(id, here, (y) => (scrollTo({ top: y, behavior: 'instant' as ScrollBehavior }), dispatchEvent(new Event('lab-board-cut'))));
+      return !!B?.zoomInto?.(id, here, (y) => (scrollTo({ top: y, behavior: 'instant' as ScrollBehavior }), fadeView(document.querySelector('[data-lab-board-view]'), 1, 0, () => dispatchEvent(new Event('lab-board-cut')))));
     };
     if (!pageOnly) Object.assign(window, { __labBoardZoomInto: zoomInto });
     // The board's own way back (its ‹ back), so the corner button goes back exactly as it does.

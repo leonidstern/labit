@@ -1518,17 +1518,27 @@ const sideLeft = (left: number, anchor): number => (anchor.sx ? Math.min(Math.ma
 // mock/page-board-zoom: one set of pins for a page and its board. The page's path as the lab names it (no .html, no /index).
 const pagePath = (p: string) => String(p || '').replace(/\.html?$/i, '').replace(/\/index$/, '') || '/';
 const thisPage = () => pagePath(document.querySelector<HTMLScriptElement>('script[data-live]')?.dataset.page || location.pathname);
+/** mock/page-board-zoom: where a page pin is on its page's frame, with the board open over the page (null: no such frame). */
+function onPageFrame(anchor): { frame: string; fx: number; fy: number } | Spot | null {
+  const B = (window as unknown as { __labBoard?: { pageFrame?: (p: string) => { id: string; w: number } | null } }).__labBoard;
+  const pf = B?.pageFrame?.(thisPage());
+  if (!pf) return null;
+  const s = spotOnPage(anchor);
+  if (s.hidden || s.clipped) return s;
+  const W = Math.max(1, document.documentElement.clientWidth);
+  const sc = Math.min(1, W / pf.w); // the frame drawn as the page is: 1:1, centred (api.ts one)
+  return { frame: pf.id, fx: Math.round((s.left - (W - pf.w * sc) / 2) / sc), fy: Math.round(s.top / sc) };
+}
+Object.assign(window, { __labOnPageFrame: (a) => { const at = onPageFrame(a); return at && 'frame' in at ? at : null; } });
 function spotOf(anchor): Spot {
   const B = (window as unknown as { __labBoard?: { name?: string; spot: (a: unknown) => Spot; pageFrame?: (p: string) => { id: string; w: number } | null } }).__labBoard;
   // A pin made on the page, with its board open over it: drawn on the page's frame, where its element is on the page
   // (the page is laid out under the board at the window's width; the frame nearest that width shows it).
   if (anchor.kind !== 'board' && anchor.kind !== 'page' && B?.pageFrame && !(window as unknown as { __labZoomOut?: boolean }).__labZoomOut) { // (not while the board waits, unseen, to start where the page is)
-    const pf = B.pageFrame(thisPage());
-    if (!pf) return { left: 0, top: 0, zone: null, clipped: true };
-    const s = spotOnPage(anchor);
-    if (s.hidden || s.clipped) return s;
-    const k = pf.w / Math.max(1, document.documentElement.clientWidth);
-    return B.spot({ kind: 'board', frame: pf.id, fx: Math.round(s.left * k), fy: Math.round(s.top * k) });
+    const at = onPageFrame(anchor);
+    if (!at) return { left: 0, top: 0, zone: null, clipped: true };
+    if ('hidden' in at) return at;
+    return B.spot({ kind: 'board', ...at });
   }
   // A pin made on a frame of this page, with no board open: on the page, on what it was put on in the frame.
   if (anchor.kind === 'board' && !B && anchor.page && anchor.selector && pagePath(anchor.page) === thisPage())

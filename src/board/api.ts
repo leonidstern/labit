@@ -68,7 +68,25 @@ export function boardApi(b: Ctx) {
     };
     step(t0);
   };
-  const pageY = (c: Card) => Math.round(Math.max(0, -b.oy / b.cam.z - b.cam.y - c.f.y) * ky(c.f) * (innerWidth / (c.s.ow || c.s.w))); // the frame's line at the window's top, in the page's px
+  // The frame as the page is drawn (Leo, 11 Dec: "should be surgical"): one of its px to one of the page's, centred in the
+  // window as a page narrower than the window is (a window narrower than the frame: the frame drawn its width). A frame
+  // stretched to the window's width showed bigger than the page, which jumped smaller as it took over.
+  const one = (c: Card) => {
+    const W = document.documentElement.clientWidth || innerWidth;
+    const wst = c.s.ow || c.s.w;
+    const s = Math.min(1, W / wst); // css px per stored px
+    return { s, z: s * kx(c.f), left: (W - wst * s) / 2 };
+  };
+  // The frame that shows this page as the window does: the widest no wider than the page is drawn, else the narrowest.
+  const pageCard = (page: string) => {
+    const W = document.documentElement.clientWidth || innerWidth;
+    const mine = b.cards.filter((c) => c.f.kind !== 'image' && c.f.src.split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') === page);
+    const w = (c: Card) => c.s.ow || c.s.w;
+    return mine.filter((c) => w(c) <= W).sort((p, q) => w(q) - w(p))[0] || mine.sort((p, q) => w(p) - w(q))[0];
+  };
+  // The page's scroll that keeps the frame's line at the window's middle where it is (a zoom in about the middle: a zoom
+  // out and straight back in comes back to the same scroll).
+  const pageY = (c: Card) => Math.round(Math.max(0, ((innerHeight / 2 - b.oy) / b.cam.z - b.cam.y - c.f.y) * ky(c.f) * one(c).s - innerHeight / 2));
   const ZOOM_IN = 'lab-zoom-in';
   const ZOOM_BACK = 'lab-zoom-back'; // the board view a zoom into a frame left, for the zoom out from that frame's page
   return {
@@ -76,10 +94,11 @@ export function boardApi(b: Ctx) {
      *  it starts with the page's frame exactly where the page is. False till the frame is on the board. */
     zoomFrom: (page: string, y: number) => {
       b.measure();
-      const c = b.cards.find((k) => k.f.kind !== 'image' && k.f.src.split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') === page && Math.abs((k.s.ow || k.s.w) - innerWidth) === Math.min(...b.cards.filter((q) => q.f.src.split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') === page).map((q) => Math.abs((q.s.ow || q.s.w) - innerWidth))));
+      const c = pageCard(page);
       if (!c || !c.tex) return false; // (till its picture is drawn: an empty board at the page's size was a flash of grey)
-      const z1 = innerWidth / c.f.w;
-      const [px, py] = [c.f.x, c.f.y + (y * ((c.s.ow || c.s.w) / innerWidth)) / ky(c.f)];
+      const o = one(c);
+      const z1 = o.z;
+      const [px, py] = [c.f.x, c.f.y + y / o.s / ky(c.f)];
       // Where it ends (Leo, 11 Dec: "remember where user were, if no a bit out"): the camera this board was left at here
       // (kept as it closed: b.moved says it was put back), else the page drawn back a little, about its middle (three
       // quarters of the window: the frames beside it show).
@@ -90,11 +109,11 @@ export function boardApi(b: Ctx) {
       try { back = JSON.parse(sessionStorage.getItem(ZOOM_BACK) || 'null'); sessionStorage.removeItem(ZOOM_BACK); } catch {}
       if (back?.page === page && back.board === b.name && back.cam) {
         const e = back.cam;
-        return glide(px, py, [0, 0], z1, [b.ox + (px + e.x) * e.z, b.oy + (py + e.y) * e.z], e.z), true;
+        return glide(px, py, [o.left, 0], z1, [b.ox + (px + e.x) * e.z, b.oy + (py + e.y) * e.z], e.z), true;
       }
       const zEnd = Math.min(b.moved ? b.cam.z : z1 * 0.72, z1 * 0.9);
       const k = zEnd / z1;
-      glide(px, py, [0, 0], z1, [(innerWidth / 2) * (1 - k), (innerHeight / 2) * (1 - k)], zEnd);
+      glide(px, py, [o.left, 0], z1, [innerWidth / 2 + (o.left - innerWidth / 2) * k, (innerHeight / 2) * (1 - k)], zEnd);
       return true;
     },
     /** mock/page-board-zoom: into a page's frame and on to the page, at the line at the window's top now (the corner button,
@@ -105,9 +124,10 @@ export function boardApi(b: Ctx) {
       const c = b.find(id);
       if (!c || c.f.kind === 'image') return false;
       const f = c.f;
-      const z1 = innerWidth / f.w;
-      const y = Math.min(pageY(c), Math.max(0, Math.round(f.h * ky(f) * (innerWidth / (c.s.ow || c.s.w)) - innerHeight)));
-      const [px, py] = [f.x, f.y + (y * ((c.s.ow || c.s.w) / innerWidth)) / ky(f)];
+      const o = one(c);
+      const z1 = o.z;
+      const y = Math.min(pageY(c), Math.max(0, Math.round(f.h * ky(f) * o.s - innerHeight)));
+      const [px, py] = [f.x, f.y + y / o.s / ky(f)];
       const z0 = b.cam.z;
       const s0: [number, number] = [b.ox + (px + b.cam.x) * z0, b.oy + (py + b.cam.y) * z0];
       const path = new URL(f.src, location.href).pathname;
@@ -116,7 +136,7 @@ export function boardApi(b: Ctx) {
       try { sessionStorage.setItem(ZOOM_BACK, JSON.stringify({ page: path.replace(/\.html?$/i, '').replace(/\/index$/, '') || '/', board: b.name, cam: { ...b.cam } })); } catch {}
       b.keepCam(); // (back to the board comes back to where it was, not zoomed in…)
       b.moved = false; // (…and not kept again as it closes, zoomed in)
-      glide(px, py, s0, z0, [0, 0], z1, () => {
+      glide(px, py, s0, z0, [o.left, 0], z1, () => {
         if (mine) return leave(y);
         try { sessionStorage.setItem(ZOOM_IN, JSON.stringify({ p: path, y })); } catch {}
         document.head.append(Object.assign(document.createElement('style'), { textContent: '@view-transition{navigation:auto}' }));
@@ -289,8 +309,7 @@ export function boardApi(b: Ctx) {
     /** mock/page-board-zoom: the frame that shows this page, the one nearest the window's width (a page's own pins are drawn
      *  on it, so the page and its board have one set of pins), with its stored width. */
     pageFrame: (page: string) => {
-      const mine = b.cards.filter((c) => c.f.kind !== 'image' && c.f.src.split(/[?#]/)[0] === page);
-      const c = mine.sort((p, q) => Math.abs((p.s.ow || p.s.w) - innerWidth) - Math.abs((q.s.ow || q.s.w) - innerWidth))[0];
+      const c = pageCard(page.replace(/\.html?$/i, '').replace(/\/index$/, '') || '/');
       return c ? { id: c.f.id, w: c.s.ow || c.s.w } : null;
     },
     /** A pin opened (a click on it, W, a pick in the list): the camera brings its spot into view, at the same zoom, when it is
