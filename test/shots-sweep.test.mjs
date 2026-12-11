@@ -14,7 +14,7 @@ after(() => s.close());
 const keyOf = (a) => createHash('sha1').update(`${a.src} ${a.w} ${a.h}`).digest('hex').slice(0, 16);
 const put = (a, old) => {
   const k = keyOf(a);
-  for (const f of [`${k}.json`, `${k}.webp`, `${k}-0.webp`, `${k}-1.webp`]) {
+  for (const f of [`${k}.json`, `${k}.webp`, `${k}-0.webp`, `${k}-1.webp`, `${k}~1.webp`]) {
     fs.writeFileSync(`${dir}/${f}`, f.endsWith('json') ? JSON.stringify({ src: a.src, v: 1, w: a.w, h: a.h }) : 'x');
     if (old) fs.utimesSync(`${dir}/${f}`, new Date(Date.now() - 2 * 864e5), new Date(Date.now() - 2 * 864e5));
   }
@@ -26,8 +26,8 @@ test('shots no board shows, a day old, go with their strips; shown or new ones s
   const [a, b, c] = [put(shown, true), put(resized, true), put(today, false)];
   assert.equal(s.sweep([shown]), 1);
   const left = fs.readdirSync(dir).sort();
-  assert.ok(left.includes(`${a}.webp`) && left.includes(`${a}-1.webp`), 'a board shows it');
+  assert.ok(left.includes(`${a}.webp`) && left.includes(`${a}-1.webp`) && left.includes(`${a}~1.webp`), 'a board shows it');
   assert.ok(left.includes(`${c}.json`), 'taken today');
-  assert.deepEqual(left.filter((f) => f.startsWith(b)), [], 'gone, strips too');
+  assert.deepEqual(left.filter((f) => f.startsWith(b)), [], 'gone, strips and its pictures from before saves too');
   assert.equal(s.sweep([shown]), 0);
 });

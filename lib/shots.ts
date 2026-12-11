@@ -690,6 +690,11 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
           n++;
         } catch {}
       }
+      // (and the pictures kept from before a shot's saves, for the board's ‹ ›: none left once their shot has gone)
+      for (const f of fs.existsSync(o.dir) ? fs.readdirSync(o.dir) : []) {
+        const key = /^([a-f0-9]{16})~\d+\.webp$/.exec(f)?.[1];
+        if (key && !fs.existsSync(path.join(o.dir, `${key}.json`))) fs.rmSync(path.join(o.dir, f), { force: true });
+      }
       return n;
     },
     /** A picture drawn w px wide as webp (null: no browser here, or it could not be read). */
