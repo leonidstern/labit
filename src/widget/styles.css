@@ -142,7 +142,8 @@ button.pin.ink, button.pin.ink:is(:hover, :active, .open) { margin: 0; backgroun
 :host([data-board-slide]) .onb { opacity: 0 !important; transition: none; pointer-events: none; }
 /* A board over the page hides every pin of the page in the frame it shows, by this one attribute (boardcam.ts): pin by pin,
    as each was found under the view, Safari showed them going one by one, and back while the view slid in. */
-:host([data-board]) .onp:not(.open) { visibility: hidden !important; }
+:host([data-board]:not([data-zoomout])) .onp:not(.open) { visibility: hidden !important; } /* zooming out of the page (pagezoom.ts), its pins stay till the board starts where the page is */
+:host([data-board]) .offb:not(.open) { visibility: hidden !important; } /* a page pin the browser holds (a sticky bar's) is not on the frame */
 .pin.ink:is(:hover, .open) path:not(.hit) { stroke-width: 4px; }
 .zone { position: absolute; background: none;
         border-radius: var(--_radius); pointer-events: none; }
@@ -564,6 +565,9 @@ kbd::before { content: '('; } kbd::after { content: ')'; } /* read as a hint: ch
    Leo, 21 Nov: "text selection only with shift"), and two quick taps on it are two taps, not Safari's zoom (Leo, 21 Nov:
    "clicking on menu two times zooming page"). A part that says how it is touched itself (a handle, the tabs) keeps that. */
 @media (pointer: coarse) { * { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  /* On the board a pinch or pan that starts on a pin (big when zoomed in) is the board's, never Safari's page zoom (Leo, 11 Dec:
+     "panning on top of page while on board sticking it to page zoom and glitching"): the board zooms by Safari's gesture events. */
+  :host([data-board]) .pin, :host([data-board]) .pin * { touch-action: none; }
   :is(textarea, input) { -webkit-user-select: text; user-select: text; }
   .box textarea, .who input { font-size: 16px; letter-spacing: -.019em; } kbd { display: none; }
   .box textarea { line-height: 22px; padding: 7px 0; } /* phones: 22 + 7 + 7 = 36, the send button's size */

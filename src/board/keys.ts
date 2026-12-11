@@ -82,7 +82,7 @@ export function keys(b: Ctx) {
     if (e.defaultPrevented || typing(e)) return;
     if (press(e)) e.preventDefault();
   });
-  // ⌘F: a frame by the words of its name, row, status or id, and Enter (⇧Enter back) flies to each in turn, picked
+  // ⌘F: a frame by the words of its name, row or id, and Enter (⇧Enter back) flies to each in turn, picked
   // (Leo, 10 Dec: names "useful … to find" screens on a big board). Esc closes it; the board keeps the last one in view.
   let box: HTMLElement | null = null;
   const find = () => {
@@ -96,7 +96,7 @@ export function keys(b: Ctx) {
     const names = Array.isArray(b.latest?.rows) ? (b.latest!.rows as unknown[]).filter((r): r is string => typeof r === 'string') : [];
     const words = (id: string) => {
       const f = b.find(id)!.f;
-      return `${f.id} ${f.row || names.find((r) => f.label?.startsWith(`${r} · `)) || ''} ${f.label || ''} ${f.status === 'pick' ? 'pick' : f.status === 'built' ? `built ${f.branch || ''}` : ''} ${(f.options || []).map((o) => `${o.t} ${o.d || ''}`).join(' ')}`.toLowerCase(); // (a proposal by its options too)
+      return `${f.id} ${f.row || names.find((r) => f.label?.startsWith(`${r} · `)) || ''} ${f.label || ''} ${(f.options || []).map((o) => `${o.t} ${o.d || ''}`).join(' ')}`.toLowerCase(); // (a proposal by its options too)
     };
     const go = (by: number) => {
       if (!hits.length) return;

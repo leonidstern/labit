@@ -87,6 +87,8 @@ export function leave(node: HTMLElement, ms = 0, sent = false, speed = 0) {
   for (const [k, v] of [['top', `${at}px`], ['bottom', 'auto'], ['height', `${r.height}px`], ['max-height', 'none'], ['animation', 'none'],
     ['transition', 'none'], ['transform', `translateY(${moved}px)`], ['pointer-events', 'none']]) node.style.setProperty(k, v, 'important');
   W.host.setAttribute('data-leaving', '');
+  // Its pin is let go as the sheet starts to go, not once it has gone (Leo, 11 Dec: "pin active state is lagging against closed panel").
+  W.root.querySelector('.pin.open')?.classList.remove('open');
   W.scrim.style.transition = 'none';
   W.scrim.style.opacity = fade;
   // The keyboard goes now, with the sheet; after a send, once the card has gone (see holdKeyboard).

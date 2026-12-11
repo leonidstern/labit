@@ -203,12 +203,30 @@ type GPU = { requestAdapter: (o?: object) => Promise<any> }; // eslint-disable-l
 // (the WebGPU constants, by value: the names are not in every browser's type list)
 const USAGE = { uniform: 0x40, storage: 0x80, copyDst: 0x8, texBind: 0x4, texCopyDst: 0x2, attach: 0x10 };
 
+// mock/page-board-zoom (Leo, 11 Dec: "120 fps"): the GPU made ready while the page is idle (prewarm), so the first zoom out
+// to the board has no long frame for it: the device asked for, its shaders compiled (the same pipelines made on the same
+// device later come from its cache). Taken by the first board that draws.
+let warm: Promise<{ adapter: any; device: any } | null> | null = null; // eslint-disable-line @typescript-eslint/no-explicit-any
+export function prewarm() {
+  const gpu = (navigator as unknown as { gpu?: GPU & { getPreferredCanvasFormat: () => string } }).gpu;
+  if (warm || !gpu) return;
+  warm = gpu.requestAdapter({ powerPreference: 'high-performance' }).then(async (adapter) => {
+    if (!adapter) return null;
+    const device = await adapter.requestDevice();
+    const module = device.createShaderModule({ code: WGSL });
+    const blend = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } };
+    await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: gpu.getPreferredCanvasFormat(), blend }] }, primitive: { topology: 'triangle-strip' } }).catch(() => {});
+    return { adapter, device };
+  }).catch(() => null);
+}
 async function webgpu(lost: () => void): Promise<Renderer | null> {
   const gpu = (navigator as unknown as { gpu?: GPU }).gpu;
   if (!gpu) return null;
-  const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
+  const w = warm && (await warm);
+  warm = null;
+  const adapter = w?.adapter || (await gpu.requestAdapter({ powerPreference: 'high-performance' }));
   if (!adapter) return null;
-  const device = await adapter.requestDevice();
+  const device = w?.device || (await adapter.requestDevice());
   const canvas = newCanvas();
   const ctx = canvas.getContext('webgpu') as any; // eslint-disable-line @typescript-eslint/no-explicit-any
   if (!ctx) return (device.destroy(), null);

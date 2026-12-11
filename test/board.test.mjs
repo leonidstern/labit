@@ -320,7 +320,7 @@ test('a board pin keeps signed numbers; the board text lists frames in order, th
   assert.match(l, /\nb {2}\/pricing {2}1280×800 {2}"Wide"\n/);
   assert.match(t, new RegExp(`^on: the board ${name} over this page, not the page itself$`, 'm'));
   // asked on the board, answered on the board: something new is a frame, never a section in the page under it
-  assert.match(t, new RegExp(`^answer on the board: a change to this frame replaces it in place: board add ${name} <new file\\|image> --replaces b .*never as a new frame at the end of the row\\. .*board add ${name} <file\\.html\\|image> --label "…" --after b\\. Leave the page under the board as it is \\(unless this frame shows that page\\)`, 'm'));
+  assert.match(t, new RegExp(`^answer on the board: a change to this frame replaces it in place: board add ${name} <new file\\|image> --replaces b .*never as a new frame at the end of the row\\). .*board add ${name} <file\\.html\\|image> --label "…" --after b\\. Leave the page under the board as it is \\(unless this frame shows that page\\)`, 'm'));
   assert.match(t, /^near: frame b "Wide" \(\/pricing at 1280×800\), 120 px left of its left edge, 40 px below its top$/m);
   assert.doesNotMatch(t, /selector \(at comment time\)|where on element/);
   // the frames of the board the pin names follow the page's own text, with the pins open on each

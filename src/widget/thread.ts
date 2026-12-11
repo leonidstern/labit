@@ -73,6 +73,13 @@ function followPin(node: HTMLElement, tie: Tie) {
 // the card is level with its pin. Where none fits, below or above (the side with more room), held inside the window
 // while its pin is in sight.
 type Side = 'below' | 'above' | 'right' | 'left';
+// A place over the bar (or the zoom button beside it) is not one a card fits in: it went under the bar's edge, or met it, with
+// a pin made near the screen's bottom, on a board zoomed far out (Leo, 11 Dec: "zoomed far and trying to pin page on bottom
+// of screen"). On a board only: on a page a card beside its pin may reach over the bar, as it always could.
+const onBar = (x: number, y: number, w: number, h: number) => Boolean((window as unknown as { __labBoard?: unknown }).__labBoard) && [W.root.querySelector('.bar'), W.root.querySelector('.zb')].some((n) => {
+  const r = (n as HTMLElement | null)?.getBoundingClientRect();
+  return Boolean(r && r.width && x < r.right + 8 && x + w > r.left - 8 && y < r.bottom + 8 && y + h > r.top - 8);
+});
 let kept: [unknown, Side] | null = null;
 function spot(want: Want, w: number, h: number, bottom?: number): [number, number, Side] {
   const [vw, vh] = [winW(), bottom ?? winH()];
@@ -88,7 +95,7 @@ function spot(want: Want, w: number, h: number, bottom?: number): [number, numbe
     // Beside, the card has to stay level with its pin (its top no lower than the pin's, its bottom no higher than the
     // pin's): held inside the window with the pin past its edge, it floated mid-page with nothing tying it (#467).
     const level = s === 'right' || s === 'left' ? Boolean(p && p[1] <= cy - 45.5 && p[1] + h >= cy - 22) : true;
-    return Boolean(p && level && p[0] >= 11.5 && p[0] + w <= vw - 11.5 && p[1] >= 7.5 && p[1] + h <= vh - 7.5);
+    return Boolean(p && level && p[0] >= 11.5 && p[0] + w <= vw - 11.5 && p[1] >= 7.5 && p[1] + h <= vh - 7.5 && !onBar(p[0], p[1], w, h));
   };
   const fits = [was, 'below', 'above', 'right', 'left'].find((s) => whole(s as Side | null)) as Side | undefined;
   // None fits: never beside (that floats off its pin), but below or above, whichever has more room (#467).
@@ -223,6 +230,16 @@ export function placeBeside(node, left, top, pin?: HTMLElement | null) {
   // Whole inside the screen (8 px in), where the script is the one placing it (no pin to tie it to).
   const low = scrollY + winH() - 8 - h;
   node.style.top = `${Math.max(scrollY + 8, Math.min(parseFloat(node.style.top), low))}px`;
+  // No pin to tie it to (a board's): the order a tied one takes (spot), the screen's bar not a place for it: beside while it
+  // fits level with its pin, else below, else above. Held in at the screen's bottom, beside, it slid down past its pin and
+  // met the bar (Leo, 11 Dec: "zoomed far and trying to pin page on bottom of screen").
+  if (!pin) {
+    const top0 = scrollY + 8;
+    const ok = (x: number, y: number) => x >= scrollX + 12 && x + width <= right && y >= top0 && y <= low && !onBar(x - scrollX, y - scrollY, width, h);
+    const ux = Math.max(scrollX + 12, Math.min(left - 14, right - width));
+    const at = ([[left + 36, top - 37], [ux, top + 10], [ux, top - 40 - h]] as [number, number][]).find(([x, y]) => ok(x, y)) || [ux, top + 10 + h <= low + h ? Math.min(top + 10, low) : Math.max(top0, top - 40 - h)];
+    [node.style.left, node.style.top] = [`${at[0]}px`, `${at[1]}px`];
+  }
   tieToPin(node, pin, 'beside', { cx: left + 36, cy: top - 37, ux: left - 14, uy: top + 10, ay: top - 40 });
 }
 

@@ -61,8 +61,10 @@ try {
         await p.evaluate(`(() => {
           const r = ${root};
           const all = [...r.querySelectorAll('.pin:not(.draft)')];
-          const board = all.find((q) => q.style.position === 'fixed');
-          const page = all.find((q) => q.style.position !== 'fixed');
+          // (a page's own pin is held to the screen too with its board open, drawn on the page's frame when the board has one:
+          // the board's pin is the one on frame b)
+          const board = all.filter((q) => q.style.position === 'fixed').at(-1);
+          const page = all.find((q) => q !== board);
           const f = document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .f[data-id="b"]');
           window.__seen = [];
           const tick = () => {

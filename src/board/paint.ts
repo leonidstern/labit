@@ -14,9 +14,6 @@ const ago = (iso?: string) => {
   return !(s >= 0) ? '' : s < 60 ? 'edited just now' : s < 3600 ? `edited ${Math.floor(s / 60)}m ago` : s < 86400 ? `edited ${Math.floor(s / 3600)}h ago` : `edited ${Math.floor(s / 86400)}d ago`;
 };
 const FONT = 'system-ui,-apple-system,sans-serif';
-// A frame's status dot, and what the key beside the zoom calls it. New: changed since you last looked (this browser).
-const DOT = { pick: '#e8590c', built: '#1f7a4d' } as const;
-const KEY = { pick: 'your pick', built: 'built, not live' } as const;
 const GRID = 32;
 // The board's colours: near white, 1 px dots at a tenth of black (Leo, 19 Nov: "more whiter pls and smaller dots less
 // visible"), and a hairline round each frame so a white page still has an edge on it; green round what a click picks
@@ -35,7 +32,6 @@ export function painter(b: Ctx) {
     ghostTex.clear();
     inked.inks = [];
     sprites.clear();
-    dots.clear();
     letters?.drop();
     letters = null;
     void start('2d');
@@ -166,37 +162,6 @@ export function painter(b: Ctx) {
     return out;
   };
   let paintedZ = 0;
-  // The status dots' pictures, one a colour: drawn once, 4x, and shown 6 px.
-  const dots = new Map<string, Tex>();
-  const statusDot = (status: string) => {
-    const had = dots.get(status);
-    if (had || !b.gl) return had || null;
-    const cv = Object.assign(document.createElement('canvas'), { width: 24, height: 24 });
-    const x = cv.getContext('2d', { willReadFrequently: true });
-    if (!x) return null;
-    x.fillStyle = DOT[status as keyof typeof DOT];
-    x.beginPath();
-    x.arc(12, 12, 12, 0, Math.PI * 2);
-    x.fill();
-    const t = b.gl.texture(cv);
-    dots.set(status, t);
-    return t;
-  };
-  // What the dots mean, beside the zoom, for the dots the board has (Leo, 10 Dec: the dots alone were confusing).
-  let keyHas = '';
-  const keyFor = (has: string) => {
-    if (has === keyHas) return;
-    keyHas = has;
-    const zm = b.root.querySelector('.zm');
-    let k = b.root.querySelector<HTMLElement>('.zm .key');
-    if (!zm) return;
-    if (!k) zm.append((k = Object.assign(document.createElement('span'), { className: 'key' })));
-    k.replaceChildren(...(['pick', 'built'] as const).filter((t) => has.includes(t)).map((t) => {
-      const i = Object.assign(document.createElement('span'), { textContent: KEY[t] });
-      i.style.setProperty('--dot', DOT[t]);
-      return i;
-    }));
-  };
   const named = new WeakMap<Card, Sprite>(); // each frame's name as last drawn
   const CAP_REST = 200; // ms with no zoom before the options' titles are elements again
   let zoomedAt = -1e9;
@@ -265,7 +230,10 @@ export function painter(b: Ctx) {
     const img = f.kind === 'image';
     const t = c.tex;
     const sharp = c.strips?.some((p) => p.tex);
-    if (!img) items.push({ x, y, w, h, fill: t || sharp ? C.page : C.card });
+    // A page's frame waiting for its first picture is a plain page (its 1 px edge below), not a card of words (Leo, 11 Dec:
+    // "remove that green thing on loading").
+    const pageWait = !img && !t && !sharp && !f.building && !f.video && !/\.md$/i.test(f.src || '');
+    if (!img) items.push({ x, y, w, h, fill: t || sharp || pageWait ? C.page : C.card });
     if ((t || c.vok) && img) {
       // whole and centred in its frame (onPicture, api.ts, reads a point of it so); a video playing in place of its poster (videos.ts)
       const [tw, th] = c.vok ? [f.iw || 1, f.ih || 1] : [t!.w, t!.h];
@@ -280,14 +248,14 @@ export function painter(b: Ctx) {
       if (s && tl) c.strips?.forEach((p, n) => p.tex && items.push({ x, y: y + n * tl.sh * k, w, h: Math.min(tl.sh, s.h - n * tl.sh) * k, tex: p.tex, clip }));
     } else if (tiles.under(c, x, y, w, h, items)) {
       // (not there yet: from a tile)
-    } else if (!img && words) {
+    } else if (!img && words && !pageWait) {
       const s = cardSprite(c);
       if (s) put(items, s, x + 20, y + 20, { clip });
     }
     items.push({ x: x - 1, y: y - 1, w: w + 2, h: h + 2, line, lw: 1 });
   };
   const tiles = tiler(b, body);
-  const kept: { of: unknown; laid: number; at: Map<string, Frame>; fors: Card[]; has: string } = { of: null, laid: -1, at: new Map(), fors: [], has: '' };
+  const kept: { of: unknown; laid: number; at: Map<string, Frame>; fors: Card[] } = { of: null, laid: -1, at: new Map(), fors: [] };
   // Words at x, y: one picture, or its letters from the atlas.
   const put = (to: Item[], s: Sprite, x: number, y: number, extra: Partial<Item> = {}) => (s.run ? letters!.items(s.run, x, y, extra, to) : to.push({ x, y, w: s.w, h: s.h, tex: s.tex, ...extra }));
   const held = (s: Sprite) => !s.gone && ((s.used = paints), true);
@@ -323,7 +291,6 @@ export function painter(b: Ctx) {
       kept.laid = b.laid;
       kept.at = new Map(b.cards.map((c) => [c.f.id, c.f]));
       kept.fors = b.cards.filter((c) => c.f.for && !c.f.option);
-      kept.has = ['pick', 'built'].filter((t) => b.cards.some((c) => c.f.status === t)).join(' ');
     }
     const at = kept.at;
     const box = (fs: Frame[]) => [Math.min(...fs.map((f) => f.x)), Math.min(...fs.map((f) => f.y)), Math.max(...fs.map((f) => f.x + f.w)), Math.max(...fs.map((f) => f.y + f.h))].map((v, i) => (v + (i % 2 ? cam.y : cam.x)) * z);
@@ -356,7 +323,6 @@ export function painter(b: Ctx) {
       items.push({ x: Math.min(mx, bx), y: by - lw / 2, w: Math.abs(bx - mx), h: lw, fill: col });
     }
     const rowNames = (b.areas || []).map((r) => `${r.name} · `);
-    keyFor(kept.has);
     // The frames on the screen (and a little over it: names), found by grid.ts; far out with many, most of them drawn from
     // tiles (tiles.ts), the rest one by one.
     const seen = b.inRect(-cam.x, -cam.y, -cam.x + W / z, -cam.y + (H + 24) / z);
@@ -373,13 +339,8 @@ export function painter(b: Ctx) {
       // Every frame's name over it, 12 px on the screen at any zoom (Leo, 8 Dec: "need to show title"), cut with … to the frame's
       // width, and none once the frame is under 40 px. A picture with no label of its own shows its file's name only once
       // pressed or picked (Leo, 23 Nov: "dont show picture names files always"); no size (Leo, 26 Nov).
-      // Its status, a dot in front of its name that keeps its size at any zoom (none: the app as it is today): there with
-      // no name too, far out, where it is what tells a frame that needs someone from the rest (Leo, 10 Dec).
       if ((w < 40) !== Boolean(c.small)) c.box.classList.toggle('small', (c.small = w < 40)); // (its version flip goes with its name)
-      const kind = f.status === 'pick' ? 'pick' : f.status === 'built' ? 'built' : '';
-      const mark = kind ? statusDot(kind) : null;
-      const nx = mark ? x + 10 : x;
-      if (mark && w >= 6) names.push({ x, y: w >= 40 ? y - 4 - 11 : y - 9, w: 6, h: 6, tex: mark }); // (beside its name; with none, close over its frame so it reads as that frame's, not the row's above)
+      const nx = x;
       if (w >= 40 && (!img || f.label || picks.has(f.id) || f.id === b.pressed)) {
         const had = named.get(c);
         // (in a row of its own name, the name without it: "Home · Loaded" is "Loaded" in row Home)
@@ -466,7 +427,6 @@ export function painter(b: Ctx) {
     sprites.clear();
     letters?.drop();
     letters = null;
-    dots.clear();
   };
   return { start, paintNow, stop };
 }

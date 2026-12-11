@@ -304,6 +304,8 @@ export function frames(b: Ctx) {
   function open(id: string) {
     const c = find(id);
     if (!c || c.f.kind === 'image') return;
+    const zi = (window as unknown as { __labBoardZoomInto?: (id: string) => boolean }).__labBoardZoomInto; // mock/page-board-zoom
+    if (zi?.(id)) return;
     b.moved = true;
     b.keepCam();
     if (b.opts.hash) b.writeHash();

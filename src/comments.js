@@ -464,11 +464,12 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       // colabit's first look: the list came with the page (data-first), as co.vc.cv had it a moment ago.
       const given = globalThis.__LAB_CO__ && !S.loaded && script?.dataset.first;
       if (given) delete script.dataset.first;
-      const res = given ? new Response(given) : await fetch(`${API}?page=${encodeURIComponent(S.page)}`, { headers: headers(), cache: globalThis.__LAB_CO__ ? 'no-cache' : 'no-store' });
+      const res = given ? new Response(given) : await fetch(`${API}?page=${encodeURIComponent(S.page)}${framesAsk()}`, { headers: headers(), cache: globalThis.__LAB_CO__ ? 'no-cache' : 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
       if (mine !== loads) return true; // the newer load brings the list
-      S.comments = data.comments || [];
+      S.comments = (data.comments || []).map(asPagePin).map(homed);
+      for (const id of readSeen()) S.seen.add(id); // (threads of other pages: read where they were read)
       S.rev = res.headers.has('x-lab-rev') ? Number(res.headers.get('x-lab-rev')) : null; // the lab's comments version this list is as of
       S.isAdmin = Boolean(data.admin);
       // A thread you were part-way through writing in opens again: the page may have reloaded under you
@@ -498,7 +499,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       const bare = !c.anchor?.element; // a pin from a selector alone: the agent's (labit pin), or one it placed (pin move)
       if (quick === true && !bare) continue;
       const edit = store.get(`lab-edit:${c.id}`) || undefined;
-      if ((c.resolved && !bare) || looked.has(c.id + c.anchor?.selector + c.resolved) || !(S.isAdmin || edit) || !c.anchor?.selector || c.anchor.gone || c.anchor.kind === 'board') continue; // (a board pin's element is in its frame's page, not this one)
+      if ((c.resolved && !bare) || looked.has(c.id + c.anchor?.selector + c.resolved) || !(S.isAdmin || edit) || !c.anchor?.selector || c.anchor.gone || c.anchor.kind === 'board' || c.home) continue; // (a board pin's element is in its frame's page, not this one; nor another page's pin: mock/page-board-zoom)
       if (position(c.anchor).wait) continue; // in a closed dialog or on another view: not gone, looked at once it shows (lookAgain)
       looked.add(c.id + c.anchor.selector + c.resolved); // a pin moved to a new selector (pin move) or reopened is looked at again
       const anchor = !c.resolved && foundAt(c.anchor);
@@ -527,6 +528,26 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // One at a time, in the order asked: two answers on the way (wifi) may arrive the other way round, and the older would
   // then overwrite what the newer one brought (a pin resolved, then reopened, shown resolved; a deleted pin back).
   let changesChain = /** @type {Promise<boolean | void>} */ (Promise.resolve());
+  // mock/page-board-zoom: a pin put on a frame of this very page is this page's pin, on the page and on the board (drawn on
+  // the page's frame there, anchoring.ts spotOf): one set of pins. Shown as one; what is stored stays as it was put.
+  const flatPage = (/** @type {string} */ p) => String(p || '').replace(/\.html?$/i, '').replace(/\/index$/, '') || '/';
+  const asPagePin = (/** @type {any} */ c) => {
+    const a = c?.anchor;
+    if (a?.kind !== 'board' || !a.page || !a.selector || a.zw || flatPage(a.page) !== flatPage(S.page)) return c;
+    const { board: _b, frame: _f, fx: _x, fy: _y, bx: _bx, by: _by, lay: _l, page: _p, ...rest } = a;
+    return { ...c, anchor: { ...rest, kind: a.quote?.exact ? 'text' : 'element' } };
+  };
+  // mock/page-board-zoom: with the board open over this page, the threads of every page its frames show come too (each on
+  // its page's frame; home: the page that keeps it, where its writes go, lib/comments-api.mjs). Closed, only this page's.
+  // (With the board closed too: the pages its board shows, read at startup and kept from the last visit (boardcam.ts).)
+  const framesAsk = () => {
+    if (globalThis.__LAB_CO__) return '';
+    const B = /** @type {any} */ (window).__labBoard;
+    const pages = (B?.pageFrame && B.framePages?.()) || S.boardPages;
+    return pages?.length ? `&frames=${encodeURIComponent(pages.join(','))}` : '';
+  };
+  const homed = (/** @type {any} */ c) => (c.home && c.anchor && c.anchor.kind !== 'board' ? { ...c, anchor: { ...c.anchor, home: c.home } } : c);
+  addEventListener('lab-board-pages', () => ((S.seen = readSeen()), reflow(), requestAnimationFrame(() => requestAnimationFrame(reflow)), void load().then(() => render()))); // (laid out again at once, and once the page's scroll is put back (overlay.ts hold): a board gone left its pins placed for it, a scroll off)
   const loadChanges = (since) => (changesChain = changesChain.then(() => changesSince(since)));
   async function changesSince(since) {
     try {
@@ -534,12 +555,12 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       url.search = String(new URLSearchParams({ page: S.page, since: String(since) }));
       const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) }); // a hung ask must not hold the ones behind it
       const data = res.ok ? await res.json() : { full: true };
-      if (data.full || !S.loaded) return load();
+      if (data.full || !S.loaded || S.comments.some((c) => c.home)) return load(); // (other pages' threads: the whole list again)
       const gone = new Set(data.del);
-      const fresh = new Map(data.set.map((c) => [c.id, c]));
+      const fresh = new Map(data.set.map((c) => [c.id, asPagePin(c)]));
       S.comments = S.comments.filter((c) => !gone.has(c.id)).map((c) => fresh.get(c.id) || c);
       const had = new Set(S.comments.map((c) => c.id));
-      for (const c of data.set) if (!had.has(c.id)) S.comments.push(c);
+      for (const c of data.set) if (!had.has(c.id)) S.comments.push(asPagePin(c));
       S.comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     } catch {
       return load();
@@ -721,7 +742,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     if (payload.anchor && !payload.action) payload = { ...payload, anchor: lookedUp(payload.anchor) }; // looks left for now (anchorAt)
     if (!payload.action && !payload.nonce) payload = { ...payload, nonce: Math.random().toString(36).slice(2) + Date.now().toString(36) };
     // The page it was written on, for every try: the app may move to another page while it waits to try again.
-    const body = JSON.stringify({ page: S.page, ...payload });
+    const homeOf = S.comments.find((c) => c.home && (c.id === payload.id || c.id === payload.parent))?.home;
+    const body = JSON.stringify({ page: S.page, ...(homeOf && { home: homeOf }), ...payload });
     let sendTries = 0;
     for (let tries = 0; !res; tries++) {
       sendTries = tries;
@@ -932,7 +954,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     }
     return box;
   };
-  const pageHeld = heldKeys([['draw', `hold ${KEYS.draw}`], ['comment · use', `${KEYS.pinTool} · ${KEYS.arrowTool}`], ['fold the bar', KEYS.fold], ['the other one', `${MAC ? '⌥' : 'alt'} click`], ['quote words', '⇧ drag']]);
+  const pageHeld = heldKeys([['draw', `hold ${KEYS.draw}`], ['comment · use', `${KEYS.pinTool} · ${KEYS.arrowTool}`], ['fold the bar', KEYS.fold], ['resolve/click', `${MAC ? '⌥' : 'alt'} click`], ['quote words', '⇧ drag']]);
   const boardHeld = heldKeys([['pin', `${MAC ? '⌥' : 'alt'} click`], ['move around', 'hold space'], ['back to the page', '⇧b']]);
   const labHead = LABS && !globalThis.__LAB_CO__ ? el('div', { class: 'lab-head' }, `${script?.dataset.labName || 'lab'} · ${location.port || '80'}`) : null;
   const labsBtn = LABS ? el('button', { type: 'button' }) : null;
@@ -999,7 +1021,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   function placeBar() {
     if (S.penTool && !boardShown()) S.penTool = S.dKey = false;
     drawBtn.textContent = S.penTool ? 'stop drawing' : 'draw';
-    const inMenu = !S.on ? [] : S.menuBoards ? (S.menuRows ??= boardRows()) : [...(labHead ? [labHead, labsBtn] : []), ...(boardShown() ? [drawBtn] : []), doneBtn, movedBtn, ...(!globalThis.__LAB_CO__ && !S.board && self === top ? [newBoardBtn] : []), ...(globalThis.__LAB_CO__ && adminToken && newLinkBtn ? [newLinkBtn] : []), copyBtn, ...(coarse && mo ? [motionBtn] : []), toggleBtn, ...(coarse ? [] : [pageHeld]), ...(versionLine ? [versionLine] : [])];
+    const inMenu = !S.on ? [] : S.menuBoards ? (S.menuRows ??= boardRows()) : [...(labHead ? [labHead, labsBtn] : []), ...(boardShown() ? [drawBtn] : []), doneBtn, movedBtn, ...(globalThis.__LAB_CO__ && adminToken && newLinkBtn ? [newLinkBtn] : []), copyBtn, ...(coarse && mo ? [motionBtn] : []), toggleBtn, ...(coarse ? [] : [pageHeld]), ...(versionLine ? [versionLine] : [])];
     // In this order every time: a part that came back (hide comments, after showing them again) went to the end, below
     // the version line.
     if (S.on && (inMenu.some((b, i) => moreMenu.children[i] !== b) || moreMenu.children.length !== inMenu.length)) moreMenu.replaceChildren(...inMenu);
@@ -1021,8 +1043,13 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   const numberOf = (c) => pinNumber(c, S.comments);
 
   // Unread: comments and replies by someone else that this browser hasn't opened yet (kept per page).
-  const seenKey = () => `lab-seen:${S.page}`;
-  const readSeen = () => new Set(store.get(seenKey()).split(',').filter(Boolean));
+  // mock/page-board-zoom: kept by the page that keeps the thread (its home), and read for every page the board shows, so a
+  // pin read on the board, on its own page or on another page's board is read everywhere (Leo, 11 Dec: "new count … fucked up").
+  const seenKey = (page = S.page) => `lab-seen:${page}`;
+  S.boardPages = (() => { try { return (localStorage.getItem(`lab-board-pages:${S.page}`) || '').split(',').filter(Boolean); } catch { return []; } })();
+  const seenPages = () => [...new Set([S.page, ...(S.boardPages || []), .../** @type {any[]} */ ((S.comments || []).map((c) => c.home).filter(Boolean))])];
+  const readSeen = () => new Set(seenPages().flatMap((p) => store.get(seenKey(p)).split(',').filter(Boolean)));
+  const homeOf = (item) => item.home || S.page;
   S.seen = readSeen();
   // Yours is never new: your name (any case or spacing), or a pin this browser started (it keeps its edit key).
   const plain = (n) => String(n || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -1042,34 +1069,44 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     if (seen) markSeen([comment]);
   };
   const markSeen = (items) => {
-    const fresh = items.filter((item) => !S.seen.has(item.id)).map((item) => item.id);
+    const fresh = items.filter((item) => !S.seen.has(item.id));
     for (const item of items) S.seen.add(item.id);
     pass = null;
-    store.set(seenKey(), [...S.seen].join(','));
-    if (fresh.length) shareReads(fresh);
+    for (const p of new Set([S.page, ...items.map(homeOf)])) {
+      const had = new Set(store.get(seenKey(p)).split(',').filter(Boolean));
+      for (const item of items) if (homeOf(item) === p) had.add(item.id);
+      store.set(seenKey(p), [...had].join(','));
+      const ids = fresh.filter((item) => homeOf(item) === p).map((item) => item.id);
+      if (ids.length) shareReads(ids, p);
+    }
   };
   // On a local lab, what's read is shared by name: your phone and your Mac (the same name) show the same new and read.
   const READS = script?.dataset.live ? script.dataset.live.replace(/live$/, 'api/reads') : '';
-  const shareReads = (ids) => {
+  const shareReads = (ids, page = S.page) => {
     const who = store.get('lab-name').trim();
     if (!READS || !who || !ids.length) return;
-    fetch(READS, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: who, page: S.page, ids }) }).catch(() => {});
+    fetch(READS, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: who, page, ids }) }).catch(() => {});
   };
   async function syncReads() {
     const who = store.get('lab-name').trim();
     if (!READS || !who) return;
     const at = S.page;
     try {
-      const { ids } = await (await fetch(`${READS}?name=${encodeURIComponent(who)}&page=${encodeURIComponent(at)}`, { cache: 'no-store' })).json();
-      if (at !== S.page) return;
-      const theirs = new Set(ids);
-      const mineOnly = [...S.seen].filter((id) => !theirs.has(id));
-      const added = ids.filter((id) => !S.seen.has(id));
-      if (mineOnly.length) shareReads(mineOnly); // read here before: the other devices get it too
-      if (!added.length) return;
-      for (const id of added) S.seen.add(id);
+      let any = false;
+      for (const p of seenPages()) {
+        const { ids } = await (await fetch(`${READS}?name=${encodeURIComponent(who)}&page=${encodeURIComponent(p)}`, { cache: 'no-store' })).json();
+        if (at !== S.page) return;
+        const theirs = new Set(ids);
+        const kept = store.get(seenKey(p)).split(',').filter(Boolean);
+        const mineOnly = kept.filter((id) => !theirs.has(id));
+        if (mineOnly.length) shareReads(mineOnly, p); // read here before: the other devices get it too
+        const added = ids.filter((id) => !kept.includes(id));
+        if (!added.length) continue;
+        store.set(seenKey(p), [...kept, ...added].join(','));
+        for (const id of added) any = S.seen.add(id) && true;
+      }
+      if (!any) return;
       pass = null;
-      store.set(seenKey(), [...S.seen].join(','));
       shownAgain(); // typed text in an open box stays
     } catch {}
   }
@@ -1140,9 +1177,15 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // frame late (Leo, 19 Nov: "when on half board scrolling pins flickering weirdly"). n was just placed by the page's px.
   // A pin the browser holds (pinhold.ts) is tied to its frame's box and left alone.
   const onBoard = (/** @type {HTMLElement} */ n, /** @type {any} */ a) => {
-    n.classList.toggle('onb', a?.kind === 'board' && !heldPin(n)); // hidden while the view slides (styles.css)
-    n.classList.toggle('onp', a?.kind !== 'board'); // the page's own: hidden all at once while a board is over the page (styles.css)
-    if (a?.kind !== 'board' || heldPin(n)) return void (n.style.position && (n.style.position = ''));
+    // mock/page-board-zoom: a page's own pin with its board open is drawn on the page's frame (anchoring.ts spotOf), so it is
+    // held to the screen like a board pin (as one of the page's, scrolled with the page, it sat as far below its spot as the
+    // page was scrolled, and slid off it as the camera zoomed: Leo, 11 Dec, "why pins also follow camera?").
+    const W0 = /** @type {any} */ (window);
+    const held = a?.kind === 'board' || Boolean(a && a.kind !== 'page' && W0.__labBoard?.pageFrame && !W0.__labZoomOut && W.host.hasAttribute('data-board')); // (a boolean: classList.toggle with undefined flips) // (not as the board starts to leave: the page's pins come back on the page then)
+    n.classList.toggle('onb', held && !heldPin(n)); // hidden while the view slides (styles.css)
+    n.classList.toggle('onp', !held); // the page's own: hidden all at once while a board is over the page (styles.css)
+    n.classList.toggle('offb', held && Boolean(heldPin(n)) && a?.kind !== 'board'); // a page pin the browser holds (a sticky bar's): not on the frame, so hidden under the board
+    if (!held || heldPin(n)) return void (n.style.position && (n.style.position = ''));
     n.style.position = 'fixed';
     n.style.left = `${parseFloat(n.style.left) - scrollX}px`;
     n.style.top = `${parseFloat(n.style.top) - scrollY}px`;
@@ -1657,7 +1700,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // A pick is kept per browser, pages and boards each their own.
   // A board: its own page (/_board/…), or one open over the page (board/overlay.ts sets __labBoard while it shows).
   const boardShown = () => Boolean(S.board || /** @type {any} */ (window).__labBoard);
-  const modeKey = () => (boardShown() ? 'lab-mode-board' : 'lab-mode');
+  // One mode for a page and its board (mock/page-board-zoom: they are one thing now; it was kept apart, lab-mode-board).
+  const modeKey = () => 'lab-mode';
   const modeNow = () => {
     const v = store.get(modeKey());
     return v === 'use' || v === 'comment' ? v : globalThis.__LAB_CO__ || boardShown() ? 'use' : 'comment';

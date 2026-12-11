@@ -43,8 +43,9 @@ export function lives(b: Ctx) {
   // Its size in the page's own px: as wide as the page was laid out, and as tall as its whole page (tall: false, its device's
   // height, as the page first loads).
   const size = (c: Card, tall = true) => {
+    if (!c.live) return; // (its page went meanwhile: a height that lands after it left)
     const s = k(c);
-    Object.assign(c.live!.style, { width: `${c.f.w / s}px`, height: `${tall ? c.f.h / s : c.s.oh || c.s.h}px`, transform: s === 1 ? '' : `scale(${s})` });
+    Object.assign(c.live.style, { width: `${c.f.w / s}px`, height: `${tall ? c.f.h / s : c.s.oh || c.s.h}px`, transform: s === 1 ? '' : `scale(${s})` });
   };
   // Light, as its picture is (lib/shots.ts takes it light): the iframe's color-scheme does that in WebKit, but Chrome gives
   // the page the computer's scheme, and on a dark Mac it was dark over a light picture. Its own sheets' rules for a scheme
@@ -161,6 +162,49 @@ export function lives(b: Ctx) {
         b.root.dispatchEvent(Object.assign(new Event(t, { bubbles: true, composed: true, cancelable: true }), { scale: g.scale, ...out(g) }));
       }, o);
     }
+    // mock/page-board-zoom (Leo, 11 Dec: "if zoomed too close to page cant pan and surf it sticks"; text is selected only
+    // with Shift, 21 Nov): a plain drag in a page that has the pointer pans the board, as on its picture. A click (no move)
+    // stays the page's: its links, buttons and fields work. Shift drags select its text.
+    let press: { x: number; y: number; id: number; panning: boolean } | null = null;
+    win.addEventListener('pointerdown', (e: PointerEvent) => {
+      const at = out(e);
+      press = e.button === 0 && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey ? { x: at.clientX, y: at.clientY, id: e.pointerId, panning: false } : null;
+      if (press && !(e.target as Element)?.closest?.('input,textarea,select,[contenteditable=""],[contenteditable=true]')) doc.getSelection()?.removeAllRanges();
+    }, o);
+    win.addEventListener('selectstart', (e: Event) => {
+      const t = e.target as Element | null;
+      if (press && !(t?.closest?.('input,textarea,[contenteditable=""],[contenteditable=true]'))) e.preventDefault(); // (Shift: press is null)
+    }, o);
+    win.addEventListener('pointermove', (e: PointerEvent) => {
+      if (press && !(e.buttons & 1)) press = null; // (the lift went elsewhere)
+      if (!press || e.pointerId !== press.id) return;
+      const at = out(e);
+      const dx = at.clientX - press.x, dy = at.clientY - press.y;
+      if (!press.panning && Math.hypot(dx, dy) < 4) return;
+      press.panning = true;
+      e.preventDefault();
+      doc.getSelection()?.removeAllRanges();
+      b.go({ ...b.cam, x: b.cam.x + dx / b.cam.z, y: b.cam.y + dy / b.cam.z }, true, true);
+      press.x = at.clientX;
+      press.y = at.clientY;
+    }, o);
+    const lift = (e: PointerEvent) => {
+      if (!press || e.pointerId !== press.id) return;
+      const was = press.panning;
+      press = null;
+      if (was) win!.addEventListener('click', (c) => (c.preventDefault(), c.stopPropagation()), { capture: true, once: true }); // (the drag's end is no click on a link)
+    };
+    win.addEventListener('pointerup', lift, o);
+    win.addEventListener('blur', () => (press = null), o);
+    // A right click in a live page is the board's menu at that point, never the browser's frame menu (Leo, 11 Dec: "sometime
+    // opening browser context"), but in its fields (paste, spelling). ⇧ keeps the browser's, as on the board.
+    win.addEventListener('contextmenu', (e: MouseEvent) => {
+      press = null; // (a menu took the lift)
+      if (e.shiftKey || (e.target as Element)?.closest?.('input,textarea,select,[contenteditable=""],[contenteditable=true]')) return;
+      e.preventDefault();
+      b.root.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, ...out(e), button: 2 }));
+    }, o);
+    win.addEventListener('pointercancel', lift, o);
     // An Esc the page didn't use (a menu of its own closing) gives the pointer back.
     win.addEventListener('keydown', (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && leave());
   };

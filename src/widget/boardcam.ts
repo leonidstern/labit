@@ -46,6 +46,19 @@ const loadBoards = () =>
     const was = JSON.stringify(S.pageBoards);
     S.pageBoards = mine;
     if (JSON.stringify(mine) !== was) W.render();
+    if (mine[0]) void boardPagesOf(mine[0].name);
+  });
+// mock/page-board-zoom (Leo, 11 Dec: "board/page is the same now"): the pages this page's board shows, known with the
+// board closed too, so the page asks for the same threads, counts the same new ones and steps through them (comments.js).
+const flat = (p: string) => p.split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') || '/';
+const boardPagesOf = (name: string) =>
+  fetch(`/_lab/api/board?name=${encodeURIComponent(name)}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null), () => null).then((d) => {
+    if (!Array.isArray(d?.frames)) return;
+    const pages = [...new Set((d.frames as { kind?: string; src?: string }[]).filter((f) => f.kind !== 'image' && f.src && !f.src.startsWith('/_lab/')).map((f) => flat(f.src || '')))].sort();
+    if (JSON.stringify(pages) === JSON.stringify(S.boardPages || [])) return;
+    S.boardPages = pages;
+    try { localStorage.setItem(`lab-board-pages:${S.page}`, pages.join(',')); } catch {}
+    dispatchEvent(new Event('lab-board-pages'));
   });
 /** "+ New board" in the boards list: a board of this page, named after it, and it opens. */
 export const newBoard = async () => {
@@ -165,15 +178,15 @@ const unghost = () => {
   W.layer.style.opacity = '';
   theBoard()?.ghost?.(null); // (drawn at once: the pins and the board change in one frame)
 };
-const ghost = () => {
+const ghost = (force = false) => {
   if (!theBoard()?.ghost) return false;
   const pins: [HTMLElement, unknown][] = [];
   for (const pin of W.pinsById.values()) {
     const a = W.pinData.get(pin)?.c.anchor;
     // (a drawing the board draws itself: not a pin to draw, nor one that keeps the zoom on the pins)
-    if (a?.kind === 'board' && !(gpuInk && W.pinData.get(pin)?.ink) && pin.getClientRects().length) pins.push([pin, a]);
+    if (a && a.kind !== 'page' && !(gpuInk && W.pinData.get(pin)?.ink) && pin.getClientRects().length) pins.push([pin, a]);
   }
-  if (pins.length < 40) return false;
+  if (!pins.length || (!force && pins.length < 40)) return false;
   const list = ghostsOf(pins);
   if (!list) return false;
   ghosting = true;
@@ -281,6 +294,7 @@ const followCamera = (c?: Cam3, box?: Box4) => {
     // put them back and took them away again, each time a flicker); slid or placed, a short rest is enough.
     const moved = performance.now();
     const rest = () => {
+      if (!theBoard()) return void (unslide(), unghost()); // (the board gone meanwhile: the page's pins are the page's again, not placed for a camera)
       if (ghosting && performance.now() - moved < GHOST_REST) return void (settle = setTimeout(rest, GHOST_REST - (performance.now() - moved)));
       unslide();
       place(c, false, box);
@@ -320,7 +334,7 @@ const place = (c: Cam3 | undefined, near: boolean, box?: Box4) => {
     const a = d?.c.anchor;
     // (a drawing the board draws: placed only once it is under the pointer, open or dragged, as nothing of it shows till then)
     if (gpuInk && d?.ink && S.openId !== id && !nearNow.includes(pin) && !pin.classList.contains('dragging')) continue;
-    if (a?.kind === 'board' && !heldPin(pin)) moves.push([id, pin, position(a)]);
+    if (a && a.kind !== 'page' && !heldPin(pin)) moves.push([id, pin, position(a)]); // (the page's own pins too: drawn on its frame, mock/page-board-zoom)
   }
   const [sx, sy] = [scrollX, scrollY];
   const pk = sizePins(c);
@@ -372,9 +386,18 @@ export function bindBoardCam(w: unknown) {
     Object.assign(window, { __labBoardView: { show: showBoard } });
     const bn = /^#board=([a-z0-9][a-z0-9_-]*)/i.exec(location.hash)?.[1];
     if (bn) showBoard(bn, '', false);
+    // Zooming out of a lab page (⌘− / Ctrl−) opens its board, its first one, or one made on the spot from the page, its
+    // widths and the pages beside it. labit on top of a real project (data-view="page") leaves ⌘− to the browser.
+    // (mock/page-board-zoom)
+    const pageOnly = document.querySelector<HTMLScriptElement>('script[data-live]')?.dataset.view === 'page';
+    // The page zooming out to its board and back (⌘−, Esc, ⌘ wheel, a pinch, the corner button: pagezoom.ts) comes with
+    // the board's code, fetched as soon as the page is idle (at most 800 ms in), its GPU made ready, so the first zoom out
+    // doesn't wait for it.
+    if (!pageOnly) (window.requestIdleCallback || ((f: () => void, _o?: unknown) => setTimeout(f, 300)))(() => void W.part('boardview').then((m: { prewarm?: () => void; bindPageZoom: (c: unknown) => void }) => (m.bindPageZoom({ W, S, showBoard, loadBoards, theBoard, ghost, unghost }), m.prewarm?.()), () => {}), { timeout: 800 });
   }
   Object.assign(window, { __labBoardWidget: { menuPress: (e: Event) => Boolean(S.motionPress?.(e)) /* a press on the board while labit's right-click menu is open: it only closes it */, pinning: () => W.commenting() /* the pin tool picked (C): a plain click on the board comments */, drawing: () => S.dKey || S.penTool /* D held, or the board's draw tool (⋯ → draw) */, holding: () => S.on /* a phone's hold comments in either mode, as on a page */, hold: (x: number, y: number, lift?: boolean) => { if (S.draft || S.openId) W.closeOrNudge(); else { S.pinnedByHold = Boolean(lift); W.begin(anchorAt(x, y)); } } /* lift: opened in the finger's lift, whose touchend puts the cursor in (comments.js), as a page's hold does: iOS opens the keyboard only for a focus in the touch */, place: (x: number, y: number) => (S.draft || S.openId ? W.closeOrNudge() : W.begin(anchorAt(x, y))), dismiss, panned, pointer: (e: PointerEvent) => S.followMouse?.(e) /* a move the board's pan eats: the drawn pin follows it (comments.js) */ } });
   addEventListener('pointermove', pointed, { passive: true, capture: true });
+  addEventListener('lab-board-leaving', () => W.render()); // the page's pins back on the page as the board starts to leave (overlay.ts close)
   addEventListener('lab-board-moved', (e) => {
     const d = (e as CustomEvent).detail;
     if (!S.on) return;

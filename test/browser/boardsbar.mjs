@@ -1,5 +1,6 @@
-// The page's boards in the bar (Leo, 23 Nov, pick S5): "boards · N" while the page has boards, opening a list of them
-// and "new board"; the ⋯ menu has "new board" for a page with none; no +board in the comment box.
+// A page's boards (Leo, 11 Dec: a page and its board are one view): no boards part in the bar and no board rows in the ⋯
+// menu; the corner button opens the page's board over it and goes back; ⌘− on a page with none makes one of the page
+// and opens it. No +board in the comment box.
 // Not part of `npm test`. Run: node test/browser/boardsbar.mjs (needs playwright).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,50 +41,42 @@ try {
       const btn = () => shadow("const b = r.querySelector('.boards-btn'); return b ? { shown: !b.hidden, text: b.textContent } : null;");
       const menu = () => shadow("const m = r.querySelector('.more-menu'); return { open: m.matches(':popover-open') || !m.hidden, items: [...m.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.textContent) };");
 
+      const zb = () => shadow("const b = r.querySelector('.zb'); return Boolean(b && b.getClientRects().length)");
       await p.goto(B + '/d');
-      await until(async () => (await btn())?.shown, 5000);
-      const b0 = await btn();
-      check(eng, 'a page with two boards has "boards · 2" in the bar', b0?.shown && b0.text === 'boards · 2', JSON.stringify(b0));
-      await shadow("r.querySelector('.boards-btn').click()");
-      await sleep(300);
-      const m0 = await menu();
-      check(eng, 'its click lists the boards by title with their frame counts, and new board', m0.open && m0.items.length === 3 && /^Hero options · 0$/.test(m0.items[0]) && /^Spacing · 0$/.test(m0.items[1]) && m0.items[2] === 'new board', JSON.stringify(m0));
-      await shadow("[...r.querySelectorAll('.more-menu button')][1].click()");
-      const opened = await until(view, 6000);
-      check(eng, 'a board in the list opens over the page', opened && (await p.evaluate(() => location.hash)) === '#board=spacing');
-      // WebKit keeps focus on the list's button while the list closes, and an Esc then is the list's, not the board's:
-      // wait until the list is closed and focus has left it (a person's hand takes that long anyway).
-      await until(async () => !(await menu()).open && !(await shadow("return Boolean(r.activeElement?.closest('.more-menu'))")), 6000);
-      await sleep(150);
-      await p.keyboard.press('Escape');
-      check(eng, 'Esc closes it', await until(async () => !(await view())));
+      await until(zb, 6000);
+      check(eng, 'a page with two boards has no boards part in the bar', !(await btn())?.shown, JSON.stringify(await btn()));
       await shadow("r.querySelector('.more').click()");
       await sleep(300);
       const m1 = await menu();
-      check(eng, 'the ⋯ menu is the whole menu again, with new board in it', m1.open && m1.items.includes('new board') && !m1.items.some((t) => /Hero options/.test(t)), JSON.stringify(m1));
+      check(eng, 'the ⋯ menu has no board rows and no new board', m1.open && !m1.items.some((t) => /Hero options|Spacing|new board/.test(t)), JSON.stringify(m1));
       await p.keyboard.press('Escape');
+      await until(async () => !(await menu()).open, 3000);
+      check(eng, 'the corner button is there on a page', await zb());
+      await shadow("r.querySelector('.zb').click()");
+      const opened = await until(view, 6000);
+      check(eng, "the corner button opens the page's board over it", opened && /^#board=(hero-options|spacing)$/.test(await p.evaluate(() => location.hash)), await p.evaluate(() => location.hash));
+      await sleep(1200);
+      await shadow("r.querySelector('.zb').click()");
+      check(eng, 'and on the board it goes back to the page', await until(async () => !(await view()), 6000));
 
       // no +board in the comment box
+      await sleep(500);
       await p.click('#t');
       await p.waitForFunction(() => document.querySelector('[data-lab-comments]')?.shadowRoot?.querySelector('.float textarea'), null, { timeout: 8000 });
       await sleep(300);
       check(eng, 'no +board in the comment box', (await shadow("return r.querySelectorAll('.float .quick .own').length")) === 0);
       await p.keyboard.press('Escape');
 
-      // a page with none: no bar part; ⋯ → new board makes one of the page, and it opens
+      // a page with none: ⌘− makes a board of the page and opens it
       await p.goto(B + '/e');
-      await sleep(1500);
-      check(eng, 'a page with no boards has no boards part', !(await btn())?.shown, JSON.stringify(await btn()));
+      await until(zb, 6000);
+      await sleep(500);
       const before = (await boards()).length;
-      await shadow("r.querySelector('.more').click()");
-      await sleep(300);
-      await shadow("[...r.querySelectorAll('.more-menu button')].find((b) => b.textContent === 'new board').click()");
-      const made = await until(view, 6000);
+      await p.mouse.move(500, 400);
+      await p.keyboard.press('Control+Minus');
+      const made = await until(view, 8000);
       const mine = (await boards()).filter((x) => x.of === '/e');
-      check(eng, 'new board makes a board of the page and opens it', made && (await boards()).length === before + 1 && mine.length >= 1, JSON.stringify(mine));
-      await p.keyboard.press('Escape');
-      await until(async () => !(await view()));
-      check(eng, 'then the bar has it', await until(async () => (await btn())?.shown && /^boards · \d+$/.test((await btn()).text), 4000), JSON.stringify(await btn()));
+      check(eng, '⌘− on a page with no board makes one of the page and opens it', made && (await boards()).length === before + 1 && mine.length >= 1, JSON.stringify(mine));
       check(eng, 'no page errors', !errors.length, errors.join(' | '));
       await ctx.close();
     } finally {

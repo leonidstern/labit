@@ -90,10 +90,9 @@ For the agent:
   labit pin --file points.json | --board <name> [--frame <id>] <selector|-> "text"
   labit board new topic --of /page [--variants 3|--widths 390,820|--flow /a,/b] | list [board]
   labit board new topic --rows "Home,Trade,…"   (an app's screens, row by row)
-  labit board add <board> <frame|/page|file|image|video|words.md|placeholder> [--for <frame>] [--label] [--row] [--status pick|built --branch] [--replaces <frame>] [--width] [--after] [--sync] [--poster-at]
-  labit board set <board> <frame> [--label] [--row] [--status pick|built|today] [--branch] [--picked 1,2|none] [--for <proposal> --option N]
-  labit board find [board] "words" [--status pick|built|today] | list <board> --status pick
-  labit board sync <board> [--repo <folder>]   (built frames whose branch merged go back to today)
+  labit board add <board> <frame|/page|file|image|video|words.md|placeholder> [--for <frame>] [--label] [--row] [--replaces <frame>] [--width] [--after] [--sync] [--poster-at]
+  labit board set <board> <frame> [--label] [--row] [--picked 1,2|none] [--for <proposal> --option N]
+  labit board find [board] "words" | list <board>
   labit board move <board> <frame> --after <frame> | pick <board> <frame>
 
 .lab/ holds the comments and state; delete it to start over.`;
@@ -1883,6 +1882,13 @@ const shotPins = (src) => B.names(ROOT).flatMap((n) => {
   if (!ids.size) return [];
   return [...new Set([boardHome(b), `/_board/${n}`].filter(Boolean))].flatMap((k) => commentsOf(k)).filter((c) => !c.parent && c.anchor?.kind === 'board' && c.anchor.board === n && ids.has(c.anchor.frame) && c.anchor.selector).map((c) => c.anchor);
 });
+// mock/page-board-zoom: a page's own pins, found again in each picture of it too, so a board shows them on its frame
+// where their element is (anchoring.ts onPageFrame, another page's pin: keyed by docX across the frame's width, docY down).
+const pagePinsOf = (src) => {
+  const ws = new Set(B.names(ROOT).flatMap((n) => boardGet(n)?.frames.filter((f) => f.src === src).map((f) => f.ow || f.w) || []));
+  const page = String(src).split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') || '/';
+  return commentsOf(page).filter((c) => !c.parent && c.anchor?.selector && c.anchor.kind !== 'board' && c.anchor.kind !== 'page').flatMap((c) => [...ws].map((w) => ({ ...c.anchor, fx: Math.round((c.anchor.docX || 0) * w), fy: Math.round(c.anchor.docY || 0) })));
+};
 // A picture replaced (board add --replaces): its open pins follow what they were on (lib/refind.ts), found again in the
 // new picture by the screenshot browser, one replace after another. Moved or changed in place: the pin is on it in the new
 // picture; deleted: the pin is lost, as a page's pin whose spot was removed (anchor.gone).
@@ -1939,7 +1945,7 @@ const shots = shooter({
   kept: () => ({ build: `${VERSION} ${version.widget}`, newest: newestOf() }),
   dir: path.join(LAB, 'shots'),
   url: (src) => `http://127.0.0.1:${PORT}${src}`,
-  anchors: shotPins,
+  anchors: (src) => [...shotPins(src), ...pagePinsOf(src)],
   log: (m) => console.log(`[lab] ${m}`),
   done: (src) => {
     const names = boardsOf(src);
@@ -2701,12 +2707,18 @@ const LABIT_ATTR = ` data-labit="${esc(`labit ${VERSION}${EDGE ? ` · edge: ${ED
 /** @type {{ version: string, notes: string[] } | null} */
 let UPDATE = null;
 const updateAttr = () => (UPDATE ? ` data-update="${esc(JSON.stringify(UPDATE))}"` : '');
+// Page or board (mock/page-board-zoom): labit on top of a real project stays a plain page, no board: a lab in front of a dev
+// server, or a site folder (an index.html at the lab's root). labit.json "view": "page" | "board" says otherwise. Every other
+// lab page zooms out (⌘−) into its board.
+const pageOnly = () => SET.view === 'page' || (SET.view !== 'board' && (Boolean(PROXY) || fs.existsSync(path.join(ROOT, 'index.html'))));
 const widget = (page, admin, me = '', framed = false, req = null) => {
   if (!framed) markOpened(page); // a page loaded into a board's frame is not somebody opening it
   if (req && !framed && isNavigation(req.headers)) setErrors(page, deviceOf(req), []);
-  return `<script src="/_lab/comments.js" data-live="/_lab/live" data-on="1" data-page="${page}" data-version="${version.files}" data-hot="${version.hot || 0}" data-lab="${version.lab}" data-widget="${version.widget}" data-schema="${SCHEMA}"${req && onThisMachine(req) ? ` data-mem="${Math.round(os.totalmem() / 2 ** 30)}"` : ''}` +
+  // mock/page-board-zoom: a reload on #board=… shows the board at once, never the page a moment before it (Leo, 11 Dec)
+  const boot = framed ? '' : `<style>html.lab-boot body>:not([data-lab-board-view]):not([data-lab-comments]){visibility:hidden!important}</style><script data-lab>/^#board=/.test(location.hash)&&self===top&&(document.documentElement.classList.add('lab-boot'),setTimeout(()=>document.documentElement.classList.remove('lab-boot'),4000))</script><script data-lab>try{const z=JSON.parse(sessionStorage.getItem('lab-zoom-in')||'null');if(z&&z.p===location.pathname&&self===top){sessionStorage.removeItem('lab-zoom-in');history.scrollRestoration='manual';document.head.append(Object.assign(document.createElement('style'),{textContent:'@view-transition{navigation:auto}'}));const go=()=>scrollTo(0,z.y);document.readyState==='loading'?addEventListener('DOMContentLoaded',go,{once:true}):go();addEventListener('load',go,{once:true})}}catch{}</script>`;
+  return boot + `<script src="/_lab/comments.js" data-live="/_lab/live" data-on="1" data-page="${page}" data-version="${version.files}" data-hot="${version.hot || 0}" data-lab="${version.lab}" data-widget="${version.widget}" data-schema="${SCHEMA}"${req && onThisMachine(req) ? ` data-mem="${Math.round(os.totalmem() / 2 ** 30)}"` : ''}` +
   `${me ? ` data-me="${esc(me)}"` : ''}` +
-  `${KEYS_ATTR}${actionsAttr()}${LABIT_ATTR}${updateAttr()}${PROXY ? ' data-proxied="1"' : ''} data-lab-name="${esc(LAB_NAME)}"` +
+  `${KEYS_ATTR}${actionsAttr()}${LABIT_ATTR}${updateAttr()}${PROXY ? ' data-proxied="1"' : ''}${pageOnly() ? ' data-view="page"' : ''} data-lab-name="${esc(LAB_NAME)}"` +
   `${admin ? ` data-admin="${TOKEN}"` : ''} defer></script>\n`;
 };
 // Before the last </body>, unless that one sits inside a script (a template string); then at the end.
@@ -2714,7 +2726,7 @@ const widget = (page, admin, me = '', framed = false, req = null) => {
 // The tag carries a short sum of the page as its file has it (data-sum): after a lab restart the widget fetches the page
 // again and, when the sum is the same, leaves a page with its own scripts alone instead of reloading it (#428).
 const inject = (html, tag) => {
-  tag = tag.replace('<script ', `<script data-sum="${sum12(html)}" `);
+  tag = tag.replace(/<script (?=[^>]*data-live)/, `<script data-sum="${sum12(html)}" `); // (the widget's tag, not the boot script before it)
   // A page made for a colabit loses its tag here too (lib/colabit.ts): one comment layer, the lab's.
   html = stripTags(html);
   const lower = html.toLowerCase();

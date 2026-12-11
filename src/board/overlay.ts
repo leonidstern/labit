@@ -9,6 +9,8 @@
 // nothing else on it, and own() below puts the view over all of it (no half, nothing is under it). That is for a board
 // with no page of its own to be over; one that is about a page goes there (the lab redirects), so it has one set of pins.
 import { mountBoard } from './mount.ts';
+export { prewarm } from './draw.ts';
+export { bindPageZoom } from '../widget/pagezoom.ts'; // (the page zooming out to its board: loaded with it, boardcam.ts)
 
 type Opts = { page: string; of?: string; push?: boolean; onClose?: () => void; own?: boolean; view?: boolean }; // own: the board's own address (own() below)
 type Open = { name: string; view: HTMLElement; destroy: () => void; onClose?: () => void; restoration: ScrollRestoration; pushed: boolean };
@@ -22,7 +24,7 @@ let restoreTo: ScrollRestoration | null = null; // what a closed view puts back 
 // --bv-h variable, set inline by paintSize. cursor: inherit keeps the page's pin pointer over the board.
 const CSS = `
 :host{--_radius:var(--lab-radius,12px);--_r-s:6px;all:initial!important;opacity:var(--bv-o,1)!important;translate:0 calc(var(--bv-pan,0px) + var(--bv-y,0px))!important;transition:translate var(--bv-t,0ms) var(--bv-e,cubic-bezier(.32,.72,0,1))!important;display:flex!important;flex-direction:column!important;position:fixed!important;left:0!important;right:0!important;bottom:0!important;height:var(--bv-h,100%)!important;zoom:var(--bv-z,1)!important;z-index:2147482000!important;overscroll-behavior:none!important;background:#f7f7f7!important;color:#1d1d1b!important;box-shadow:0 -1px 0 rgba(0,0,0,.12),0 -8px 24px rgba(0,0,0,.08)!important;font:500 13px/1 system-ui,-apple-system,sans-serif!important;direction:ltr!important;cursor:inherit!important}
-.bv-bar{position:relative;flex:none;touch-action:none;display:flex;align-items:center;gap:6px;height:40px;padding:0 8px;background:inherit;border-bottom:1px solid rgba(0,0,0,.08)}
+.bv-bar{opacity:var(--bv-chrome,1);position:relative;flex:none;touch-action:none;display:flex;align-items:center;gap:6px;height:40px;padding:0 8px;background:inherit;border-bottom:1px solid rgba(0,0,0,.08)}
 :host(.full) .bv-bar{height:calc(40px + env(safe-area-inset-top,0px));padding-top:env(safe-area-inset-top,0px)}
 .bv-bar button{font:400 14px/1.4 var(--lab-font,system-ui,-apple-system,sans-serif);letter-spacing:-.011em;color:inherit;background:transparent;border:0;border-radius:var(--_r-s,6px);padding:5px 10px;cursor:pointer;transition:background-color var(--lab-t-quick,120ms) var(--lab-ease-out,cubic-bezier(0,0,.58,1))}
 .bv-bar button:hover{background:var(--lab-hover,rgba(0,0,0,.10))}
@@ -31,6 +33,7 @@ const CSS = `
 .bv-box{position:relative;flex:1;min-height:0}
 .bv-box #lab-board{position:absolute}
 @media (pointer:coarse){.bv-bar{z-index:1}.bv-bar button{position:relative;z-index:2;min-width:44px}.bv-bar button::before{content:"";position:absolute;left:0;right:0;top:-9px;bottom:-12px}}
+:host([data-kb])::after{content:'';position:absolute;left:0;right:0;top:100%;height:100vh;background:inherit;pointer-events:none}
 @media (prefers-color-scheme:dark){:host{background:#1b1b1a!important;color:#e9e8e4!important}.bv-bar button:hover{background:var(--lab-hover,rgba(255,255,255,.10))}.bv-bar{border-color:rgba(255,255,255,.08)}}
 @supports (corner-shape:squircle){:host{--_radius:calc(var(--lab-radius,12px)*1.8);--_r-s:11px}*{corner-shape:squircle}}
 `;
@@ -51,6 +54,7 @@ export function show(name: string, o: Opts) {
 
   const view = document.createElement('div');
   view.setAttribute('data-lab-board-view', name);
+  if ((window as unknown as { __labZoomOut?: boolean }).__labZoomOut) view.style.setProperty('--bv-o', '0'); // mock/page-board-zoom: unseen till the camera starts where the page is
   view.setAttribute('role', 'dialog');
   view.setAttribute('aria-label', `board ${name}`);
   const bar = document.createElement('div');
@@ -67,6 +71,7 @@ export function show(name: string, o: Opts) {
   // #422 pick 3B: no half view, no edge to drag). Back goes to the page where it was left.
   const closeBtn = o.own ? btn('‹ back', 'back to the page', () => backTo(o.of || '')) : btn('‹ back', 'back to the page', () => close());
   closeBtn.className = 'bv-close';
+  if (!o.own) closeBtn.style.display = "none"; // over a page: a page and its board are one, no "back" (Leo, 11 Dec); a board page of its own (no corner button) keeps it; the corner button and zooming in go to a page. (Still clicked by the corner button: the way back as it was.)
   // The board's own address: the way back only when it says which page it is about.
   bar.append(...(!o.own || o.of ? [closeBtn] : []), title);
   const box = document.createElement('div');
@@ -80,6 +85,7 @@ export function show(name: string, o: Opts) {
   // A page's zoom on <html> or <body> scales what is drawn in the view: it zooms the other way, by what 100 px comes out as
   // (a probe, left in the shadow root).
   document.body.append(view);
+  document.documentElement.classList.remove('lab-boot'); // (local.mjs: the page stayed hidden till the board was here)
   const k = view.shadowRoot!.appendChild(Object.assign(document.createElement('i'), { style: 'position:absolute;width:100px;height:0;visibility:hidden' })).getBoundingClientRect().width / 100;
   if (k > 0 && Math.abs(k - 1) > 0.001) view.style.setProperty('--bv-z', String(Math.min(10, Math.max(0.1, 1 / k))));
   // A phone's keyboard: iOS pans what the screen shows up by its height (visualViewport.offsetTop) and scrolls the page
@@ -91,6 +97,8 @@ export function show(name: string, o: Opts) {
   const vv = window.visualViewport;
   let pan = 0;
   let nudged = false; // the camera has glided to show a draft pin
+  let fitTop = Infinity; // the sheet's top it was fitted to
+  let lastTop = -1; // the sheet's top a frame ago
   let settling = false; // …and is gliding back
   let scrollFrom = -1; // where the page was when the keyboard came up
   let typed = false; // the keyboard has been up since scrollFrom was taken
@@ -101,10 +109,16 @@ export function show(name: string, o: Opts) {
     const typing = Math.abs(vv.scale - 1) < 0.01 && innerHeight - vv.height > 60; // the keyboard is up
     const sr = document.querySelector('[data-lab-comments]')?.shadowRoot;
     // (A sheet on its way out is no sheet: the camera goes back as it slides away, not once it has gone.)
-    const sheet = sr?.host.hasAttribute('data-leaving') ? undefined : sr?.querySelector('.float:not(.out)')?.getBoundingClientRect();
-    const draft = sr?.querySelector<HTMLElement>('.pin.draft');
-    const pin = draft?.style.position === 'fixed' ? draft.getBoundingClientRect() : null; // a new comment on the board (its pin is held to the screen)
+    // mock/page-board-zoom (Leo, 11 Dec: "pinning on mobile underneath… not move camera… seamless everywhere"): any sheet
+    // a pin opened (a new comment's box, a thread), with or without the keyboard, and any pin on the board (the page's too).
+    // (Its bottom is at what the keyboard leaves, not at the window's: with the keyboard up the sheet was never found.)
+    const low = Math.min(innerHeight, vv.offsetTop + vv.height) - 40;
+    const sheet = sr?.host.hasAttribute('data-leaving') || !sr?.host.hasAttribute('data-sheet') ? undefined : [...(sr?.querySelectorAll<HTMLElement>('.float:not(.out), .card:not(.out)') || [])].map((n) => n.getBoundingClientRect()).filter((r) => r.height && r.bottom >= low).sort((a, b) => a.top - b.top)[0];
+    const draft = sr?.querySelector<HTMLElement>('.pin.draft, .pin.open');
+    const pin = draft?.getClientRects().length ? draft.getBoundingClientRect() : null;
     let changed = false;
+    // mock/page-board-zoom (iPhone, keyboard up): under the input bar above the keyboard the page showed below the view.
+    view.toggleAttribute('data-kb', typing);
     if (typing) {
       typed = true;
       if (scrollFrom < 0) scrollFrom = scrollY;
@@ -127,18 +141,22 @@ export function show(name: string, o: Opts) {
       changed = true;
     }
     // (The pin was read before the view grew; the board holds it there on the screen, and a glide under way moves with the box.)
-    if (typing && pin && sheet && !nudged && sheet.top > 0) {
-      const over = pin.bottom + 16 - sheet.top;
-      const dy = over > 0 ? -over - 24 : pin.top < 56 ? 56 - pin.top : 0;
-      nudged = true; // looked at once per comment: the pin is not chased as the sheet moves
+    // mock/page-board-zoom (Leo, 11 Dec, iPhone: "pins is about placing them on ios and context window with it and keyboard"):
+    // looked at as the sheet opens, and again once it has risen and stopped (the keyboard comes up a moment after the sheet:
+    // fitted only once, to the sheet at the bottom, the pin went under the keyboard). From where a glide under way will leave it.
+    const top = sheet ? Math.round(sheet.top) : -1;
+    const still = top === lastTop;
+    lastTop = top;
+    if (pin && sheet && sheet.top > 0 && (!nudged || (still && top < fitTop - 8))) {
+      const rest = (board.api as unknown as { nudgeRest?: () => number }).nudgeRest?.() || 0;
+      const over = pin.bottom + rest + 16 - sheet.top;
+      const dy = over > 0 ? -over - 24 : !nudged && pin.top + rest < 56 ? 56 - pin.top - rest : 0;
+      nudged = true; // the pin is not chased down as the sheet goes lower (a drag): only up, above it
+      fitTop = top;
       if (dy) board.api.nudge(dy);
-    } else if ((!typing || !/^(textarea|input)$/.test(sr?.activeElement?.localName || '')) && !sheet && !vv.offsetTop && nudged && !settling) {
-      // The comment's sheet is leaving and nothing holds the keyboard any more (it is on its way down, or gone): the camera
-      // glides back with them, not after them, to where it was.
-      settling = true;
-      board.api.nudgeBack(() => {
-        if (settling) settling = nudged = false; // (not when typing again meanwhile)
-      });
+    } else if (!sheet && nudged) {
+      nudged = settling = false; // the sheet has gone: the camera stays where it brought the pin (nothing jumps back)
+      fitTop = Infinity;
     }
     // Only when the view moved or changed its size: drawn again on every frame, the comment's box was made anew and took
     // the cursor again each time, which came back here as a focus and kept this going for as long as the box was open.
@@ -166,15 +184,26 @@ export function show(name: string, o: Opts) {
   };
   vv?.addEventListener('resize', watch);
   vv?.addEventListener('scroll', watch);
+  // A sheet opening (a tap on a pin, a new comment) moves no viewport: watched for here too.
+  const sheetWatch = new MutationObserver(watch);
+  const host0 = document.querySelector('[data-lab-comments]');
+  if (host0) sheetWatch.observe(host0, { attributes: true, attributeFilter: ['data-sheet', 'data-leaving'] });
   // A board that is about another page lives there (one set of pins): opened from this one, it goes over its own page.
   const home = (key: string, of: string) => {
     const flat = (p: string) => p.replace(/(\.html?|\/)$/i, '');
     if (o.own || key === o.page || flat(new URL(of, location.href).pathname) === flat(location.pathname)) return; // already on it
+    if ((window as unknown as { __labZoomOut?: boolean }).__labZoomOut || zoomedOutHere) return void (zoomedOutHere = true); // mock/page-board-zoom: zoomed out of a page shown on it: it stays over this page
     history.replaceState(history.state, '', `${location.pathname}${location.search}`);
     location.assign(`${of.split('#')[0]}#board=${name}`);
   };
   const board = mountBoard(root, name, o.own ? { of: o.of, back: o.of ? () => backTo(o.of || '') : undefined, hash: true, view: o.view } : { of: o.of, back: () => close(), home, keep: `lab-board-cam:${o.page}:${name}` });
   Object.assign(window, { __labBoard: board.api });
+  // mock/page-board-zoom: once its frames are in, the widget asks for the threads of the pages they show (comments.js).
+  if (!o.own) {
+    const t0 = performance.now();
+    const ask = () => (window as unknown as { __labBoard?: unknown }).__labBoard === board.api && ((board.api as unknown as { framePages: () => string[] }).framePages().length ? dispatchEvent(new Event('lab-board-pages')) : performance.now() - t0 < 4000 && requestAnimationFrame(ask));
+    requestAnimationFrame(ask);
+  }
   // Reduced motion: it fades in (started once the board is mounted: that blocks the page for a while) (Apple: a crossfade, not a pop of the whole window). Its opacity is !important in :host (all: initial),
   // which an animation or a transition can't beat, so --bv-o is stepped here, one frame at a time.
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -193,20 +222,41 @@ export function show(name: string, o: Opts) {
   // Open over a page, the widget hides the page's pins all at once (styles.css, .onp), however it was opened (a link,
   // back, forward).
   if (!o.own) document.querySelector('[data-lab-comments]')?.setAttribute('data-board', '');
-  cur = { name, view, destroy: () => (removeEventListener('focusin', focused), vv?.removeEventListener('resize', watch), vv?.removeEventListener('scroll', watch), cancelAnimationFrame(loop), board.destroy()), onClose: o.onClose, restoration, pushed };
+  noBar(true);
+  cur = { name, view, destroy: () => (sheetWatch.disconnect(), removeEventListener('focusin', focused), vv?.removeEventListener('resize', watch), vv?.removeEventListener('scroll', watch), cancelAnimationFrame(loop), board.destroy()), onClose: o.onClose, restoration, pushed };
   moved();
 }
 
+// The page's scrollbar goes while a board is over it (Leo, 11 Dec: "what is this extra scroll": it showed beside the board,
+// which stopped short of it). Its width is given to <html> as padding meanwhile, so the page is laid out as wide as it
+// was: nothing jumps as it goes and comes back, and the scroll is where it was.
+let barWas: [string, string] | null = null;
+function noBar(on: boolean) {
+  const h = document.documentElement;
+  if (on && !barWas) {
+    const w = innerWidth - h.clientWidth;
+    if (w <= 0) return;
+    barWas = [h.style.scrollbarWidth, h.style.paddingRight];
+    h.style.paddingRight = `${parseFloat(getComputedStyle(h).paddingRight) + w}px`;
+    h.style.scrollbarWidth = 'none';
+  } else if (!on && barWas) {
+    [h.style.scrollbarWidth, h.style.paddingRight] = barWas;
+    barWas = null;
+  }
+}
 function teardown() {
   const c = cur;
   if (!c) return;
   cur = null;
+  zoomedOutHere = false;
   c.destroy();
   c.view.remove();
   const host = document.querySelector('[data-lab-comments]');
   host?.removeAttribute('data-board-slide');
   host?.removeAttribute('data-board');
+  noBar(false);
   delete (window as unknown as { __labBoard?: unknown }).__labBoard;
+  dispatchEvent(new Event('lab-board-pages')); // (the other pages' threads go: comments.js)
   const y = keepY;
   keepY = null;
   const hold = () => y !== null && Math.abs(scrollY - y) > 1 && scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });
@@ -243,6 +293,7 @@ const token = (k: string) => {
 // A curve of lab.css (--lab-ease, --lab-ease-in), as the comment widget has them.
 const ease = (k: string, or: string) => getComputedStyle(document.documentElement).getPropertyValue(`--lab-${k}`).trim() || or;
 let closing = false;
+let zoomedOutHere = false; // (home is told again as the board reloads: still this page)
 /** Close the view: it slides down, then back, when it was opened here (the entry it added goes), else the address loses
  * its #board. The browser's own back takes it down at once (its own gesture is the motion). */
 function close() {
@@ -251,6 +302,8 @@ function close() {
     closing = true;
     // The page's pins come back as it starts to leave, not once it is gone (Leo, 26 Nov: "appearing with lag now").
     document.querySelector('[data-lab-comments]')?.removeAttribute('data-board');
+    noBar(false);
+    dispatchEvent(new Event('lab-board-leaving')); // (the widget lays the page's pins out on the page again, in this frame)
     const was = cur;
     return void setTimeout(() => ((closing = false), cur === was && now()), slide(cur.view)); // (not a board opened meanwhile)
   }
@@ -280,6 +333,9 @@ addEventListener('lab-goto', (e) => {
   close();
 });
 addEventListener('lab-board-leave', () => cur && !lastOpts?.own && close());
+// mock/page-board-zoom: the camera has just zoomed into this page's own frame, which now lies exactly over the page: the
+// board goes at once, no slide (the page under it, scrolled to the same line).
+addEventListener('lab-board-cut', () => cur && !lastOpts?.own && now());
 
 // Back and forward: the view follows the address's #board=<name>.
 addEventListener('popstate', () => {

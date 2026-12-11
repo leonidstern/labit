@@ -40,9 +40,11 @@
     "tryout.ts": "the swap of trial.ts: the differing words swapped in place, the block's height held, the page put back exactly; its own file (public/_lab/tryout.js), loaded as a card with rows to try in place is drawn",
     "goto.ts": "a block named in a message (#id): scrolled into view and marked for a moment; its own file (public/_lab/goto.js), loaded on the first such link followed",
     "types.d.ts": "types shared by the modules",
-    "sections.ts": "a page's sections with a board frame's signals: the blue new dot until seen (this browser only), the faint glow on a section Claude is on, ‹ › to its earlier versions (lib/sections.ts); its own file (public/_lab/sections.js), loaded only on a page with sections"
+    "sections.ts": "a page's sections with a board frame's signals: the blue new dot until seen (this browser only), the faint glow on a section Claude is on, ‹ › to its earlier versions (lib/sections.ts); its own file (public/_lab/sections.js), loaded only on a page with sections",
+    "pagezoom.ts": "a lab page zooming out to its board and back (⌘−, Esc, ⌘ wheel or pinch out, the corner button); in the board's part (public/_lab/boardview.js), loaded while the lab page is idle (not on real projects)"
   },
   "classes": {
+    "lab-boot": "a page opened with #board=: hidden till its board is over it (the rule is in the boot style local.mjs puts in the page; overlay.ts takes the class off)",
     "at": "where a pins-panel row's pin is (in a dialog, on another view, lost): a span in the row's grey line, styled as its other spans; tests read it",
     "copy-all": "the copy-link button: a row of the ⋯ menu (its rules), or hidden in the corner when comments are off; comments.js looks it up",
     "boards-btn": "the page's \"boards · N\" part of the bar (comments.js looks it up, list.ts fills it); a bar segment like the others, no rule of its own",
@@ -80,7 +82,8 @@
     "comments.js"
   ],
   "keyboardFit": [
-    "comments.js"
+    "comments.js",
+    "pagezoom.ts"
   ],
   "values": {
     "$comment": "Values written into a rule on purpose (ci/reuse.mjs part 6). Everything else comes from a token. Add one here with why, in the pull request that needs it.",

@@ -118,9 +118,21 @@ export function input(b: Ctx) {
       }
     }
   }, true);
+  const endPress = () => {
+    if (!pts.size && !b.down) return;
+    pts.clear();
+    pinch = 0;
+    clearTimeout(holdTimer);
+    if (b.down?.mode) drop(b.down, true); // (a box being drawn goes; frames being moved go back)
+    b.down = null;
+    hand();
+  };
   on('pointermove', (e: PointerEvent) => {
     const p = pts.get(e.pointerId);
     if (!p) return;
+    // A mouse with no button down is no drag (Leo, 11 Dec: "after context menu sometimes mouse sticking to pan"): the lift of a
+    // right click went to labit's menu, and the board, which never saw it, kept panning with the bare mouse.
+    if (e.pointerType === 'mouse' && !e.buttons) return void endPress();
     boardWidget()?.pointer?.(e); // (the drawn pin pointer still follows the mouse: eaten, it stayed where the pan began)
     eat(e);
     const [dx, dy] = [e.clientX - p.x, e.clientY - p.y];
@@ -267,7 +279,11 @@ export function input(b: Ctx) {
     if (mine(e) && !theirs && !ours(e)) eat(e);
   }, true);
   on('dblclick', (e: MouseEvent) => mine(e) && eat(e), true);
-  on('contextmenu', (e: MouseEvent) => mine(e) && e.preventDefault(), true);
+  on('contextmenu', (e: MouseEvent) => (mine(e) && e.preventDefault(), (e as PointerEvent).pointerType !== 'touch' && !coarse && endPress()), true); // (a phone's long press is a pin's hold, never ended by its menu event)
+  // A menu, another window or tab, or a capture the browser took back: whatever press was going on has ended.
+  addEventListener('blur', () => endPress(), { signal: b.signal });
+  document.addEventListener('visibilitychange', () => endPress(), { signal: b.signal });
+  on('lostpointercapture', (e: PointerEvent) => pts.has(e.pointerId) && e.pointerType === 'mouse' && endPress(), true);
   // A side button's lift is no browser back or forward while the board is open, over any of it: it pans (Leo, 26 Nov:
   // "mouse side buttons to pan board"). The lift's default is the browser's step, so the lift's is taken (Chrome, Firefox).
   for (const t of ['pointerup', 'mouseup']) on(t, (e: MouseEvent) => e.button > 2 && e.preventDefault(), true);
@@ -304,6 +320,9 @@ export function input(b: Ctx) {
     }
   };
   on('wheel', (e: WheelEvent) => (mine(e) || overPin(e) || ((e.ctrlKey || e.metaKey) && b.shown && b.inBox(e.clientX, e.clientY))) && wheel(e), { passive: false, capture: true }); // (a pinch or ⌘ zoom over a comment on the board too: not the page's zoom)
+  // mock/page-board-zoom (Leo, 11 Dec: "panning on top of page while on board sticking it to page zoom and glitching"): two
+  // fingers on the board's screen are its pinch, never Safari's (its page zoom, or its tab overview when pinched in fast).
+  on('touchmove', (e: TouchEvent) => b.shown && e.touches.length > 1 && e.cancelable && e.preventDefault(), { passive: false, capture: true });
   // Safari's pinch.
   let g0 = 1;
   const pinch0 = (e: Event) => (e.preventDefault(), b.measure(), (g0 = b.cam.z));

@@ -7,10 +7,9 @@ import { putAside, writeAtomic } from './files.ts';
 import { boardScale, IMAGE_FILE, imageInfo } from './images.mjs';
 
 export type Frame = { id: string; src: string; kind?: 'image'; building?: string; for?: string; option?: number; picked?: number[]; options?: Opt[]; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
-/** A frame on a big board (an app's screens, in rows): its row, its status (none: the app as it is today; pick: waits for
- *  someone to pick; built: done on a branch, not shipped) and the pictures it had before (versions, oldest first, each a
- *  file <id>-<n>.<ext> beside its own). */
-export type Big = { row?: string; status?: 'pick' | 'built'; branch?: string; versions?: Version[] };
+/** A frame on a big board (an app's screens, in rows): its row and the pictures it had before (versions, oldest first,
+ *  each a file <id>-<n>.<ext> beside its own). */
+export type Big = { row?: string; versions?: Version[] };
 /** One of a proposal's options, read from its page's first numbered list (optionsIn): its title (its bold words, or all of
  *  it), the rest as its description, and whether its words say it is recommended. */
 export type Opt = { t: string; d?: string; r?: true };
@@ -154,8 +153,7 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
     if (typeof f.variantOf === 'string' && FRAME.test(f.variantOf)) out.variantOf = f.variantOf;
     out.state = f.state === 'picked' || f.state === 'archived' ? f.state : 'live';
     if (one(f.row, 80)) out.row = one(f.row, 80);
-    if (f.status === 'pick' || f.status === 'built') out.status = f.status;
-    if (out.status === 'built' && one(f.branch, 100)) out.branch = one(f.branch, 100);
+    // (A stored status and branch are dropped: frame status went, Leo 11 Dec.)
     // A placeholder for a screen Claude is building (board add <board> placeholder): when it was laid down; the picture that
     // replaces it (--replaces) clears it.
     if (image && typeof f.building === 'string' && !Number.isNaN(Date.parse(f.building))) out.building = f.building.slice(0, 30);
@@ -275,17 +273,17 @@ export const insert = (b: Board, f: Frame, after?: string) => {
 };
 
 // ---------- big boards: rows, names, versions ----------
-/** The words a frame's name never carries: its status is a mark on it (status), never a word in it. */
+/** The words a frame's name never carries: a state, not what differs. */
 const STATUS_WORDS = /\b(built|fixed|shipped|wip|picked|before|after|option\s*\d+|v\d+)\b/i;
 export const NAME_MAX = 40;
-/** Why a name won't do on a board of rows, or ''. Short, what differs first, no row name and no status word: a board of 365
+/** Why a name won't do on a board of rows, or ''. Short, what differs first, no row name and no state word: a board of 365
  *  screens cut 310 names before the part that told them apart (Leo, 10 Dec: "names also useful in beginning to find"). */
 export const badName = (b: Board, label: string) => {
   if (!b.rows?.length) return '';
   const row = b.rows.find((r) => r && label.toLowerCase().startsWith(r.toLowerCase()) && /^\s*[·:\-–]/.test(label.slice(r.length)));
   if (row) return `the row already says "${row}": "${label.slice(row.length).replace(/^\s*[·:\-–]\s*/, '')}" alone shows more of what differs`;
   const word = STATUS_WORDS.exec(label);
-  if (word) return `"${word[0]}" reads as a status: --status pick or --status built puts a dot on the frame instead, and the name keeps what differs`;
+  if (word) return `"${word[0]}" says a state, not the screen: the name keeps what differs`;
   if (label.length > NAME_MAX) return `names over ${NAME_MAX} characters are cut to the frame's width: what differs first shows best`;
   return '';
 };
@@ -346,7 +344,7 @@ export function replaceImage(root: string, b: Board, f: Frame, bytes: Buffer, in
     const blank = f.file;
     const file = `${f.id}.${info.ext}`;
     const was = { ...f };
-    Object.assign(f, { file, iw: info.w, ih: info.h, ...shapeOf(f.w, info.w, info.h), status: undefined, branch: undefined, ...(opts.label && { label: one(opts.label, 80) }), ...opts.big });
+    Object.assign(f, { file, iw: info.w, ih: info.h, ...shapeOf(f.w, info.w, info.h), ...(opts.label && { label: one(opts.label, 80) }), ...opts.big });
     delete f.building;
     try {
       writeAtomic(imageFile(root, b.name, file), bytes);
@@ -368,7 +366,7 @@ export function replaceImage(root: string, b: Board, f: Frame, bytes: Buffer, in
   fs.renameSync(imageFile(root, b.name, f.file), imageFile(root, b.name, keep));
   const versions = [...(f.versions || []), { file: keep, at: new Date().toISOString().slice(0, 10), ...(f.label && { label: f.label }), iw: f.iw, ih: f.ih }].slice(-MAX_VERSIONS);
   const file = `${f.id}.${info.ext}`;
-  Object.assign(f, { file, iw: info.w, ih: info.h, ...shapeOf(f.w, info.w, info.h), versions, status: undefined, branch: undefined, ...(opts.label && { label: one(opts.label, 80) }), ...opts.big });
+  Object.assign(f, { file, iw: info.w, ih: info.h, ...shapeOf(f.w, info.w, info.h), versions, ...(opts.label && { label: one(opts.label, 80) }), ...opts.big });
   try {
     writeAtomic(imageFile(root, b.name, file), bytes);
     b.rev++;
