@@ -91,7 +91,7 @@ Show looks as frames side by side, not described; words alone stay in the reply.
   - `LAB board find <board> "words"` before adding. A new build of a screen replaces it where it stands: `--replaces <frame> --status built --branch <b>`; a new frame only for what the board doesn't show yet, `--after` its screen. A long build: `LAB board add <board> placeholder --label "…" --after <frame>` first, then `--replaces` it.
   - Status dots: `--status pick` (waits for the person), `--status built --branch <b>`, `today` (`LAB board set <board> <frame> --status today`, or `LAB board sync <board> --repo <app folder>` after a merge). `LAB board list <board> --status pick` lists what waits.
   - A proposal is a page beside its screen: `LAB board add <board> proposal.html --for <frame> --status pick`; its first `<ol>` holds the options, each starting with a `<strong>` title, one marked recommended. Each option gets a mock: `LAB board add <board> mock.png --for <proposal> --option 2 --label "…"` (real shots or labelled mocks; never send, sign or spend to get one). Built: `LAB board set <board> <proposal> --status built --branch <b>`.
-  - Cleanup is the person's call: `LAB board tidy <board>` lists candidates; propose, then `LAB board archive <board> <frame>…` only what they agree to (`board restore` undoes). Never delete board files.
+  - Cleanup is the person's call: `LAB board tidy <board>` lists candidates (and screens that look the same, as pairs); propose, then `LAB board archive <board> <frame>…` only what they agree to (`board restore` undoes). Never delete board files.
 
 ## A labit build
 

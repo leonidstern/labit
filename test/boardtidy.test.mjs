@@ -4,11 +4,13 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { tmp, rm } from './harness.mjs';
 import { png } from './pictures.mjs';
 import { act } from '../lib/boardact.ts';
-import { read } from '../lib/board.ts';
+import { read, imageFile } from '../lib/board.ts';
+import { shooter } from '../lib/shots.ts';
 
 const DIR = fs.realpathSync(tmp('boardtidy'));
 after(() => rm([DIR]));
@@ -20,9 +22,9 @@ const board = () => {
   assert.ok(!act('new', { topic: name, rows: 'Home,Trade' }, env).error);
   return name;
 };
-const add = (name, o) => {
+const add = (name, o, pic = png(360, 780)) => {
   const f = `s${Math.random().toString(36).slice(2)}.png`;
-  fs.writeFileSync(path.join(DIR, f), png(360, 780));
+  fs.writeFileSync(path.join(DIR, f), pic);
   const out = act('add', { name, target: f, ...o }, env);
   assert.ok(!out.error, out.text);
   return read(DIR, name).frames.at(-1).id;
@@ -107,4 +109,34 @@ test('a phone shot among phone shots is drawn at their width, not bigger (Leo, 1
   assert.equal(big.w, 603);
   act('add', { name, target: big.id, width: 360 }, env);
   assert.deepEqual((({ w, h }) => [w, h])(read(DIR, name).frames.find((f) => f.id === big.id)), [360, 783]);
+});
+
+// The same screen twice (Leo, 11 Dec): told from the pictures themselves, in the lab's browser (lib/shots.ts looks).
+const was = process.env.LABIT_CHROME;
+delete process.env.LABIT_CHROME; // (test/setup.mjs turns shots off for every other test)
+const server = http.createServer((req, res) => {
+  let body = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+  try {
+    body = fs.readFileSync(path.join(DIR, decodeURIComponent(req.url)));
+  } catch {}
+  res.writeHead(200, { 'content-type': typeof body === 'string' ? 'image/svg+xml' : 'image/png' }).end(body);
+});
+const shots = shooter({ dir: tmp('boardtidy-shots'), url: (src) => `http://127.0.0.1:${server.address()?.port}${src}`, done: () => {}, anchors: () => [] });
+process.env.LABIT_CHROME = was;
+after(() => (shots.close(), server.close()));
+
+test('tidy names two frames whose pictures are the same screen, and not a third that is another', { skip: !shots.can && 'no Chrome here' }, async () => {
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const name = board();
+  const rows = png(360, 780, (x, y) => (y % 60 < 20 && x > 20 && x < 300 ? 30 : 240)); // lines of "text"
+  const one = add(name, { label: 'Withdraw: filled', row: 'Home' }, rows);
+  const two = add(name, { label: 'Withdraw: address', row: 'Trade' }, rows);
+  const other = add(name, { label: 'Settings', row: 'Home' }, png(360, 780, (x, y) => (x % 90 < 30 && y > 100 ? 30 : 240)));
+  const fr = read(DIR, name).frames;
+  const looks = await shots.looks(fr.map((f) => ({ src: `/${path.relative(DIR, imageFile(DIR, name, f.file))}`, file: imageFile(DIR, name, f.file) })));
+  assert.ok(looks.every(Boolean), 'each picture has its look');
+  const out = act('tidy', { name }, { ...env, looks: Object.fromEntries(fr.map((f, i) => [f.id, looks[i]])) });
+  assert.match(out.text, new RegExp(`^${one} "Withdraw: filled" and ${two} "Withdraw: address" look the same \\(layout 1\\.00\\)$`, 'm'));
+  assert.doesNotMatch(out.text, new RegExp(`${other} `), 'another screen is not one of them');
+  assert.match(out.text, /Nothing changed/);
 });

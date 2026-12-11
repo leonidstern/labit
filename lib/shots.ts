@@ -233,6 +233,30 @@ const changedAreas = async (was: string, now: string) => {
   return boxes.slice(0, 200);
 };
 
+// What a picture looks like, coarsely, to tell two of the same screen (board tidy): a 32 × 24 grid over it (a phone shot
+// whole, a long page its first screen; the top third alone called 41 pairs alike on a board of 305 phone screens that had 8).
+// Per cell, its pixels on an edge (text, borders, shapes: brightness off its right and lower neighbours by over 24
+// together, which webp's noise stays under), then its brightness. Plain JS, fetched from the lab (sent over the pipe as
+// base64, 305 phone shots took 15 s; fetched, 3 s in four tabs; drawn half size first, no quicker).
+const lookOf = async (url: string) => {
+  const bm = await createImageBitmap(await (await fetch(url)).blob());
+  const [w, h] = [bm.width, Math.min(bm.height, Math.round(bm.width * 2.4))];
+  const x = new OffscreenCanvas(w, h).getContext('2d')!;
+  x.drawImage(bm, 0, 0);
+  const d = x.getImageData(0, 0, w, h).data;
+  const l = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) l[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+  const cx = Int32Array.from({ length: w }, (_, i) => ((i * 32) / w) | 0);
+  const out = new Float64Array(1536);
+  for (let y = 0; y < h - 1; y++)
+    for (let c = (((y * 24) / h) | 0) * 32, r = y * w, i = r; i < r + w - 1; i++) {
+      const k = c + cx[i - r];
+      if (Math.abs(l[i] - l[i + 1]) + Math.abs(l[i] - l[i + w]) > 24) out[k]++;
+      out[768 + k] += l[i];
+    }
+  return Array.from(out, Math.round);
+};
+
 const call = (fn: (...a: never[]) => unknown, ...args: unknown[]) => `(${String(fn)})(${args.map((a) => JSON.stringify(a)).join()})`;
 
 /**
@@ -255,6 +279,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
   const asked = new Set<string>(); // keys waiting to be taken
   const fresh = new Map<string, number>(); // key -> when its shot was taken in this run (a lab started again takes them again)
   const saved = new Set<string>(); // shots out of date from a save: the next one says what the save changed (changedAreas)
+  const seenLooks = new Map<string, number[]>(); // "<file> <mtime> <size>" -> its look (looks)
 
   const keyOf = (a: Ask) => createHash('sha1').update(`${a.src} ${a.w} ${a.h}`).digest('hex').slice(0, 16);
   const file = (key: string) => path.join(o.dir, `${key}.webp`);
@@ -513,6 +538,33 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         small.push({ file, w, ok });
         if (!making) make();
       });
+    },
+    /** Each picture's look (lookOf: src its address on the lab, file where it is kept; null: no browser here, or it could
+     *  not be read, asked again next time), kept per version of the file. In up to four tabs on the lab. */
+    async looks(items: { src: string; file: string }[]): Promise<(number[] | null)[]> {
+      const vs = items.map((x) => {
+        try {
+          const s = fs.statSync(x.file);
+          return `${x.file} ${s.mtimeMs} ${s.size}`;
+        } catch {
+          return '';
+        }
+      });
+      const want = [...new Map(items.map((x, i) => [vs[i], x.src])).entries()].filter(([v]) => v && !seenLooks.has(v));
+      const n = chrome ? Math.min(SLOTS, Math.ceil(want.length / 8)) : 0;
+      await Promise.all(Array.from({ length: n }, (_, t) => inTab(async (send, once) => {
+        const mine = want.filter((_, i) => i % n === t);
+        await send('Page.enable');
+        const loaded = once('Page.loadEventFired');
+        await send('Page.navigate', { url: o.url('/_lab/favicon.svg') }); // (the lab's origin: a picture's own page is sandboxed)
+        await loaded;
+        for (let i = 0; i < mine.length; i += 4)
+          await Promise.all(mine.slice(i, i + 4).map(async ([v, src]) => {
+            const r = await send<{ result: { value?: number[] } }>('Runtime.evaluate', { expression: call(lookOf, src), awaitPromise: true, returnByValue: true }).catch(() => null);
+            if (r?.result.value) seenLooks.set(v, r.result.value);
+          }));
+      }).catch(() => {})));
+      return vs.map((v) => seenLooks.get(v) ?? null);
     },
     /** What a point (page px) of a page is on, as the page's own pin keeps it; null when it can't be told. */
     anchor(a: Ask, x: number, y: number): Promise<Anchor | null> {

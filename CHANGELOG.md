@@ -6,6 +6,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 - **A change people see needs Leo's yes.** CI fails a PR that changes the widget, the board or the lab's pages until Leo adds the `ui-approved` label; a later push that changes those lines again needs a new yes.
 - **A shorter skill for every agent.** The agent skill is half its size (30 KB to 15 KB) and names no one agent's tools: start or reuse a lab, listen, answer and edit come first, boards, sharing and builds after; what `wait` already prints is said once.
+- **`board tidy` names the same screen twice.** Frames whose pictures look the same (layout and brightness, read in the lab's browser) are listed in pairs; it still changes nothing, and which one goes is the person's call.
 - **2D boards stay clean zoomed out too.** Where WebGPU isn't there, each picture gets its half, quarter and eighth, made off the page's thread, and zooming out and back in no longer decodes pictures again.
 - **Screens stay clean zoomed out.** Pictures on a board get smaller copies made on the GPU (mipmaps), so a zoomed-out screen of small text or thin lines reads as an even grey instead of shimmering dark lines.
 - Zooming out and back in no longer decodes pictures again (Safari: 80 decodes to 10 over four zooms).

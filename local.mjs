@@ -2917,6 +2917,17 @@ const boardApi = async (req, res, url) => {
       if (!b.of) return json(422, { error: say, text: say });
     }
     const env = { root: ROOT, origin, proxied: Boolean(PROXY), guest: !isMac(req) && !isAgent(req), open: (key) => commentsOf(key).filter((c) => !c.parent && !c.resolved).length, pins: (bd, g) => [...(g.src.startsWith('/_lab/') ? commentsOf(`/_board/${bd.name}/${g.id}`) : []), ...[`/_board/${bd.name}`, boardHome(bd)].filter(Boolean).flatMap((k) => commentsOf(k).filter((c) => c.anchor?.board === bd.name && c.anchor.frame === g.id))].filter((c) => !c.parent && !c.resolved).length, titleOf: (p) => { const f = fileFor(boardPage(p)); return f ? titleOf(path.join(ROOT, f)) : ''; }, fileOf: (p) => fileFor(boardPage(p)) };
+    // tidy: what each picture looks like, to tell the same screen twice (lib/shots.ts looks; kept per picture version).
+    const bd = String(b.action) === 'tidy' && shots.can && B.NAME.test(String(b.name)) && boardGet(String(b.name));
+    if (bd) {
+      const fr = bd.frames.filter((f) => f.state !== 'archived').flatMap((f) => {
+        if (f.kind === 'image') return f.file ? [{ f, src: f.src, file: B.imageFile(ROOT, bd.name, f.file) }] : [];
+        const s = shots.get({ src: f.src, w: f.w, h: f.h });
+        return s ? [{ f, src: `/_lab/shot/${s.key}`, file: shots.file(s.key) }] : [];
+      });
+      const ls = await shots.looks(fr);
+      env.looks = Object.fromEntries(fr.flatMap((x, i) => (ls[i] ? [[x.f.id, ls[i]]] : [])));
+    }
     const out = act.act(String(b.action), b, env);
     boardCache.clear();
     boardList = null;
