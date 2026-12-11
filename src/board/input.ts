@@ -123,7 +123,10 @@ export function input(b: Ctx) {
     pts.clear();
     pinch = 0;
     clearTimeout(holdTimer);
-    if (b.down?.mode) drop(b.down, true); // (a box being drawn goes; frames being moved go back)
+    // A box being drawn goes. Frames being moved stay where they were taken, and are written: Safari ends a fast mouse
+    // drag's capture, or sends a move with no button, before its lift, and the frames jumped back (Leo, 11 Dec: "cant drag
+    // fast with mouse on canvases in safari they turning back to place").
+    if (b.down?.mode) drop(b.down, b.down.mode !== 'move');
     b.down = null;
     hand();
   };
