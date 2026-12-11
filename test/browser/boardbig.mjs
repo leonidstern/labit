@@ -75,8 +75,15 @@ try {
           await sleep(8);
         }
         await p.keyboard.up('Control');
-        await sleep(1200); // (the camera rests: far pictures are made small again)
-        after.push(await held(p));
+        // the camera rests: far pictures are made small again, a few at a time (6 decoding at once): till it holds no fewer, 15 s at most
+        let h = await held(p);
+        for (let i = 0; i < 30; i++) {
+          await sleep(500);
+          const n = await held(p);
+          if (n.mb >= h.mb && i > 1) break;
+          h = n;
+        }
+        after.push(h);
         gaps.push(...(await p.evaluate(() => window.__gaps)).slice(1));
       }
       check(eng, 'the page lives through two deep zooms', !crashed && after.length === 2);
