@@ -324,36 +324,57 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
 // (demo) sdf: the words' letters as a distance field (alpha: how far a pixel is from a letter's edge, 0.5 on it), drawn by the
 // GPU sharp at any zoom in their own colour (Item.sdf); the icons as they were, premultiplied. ?text=bitmap: the old way.
 const SPREAD = 8; // (px of the atlas each side of an edge the distance reaches)
-// distance to the nearest set pixel, squared (Felzenszwalb's 1D transform, rows then columns)
-const edt = (g: Float64Array, w: number, h: number) => {
-  const n = Math.max(w, h), f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
-  const one = (len: number) => {
-    let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
-    for (let q = 1; q < len; q++) {
-      let s2 = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
-      while (s2 <= z[k]) { k--; s2 = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
-      k++; v[k] = q; z[k] = s2; z[k + 1] = Infinity;
-    }
-    for (let q = 0, j = 0; q < len; q++) { while (z[j + 1] < q) j++; d[q] = (q - v[j]) * (q - v[j]) + f[v[j]]; }
+// The distance field, worked out in a worker (the main thread keeps painting: Leo 11 Dec, "atlas made off the main thread").
+// One source as text, so the worker and the fallback run the same code: each cell's alpha → its distance to an edge.
+const FIELD_JS = `function field(px, W, cells, S) {
+  const edt = (g, w, h) => {
+    const n = Math.max(w, h), f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+    const one = (len) => {
+      let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+      for (let q = 1; q < len; q++) {
+        let s = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+        while (s <= z[k]) { k--; s = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+        k++; v[k] = q; z[k] = s; z[k + 1] = Infinity;
+      }
+      for (let q = 0, j = 0; q < len; q++) { while (z[j + 1] < q) j++; d[q] = (q - v[j]) * (q - v[j]) + f[v[j]]; }
+    };
+    for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = g[y * w + x]; one(h); for (let y = 0; y < h; y++) g[y * w + x] = d[y]; }
+    for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = g[y * w + x]; one(w); for (let x = 0; x < w; x++) g[y * w + x] = d[x]; }
   };
-  for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = g[y * w + x]; one(h); for (let y = 0; y < h; y++) g[y * w + x] = d[y]; }
-  for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = g[y * w + x]; one(w); for (let x = 0; x < w; x++) g[y * w + x] = d[x]; }
-};
-const sdfCell = (px: Uint8ClampedArray, W: number, x0: number, y0: number, w: number, h: number) => {
-  const N = w * h, outer = new Float64Array(N), inner = new Float64Array(N);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const a = px[((y0 + y) * W + x0 + x) * 4 + 3] / 255, i = y * w + x;
-    // (a part-covered pixel: the edge is inside it, at a fraction of a pixel)
-    outer[i] = a >= 1 ? 0 : a <= 0 ? 1e20 : Math.max(0, 0.5 - a) ** 2;
-    inner[i] = a <= 0 ? 0 : a >= 1 ? 1e20 : Math.max(0, a - 0.5) ** 2;
+  for (const [x0, y0, w, h, keep] of cells) {
+    if (keep) { // (a picture or a many-coloured icon: premultiplied, as the GPU blends it)
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) { const o = (y * W + x) * 4, a = px[o + 3] / 255; px[o] *= a; px[o + 1] *= a; px[o + 2] *= a; }
+      continue;
+    }
+    const N = w * h, outer = new Float64Array(N), inner = new Float64Array(N);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const a = px[((y0 + y) * W + x0 + x) * 4 + 3] / 255, i = y * w + x;
+      outer[i] = a >= 1 ? 0 : a <= 0 ? 1e20 : Math.max(0, 0.5 - a) ** 2; // (a part-covered pixel: the edge is inside it)
+      inner[i] = a <= 0 ? 0 : a >= 1 ? 1e20 : Math.max(0, a - 0.5) ** 2;
+    }
+    edt(outer, w, h); edt(inner, w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, o = ((y0 + y) * W + x0 + x) * 4, dist = Math.sqrt(outer[i]) - Math.sqrt(inner[i]);
+      px[o] = px[o + 1] = px[o + 2] = 255;
+      px[o + 3] = Math.max(0, Math.min(255, Math.round(255 * (0.5 - dist / (2 * S)))));
+    }
   }
-  edt(outer, w, h); edt(inner, w, h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x, o = ((y0 + y) * W + x0 + x) * 4;
-    const dist = Math.sqrt(outer[i]) - Math.sqrt(inner[i]);
-    px[o] = px[o + 1] = px[o + 2] = 255;
-    px[o + 3] = Math.max(0, Math.min(255, Math.round(255 * (0.5 - dist / (2 * SPREAD)))));
+  return px;
+}`;
+let fieldWorker: Worker | null | undefined;
+let fieldN = 0;
+const fieldOf = (px: Uint8ClampedArray, W: number, cells: number[][]): Promise<Uint8ClampedArray> => {
+  if (fieldWorker === undefined) {
+    try { fieldWorker = new Worker(URL.createObjectURL(new Blob([`${FIELD_JS}\nonmessage = (e) => { const { id, px, W, cells, S } = e.data; field(px, W, cells, S); postMessage({ id, px }, [px.buffer]); };`], { type: 'text/javascript' }))); }
+    catch { fieldWorker = null; }
   }
+  if (!fieldWorker) return Promise.resolve(new Function('px', 'W', 'cells', 'S', `${FIELD_JS}; return field(px, W, cells, S);`)(px, W, cells, SPREAD));
+  const id = ++fieldN, w = fieldWorker;
+  return new Promise((ok) => {
+    const on = (e: MessageEvent) => { if (e.data.id !== id) return; w.removeEventListener('message', on); ok(e.data.px); };
+    w.addEventListener('message', on);
+    w.postMessage({ id, px, W, cells, S: SPREAD }, [px.buffer]);
+  });
 };
 // (an icon whose paths are all one colour: a distance field in that colour, as letters; else a picture as before)
 const oneColour = (ic: Icon): string | null => {
@@ -362,7 +383,7 @@ const oneColour = (ic: Icon): string | null => {
   return cs.size === 1 ? [...cs][0] : null;
 };
 const SDF = !/[?&]text=bitmap\b/.test(typeof location === 'undefined' ? '' : location.search);
-export const textsOf = (words: Words[], k = 4, sdf = SDF): { bitmap: ImageBitmap | { data: Uint8Array; width: number; height: number }; items: { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string; sdf?: [number, number, number, number]; cl?: number[] }[] } | null => {
+export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitmap: ImageBitmap | { data: Uint8Array; width: number; height: number }; items: { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string; sdf?: [number, number, number, number]; cl?: number[] }[] } | null> => {
   words = words.filter((w) => !w.img || w.img.b); // (a picture that did not load: none)
   if (!words.length) return null;
   const m = new OffscreenCanvas(1, 1).getContext('2d')!;
@@ -443,11 +464,8 @@ export const textsOf = (words: Words[], k = 4, sdf = SDF): { bitmap: ImageBitmap
   });
   if (!sdf) return { bitmap: cv.transferToImageBitmap(), items };
   // the letters' cells become distances; the icons' pixels premultiplied (uploaded as they are, not by the browser)
-  const img = g.getImageData(0, 0, width, height), px = img.data;
-  runs.forEach((r, i) => {
-    if (!r.w.img && (!r.w.icon || oneColour(r.w.icon))) return sdfCell(px, width, at[i].x, at[i].y, r.pw, r.ph);
-    for (let y = at[i].y; y < at[i].y + r.ph; y++) for (let x = at[i].x; x < at[i].x + r.pw; x++) { const o = (y * width + x) * 4, a = px[o + 3] / 255; px[o] *= a; px[o + 1] *= a; px[o + 2] *= a; }
-  });
+  const cells = runs.map((r, i) => [at[i].x, at[i].y, r.pw, r.ph, r.w.img || (r.w.icon && !oneColour(r.w.icon)) ? 1 : 0]);
+  const px = await fieldOf(g.getImageData(0, 0, width, height).data, width, cells);
   return { bitmap: { data: new Uint8Array(px.buffer), width, height }, items };
 };
 // ?draw=pictures: every page as a picture, never its shapes (to race the two).
@@ -826,9 +844,13 @@ export function pictures(b: Ctx) {
             c.shpAnim = d.anim.length ? d.anim : undefined;
             c.wordsAt = d.wanim.length ? { base: d.wd, anim: d.wanim } : undefined;
             c.shpT0 = performance.now();
-            gl.drop(c.words?.tex);
-            const t = textsOf(d.words);
-            c.words = t ? { tex: gl.texture(t.bitmap), items: t.items } : undefined;
+            // (its words: the field worked out off the main thread; drawn when it comes, unless the frame moved on)
+            void textsOf(d.words).then((t) => {
+              if (b.gl !== gl || c.shpV !== url) return;
+              gl.drop(c.words?.tex);
+              c.words = t ? { tex: gl.texture(t.bitmap), items: t.items } : undefined;
+              b.paint();
+            });
             (window as unknown as { __shapesAt?: Record<string, number> }).__shapesAt ||= {};
             (window as unknown as { __shapesAt: Record<string, number> }).__shapesAt[c.f.id] = performance.now();
             b.paint();
