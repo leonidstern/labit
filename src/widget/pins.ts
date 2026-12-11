@@ -49,7 +49,7 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   // breakpoint, a flex order, a grid; Leo, 29 Nov: "phone computer can be also different breakpoints/flexboxes etc?")
   const apart = new Set(every.filter((c) => otherLayout(c) && !ownHere(c)));
   const others = [...apart];
-  const all = showOther ? every : every.filter((c) => !apart.has(c));
+  const all = (showOther ? every : every.filter((c) => !apart.has(c))).filter((c) => !c.anchor?.ink); // (a drawing is no pin: not listed)
   // Which pins are on the modal on top: they show only while it is open, the page's only while none is (CSS on the host's
   // data-modal, below), and a modal's own not while a confirm is open over it (Leo, 28 Nov: drawn on the confirm).
   // A new pin being written (.draft) always shows: it is where the click just was, and its box is tied to it, so the

@@ -73,8 +73,9 @@ try {
       const into = await until(async () => /^\/p[01]$/.test(await p.evaluate(() => location.pathname)) && !(await p.evaluate(() => Boolean(document.querySelector('[data-lab-board-view]')))), 10000);
       const at = await p.evaluate(() => location.pathname);
       check(eng, 'the corner button on the board goes into a page', into, at);
-      await p.evaluate(() => scrollTo(0, 0)); // (it opens scrolled to where the board looked: one pin is above)
-      await until(async () => (n = await shown()) >= 2);
+      // (it opens scrolled to where the board looked, one pin above the window: counted on the page, not on the screen)
+      const onPage = () => p.evaluate(() => [...(document.querySelector('[data-lab-comments]')?.shadowRoot?.querySelectorAll('.pin:not(.draft)') || [])].filter((x) => getComputedStyle(x).display !== 'none' && !x.classList.contains('ink')).length);
+      await until(async () => (n = await onPage()) >= 2);
       check(eng, `${at}, gone into from the board, shows the pins put on its frame there`, n === 2, `shown ${n}`);
       await sleep(1200);
       await zb();
@@ -95,6 +96,38 @@ try {
       // The frame as wide as the window: 1:1, the box 600 × 90 frame px from (100, 400).
       const want = [100, 400, 600, 90];
       check(eng, '/p1 draws a drawing made on its frame as its lines, in its box', Boolean(ink) && ink.every((v, i) => Math.abs(v - want[i]) <= 20), `${JSON.stringify(ink)} want ~${JSON.stringify(want)}`);
+      // A drawing is no pin (Leo, 11 Dec: "drawings not needed to be pins ... just select delete them"): not in the count of
+      // new ones; a click picks it (no card), Backspace takes it away, ⌘Z (here Control-Z) brings it back.
+      const count = async () => ((await (await fetch(`${B}/_lab/api/comments?page=%2Fp1`)).json()).comments || []).filter((c) => !c.parent).length;
+      const barNew = await p2.evaluate(() => /ne\(w\)\s*(\d+)/.exec(document.querySelector('[data-lab-comments]').shadowRoot.querySelector('.bar, [class*=bar]')?.textContent || '')?.[1] || '');
+      check(eng, 'the drawing is not counted as new', barNew === '' || barNew === '2', `new ${barNew}`);
+      await p2.mouse.click(400, 445);
+      const picked = await until(() => p2.evaluate(() => Boolean(document.querySelector('[data-lab-comments]').shadowRoot.querySelector('.pin.ink.sel'))), 3000);
+      const card = await p2.evaluate(() => Boolean(document.querySelector('[data-lab-comments]').shadowRoot.querySelector('.card')));
+      check(eng, 'a click on the drawing picks it, with no card', picked && !card, `picked ${picked} card ${card}`);
+      await p2.keyboard.press('Backspace');
+      check(eng, 'Backspace takes the picked drawing away', await until(async () => (await count()) === 2, 5000), `threads ${await count()}`);
+      check(eng, 'and it is gone from the page', await until(() => p2.evaluate(() => !document.querySelector('[data-lab-comments]').shadowRoot.querySelector('svg.ink')), 3000));
+      await p2.keyboard.press('Control+z');
+      check(eng, '⌘Z brings it back', await until(async () => (await count()) === 3, 5000) && await until(() => p2.evaluate(() => Boolean(document.querySelector('[data-lab-comments]').shadowRoot.querySelector('svg.ink'))), 3000), `threads ${await count()}`);
+      // On the board too: a click on its lines picks it, Delete takes it away.
+      await p2.goto(B + '/index#board=note');
+      await p2.waitForFunction(() => window.__labBoard && document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .f'), null, { timeout: 10000 });
+      await sleep(1200);
+      await p2.keyboard.press('Shift+Digit1');
+      await sleep(1500);
+      // (where the board draws its end: the board's own place for it, as the pins are placed)
+      const drawing = ((await (await fetch(`${B}/_lab/api/comments?page=%2Fp1`)).json()).comments || []).find((c) => c.anchor?.ink);
+      const end = await p2.evaluate((a) => { const s = window.__labBoard.spot(a); return s && !s.clipped ? [s.left - scrollX, s.top - scrollY] : s && JSON.stringify(s); }, drawing.anchor);
+      if (Array.isArray(end)) {
+        await p2.mouse.move(end[0] - 3, end[1] - 1);
+        await sleep(300);
+        await p2.mouse.click(end[0] - 3, end[1] - 1);
+      }
+      const onBoardPicked = await until(() => p2.evaluate(() => Boolean(document.querySelector('[data-lab-comments]').shadowRoot.querySelector('.pin.ink.sel'))), 3000);
+      check(eng, 'on the board, a click on the drawing\'s lines picks it', onBoardPicked, JSON.stringify(end));
+      await p2.keyboard.press('Delete');
+      check(eng, 'and Delete takes it away', await until(async () => (await count()) === 2, 5000), `threads ${await count()}`);
       check(eng, 'no page errors', !errors.length, errors.join(' | '));
       await ctx.close();
     } finally {

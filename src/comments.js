@@ -96,6 +96,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     begin,
     offerSelection,
     drawOnce: () => (drawOnce(), void part('draw')),
+    get dropThread() { return dropThread; },
+    get placed() { return placed; },
     sendDrawing,
     get addComment() { return addComment; },
     get bar() { return bar; },
@@ -322,6 +324,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // A board page (src/board/): a tap selects a frame; 1 (comment mode) pins the board.
   S.board = /^\/_board\/[^/]+$/.test(S.page);
   S.openId = null;
+  S.inkSel = null; // the drawing picked by a click (no card: Delete takes it away)
+  S.inkGone = []; // drawings taken away here, newest last: ⌘Z sends the newest again (draw.ts)
   S.closeFast = false; // the next redraw that closes a comment fades it out quickly instead of sliding it
   S.cardFull = false; // a comment pulled up to full height (the card is drawn anew on each redraw)
   S.draft = null; // { anchor, docX, docY }
@@ -1056,7 +1060,11 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   const mine = (c) => (plain(c.name) && plain(c.name) === plain(store.get('lab-name'))) || Boolean(store.get(`lab-edit:${c.id}`));
   // The agent's status messages ("on it") are never unread: they fold once the answer comes (messages.ts).
   const isNew = (c) => !S.seen.has(c.id) && !mine(c) && !isStatus(c);
+  // A drawing is no pin (Leo, 11 Dec: "i think drawings not needed to be pins btw, we can drop it and just select delete
+  // them if needed"): its lines only, never new, not in the pins list nor stepped to (⌥W); the agent still has it.
+  const isInk = (c) => Boolean(c && !c.parent && c.anchor?.ink);
   const unread = (c) => {
+    if (isInk(c)) return [];
     const memo = passNow().unread;
     if (!memo.has(c.id)) memo.set(c.id, [c, ...repliesOf(c.id)].filter(isNew));
     return /** @type {any[]} */ (memo.get(c.id));
@@ -1470,6 +1478,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       else pin.append(el('span', { class: 'tip', 'aria-hidden': 'true' }, tip));
       if (coarse && !pin.querySelector(':scope > .hit')) pin.append(el('i', { class: 'hit', 'aria-hidden': 'true' })); // a 44 pt place to tap (styles.css)
       pin.classList.toggle('ink', Boolean(ink));
+      pin.classList.toggle('sel', Boolean(ink) && S.inkSel === c.id); // a picked drawing
       // Its lines are made again only when the drawing changed: every render made all of them anew (49,900 strokes: half a
       // second before a pen press drew, 6 Dec). An arrow kept as its shaft only (before 23 Nov) has its head worked out at
       // the size shown, so it is made again each time, as before.
@@ -1530,6 +1539,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
           const c = pinData.get(pin).c;
           if (pin.dataset.dragged) return;
           if (e.altKey && mayResolve(c)) return toggleResolved(c);
+          // A drawing: a click picks it (Delete or Backspace takes it away, ⌘Z brings it back), no card.
+          if (isInk(c)) return void ((S.inkSel = S.inkSel === c.id ? null : c.id), (S.openId = null), render());
           // Phones: opening it goes through goTo, which moves the page so the pin sits above its sheet, not under it.
           // A board's pin too: the board flies in to it when zoomed out past reading (board/mount.ts look).
           if ((coarse || c.anchor?.kind === 'board') && S.openId !== c.id) return goTo(c);
@@ -1973,6 +1984,13 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     e.stopImmediatePropagation();
   }, true);
   const typing = (e) => e.composedPath().some(field);
+  // A press anywhere but on the picked drawing lets it go.
+  addEventListener('pointerdown', (e) => {
+    if (S.inkSel && !e.composedPath().includes(/** @type {any} */ (pinsById.get(S.inkSel)))) {
+      S.inkSel = null;
+      render();
+    }
+  }, true);
   const onDocKey = (e) => {
     if (e.labOwn) return; // (the Escape goTo sends a page's dialog to close it: not the widget's)
     const inOtherWidget = document.activeElement?.localName.includes('-') && document.activeElement !== host; // e.g. an input in a closed shadow root
@@ -2001,6 +2019,17 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       && !e.composedPath().some((n) => n instanceof HTMLElement && /^(BUTTON|A)$/.test(n.tagName)) && pickTicked()) {
       e.preventDefault();
       return;
+    }
+    // The picked drawing: Delete or Backspace takes it away (kept, for ⌘Z to bring back), Escape lets it go (draw.ts).
+    if (S.inkSel && bare && !e.repeat && !typing(e) && !inOtherWidget && /^(Backspace|Delete|Escape)$/.test(e.key)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return void part('draw').then((d) => d.dropInk(W, e.key));
+    }
+    if (S.on && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyZ' && !typing(e) && !inOtherWidget && S.inkGone.at(-1)?.at > (placedAt.get(placed.at(-1)) || 0)
+      && !(/** @type {any} */ (window).__labBoard?.undoAt?.() > S.inkGone.at(-1).at)) {
+      e.preventDefault();
+      return void part('draw').then((d) => d.backInk(W));
     }
     if (S.on && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (/^z$/i.test(e.key || '') || (!/^[a-z]$/i.test(e.key || '') && e.code === 'KeyZ')) && !typing(e) && !inOtherWidget && placed.length
       && !(/** @type {any} */ (window).__labBoard?.undoAt?.() > (placedAt.get(placed.at(-1)) || 0))) {

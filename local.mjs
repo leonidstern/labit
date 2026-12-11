@@ -1165,7 +1165,8 @@ const cachedList = (p, kind) => {
 // only once the page's own comments changed (Leo, 11 Dec: "still no drawings on enter").
 const pageChanged = (p) => {
   for (const k of new Set([p, ...lists.keys()])) pageRev.set(k, (pageRev.get(k) || 0) + 1);
-  for (const k of [...lists.keys()]) dropList(k);
+  lists.clear();
+  listsBytes = 0;
   unsaved.add(p);
   noteHome(p);
 };

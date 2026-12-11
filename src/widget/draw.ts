@@ -317,3 +317,44 @@ export function inkAnchor({ mark, from, to, box, lines, marks, cut, whole }: Rea
   if (lines.some((s) => s.some((p) => p.w))) anchor.ink.w = lines.map((s) => s.map((p) => Math.round((p.w || 3) * 10)));
   return anchor;
 }
+
+// A picked drawing (a click on its lines: comments.js): Delete or Backspace takes it away, kept for ⌘Z (backInk) to send
+// again; Escape lets it go (Leo, 11 Dec: "i think drawings not needed to be pins btw, we can drop it and just select delete
+// them if needed").
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Wd = any;
+export async function dropInk(W: Wd, key: string) {
+  const { S } = W;
+  const id = S.inkSel;
+  const c = S.comments.find((x: { id: string }) => x.id === id);
+  S.inkSel = null;
+  if (key === 'Escape' || !c) return W.render();
+  const own = W.store.get(`lab-edit:${id}`);
+  if (!S.isAdmin && !own) return (W.render(), W.say("that drawing isn't yours to delete"));
+  try {
+    if (S.isAdmin) await W.dropThread(id);
+    else {
+      await W.send({ action: 'delete', id, edit: own });
+      S.comments = S.comments.filter((x: { id: string; parent?: string }) => x.id !== id && x.parent !== id);
+    }
+  } catch {
+    return W.say("couldn't delete that drawing");
+  }
+  S.inkGone.push({ page: c.home || S.page, name: c.name, text: c.text, anchor: c.anchor, at: Date.now() });
+  const at = W.placed.indexOf(id);
+  if (at >= 0) W.placed.splice(at, 1);
+  W.render();
+}
+export async function backInk(W: Wd) {
+  const { S } = W;
+  const b = S.inkGone.pop();
+  try {
+    const { comment, edit } = await W.send({ page: b.page, name: b.name, text: b.text, anchor: b.anchor });
+    if (edit) W.store.set(`lab-edit:${comment.id}`, edit);
+    if (!S.comments.some((x: { id: string }) => x.id === comment.id)) S.comments.push(b.page === S.page ? comment : { ...comment, home: b.page });
+    W.render();
+  } catch {
+    S.inkGone.push(b);
+    W.say("couldn't bring that drawing back");
+  }
+}
