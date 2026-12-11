@@ -54,6 +54,8 @@ try {
       for (let i = 0; i < 600 && !(await p.evaluate(() => window.__labBoard.drawn().frames.every((f) => f.w > 0))); i++) await sleep(250);
       await sleep(1000);
       const fit = await held(p);
+      // far out a big board holds its pictures 128 wide (pictures.ts THUMB): 6000 at their 320 px previews were 1.7 GB
+      check(eng, 'far out, its pictures are held 128 px wide (within 10%)', fit.mb <= ((N * 128 * 90 * 4) / 1e6) * 1.1, JSON.stringify(fit));
       check(eng, `all ${N} pictures are there far out`, await p.evaluate(() => window.__labBoard.drawn().frames.every((f) => f.w > 0)));
       // deep into the middle of the board and back out, as a trackpad pinch does (wheel steps with Ctrl), twice
       const after = [];

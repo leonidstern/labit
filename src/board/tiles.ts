@@ -14,7 +14,8 @@ const MANY = 400; // frames on the screen from which a board is drawn from tiles
 const TOP = -2; // the finest level: a quarter of a world px a screen px (a frame of 200 px is 50 px or less on the screen)
 const CAP = 64; // tiles held (some 5.6 MB each with its smaller copies)
 const STALE = 150;
-type Tile = { lv: number; i: number; j: number; tex?: Tex; ids?: Int32Array; at: number; used: number; cards: Card[]; job?: { items: Item[]; n: number; tex?: Tex; ids: Int32Array } };
+const FADE = 150; // a tile just made comes in over what stood in for it, not at once (Leo, 11 Dec: "some rerendering on 5% zoom")
+type Tile = { lv: number; i: number; j: number; tex?: Tex; ids?: Int32Array; at: number; born?: number; used: number; cards: Card[]; job?: { items: Item[]; n: number; tex?: Tex; ids: Int32Array } };
 
 export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h: number, to: Item[], edge: RGBA) => void) {
   const tiles = new Map<string, Tile>();
@@ -85,6 +86,7 @@ export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h
       job.n += part.length;
     } while (!gpu && job.n < job.items.length && performance.now() - t0 < 4);
     if (job.n < job.items.length) return false;
+    if (!t.tex) t.born = performance.now();
     if (t.tex && t.tex !== job.tex) gl.drop(t.tex);
     t.tex = job.tex;
     t.ids = job.ids;
@@ -145,15 +147,17 @@ export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h
       }
     } else if (!later) later = setTimeout(() => ((later = undefined), b.signal.aborted || b.paint()), STALE + 5 - (now - lastStale)); // (one that changed meanwhile: looked at again then)
     const live = new Set<Card>();
+    let fading = false;
     for (const tl of want) {
       const [X, Y] = [tl.i * S, tl.j * S];
       const at = { x: (X + cam.x) * z, y: (Y + cam.y) * z, w: S * z, h: S * z };
-      if (tl.tex) {
+      const fade = tl.tex && tl.born ? (now - tl.born) / FADE : 1;
+      if (tl.tex && fade >= 1) {
         items.push({ ...at, tex: tl.tex });
         continue;
       }
       // Not made yet: a coarser tile over it stands in (blurred for a moment), or the finer ones in it, or what of it is
-      // drawn so far (2D: drawn over a few paints), or its frames one by one.
+      // drawn so far (2D: drawn over a few paints), or its frames one by one. Just made: it comes in over that (fade).
       let stood = false;
       for (let k = 1; k <= lv - lvTop && !stood; k++) {
         const p = tiles.get(keyOf(lv - k, tl.i >> k, tl.j >> k));
@@ -174,6 +178,11 @@ export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h
           stood = true;
         }
       }
+      if (tl.tex) {
+        items.push({ ...at, tex: tl.tex, ...(stood && { alpha: Math.max(0, fade) }) });
+        fading ||= stood;
+        continue;
+      }
       if (!stood && tl.job?.tex) {
         items.push({ ...at, tex: tl.job.tex });
         stood = true;
@@ -182,7 +191,7 @@ export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h
     }
     for (const c of seen) if (c.vok) live.add(c);
     // The rest are made in the next paints.
-    if (busy) b.paint();
+    if (busy || fading) b.paint();
     // Too many held: the ones longest unused go.
     if (tiles.size > CAP) {
       // (never the whole board's and the level under it: what stands in for any tile, some 70 MB)
