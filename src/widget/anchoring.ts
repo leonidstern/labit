@@ -1197,7 +1197,10 @@ function search(a, fp: Fp, at: Element | null, tag: string, co: (n: Element) => 
     let n = known.get(e);
     if (n === undefined) {
       const by = new Map<string, number>();
-      for (const x of (e.parentNode as ParentNode | null)?.children || []) by.set(x.localName, (by.get(x.localName) || 0) + 1), known.set(x, by.get(x.localName)!);
+      for (const x of (e.parentNode as ParentNode | null)?.children || []) {
+        by.set(x.localName, (by.get(x.localName) || 0) + 1);
+        known.set(x, by.get(x.localName)!);
+      }
       n = known.get(e) ?? 0;
     }
     return n;
