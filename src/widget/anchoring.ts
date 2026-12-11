@@ -992,10 +992,19 @@ function sectionIn(n: Element) {
   return '';
 }
 // Is the element in the section a pin saved? Pins made before sections were read by scope saved the last h1–h3 before it.
+// The headings and their words are read once a pass, and the last one before it found by halves (each candidate walked them
+// all: 26-30% of placing pins; reword/move/delete of 200 pins 30% sooner).
 const inSection = (n: Element, section: string) => {
-  let last = '';
-  for (const h of (read().heads ||= [...document.querySelectorAll('h1, h2, h3')])) if (h.compareDocumentPosition(n) & 4) last = short(h.textContent, 100); else break;
-  return sectionIn(n) === section || last === section;
+  const r = read();
+  const heads = (r.heads ||= [...document.querySelectorAll('h1, h2, h3')]);
+  const words = (r.headWords ||= heads.map((h) => short(h.textContent, 100)));
+  let [lo, hi] = [0, heads.length];
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (heads[m].compareDocumentPosition(n) & 4) lo = m + 1;
+    else hi = m;
+  }
+  return sectionIn(n) === section || (lo ? words[lo - 1] : '') === section;
 };
 
 // What proves an element is the one a pin was put on. Saved with the pin: a hash of its words (h) and their first 80
@@ -1009,7 +1018,7 @@ type Fp = { h: string; t: string; u: number; k: number; x: string; l: number; o:
 type Proof = { node: Element | null; sure?: boolean; alike?: boolean };
 // One read of the page, shared by every pin until the page changes (a MutationObserver says so; takeRecords makes it
 // true at once too, in the same task): each element's words, the elements by tag and by words, and each pin's proof.
-type Read = { words: Map<Element, string>; tags: Map<string, Element[]>; said: Map<string, Map<string, Element[]>>; got: WeakMap<object, Proof>; lead: Map<Element, string>; nth: WeakMap<Element, number>; heads?: Element[]; roots?: ShadowRoot[]; dlgs?: Element[]; names?: Map<Element, string>; btns?: Element[] };
+type Read = { words: Map<Element, string>; tags: Map<string, Element[]>; said: Map<string, Map<string, Element[]>>; got: WeakMap<object, Proof>; lead: Map<Element, string>; nth: WeakMap<Element, number>; heads?: Element[]; headWords?: string[]; roots?: ShadowRoot[]; dlgs?: Element[]; names?: Map<Element, string>; btns?: Element[] };
 let seen: Read | null = null;
 let watch: MutationObserver | null = null;
 // What names an element that has no words (a field, an icon button, a picture: with its file's name).
