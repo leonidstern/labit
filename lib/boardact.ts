@@ -50,14 +50,18 @@ const opts = (f: Frame, os: Opt[]) => {
 };
 /** One frame as a line of the board's text: its id, what it is, size, row, name, versions, pins. */
 const line = (b: Board, f: Frame, open = 0, o: { options?: (f: Frame) => Opt[] } = {}) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && !f.option && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.versions?.length && `${f.versions.length} earlier`, f.for && (f.option ? `mock of ${f.for} option ${f.option}${Number.isFinite(f.x) ? '' : ', shown on hover'}` : `for ${f.for}`), isProposal(f) && opts(f, o.options?.(f) || []), isProposal(f) && b.frames.some((m) => m.for === f.id && m.option) && ((n) => `${n} mock${n > 1 ? 's' : ''}`)(b.frames.filter((m) => m.for === f.id && m.option).length), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
-export function text(b: Board, o: { origin: string; file?: string | null; json?: boolean; home?: boolean; pins?: (f: Frame) => number; options?: (f: Frame) => Opt[] }): string {
+export function text(b: Board, o: { origin: string; file?: string | null; json?: boolean; home?: boolean; pins?: (f: Frame) => number; options?: (f: Frame) => Opt[]; shown?: boolean }): string {
   const lines = [`# Board ${b.name}${b.title ? ` · ${b.title}` : ''}`, `url: ${where(o.origin, b, o.home)}${o.home ? ' (the board opens over its page: its pins are that page\'s)' : ''}`];
   if (b.of) lines.push(`of: ${b.of.replace('#', ' #')}${o.file ? ` (file ${o.file})` : ''}`);
   if (o.json) lines.push(`file: .lab/boards/${b.name}.json`);
   if (b.frames.some((f) => f.src.startsWith('/_lab/') && !f.kind)) lines.push(`folder: .lab/boards/${b.name}/ (edit a frame's file; it reloads)`);
   if (b.frames.some(live)) lines.push(LIVE_SAID);
   if (b.rows?.length) lines.push(`rows: ${b.rows.join(' · ')} (a frame goes in one: --row; a screen already there is replaced: --replaces <frame>)`);
-  for (const f of b.frames) lines.push(line(b, f, o.pins?.(f) || 0, o));
+  // (shown: only the frames on the board now; the archived ones in one line. A pin's board in a wait, where 120 archived
+  // frames of a board pushed the new pins to the end of a 200-line message and they were missed, Leo 11 Dec)
+  const gone = o.shown ? b.frames.filter((f) => f.state === 'archived').length : 0;
+  for (const f of b.frames) if (!gone || f.state !== 'archived') lines.push(line(b, f, o.pins?.(f) || 0, o));
+  if (gone) lines.push(`(and ${gone} archived frame${gone === 1 ? '' : 's'}: board list ${b.name} shows them)`);
   return lines.join('\n') + '\n';
 }
 /** The line a pin on a frame carries: which frame, of which board. A picked frame also says what to do. */

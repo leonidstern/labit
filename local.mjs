@@ -1073,7 +1073,7 @@ const boardText = async (page, text) => {
   // A frame's open pins: those made inside its own page copy, and those on the frame itself (a picture, a live page), which are
   // the board's (its own address, or the page it is over).
   const openOn = (bd, g) => [...(g.src.startsWith('/_lab/') ? commentsOf(`/_board/${bd.name}/${g.id}`) : []), ...[`/_board/${bd.name}`, boardHome(bd)].filter(Boolean).flatMap((k) => commentsOf(k).filter((c) => c.anchor?.board === bd.name && c.anchor.frame === g.id))].filter((c) => !c.parent && !c.resolved).length;
-  const listOf = (bd) => act.text(bd, { origin, file: of(bd), home: boardHome(bd) != null, pins: (g) => openOn(bd, g) });
+  const listOf = (bd) => act.text(bd, { origin, file: of(bd), home: boardHome(bd) != null, pins: (g) => openOn(bd, g), shown: true });
   const f = b && frame && b.frames.find((g) => g.id === frame);
   if (f) text = text.replace(/^(page: .*)$/m, `$1\n${act.frameLine(b, f, of(b))}`);
   else if (b && !frame) text = `${listOf(b)}\n${text}`;
@@ -2472,7 +2472,9 @@ async function unseen(scope = pages(), who = '') {
     const root = all.find((c) => c.id === id);
     if (!root) continue;
     // The spot, as the new-comment block says it: its lines between the comment and the replies (lean, as there).
-    const block = (await threadsText(page, [id]))?.text.split('\n## ').slice(1).join('');
+    // (not the frames of the boards it names: the thread's first hand-off had them, and 200 lines of them ahead of the new
+    // messages hid two of Leo's pins, 11 Dec)
+    const block = (await threadsText(page, [id]))?.text.split('\n## ').slice(1).join('').split('\n# The frames of board ')[0];
     const spot = (block || '').split('\n').slice(1).filter((l) => !/^(comment:|reply:|from:|image:| {2}(\||image:))/.test(l) && l.trim());
     lines.push(threadText(page, root, all.filter((c) => c.parent === id), new Set(group.map((f) => f.c.id)), spot, when, owedIn(page, id)));
     sent.add(key);
@@ -2511,7 +2513,10 @@ async function unseen(scope = pages(), who = '') {
   // Listen again first (Leo, 23 Nov: "why stopped"): a wait that ended with a pin while the agent went on to work left
   // nobody listening for 13 minutes. Said at the top, where it is read before the work starts, not only in the answer line.
   const again = `Listen again first: run ${CMD} wait --bg in the background now, before you work on these, so pins that come meanwhile are heard (answers then without --wait). In the middle of other work? Before going back to it, answer what is quick and send a --progress line on the rest, so the person sees you have them.`;
-  const text = `In this message: ${count}. Read all of it; each one is marked handed to you.\n${again}\n\n${whole.length ? '# New comments\n\n' : ''}${groups.length ? `${groups.join('\n')}\n\n` : ''}${blocks.join('\n\n')}` +
+  // Each new message in one line at the very top, before any thread or board: what was said is never only at the end of
+  // a long message (Leo, 11 Dec: two pins at lines 208-209 of 211 were missed).
+  const heads = given.map((f) => `→ ${f.page} · id ${f.c.id}: "${cut(wordsOf(f.c).replace(/\s+/g, ' '), 90)}"`).join('\n');
+  const text = `In this message: ${count}. Read all of it; each one is marked handed to you.\n${heads ? `${heads}\n` : ''}${again}\n\n${whole.length ? '# New comments\n\n' : ''}${groups.length ? `${groups.join('\n')}\n\n` : ''}${blocks.join('\n\n')}` +
     standing +
     lost.map(({ page, c }) => `\n${UNMATCHED(c.id, page, c.anchor.selector)}`).join('') +
     (ticks.length ? `\nticked: ${ticks.length} of your ${own} pins (resolved by people since your last wait: ${ticks.map(({ page, c }) => `${page} id ${c.id} "${cut(c.text.replace(/\s+/g, ' '), 50)}"`).join('; ')}). Nothing to do.` : '') +
