@@ -50,14 +50,14 @@ const opts = (f: Frame, os: Opt[]) => {
 };
 /** One frame as a line of the board's text: its id, what it is, size, row, name, versions, pins. */
 const line = (b: Board, f: Frame, open = 0, o: { options?: (f: Frame) => Opt[] } = {}) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && !f.option && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.versions?.length && `${f.versions.length} earlier`, f.for && (f.option ? `mock of ${f.for} option ${f.option}${Number.isFinite(f.x) ? '' : ', shown on hover'}` : `for ${f.for}`), isProposal(f) && opts(f, o.options?.(f) || []), isProposal(f) && b.frames.some((m) => m.for === f.id && m.option) && ((n) => `${n} mock${n > 1 ? 's' : ''}`)(b.frames.filter((m) => m.for === f.id && m.option).length), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
-export function text(b: Board, o: { origin: string; file?: string | null; json?: boolean; home?: boolean; pins?: (f: Frame) => number; only?: (f: Frame) => boolean; options?: (f: Frame) => Opt[] }): string {
+export function text(b: Board, o: { origin: string; file?: string | null; json?: boolean; home?: boolean; pins?: (f: Frame) => number; options?: (f: Frame) => Opt[] }): string {
   const lines = [`# Board ${b.name}${b.title ? ` · ${b.title}` : ''}`, `url: ${where(o.origin, b, o.home)}${o.home ? ' (the board opens over its page: its pins are that page\'s)' : ''}`];
   if (b.of) lines.push(`of: ${b.of.replace('#', ' #')}${o.file ? ` (file ${o.file})` : ''}`);
   if (o.json) lines.push(`file: .lab/boards/${b.name}.json`);
   if (b.frames.some((f) => f.src.startsWith('/_lab/') && !f.kind)) lines.push(`folder: .lab/boards/${b.name}/ (edit a frame's file; it reloads)`);
   if (b.frames.some(live)) lines.push(LIVE_SAID);
   if (b.rows?.length) lines.push(`rows: ${b.rows.join(' · ')} (a frame goes in one: --row; a screen already there is replaced: --replaces <frame>)`);
-  for (const f of b.frames) if (!o.only || o.only(f)) lines.push(line(b, f, o.pins?.(f) || 0, o));
+  for (const f of b.frames) lines.push(line(b, f, o.pins?.(f) || 0, o));
   return lines.join('\n') + '\n';
 }
 /** The line a pin on a frame carries: which frame, of which board. A picked frame also says what to do. */
@@ -201,8 +201,7 @@ export function act(action: string, a: Ask, e: Env): Done {
   return d.error || !tips.length ? d : { ...d, text: `${d.text}\n${tips.map((t) => `tip: ${t}`).join('\n')}` };
 }
 function work(action: string, a: Ask, e: Env): Done {
-  const only = undefined;
-  const view = (b: Board, file: string | null) => text(b, { options: (f) => optionsOf(e.root, b, f, e.fileOf), origin: e.origin, file, json: true, home: Boolean(b.of && (file || e.proxied)), pins: (f) => (f.src.startsWith('/_lab/') ? e.open(`/_board/${b.name}/${f.id}`) : 0), only });
+  const view = (b: Board, file: string | null) => text(b, { options: (f) => optionsOf(e.root, b, f, e.fileOf), origin: e.origin, file, json: true, home: Boolean(b.of && (file || e.proxied)), pins: (f) => (f.src.startsWith('/_lab/') ? e.open(`/_board/${b.name}/${f.id}`) : 0) });
   // What an agent looks for before it adds a screen (one already there is replaced, not added twice): frames whose name, row
   // or id has the words (a proposal's words too), on one board or on all of them.
   if (action === 'find') {
@@ -210,7 +209,7 @@ function work(action: string, a: Ask, e: Env): Done {
     if (!words.length) return no('Say what to look for: labit board find [<board>] "limit form"');
     const boards = a.name ? [read(e.root, a.name)].filter((b): b is Board => Boolean(b)) : names(e.root).flatMap((n) => read(e.root, n) || []);
     if (a.name && !boards.length) return no(`No board ${a.name}. See: labit board list`);
-    const hits = boards.flatMap((b) => b.frames.filter((f) => f.state !== 'archived' && (!only || only(f)) && words.every((w) => `${f.id} ${rowOf(b, f)} ${f.label || ''} ${optionsOf(e.root, b, f, e.fileOf).map((o) => `${o.t} ${o.d || ''}`).join(' ')}`.toLowerCase().includes(w))).map((f) => `${a.name ? '' : `${b.name}  `}${line(b, f)}`));
+    const hits = boards.flatMap((b) => b.frames.filter((f) => f.state !== 'archived' && words.every((w) => `${f.id} ${rowOf(b, f)} ${f.label || ''} ${optionsOf(e.root, b, f, e.fileOf).map((o) => `${o.t} ${o.d || ''}`).join(' ')}`.toLowerCase().includes(w))).map((f) => `${a.name ? '' : `${b.name}  `}${line(b, f)}`));
     return { text: hits.length ? `${hits.length} found:\n${hits.slice(0, 50).join('\n')}${hits.length > 50 ? `\n… and ${hits.length - 50} more: say more words` : ''}` : `Nothing has "${words.join(' ')}"${a.name ? ` on ${a.name}` : ''}.` };
   }
   if (action === 'list') {
