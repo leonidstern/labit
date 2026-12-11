@@ -954,7 +954,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     }
     return box;
   };
-  const pageHeld = heldKeys([['draw', `hold ${KEYS.draw}`], ['comment · use', `${KEYS.pinTool} · ${KEYS.arrowTool}`], ['fold the bar', KEYS.fold], ['swap comment · use for a click', `${MAC ? '⌥' : 'alt'} click`], ['quote words', '⇧ drag']]);
+  const pageHeld = heldKeys([['draw', `hold ${KEYS.draw}`], ['comment · use', `${KEYS.pinTool} · ${KEYS.arrowTool}`], ['fold the bar', KEYS.fold], ['use', `${MAC ? '⌥' : 'alt'} click`], ['quote words', '⇧ drag']]);
+  // ⌥ click is the other mode's click, so its row says which (Leo, 11 Dec: "weird naming", it said "the other one").
+  const altRow = /** @type {HTMLElement} */ (pageHeld.children[3]);
+  const altLabel = () => { altRow.firstChild.textContent = modeNow() === 'use' ? 'comment' : 'use'; };
   const boardHeld = heldKeys([['pin', `${MAC ? '⌥' : 'alt'} click`], ['move around', 'hold space'], ['back to the page', '⇧b']]);
   const labHead = LABS && !globalThis.__LAB_CO__ ? el('div', { class: 'lab-head' }, `${script?.dataset.labName || 'lab'} · ${location.port || '80'}`) : null;
   const labsBtn = LABS ? el('button', { type: 'button' }) : null;
@@ -1699,12 +1702,14 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // A pick is kept per browser, pages and boards each their own.
   // A board: its own page (/_board/…), or one open over the page (board/overlay.ts sets __labBoard while it shows).
   const boardShown = () => Boolean(S.board || /** @type {any} */ (window).__labBoard);
-  const modeKey = () => (boardShown() ? 'lab-mode-board' : 'lab-mode');
+  // One mode for a page and its board (mock/page-board-zoom: they are one thing now; it was kept apart, lab-mode-board).
+  const modeKey = () => 'lab-mode';
   const modeNow = () => {
     const v = store.get(modeKey());
     return v === 'use' || v === 'comment' ? v : globalThis.__LAB_CO__ || boardShown() ? 'use' : 'comment';
   };
   S.altHeld = false;
+  altLabel();
   const commenting = () => Boolean(S.on) && !coarse && modeNow() === 'comment';
   // Whether this press pins on a control: commenting unless ⌥ is held, using only while it is.
   const pinsControls = (e) => (commenting() ? !e.altKey : e.altKey);
@@ -1784,6 +1789,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     store.set(modeKey(), m === 'use' ? 'use' : 'comment');
     S.ptrHold = S.stickyCursor;
     setPinning(); // says the mode, and the pointer at once
+    altLabel();
 
   }
   // The ⋯ menu is a disclosure: the button says whether it's open; opening puts focus on its first item, and Escape
