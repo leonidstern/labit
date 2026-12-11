@@ -2680,8 +2680,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // The page's own rules, in one stylesheet.
   pageStyle.textContent =
     // Computers, comments on: a click or drag doesn't select the page's text; hold Shift to select (and quote) words.
-    // Fields and editable text stay selectable.
-    `@media (pointer: fine) { html:has([data-lab-pinning]):not(.lab-shift, .lab-lit) body > :not([data-lab-comments]), html:has([data-lab-pinning]):not(.lab-shift, .lab-lit) body > :not([data-lab-comments]) :not(input, textarea, select, [contenteditable], [contenteditable] *) { -webkit-user-select: none; user-select: none; } }` +
+    // Fields and editable text stay selectable (user-select reaches the rest from the page's top parts: set on each element
+    // too, turning comments on restyled the whole page, 45 ms on a deep one).
+    `@media (pointer: fine) { html:has([data-lab-pinning]):not(.lab-shift, .lab-lit) body > :not([data-lab-comments]) { -webkit-user-select: none; user-select: none; } }` +
     // Pictures and videos are never selected by a press in comment mode, even with ⌥ or ⇧ held: Safari painted a clicked
     // video as selected, blue over the frame you were pinning (Leo, 23 Nov: "clicking on 4.1 s selecting it").
     '@media (pointer: fine) { html:has([data-lab-comments]) :is(video, img, canvas, picture) { -webkit-user-select: none; user-select: none; } }' +
@@ -2707,7 +2708,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     // time a sheet opened and back up when it closed (Leo, 21 Nov: the page jumps when the chat opens or closes).
     '@media (pointer: coarse) { html.lab-hold-b body, html.lab-hold-h { overflow: hidden; } }' +
     // Holding a finger on a link pins it (see Phones above): no link preview while comments are on.
-    `html:has([data-lab-pinning]) body, html:has([data-lab-pinning]) body * { -webkit-touch-callout: none; }` +
+    // (Inherited: on body alone, so turning comments on doesn't restyle every element of the page for it.)
+    `html:has([data-lab-pinning]) body { -webkit-touch-callout: none; }` +
     // Phones: with comments on, a hold is labit's (a pin), not the start of a text selection: iOS would cancel the touch
     // for its selection, and the lift that lets the box open the keyboard would never come. Only while a finger is down
     // (lab-press): Safari paints the quoted words' green (::highlight) over whole blocks of text that can't be selected,
@@ -2716,7 +2718,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     // On a phone there is no Shift, so its text is never selected (Leo, 21 Nov: "text selection only with shift remember";
     // a hold with a sheet open, or on the dimmed page, still selected it): all the time, but for the frames a quote is lit
     // in (lab-lit, as on a computer) and never while a finger is down.
-    `@media (pointer: coarse) { html:has([data-lab-pinning]):not(.lab-lit) body > :not([data-lab-comments]), html:has([data-lab-pinning]).lab-press body > :not([data-lab-comments]) { -webkit-user-select: none; user-select: none; } html:has([data-lab-pinning]) body > :not([data-lab-comments]), html:has([data-lab-pinning]) body > :not([data-lab-comments]) * { -webkit-user-drag: none; } }`;
+    `@media (pointer: coarse) { html:has([data-lab-pinning]):not(.lab-lit) body > :not([data-lab-comments]), html:has([data-lab-pinning]).lab-press body > :not([data-lab-comments]) { -webkit-user-select: none; user-select: none; } html:has([data-lab-pinning]) body > :not([data-lab-comments]) :is(a, img, [draggable]) { -webkit-user-drag: none; } }`; // (only what is dragged: a link, a picture)
   bindKeys(W);
   // Once the scroll rests, not on each scroll event: each new value restyles the whole page (roomFor), and the room is below
   // the window's bottom while you scroll up, so nothing shows it going a moment later.
