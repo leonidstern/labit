@@ -279,7 +279,7 @@ export function input(b: Ctx) {
     if (mine(e) && !theirs && !ours(e)) eat(e);
   }, true);
   on('dblclick', (e: MouseEvent) => mine(e) && eat(e), true);
-  on('contextmenu', (e: MouseEvent) => (mine(e) && e.preventDefault(), endPress()), true);
+  on('contextmenu', (e: MouseEvent) => (mine(e) && e.preventDefault(), (e as PointerEvent).pointerType !== 'touch' && !coarse && endPress()), true); // (a phone's long press is a pin's hold, never ended by its menu event)
   // A menu, another window or tab, or a capture the browser took back: whatever press was going on has ended.
   addEventListener('blur', () => endPress(), { signal: b.signal });
   document.addEventListener('visibilitychange', () => endPress(), { signal: b.signal });
