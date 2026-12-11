@@ -51,6 +51,7 @@ export function show(name: string, o: Opts) {
 
   const view = document.createElement('div');
   view.setAttribute('data-lab-board-view', name);
+  if ((window as unknown as { __labZoomOut?: boolean }).__labZoomOut) view.style.setProperty('--bv-o', '0'); // mock/page-board-zoom: unseen till the camera starts where the page is
   view.setAttribute('role', 'dialog');
   view.setAttribute('aria-label', `board ${name}`);
   const bar = document.createElement('div');
@@ -67,6 +68,7 @@ export function show(name: string, o: Opts) {
   // #422 pick 3B: no half view, no edge to drag). Back goes to the page where it was left.
   const closeBtn = o.own ? btn('‹ back', 'back to the page', () => backTo(o.of || '')) : btn('‹ back', 'back to the page', () => close());
   closeBtn.className = 'bv-close';
+  closeBtn.style.display = "none"; // mock/page-board-zoom: a page and its board are one, no "back" (Leo, 11 Dec); the corner button and zooming in go to a page. (Still clicked by the corner button: the way back as it was.)
   // The board's own address: the way back only when it says which page it is about.
   bar.append(...(!o.own || o.of ? [closeBtn] : []), title);
   const box = document.createElement('div');
@@ -281,6 +283,9 @@ addEventListener('lab-goto', (e) => {
   close();
 });
 addEventListener('lab-board-leave', () => cur && !lastOpts?.own && close());
+// mock/page-board-zoom: the camera has just zoomed into this page's own frame, which now lies exactly over the page: the
+// board goes at once, no slide (the page under it, scrolled to the same line).
+addEventListener('lab-board-cut', () => cur && !lastOpts?.own && now());
 
 // Back and forward: the view follows the address's #board=<name>.
 addEventListener('popstate', () => {

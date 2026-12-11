@@ -47,7 +47,73 @@ export function boardApi(b: Ctx) {
     asked.set(key, q);
     if (asked.size > 20) asked.delete(asked.keys().next().value!);
   };
+  // mock/page-board-zoom: the camera's move between a page and its frame (Leo, 11 Dec: "more seamless", "from place i
+  // zoomed in"). A point of the frame (its left edge, at the line at the window's top) goes from where it is on the screen
+  // to where it ends, the zoom growing evenly, one continuous move; the page and the frame meet pixel for pixel at its
+  // end (the frame drawn the window's width, its line at the window's top, as the page is scrolled there).
+  let zooming = 0;
+  const glide = (px: number, py: number, s0: [number, number], z0: number, s1: [number, number], z1: number, done?: () => void) => {
+    cancelAnimationFrame(zooming);
+    const ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380;
+    const t0 = performance.now();
+    const step = (now: number) => {
+      if (b.signal.aborted) return;
+      const t = ms ? Math.min(1, (now - t0) / ms) : 1;
+      const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2; // in and out: a move from rest to rest
+      const z = z0 * (z1 / z0) ** e;
+      const [sx, sy] = [s0[0] + (s1[0] - s0[0]) * e, s0[1] + (s1[1] - s0[1]) * e];
+      b.go({ ...b.cam, z, x: (sx - b.ox) / z - px, y: (sy - b.oy) / z - py }, false, false, true);
+      if (t < 1) zooming = requestAnimationFrame(step);
+      else done?.();
+    };
+    step(t0);
+  };
+  const pageY = (c: Card) => Math.round(Math.max(0, -b.oy / b.cam.z - b.cam.y - c.f.y) * ky(c.f) * (innerWidth / (c.s.ow || c.s.w))); // the frame's line at the window's top, in the page's px
+  const ZOOM_IN = 'lab-zoom-in';
   return {
+    /** mock/page-board-zoom: from the page, scrolled to y, out to the board: the board's camera as it opened is where it ends;
+     *  it starts with the page's frame exactly where the page is. False till the frame is on the board. */
+    zoomFrom: (page: string, y: number) => {
+      b.measure();
+      const c = b.cards.find((k) => k.f.kind !== 'image' && k.f.src.split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') === page && Math.abs((k.s.ow || k.s.w) - innerWidth) === Math.min(...b.cards.filter((q) => q.f.src.split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') === page).map((q) => Math.abs((q.s.ow || q.s.w) - innerWidth))));
+      if (!c || !c.tex) return false; // (till its picture is drawn: an empty board at the page's size was a flash of grey)
+      const z1 = innerWidth / c.f.w;
+      const [px, py] = [c.f.x, c.f.y + (y * ((c.s.ow || c.s.w) / innerWidth)) / ky(c.f)];
+      // Where it ends (Leo, 11 Dec: "remember where user were, if no a bit out"): the camera this board was left at here
+      // (kept as it closed: b.moved says it was put back), else the page drawn back a little, about its middle (three
+      // quarters of the window: the frames beside it show).
+      const K = 0.72;
+      const end = b.moved ? { ...b.cam } : null;
+      const s1: [number, number] = end ? [b.ox + (px + end.x) * end.z, b.oy + (py + end.y) * end.z] : [(innerWidth / 2) * (1 - K), (innerHeight / 2) * (1 - K)];
+      glide(px, py, [0, 0], z1, s1, end ? end.z : z1 * K);
+      return true;
+    },
+    /** mock/page-board-zoom: into a page's frame and on to the page, at the line at the window's top now (the corner button,
+     *  a double click). Its own page: the board goes at the end of the move, the page scrolled to that line; another: it
+     *  opens there (the lab's boot script scrolls it before it is drawn, and the two cross-fade). */
+    zoomInto: (id: string, here: string, leave: (y: number) => void) => {
+      b.measure();
+      const c = b.find(id);
+      if (!c || c.f.kind === 'image') return false;
+      const f = c.f;
+      const z1 = innerWidth / f.w;
+      const y = Math.min(pageY(c), Math.max(0, Math.round(f.h * ky(f) * (innerWidth / (c.s.ow || c.s.w)) - innerHeight)));
+      const [px, py] = [f.x, f.y + (y * ((c.s.ow || c.s.w) / innerWidth)) / ky(f)];
+      const z0 = b.cam.z;
+      const s0: [number, number] = [b.ox + (px + b.cam.x) * z0, b.oy + (py + b.cam.y) * z0];
+      const path = new URL(f.src, location.href).pathname;
+      const mine = path.replace(/\.html?$/i, '').replace(/\/index$/, '') === here;
+      [b.moved] = [true];
+      b.keepCam(); // (back to the board comes back to where it was, not zoomed in…)
+      b.moved = false; // (…and not kept again as it closes, zoomed in)
+      glide(px, py, s0, z0, [0, 0], z1, () => {
+        if (mine) return leave(y);
+        try { sessionStorage.setItem(ZOOM_IN, JSON.stringify({ p: path, y })); } catch {}
+        document.head.append(Object.assign(document.createElement('style'), { textContent: '@view-transition{navigation:auto}' }));
+        location.assign(f.src);
+      });
+      return true;
+    },
     name: b.name,
     /** The frames Claude is changing now, from the widget's pins (widget/boardcam.ts): drawn as updating (working.ts). */
     working: (w: Working) => {
@@ -196,10 +262,8 @@ export function boardApi(b: Ctx) {
      *  all now, the one drawn at a screen point or in a frame, a video's frame (videos.ts). */
     ...b.vids,
     camera: () => ({ ...b.cam }),
-    /** mock/page-board-zoom, the corner button on a board: the page whose frame takes the most of the screen now (none in
-     *  sight: the one nearest the middle) grows to fill the view with the board's own camera, then opens; this page's
-     *  own frame goes back to it (same). False when the board has no page. */
-    openMost: (page: string, same: () => void) => {
+    /** mock/page-board-zoom: the page frame that takes the most of the screen now (none in sight: the one nearest the middle). */
+    mostInView: () => {
       b.measure();
       const { cam, view } = b;
       const pages = b.cards.filter((c) => c.f.kind !== 'image' && !c.f.building && !c.f.video && c.f.src.startsWith('/'));
@@ -210,13 +274,7 @@ export function boardApi(b: Ctx) {
       };
       const mid = (c: Card) => Math.hypot((c.f.x + c.f.w / 2 + cam.x) * cam.z - view.w / 2, (c.f.y + c.f.h / 2 + cam.y) * cam.z - view.h / 2);
       const best = [...pages].sort((p, q) => seen(q) - seen(p) || mid(p) - mid(q))[0];
-      if (!best) return false;
-      const f = best.f;
-      const z1 = Math.min(view.w / f.w, 4);
-      b.fly(f.x + f.w / 2, f.y + view.h / 3 / z1, z1); // (fly puts the point a third down: the frame's top at the top)
-      const mine = f.src.split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') === page;
-      setTimeout(() => (mine ? same() : b.open(f.id)), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 440);
-      return true;
+      return best ? { id: best.f.id, page: best.f.src.split(/[?#]/)[0] } : null;
     },
     /** mock/page-board-zoom: the frame that shows this page, the one nearest the window's width (a page's own pins are drawn
      *  on it, so the page and its board have one set of pins), with its stored width. */

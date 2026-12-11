@@ -1522,7 +1522,7 @@ function spotOf(anchor): Spot {
   const B = (window as unknown as { __labBoard?: { name?: string; spot: (a: unknown) => Spot; pageFrame?: (p: string) => { id: string; w: number } | null } }).__labBoard;
   // A pin made on the page, with its board open over it: drawn on the page's frame, where its element is on the page
   // (the page is laid out under the board at the window's width; the frame nearest that width shows it).
-  if (anchor.kind !== 'board' && anchor.kind !== 'page' && B?.pageFrame) {
+  if (anchor.kind !== 'board' && anchor.kind !== 'page' && B?.pageFrame && !(window as unknown as { __labZoomOut?: boolean }).__labZoomOut) { // (not while the board waits, unseen, to start where the page is)
     const pf = B.pageFrame(thisPage());
     if (!pf) return { left: 0, top: 0, zone: null, clipped: true };
     const s = spotOnPage(anchor);

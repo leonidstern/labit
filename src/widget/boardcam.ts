@@ -376,13 +376,35 @@ export function bindBoardCam(w: unknown) {
     // widths and the pages beside it. labit on top of a real project (data-view="page") leaves ⌘− to the browser.
     // (mock/page-board-zoom)
     const pageOnly = document.querySelector<HTMLScriptElement>('script[data-live]')?.dataset.view === 'page';
+    const here = String(S.page || '').replace(/\.html?$/i, '').replace(/\/index$/, '') || '/';
+    // mock/page-board-zoom: the board opens as the page zooming out of itself: hidden for the frames it waits for its
+    // page's frame (at most half a second), then the camera starts exactly where the page is and draws back.
+    const zoomOut = (name: string) => {
+      const y = scrollY;
+      Object.assign(window, { __labZoomOut: true });
+      showBoard(name);
+      const view = () => document.querySelector('[data-lab-board-view]') as HTMLElement | null;
+      const t0 = performance.now();
+      const tryIt = () => {
+        const B = theBoard() as { zoomFrom?: (p: string, y: number) => boolean } | undefined;
+        if (B?.zoomFrom?.(here, y) || performance.now() - t0 > 1500) return void (view()?.style.removeProperty('--bv-o'), Object.assign(window, { __labZoomOut: false }));
+        requestAnimationFrame(tryIt);
+      };
+      requestAnimationFrame(tryIt);
+    };
     const openMine = () => {
       const has = (S.pageBoards as Listed[])[0];
-      if (has) return void showBoard(has.name);
+      if (has) return void zoomOut(has.name);
       void fetch('/_lab/api/board', { method: 'POST', headers: W.headers(), body: JSON.stringify({ action: 'new', of: S.page, beside: true }) })
         .then((r) => (r.ok ? r.json() : null), () => null)
-        .then((made) => (made?.board ? (void loadBoards(), showBoard(made.board.name)) : W.say("the board couldn't be made")));
+        .then((made) => (made?.board ? (void loadBoards(), zoomOut(made.board.name)) : W.say("the board couldn't be made")));
     };
+    // …and into a frame: the camera to the frame, then its page (api.zoomInto); this page's own frame: the board just goes.
+    const zoomInto = (id: string) => {
+      const B = theBoard() as { zoomInto?: (id: string, here: string, leave: (y: number) => void) => boolean } | undefined;
+      return !!B?.zoomInto?.(id, here, (y) => (scrollTo({ top: y, behavior: 'instant' as ScrollBehavior }), dispatchEvent(new Event('lab-board-cut'))));
+    };
+    if (!pageOnly) Object.assign(window, { __labBoardZoomInto: zoomInto });
     // The board's own way back (its ‹ back), so the corner button goes back exactly as it does.
     const backToPage = () => (document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('.bv-close') as HTMLElement | null)?.click();
     if (!pageOnly) addEventListener('keydown', (e) => {
@@ -394,20 +416,43 @@ export function bindBoardCam(w: unknown) {
     // back to the page. Bottom left, level with the bar (bottom right): clear of it and of a phone browser's own bars.
     if (!pageOnly) {
       const r = W.host.shadowRoot as ShadowRoot;
-      r.append(Object.assign(document.createElement('style'), { textContent: `.zb{position:fixed;left:calc(16px + env(safe-area-inset-left,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));width:var(--_pill-h);height:var(--_pill-h);display:grid;place-items:center;padding:0;border:0;border-radius:var(--_radius);background:var(--_bg);color:var(--_fg);box-shadow:var(--_shadow);cursor:pointer;z-index:2147483646;-webkit-tap-highlight-color:transparent}.zb:focus-visible{outline:2px solid currentColor;outline-offset:2px}.zb svg{width:17px;height:17px;display:block}.zb .in{display:none}:host([data-board]) .zb .in{display:block}:host([data-board]) .zb .out{display:none}` }));
+      // The bar's twin (Leo, 11 Dec: "same as menu pill style", "align zoom pls to pill menu", "behave same on scroll"): its
+      // tile, shadow, height and edge distance are the bar's own, read from it (bottom, right, height: phones and narrow
+      // windows move the bar), mirrored to the left; it steps away with the bar under a sheet and when a scroll tucks it.
+      r.append(Object.assign(document.createElement('style'), { textContent: `.zb{position:fixed;left:16px;bottom:16px;width:var(--_pill-h);height:var(--_pill-h);display:grid;place-items:center;padding:0;border:0;border-radius:var(--_radius);background:var(--_bg);color:var(--_muted);box-shadow:var(--_shadow);cursor:pointer;z-index:2147483646;-webkit-tap-highlight-color:transparent;transition:transform var(--_t-slow) var(--_ease-settle),opacity var(--_t-base) var(--_ease-out),color var(--_t-quick)}
+.zb:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+@media (hover:hover){.zb:hover{color:color-mix(in srgb,var(--_fg) 75%,var(--_muted))}}
+.zb svg{width:13px;height:13px;display:block;overflow:visible}.zb svg *{fill:none;stroke:currentColor;stroke-width:1.2;stroke-linejoin:round}
+.zb .in{display:none}:host([data-board]) .zb .in{display:block}:host([data-board]) .zb .out{display:none}
+@media (pointer:coarse) and (max-width:560px),(pointer:coarse) and (max-height:500px){.zb{box-shadow:var(--_shadow-low)}
+:host([data-sheet]) .zb{transform:translateY(calc((100% + 16px + env(safe-area-inset-bottom,0px)) * (1 - var(--lab-p,0))));opacity:var(--lab-p,0);pointer-events:none;transition:transform var(--_t-base) var(--_ease-in),opacity calc(var(--_t-quick) / 2) var(--_ease-out)}
+:host([data-tucked]) .zb{opacity:0;transform:scale(.6);pointer-events:none}}
+@media (prefers-reduced-motion:reduce){.zb{transition:opacity var(--_t-base)}:host([data-tucked]) .zb{transform:none}}` }));
       const zb = Object.assign(document.createElement('button'), { type: 'button', className: 'zb' });
       zb.setAttribute('data-lab-off', '');
       zb.setAttribute('aria-label', 'board');
       zb.innerHTML = '<svg class="out" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="6" height="6" rx="1.5"/><rect x="10" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="10" width="6" height="6" rx="1.5"/><rect x="10" y="10" width="6" height="6" rx="1.5"/></svg><svg class="in" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="2.5" width="13" height="13" rx="2.5"/></svg>';
       // On the board: the page most in view now grows out of its frame and opens (api.openMost); on a page: its board.
-      const page = String(S.page || '').replace(/\.html?$/i, '').replace(/\/index$/, '') || '/';
       zb.addEventListener('click', (e) => {
         e.stopPropagation();
-        const B = theBoard() as { openMost?: (p: string, same: () => void) => boolean } | undefined;
+        const B = theBoard() as { mostInView?: () => { id: string } | null } | undefined;
         if (!B) return openMine();
-        if (!B.openMost?.(page, backToPage)) backToPage();
+        const m = B.mostInView?.();
+        if (!m || !zoomInto(m.id)) backToPage();
       });
       r.append(zb);
+      // Where the bar is, mirrored: its bottom and its distance from the right edge (layout values, not its rect: a sheet
+      // or a tuck moves it by a transform, and the button makes the same move by the same rule).
+      const bar = r.querySelector('.bar') as HTMLElement | null;
+      const sync = () => {
+        if (!bar) return;
+        const cs = getComputedStyle(bar);
+        const h = bar.offsetHeight || 37;
+        Object.assign(zb.style, { bottom: cs.bottom, left: cs.right, width: `${h}px`, height: `${h}px` });
+      };
+      sync();
+      if (bar) new ResizeObserver(sync).observe(bar);
+      addEventListener('resize', sync);
     }
   }
   Object.assign(window, { __labBoardWidget: { menuPress: (e: Event) => Boolean(S.motionPress?.(e)) /* a press on the board while labit's right-click menu is open: it only closes it */, pinning: () => W.commenting() /* the pin tool picked (C): a plain click on the board comments */, drawing: () => S.dKey || S.penTool /* D held, or the board's draw tool (⋯ → draw) */, holding: () => S.on /* a phone's hold comments in either mode, as on a page */, hold: (x: number, y: number, lift?: boolean) => { if (S.draft || S.openId) W.closeOrNudge(); else { S.pinnedByHold = Boolean(lift); W.begin(anchorAt(x, y)); } } /* lift: opened in the finger's lift, whose touchend puts the cursor in (comments.js), as a page's hold does: iOS opens the keyboard only for a focus in the touch */, place: (x: number, y: number) => (S.draft || S.openId ? W.closeOrNudge() : W.begin(anchorAt(x, y))), dismiss, panned, pointer: (e: PointerEvent) => S.followMouse?.(e) /* a move the board's pan eats: the drawn pin follows it (comments.js) */ } });
