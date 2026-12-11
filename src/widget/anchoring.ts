@@ -1550,6 +1550,11 @@ function spotOf(anchor): Spot {
   // A pin made on a frame of this page, with no board open: on the page, on what it was put on in the frame.
   if (anchor.kind === 'board' && !B && anchor.page && anchor.selector && pagePath(anchor.page) === thisPage())
     return spotOnPage({ ...anchor, kind: anchor.quote?.exact ? 'text' : 'element' });
+  // One put on the frame on nothing the page could find again (a drawing, a pin on its picture: no selector): where it was on
+  // the frame, the frame's px as the page's, the frame drawn centred at the page's width as api.ts draws it (one view: Leo,
+  // 11 Dec, "drawings ... not inside canvas").
+  if (anchor.kind === 'board' && !B && anchor.page && anchor.frame && pagePath(anchor.page) === thisPage() && typeof anchor.fx === 'number')
+    return { left: anchor.fx, top: anchor.fy || 0, zone: null };
   return spotOnPage(anchor);
 }
 function spotOnPage(anchor): Spot {

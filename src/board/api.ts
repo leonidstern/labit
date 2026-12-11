@@ -360,7 +360,9 @@ export function boardApi(b: Ctx) {
     },
     /** mock/page-board-zoom: the frame that shows this page, the one nearest the window's width (a page's own pins are drawn
      *  on it, so the page and its board have one set of pins), with its stored width. */
-    framePages: () => [...new Set(b.cards.filter((c) => c.f.kind !== 'image' && c.f.src && !c.f.src.startsWith('/_lab/')).map((c) => c.f.src.split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') || '/'))],
+    // (and the page the board is kept on: a board's own pins and drawings are stored there, whichever page it is opened
+    // over: Leo, 11 Dec, "after entering board drawings disappear")
+    framePages: () => [...new Set([...(b.latest?.of ? [b.latest.of.split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') || '/'] : []), ...b.cards.filter((c) => c.f.kind !== 'image' && c.f.src && !c.f.src.startsWith('/_lab/')).map((c) => c.f.src.split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') || '/')])],
     pageFrame: (page: string) => {
       const c = pageCard(page.replace(/\.html?$/i, '').replace(/\/index$/, '') || '/');
       return c ? { id: c.f.id, w: c.s.ow || c.s.w } : null;

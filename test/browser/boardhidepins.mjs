@@ -93,7 +93,7 @@ try {
       await sleep(900);
       const swap = await p.evaluate(() => ({ frames: window.__frames, view: document.querySelector('[data-lab-board-view]')?.getAttribute('data-lab-board-view') }));
       check(eng, 'another board over the first: none of the page\'s pins shows in any frame', swap.view === 'other' && swap.frames.every((n) => n === 0), JSON.stringify(swap));
-      for (let i = 0; i < 3 && (await p.$('[data-lab-board-view]')); i++) { await p.keyboard.press('Escape'); await sleep(600); } // back goes through the first board
+      for (let i = 0; i < 3 && (await p.$('[data-lab-board-view]')); i++) { await p.evaluate(() => document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('.bv-close').click()); await sleep(600); } // back goes through the first board
       await p.waitForFunction(() => !document.querySelector('[data-lab-board-view]'), null, { timeout: 4000 });
       await sleep(400);
       const back = await p.evaluate(() => window.__shown());
@@ -110,7 +110,7 @@ try {
       await p.keyboard.up('Alt');
       check(eng, 'an ⌥-press on the board\'s link hides the page\'s pins before it is let go', down === 0, String(down));
       await sleep(700);
-      for (let i = 0; i < 3 && (await p.$('[data-lab-board-view]')); i++) { await p.keyboard.press('Escape'); await sleep(600); }
+      for (let i = 0; i < 3 && (await p.$('[data-lab-board-view]')); i++) { await p.evaluate(() => document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('.bv-close').click()); await sleep(600); }
       await p.mouse.down();
       await sleep(120);
       const plain = await p.evaluate(() => window.__shown().page);

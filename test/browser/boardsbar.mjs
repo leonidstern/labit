@@ -77,6 +77,14 @@ try {
       const made = await until(view, 8000);
       const mine = (await boards()).filter((x) => x.of === '/e');
       check(eng, '⌘− on a page with no board makes one of the page and opens it', made && (await boards()).length === before + 1 && mine.length >= 1, JSON.stringify(mine));
+      // Esc only goes out, never in (Leo, 11 Dec: "escape exit canvas now it also enters it"): on the board over its page,
+      // with nothing picked or open, Esc leaves it as it is.
+      await sleep(800);
+      for (let i = 0; i < 3; i++) {
+        await p.keyboard.press('Escape');
+        await sleep(400);
+      }
+      check(eng, 'Esc on the board over its page stays on the board', (await view()) && /^#board=/.test(await p.evaluate(() => location.hash)), await p.evaluate(() => location.hash));
       check(eng, 'no page errors', !errors.length, errors.join(' | '));
       await ctx.close();
     } finally {
