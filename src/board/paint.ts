@@ -358,11 +358,12 @@ export function painter(b: Ctx) {
         // (in a row of its own name, the name without it: "Home · Loaded" is "Loaded" in row Home)
         const full = b.renamed?.get(f.id) ?? (label(c.s) || '');
         const pre = rowNames.find((n) => full.startsWith(n));
-        const s = zooming && had && !had.gone ? null : title(pre ? full.slice(pre.length) : full, `12px ${FONT}`, w - (nx - x));
+        const room = w - (nx - x) - (c.small ? 0 : c.vfw || 0); // (less its ‹ ›, frames.ts flips)
+        const s = zooming && had && !had.gone ? null : title(pre ? full.slice(pre.length) : full, `12px ${FONT}`, room);
         const was = s || (owed ? had : undefined); // (not made yet: the one it had, no wider than the frame)
         if (s) named.set(c, s);
         const m = b.marks;
-        if (was && m?.hits.has(f.id)) for (const [mx, mw] of marksIn(pre ? full.slice(pre.length) : full, `12px ${FONT}`, w - (nx - x), m.words)) if (mx < w - (nx - x)) names.push({ x: nx + mx - 1, y: y - 4 - was.h, w: Math.min(mw + 2, w - (nx - x) - mx), h: was.h, fill: C.mark });
+        if (was && m?.hits.has(f.id)) for (const [mx, mw] of marksIn(pre ? full.slice(pre.length) : full, `12px ${FONT}`, room, m.words)) if (mx < room) names.push({ x: nx + mx - 1, y: y - 4 - was.h, w: Math.min(mw + 2, room - mx), h: was.h, fill: C.mark });
         if (was && (s || held(was))) put(names, was, nx, y - 4 - was.h, { alpha: 0.75, ...(!s && { clip: [nx, -1e9, x + w, 1e9] as const }) });
       }
     }

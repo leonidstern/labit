@@ -226,7 +226,7 @@ export function frames(b: Ctx) {
   const flipped = new Map<string, number>(); // frame id -> how many back it shows (0: the picture it has now)
   const when = (t: number) => {
     const d = new Date(t);
-    const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); // (short: it shares the name's line)
     return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${hm}`;
   };
   const pastOf = (c: Card): { at: string; src: string }[] => {
@@ -242,6 +242,10 @@ export function frames(b: Ctx) {
       bar?.remove();
       pic?.remove();
       flipped.delete(c.f.id);
+      if (c.vfw) {
+        c.vfw = 0;
+        b.paint();
+      }
       return;
     }
     const n = Math.min(flipped.get(c.f.id) || 0, vs.length);
@@ -273,6 +277,12 @@ export function frames(b: Ctx) {
     mid.setAttribute('aria-label', one ? (v ? 'Show now' : 'Show the picture before') : '');
     back.disabled = n >= vs.length;
     on.disabled = n === 0;
+    // On the name's line, at its right: the name is cut that much shorter (paint.ts), not drawn under it (Leo, 11 Dec).
+    const vfw = Math.ceil(bar.getBoundingClientRect().width) + 8;
+    if (vfw !== c.vfw) {
+      c.vfw = vfw;
+      b.paint();
+    }
     if (!v) return void pic?.remove();
     if (!pic) c.box.append((pic = Object.assign(document.createElement('img'), { className: 'vo', alt: '', decoding: 'async' })));
     pic.src = v.src;

@@ -12,7 +12,8 @@ const ROW_GAP = 200; // between rows: room for the row's name over its frames' n
 const head = (f: F) => (f.label?.includes(' · ') ? f.label.split(' · ')[0] : '');
 
 /** The frames in rows (a frame is in a row when its y is within half a frame's height of the row's first one), laid out
- *  for a phone: each frame PHONE wide (a picture keeps its shape, a page is a phone's 844 tall), its stored size kept as
+ *  for a phone: each frame PHONE wide and its shape kept (a page's too: at a phone's 844 its picture, drawn PHONE wide, left
+ *  the rest of the frame white; Leo, 11 Dec), its stored size kept as
  *  ow, oh. A row's name: the board's own for it (names), else what all its frames' labels start with before " · ", else
  *  the first one's. */
 export function phoneRows<T extends F>(frames: T[], names: unknown[] = []): { frames: (T & { ow: number; oh: number })[]; rows: Row[] } {
@@ -29,7 +30,7 @@ export function phoneRows<T extends F>(frames: T[], names: unknown[] = []): { fr
     g.sort((p, q) => p.x - q.x);
     let tall = 0;
     g.forEach((f, j) => {
-      const h = f.kind === 'image' && f.w > 0 ? Math.round((PHONE * f.h) / f.w) : 844;
+      const h = f.w > 0 ? Math.round((PHONE * f.h) / f.w) : 844;
       tall = Math.max(tall, h);
       out.push({ ...f, x: j * (PHONE + GAP), y, w: PHONE, h, ow: f.w, oh: f.h });
     });
