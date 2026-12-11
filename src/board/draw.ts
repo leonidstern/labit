@@ -691,7 +691,7 @@ function plain(): Renderer {
       if (!a || zones[o] > s.w + 40 || zones[o + 1] > s.h + 40 || zones[o] + zones[o + 2] < -40 || zones[o + 1] + zones[o + 3] < -40) continue;
       (by.get(a) || by.set(a, []).get(a)!).push(k);
     }
-    for (const a of [...layers.keys()]) if (!by.has(a)) layers.delete(a);
+    for (const a of layers.keys()) if (!by.has(a)) layers.delete(a);
     for (const [a, ks] of by) {
       let layer = layers.get(a);
       if (!layer) layers.set(a, (layer = document.createElement('canvas')));
