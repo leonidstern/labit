@@ -73,6 +73,9 @@ try {
       const into = await until(async () => /^\/p[01]$/.test(await p.evaluate(() => location.pathname)) && !(await p.evaluate(() => Boolean(document.querySelector('[data-lab-board-view]')))), 10000);
       const at = await p.evaluate(() => location.pathname);
       check(eng, 'the corner button on the board goes into a page', into, at);
+      await p.evaluate(() => scrollTo(0, 0)); // (it opens scrolled to where the board looked: one pin is above)
+      await until(async () => (n = await shown()) >= 2);
+      check(eng, `${at}, gone into from the board, shows the pins put on its frame there`, n === 2, `shown ${n}`);
       await sleep(1200);
       await zb();
       await onBoard();
