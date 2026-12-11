@@ -143,10 +143,12 @@ export function mover(b: Ctx) {
     // Nearest the middle of the view first: the first turns to fetch a picture go to the frames in it, not to the first
     // frames of the board around it.
     const mid = (c: Card) => Math.hypot((c.f.x + c.f.w / 2 + cam.x) * cam.z - view.w / 2, (c.f.y + c.f.h / 2 + cam.y) * cam.z - view.h / 2);
-    for (const c of b.cards.map((c) => [mid(c), c] as const).sort((p, q) => p[0] - q[0]).map((o) => o[1])) {
-      const f = c.f;
-      const [l, t, r, bt] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z, (f.x + f.w + cam.x) * cam.z, (f.y + f.h + cam.y) * cam.z];
-      const close = r > -mx && l < view.w + mx && bt > -my && t < view.h + my;
+    const isClose = (f: Card['f']) => (f.x + f.w + cam.x) * cam.z > -mx && (f.x + cam.x) * cam.z < view.w + mx && (f.y + f.h + cam.y) * cam.z > -my && (f.y + cam.y) * cam.z < view.h + my;
+    // Mid-move only the frames near the view, or near it before, have anything to do: a far one waits for the camera to
+    // rest. Sorting and asking all of them was 4 ms of a frame with 8000 on the board, every few frames of a zoom (Leo, 11 Dec).
+    const todo = load ? b.cards : b.cards.filter((c) => c.near || isClose(c.f));
+    for (const c of todo.map((c) => [mid(c), c] as const).sort((p, q) => p[0] - q[0]).map((o) => o[1])) {
+      const close = isClose(c.f);
       if (close || load) c.near = close;
       b.pictureOf(c, load);
     }

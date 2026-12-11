@@ -22,7 +22,10 @@ import { boardApi } from './api.ts';
 import { videos } from './videos.ts';
 import { lives } from './live.ts';
 
-// The boxes are empty and see-through: the canvas under them draws (paintAll). .pick: a selected frame is dragged, with the
+// The boxes are empty and see-through: the canvas under them draws (paintAll). They are hidden too, all but those something
+// is drawn in or a pin is held on: over the GPU's canvas every visible box was laid into Chrome's layers again on each frame
+// of a move, empty as it was (30 ms a frame with 2000 frames, 126 ms with 4000: 120 fps up to ~300; Leo, 11 Dec). Nothing
+// finds a frame by its box under a point: the board says what is there (api.ts anchor). .pick: a selected frame is dragged, with the
 // others selected. A live page's iframe (live.ts) shows and takes the pointer only in the frame it was handed to (.in), and
 // never under the pin or draw pointer (.alt), the hand (.grab), or while the board draws the pins itself (.ghosting: a zoom).
 // It is light, as the page's picture is (lib/shots.ts): an iframe's page takes its colour scheme from the iframe's. Hidden by
@@ -36,6 +39,8 @@ const css = `
 #lab-board.grab,#lab-board.grab *{cursor:grab!important}
 #lab-board.grab.grabbing,#lab-board.grab.grabbing *{cursor:grabbing!important}
 #lab-board .f{position:absolute}
+#lab-board .f:not([data-lab-anchor],.hot,.upd,.bld,.in,.fresh){visibility:hidden}
+#lab-board .f>*{visibility:visible}
 #lab-board .f>.same{position:absolute;pointer-events:none;outline:calc(1.5px*var(--iz,1)) solid rgba(127,127,127,.55);outline-offset:calc(2px*var(--iz,1));border-radius:calc(3px*var(--iz,1));z-index:2}
 #lab-board .f>.chg{position:absolute;pointer-events:none;outline:calc(2px*var(--iz,1)) solid rgb(47,143,78);outline-offset:calc(2px*var(--iz,1));border-radius:calc(3px*var(--iz,1));background:rgba(47,143,78,.12);z-index:2}
 #lab-board .f.hot::after{content:'';position:absolute;inset:0;pointer-events:none;background:rgb(47,143,78);opacity:0;transition:opacity var(--lab-t-base,.2s) var(--lab-ease,cubic-bezier(.2,.8,.2,1))}

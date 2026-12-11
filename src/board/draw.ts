@@ -446,12 +446,14 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
           pass.setBindGroup(0, shared);
           return void (bound = -1);
         }
-        const id = it.tex && held.has(it.tex.id) ? it.tex.id : white.id;
-        if (it.tex && id === white.id) return void (flush(), (n = 0)); // (a picture dropped meanwhile)
+        const h = held.get(it.tex ? it.tex.id : white.id);
+        if (!h) return void (flush(), (n = 0)); // (a picture dropped meanwhile)
+        const id = it.tex ? it.tex.id : white.id;
         if (id === bound && n && from + n === i) return void n++;
         flush();
-        if (id !== bound) pass.setBindGroup(1, held.get((bound = id))!.group);
-        [from, n] = [i, 1];
+        if (id !== bound) pass.setBindGroup(1, h.group), (bound = id);
+        from = i;
+        n = 1;
       });
       flush();
       pass.end();
