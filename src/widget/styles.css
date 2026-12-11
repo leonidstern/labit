@@ -8,7 +8,8 @@
   width: 0 !important; height: 0 !important; z-index: 2147483647 !important; direction: ltr !important; unicode-bidi: normal !important; zoom: var(--lab-fz, 1) !important;
   --_bg: var(--lab-bg, #fff); --_fg: var(--lab-fg, #141414);
   --_accent: var(--lab-accent, #141414); --_accent-fg: var(--lab-accent-fg, #fff);
-  --_pill-h: 37px /* the bar's height: the bar, the ⋯ and the listening mark are all this tall */; --_radius: var(--lab-radius, 12px); --_r-s: 6px /* two corners in all: 6 px small (keys, rows, tabs, text buttons), 12 px boxes and buttons; circles only for dots */;
+  --_pill-h: 37px /* the bar's height: the bar, the ⋯ and the listening mark are all this tall */;
+  --_right: max(16px, calc(32px - (100vw - 100%))) /* the bar's gap to the window's right edge: 32 px, with room for a scrollbar, so a page's scrollbar coming or going doesn't push the bar (100vw counts the scrollbar, 100% doesn't); resolved where it's used (Leo 11 Dec) */; --_radius: var(--lab-radius, 12px); --_r-s: 6px /* two corners in all: 6 px small (keys, rows, tabs, text buttons), 12 px boxes and buttons; circles only for dots */;
   /* Washes of black (white in dark mode), four steps: soft, hover, line, muted, as lab.css. */
   --_green: rgb(52, 199, 89); --_green-fg: rgb(36, 160, 70); /* labit's green: pins and dots, and the text-sized form of it (the listening mark) */
   --_soft: var(--lab-soft, rgba(0,0,0,.05)); --_hover: var(--lab-hover, rgba(0,0,0,.10)); --_line: var(--lab-line, rgba(0,0,0,.15)); --_edge: var(--lab-edge, #c7c7cc); --_muted: var(--lab-muted, rgba(0,0,0,.50));
@@ -325,11 +326,11 @@ button.btn.undo { color: var(--_fg); }
 .error { color: var(--_red); font-size: 12px; padding: 6px 8px 0; letter-spacing: 0; }
 .error:empty { display: none; }
 .error.wait { color: var(--_muted); }
-.bar { position: fixed; right: 16px; bottom: 16px; display: flex; align-items: stretch; min-height: var(--_pill-h); /* with comments hidden the one "comments" segment was 34 px, 3 px under the pill beside it (Leo, 20 Nov) */ background: var(--_bg); border-radius: var(--_radius); box-shadow: var(--_shadow); overflow: hidden; }
+.bar { position: fixed; right: var(--_right); bottom: 16px; display: flex; align-items: stretch; min-height: var(--_pill-h); /* with comments hidden the one "comments" segment was 34 px, 3 px under the pill beside it (Leo, 20 Nov) */ background: var(--_bg); border-radius: var(--_radius); box-shadow: var(--_shadow); overflow: hidden; }
 .bar button { border: 0; cursor: pointer; color: var(--_fg); font-size: 13px; font-weight: 500; display: inline-flex; align-items: center;
               letter-spacing: -.006em; font-variant-numeric: tabular-nums; white-space: nowrap; transition: color var(--_t-quick) var(--_ease-out); }
 /* The list and the chat: a header, a part that scrolls, and (the chat) a box at the bottom that doesn't. */
-.list { position: fixed; right: 16px; bottom: 66px; width: min(340px, calc(100vw - 32px)); max-height: min(60vh, 460px); overflow: hidden;
+.list { position: fixed; right: var(--_right); bottom: 66px; width: min(340px, calc(100vw - 32px)); max-height: min(60vh, 460px); overflow: hidden;
         display: flex; flex-direction: column; background: var(--_bg); color: var(--_fg); border-radius: var(--_radius); box-shadow: var(--_shadow); font-size: 13px; letter-spacing: -.006em; }
 .list .tabs { display: flex; flex-wrap: wrap; gap: 2px; flex: none; padding: 12px 8px 6px; }
 .msgs { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -435,7 +436,7 @@ button.btn.undo { color: var(--_fg); }
 .bar > .listener.first { box-shadow: none; }
 .bar > .listener .mark { transform: none; filter: none; }
 .bar > .listener .cb { right: 6px; top: 6px; }
-.bar > .listener .w { position: fixed; left: auto; right: 16px; bottom: calc(16px + var(--_pill-h) + 10px); }
+.bar > .listener .w { position: fixed; left: auto; right: var(--_right); bottom: calc(16px + var(--_pill-h) + 10px); }
 /* The mark says the state, three ways (Leo, 18 Nov: black only when nobody listens): plain green while an agent is
    connected and listening, green with twitching ears while one works on pins (Leo: no third colour), black and still when nobody
    listens. A dropped connection keeps the last state, faded, instead of looking like nobody. Only transforms move, on three small shapes, so nothing else
@@ -529,10 +530,10 @@ kbd, .onb { transition: opacity var(--_t-quick) var(--_ease-out); } /* .onb: wha
 .bar .cnt.zero { color: var(--_muted); }
 .bar .cnt:not(.zero) { color: var(--_green-fg); } /* something new: green, the go pin's green (Leo, 17 Nov) */
 .more { font-size: 15px !important; letter-spacing: .05em; }
-.more-menu { position: fixed; right: 16px; bottom: 60px; display: grid; min-width: 180px; padding: 4px; background: var(--_bg);
+.more-menu { position: fixed; right: var(--_right); bottom: 60px; display: grid; min-width: 180px; padding: 4px; background: var(--_bg);
              border-radius: var(--_radius); box-shadow: var(--_shadow); animation: lab-in var(--_t-base) var(--_ease); }
 .more-menu[popover]:not(:popover-open) { display: none; } /* closed: gone, not just unseen (display grid above would keep it, and its clicks) */
-.more-menu[popover] { inset: auto; right: 16px; bottom: 60px; margin: 0; border: 0; color: inherit; overflow: visible; } /* a popover, where the menu sits */
+.more-menu[popover] { inset: auto; right: var(--_right); bottom: 60px; margin: 0; border: 0; color: inherit; overflow: visible; } /* a popover, where the menu sits */
 /* ...that comes and goes by CSS alone: in with the card's rise, out with its sink, the browser keeping it shown while
    it leaves (display and overlay as discrete steps); @starting-style is where it rises from. */
 .more-menu[popover] { animation: none; opacity: 0; translate: 0 2px; scale: .985;
