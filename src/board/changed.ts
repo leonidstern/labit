@@ -2,6 +2,8 @@
 // before the save with the one after it (lib/shots.ts changedAreas) and says where; once that new picture is drawn here,
 // its changed areas are outlined in green for a moment, as a page in a tab outlines what a save changed. Never for a
 // picture taken again with nothing saved (live prices, a clock: that would flash all the time), and once for each save.
+// Zoomed out, too far to read the frames, each one a save changed in the last hour has a light green tint, stronger for
+// more such saves (Leo, 11 Dec: heat, only the tint): the lab keeps when (lib/shots.ts hot), paint.ts says when far out.
 import type { Card, Ctx } from './state.ts';
 import { typing } from './keys.ts';
 
@@ -81,9 +83,19 @@ export function changedOutlines(b: Ctx) {
   });
   b.on('keyup', (e: KeyboardEvent) => e.code === 'KeyB' && peek(false));
   b.on('blur', () => peek(false));
+  const heat = () => {
+    for (const c of b.cards) {
+      const n = c.f.shot?.hot?.filter((t) => t > Date.now() - 36e5).length || 0;
+      c.box.classList.toggle('hot', n > 0);
+      c.box.style.setProperty('--heat', String(0.12 + 0.07 * Math.min(n - 1, 4))); // (1 save .12 … 5 and more .4)
+    }
+  };
+  const every = setInterval(heat, 6e4); // (an hour old: no longer)
+  b.signal.addEventListener('abort', () => clearInterval(every));
   /** The board was read (it opened, or the lab said it changed): frames with a new save's changes wait for their picture. */
   return () => {
     if (tinted) tint(true); // (on the frames as they are now)
+    heat();
     for (const c of b.cards) {
       const ch = c.f.shot?.changed;
       if (!ch?.boxes?.length || ch.v !== c.f.shot!.v) continue;
