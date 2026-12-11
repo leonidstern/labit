@@ -140,15 +140,15 @@ try {
       // A picture taller than the GPU takes in one texture: whole, in parts, and drawn to its bottom.
       await p.keyboard.press('Shift+Digit1');
       await sleep(400);
-      await zoomTo(2400, 600, 0.6);
+      await zoomTo(2200, 600, 0.6);
       const img = await frame('i');
-      check(eng, 'a picture 12000 tall is decoded whole, not squeezed into 8192', img?.h > 8192 && img.w === 600, JSON.stringify(img && [img.w, img.h]));
-      // panned down to its bottom (the board keeps it 4000 tall: drawn 200 wide, centred; a pan keeps the picture it has)
+      check(eng, 'a picture 12000 tall is decoded whole, not squeezed into 8192', img?.h > 8192 && img.w * 20 === img.h, JSON.stringify(img && [img.w, img.h]));
+      // panned down to its bottom (its frame 200 × 4000, the picture's shape; a pan keeps the picture it has)
       await p.mouse.move(600, 400);
       for (let i = 0; i < 80 && (3950 + (await cam()).y) * (await cam()).z > 400; i++) await p.mouse.wheel(0, 240);
       await sleep(400);
       const ic = await cam();
-      const bottom = await calc.evaluate(measure, (await p.screenshot({ clip: { x: Math.round((2400 + ic.x) * ic.z) - 10, y: Math.round((3950 + ic.y) * ic.z) - 10, width: 20, height: 20 } })).toString('base64'));
+      const bottom = await calc.evaluate(measure, (await p.screenshot({ clip: { x: Math.round((2200 + ic.x) * ic.z) - 10, y: Math.round((3950 + ic.y) * ic.z) - 10, width: 20, height: 20 } })).toString('base64'));
       check(eng, 'and its bottom part is drawn (its grey, not the board)', Math.abs(bottom.mean - 153) < 6, `${bottom.mean.toFixed(1)} ${JSON.stringify([ic, await frame('i')])}`);
 
       // The pin pointer while the board pans: the middle button, Space and a drag, the wheel; the arrow and the pin tool; over a
@@ -158,7 +158,7 @@ try {
         const m = new DOMMatrix(getComputedStyle(r).transform);
         return { x: m.e + 1, y: m.f + 27, show: r.classList.contains('show') };
       });
-      const spots = { page: [1700, 300, 0.5], live: [646, 2318, 0.9], picture: [2400, 600, 0.5] }; // (a world point of each, and a zoom)
+      const spots = { page: [1700, 300, 0.5], live: [646, 2318, 0.9], picture: [2200, 600, 0.5] }; // (a world point of each, and a zoom)
       let pinTool = false;
       for (const tool of ['arrow', 'pin']) {
         if (tool === 'pin' && !pinTool) {

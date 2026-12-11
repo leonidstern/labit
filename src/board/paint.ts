@@ -278,6 +278,8 @@ export function painter(b: Ctx) {
       const tl = s?.tiles;
       const k = s ? w / s.w : 0;
       if (s && tl) c.strips?.forEach((p, n) => p.tex && items.push({ x, y: y + n * tl.sh * k, w, h: Math.min(tl.sh, s.h - n * tl.sh) * k, tex: p.tex, clip }));
+    } else if (tiles.under(c, x, y, w, h, items)) {
+      // (not there yet: from a tile)
     } else if (!img && words) {
       const s = cardSprite(c);
       if (s) put(items, s, x + 20, y + 20, { clip });

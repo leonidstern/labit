@@ -91,6 +91,7 @@ export type Ctx = {
   inBox: (x: number, y: number) => boolean;
   cardAt: (x: number, y: number) => Card | undefined; // mount.ts: the frame drawn at a screen point (the top one)
   boxes: () => Box[];
+  extent: () => { l: number; t: number; r: number; b: number }; // grid.ts: the box round all the frames
   inRect: (l: number, t: number, r: number, b: number) => Card[]; // grid.ts: the frames in that part of the world, back to front
   release: (c: Pic) => void; // pictures.ts
   pictureOf: (c: Card, settled: boolean, ahead?: number) => void;

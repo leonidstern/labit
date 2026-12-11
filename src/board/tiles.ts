@@ -14,7 +14,7 @@ const MANY = 400; // frames on the screen from which a board is drawn from tiles
 const TOP = -2; // the finest level: a quarter of a world px a screen px (a frame of 200 px is 50 px or less on the screen)
 const CAP = 64; // tiles held (some 5.6 MB each with its smaller copies)
 const STALE = 150;
-type Tile = { lv: number; i: number; j: number; tex?: Tex; sig: number; at: number; used: number; cards: Card[]; job?: { items: Item[]; n: number; tex?: Tex; sig: number } };
+type Tile = { lv: number; i: number; j: number; tex?: Tex; ids?: Int32Array; at: number; used: number; cards: Card[]; job?: { items: Item[]; n: number; tex?: Tex; ids: Int32Array } };
 
 export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h: number, to: Item[], edge: RGBA) => void) {
   const tiles = new Map<string, Tile>();
@@ -22,6 +22,7 @@ export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h
   let laid = -1;
   let paints = 0;
   let lastStale = 0;
+  let lastTop = 0;
   let later: ReturnType<typeof setTimeout> | undefined;
   const keyOf = (lv: number, i: number, j: number) => `${lv} ${i} ${j}`;
   const clear = () => {
@@ -36,20 +37,19 @@ export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h
     let t = tiles.get(k);
     if (!t) {
       const S = R / 2 ** lv;
-      t = { lv, i, j, sig: NaN, at: 0, used: 0, cards: b.inRect(i * S, j * S, (i + 1) * S, (j + 1) * S) };
+      t = { lv, i, j, at: 0, used: 0, cards: b.inRect(i * S, j * S, (i + 1) * S, (j + 1) * S) };
       tiles.set(k, t);
     }
     return t;
   };
-  // What a tile's frames look like now: their pictures (a picture taken again is another texture).
-  const sigOf = (cs: Card[]) => {
-    let h = cs.length;
-    for (const c of cs) {
-      h = (Math.imul(h, 31) + (c.tex?.id || 0)) | 0;
-      if (c.strips) for (const p of c.strips) h = (Math.imul(h, 31) + (p.tex?.id || 0)) | 0;
-    }
-    return h;
-  };
+  // What a tile's frames looked like as it was made: each one's picture (a picture taken again is another texture). It is
+  // made again when one of them has another picture now, not when one's picture is let go (far off, for memory: then the
+  // tile keeps what it showed, rather than going blank where it was).
+  const idsOf = (cs: Card[]) => Int32Array.from(cs, (c) => c.tex?.id || 0);
+  const stale = (t: Tile) => !t.ids || t.cards.some((c, k) => c.tex && c.tex.id !== t.ids![k]);
+  // Ready to be made: the pictures of its frames near the view there (the others are off the screen; made again as they
+  // come). Till then a coarser tile stands in, if there is one.
+  const ready = (t: Tile) => t.cards.every((c) => !c.near || c.tex || c.vok);
   // A tile made: on the GPU in one go; in 2D (each picture drawn by the canvas: 7000 took 300 ms) a few ms a paint, into a
   // picture of its own that takes the tile's place once whole (true: done).
   const bake = (t: Tile, edge: RGBA): boolean => {
@@ -64,20 +64,21 @@ export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h
         const f = c.f;
         body(c, (f.x - X) * zl, (f.y - Y) * zl, f.w * zl, f.h * zl, items, edge);
       }
-      t.job = { items, n: 0, sig: sigOf(t.cards), tex: gl.kind === 'webgpu' ? t.tex : undefined };
+      t.job = { items, n: 0, ids: idsOf(t.cards) };
     }
     const job = t.job;
     const t0 = performance.now();
-    const step = gl.kind === 'webgpu' ? Infinity : 64;
+    const gpu = gl.kind === 'webgpu';
+    const step = gpu ? 256 : 64; // (a picture a draw: 3000 at once held Safari's GPU 50–100 ms; Leo, 11 Dec, "30k feels laggy")
     do {
       const part = job.items.slice(job.n, job.n + step);
       job.tex = gl.bake!(part, R, R, job.tex, job.n > 0);
       job.n += part.length;
-    } while (job.n < job.items.length && performance.now() - t0 < 4);
+    } while (!gpu && job.n < job.items.length && performance.now() - t0 < 4);
     if (job.n < job.items.length) return false;
     if (t.tex && t.tex !== job.tex) gl.drop(t.tex);
     t.tex = job.tex;
-    t.sig = job.sig;
+    t.ids = job.ids;
     t.job = undefined;
     t.at = performance.now();
     return true;
@@ -103,18 +104,34 @@ export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h
       tl.used = paints;
       if (tl.cards.length) want.push(tl);
     }
+    // The whole board in a few tiles (the coarsest level, 2×2 at most), made first and kept: a tile not made yet always has
+    // one standing in for it, blurred for a moment, never its thousands of frames drawn one by one (each a draw of its own:
+    // Safari's GPU fell to 5–10 frames a second on them; Leo, 11 Dec, "30k feels laggy").
+    const all = b.extent();
+    const lvTop = Math.min(lv, Math.floor(Math.log2((2 * R) / Math.max(1, all.r - all.l, all.b - all.t))));
+    const St = R / 2 ** lvTop;
+    const top: Tile[] = [];
+    for (let i = Math.floor(all.l / St); i <= Math.floor(all.r / St); i++) for (let j = Math.floor(all.t / St); j <= Math.floor(all.b / St); j++) {
+      const tl = tile(lvTop, i, j);
+      tl.used = paints;
+      if (tl.cards.length) top.push(tl);
+    }
     // Made: first the ones missing, nearest the middle, one a paint; then one that changed, every STALE ms.
     const mid = (tl: Tile) => Math.hypot((tl.i + 0.5) * S + cam.x - view.w / 2 / z, (tl.j + 0.5) * S + cam.y - view.h / 2 / z);
-    const missing = want.filter((tl) => !tl.tex).sort((p, q) => mid(p) - mid(q));
+    const topMissing = top.find((tl) => !tl.tex);
+    const covered = (tl: Tile) => { for (let k = 1; k <= tl.lv - lvTop; k++) if (tiles.get(keyOf(tl.lv - k, tl.i >> k, tl.j >> k))?.tex) return true; return false; };
+    const missing = topMissing ? [topMissing] : want.filter((tl) => !tl.tex && (ready(tl) || !covered(tl))).sort((p, q) => mid(p) - mid(q));
     const now = performance.now();
-    const going = want.find((tl) => tl.job && tl.tex); // (one being made again, in 2D)
+    const going = want.find((tl) => tl.job && tl.tex) || top.find((tl) => tl.job && tl.tex); // (one being made again)
     let busy = false;
     if (missing.length) busy = !bake(missing[0], edge) || missing.length > 1;
     else if (going) busy = !bake(going, edge);
     else if (now - lastStale > STALE) {
-      const stale = want.find((tl) => tl.sig !== sigOf(tl.cards));
-      if (stale) {
-        busy = !bake(stale, edge);
+      // (the whole-board ones, 30 000 frames each, at most every 2 s: pictures still coming in as the board opens)
+      const old = want.find((tl) => tl.tex && stale(tl)) || (now - lastTop > 2000 ? top.find((tl) => tl.tex && stale(tl)) : undefined);
+      if (old && top.includes(old)) lastTop = now;
+      if (old) {
+        busy = !bake(old, edge);
         lastStale = now;
       }
     } else if (!later) later = setTimeout(() => ((later = undefined), b.signal.aborted || b.paint()), STALE + 5 - (now - lastStale)); // (one that changed meanwhile: looked at again then)
@@ -129,7 +146,7 @@ export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h
       // Not made yet: a coarser tile over it stands in (blurred for a moment), or the finer ones in it, or what of it is
       // drawn so far (2D: drawn over a few paints), or its frames one by one.
       let stood = false;
-      for (let k = 1; k <= 3 && !stood; k++) {
+      for (let k = 1; k <= lv - lvTop && !stood; k++) {
         const p = tiles.get(keyOf(lv - k, tl.i >> k, tl.j >> k));
         if (!p?.tex) continue;
         const Sp = S * 2 ** k;
@@ -159,7 +176,8 @@ export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h
     if (busy) b.paint();
     // Too many held: the ones longest unused go.
     if (tiles.size > CAP) {
-      const old = [...tiles.values()].filter((tl) => tl.used !== paints).sort((p, q) => p.used - q.used);
+      // (never the whole board's and the level under it: what stands in for any tile, some 70 MB)
+      const old = [...tiles.values()].filter((tl) => tl.used !== paints && tl.lv > lvTop + 1).sort((p, q) => p.used - q.used);
       for (const tl of old.slice(0, tiles.size - CAP)) {
         gl.drop(tl.tex);
         if (tl.job?.tex !== tl.tex) gl.drop(tl.job?.tex);
@@ -168,5 +186,21 @@ export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h
     }
     return live;
   };
-  return { draw, clear };
+  /** A frame whose picture is not there (yet, or let go far off): its part of the finest tile made that holds it, so a zoom
+   *  in shows it a little soft for a moment instead of white (Leo, 11 Dec: "i see white reloads on zooms"). False: none. */
+  const under = (c: Card, x: number, y: number, w: number, h: number, to: Item[]): boolean => {
+    const f = c.f;
+    for (let lv = TOP; lv >= TOP - 12; lv--) {
+      const S = R / 2 ** lv;
+      const [i, j] = [Math.floor(f.x / S), Math.floor(f.y / S)];
+      if (Math.floor((f.x + f.w) / S) !== i || Math.floor((f.y + f.h) / S) !== j) continue; // (across two tiles: a coarser one)
+      const t = tiles.get(keyOf(lv, i, j));
+      if (!t?.tex) continue;
+      const [X, Y] = [i * S, j * S];
+      to.push({ x, y, w, h, tex: t.tex, uv: [(f.x - X) / S, (f.y - Y) / S, (f.x + f.w - X) / S, (f.y + f.h - Y) / S] });
+      return true;
+    }
+    return false;
+  };
+  return { draw, clear, under };
 }
