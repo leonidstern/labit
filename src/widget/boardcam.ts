@@ -80,8 +80,24 @@ export const asks = (c: { id: string; text?: string }) => {
   return ASKS.test(String(mine.at(-1)?.text || ''));
 };
 let workingKey = '';
+// The copies of the pin pointed at, else of the open one (lib/same.ts), outlined faintly by the board, only when the pin
+// or a reply of the person's asks for them ("mark the same ones", "show all of these"; Leo, 11 Dec): the agent is told
+// of them either way.
+const MARKS = /\b(mark|show|outline|highlight)\b[^.?!]*\b(same|all|every|copies|others?)\b/i;
+let sameShown = '';
+let sameOn: unknown;
+const showSame = (id = S.openId) => {
+  const c = S.comments.find((x: { id: string }) => x.id === id);
+  const said = c && [c, ...(W.repliesOf(c.id) as { text?: string; session?: string }[])].filter((m) => !m.session);
+  const list = (c?.anchor?.kind === 'board' && said.some((m: { text?: string }) => MARKS.test(String(m.text || ''))) && c.same) || null;
+  const bd = theBoard();
+  if (!bd?.same || (bd === sameOn && JSON.stringify(list) === sameShown)) return;
+  [sameOn, sameShown] = [bd, JSON.stringify(list)];
+  bd.same(list);
+};
 const boardWorking = () => {
   queueMicrotask(syncInk); // (once this pass has drawn the pins: the drawings the board draws)
+  showSame();
   const w = new Map<string, { line: string; stale: boolean }>();
   for (const [, e] of lineUp()) {
     const f = e.c.anchor?.kind === 'board' && e.c.anchor.frame;
@@ -142,7 +158,7 @@ const slide = (c: Cam3, box: Box4) => {
 // A zoom with many pins: the board draws them (pinghost.ts), the layer see-through, till the camera rests.
 let ghosting = false;
 const GHOST_REST = 450; // ms the camera is still before the board's drawn pins are pins again
-const theBoard = () => (window as unknown as { __labBoard?: { working?: (w: Map<string, { line: string; stale: boolean }>) => void; ghost?: (g: unknown) => void; inks?: (l: InkPin[]) => boolean; inkNear?: (x: number, y: number) => HTMLElement[]; pinScale?: (z: number) => number; camera?: () => { z: number } } }).__labBoard;
+const theBoard = () => (window as unknown as { __labBoard?: { working?: (w: Map<string, { line: string; stale: boolean }>) => void; ghost?: (g: unknown) => void; inks?: (l: InkPin[]) => boolean; inkNear?: (x: number, y: number) => HTMLElement[]; pinScale?: (z: number) => number; camera?: () => { z: number }; same?: (l: unknown) => void } }).__labBoard;
 const unghost = () => {
   if (!ghosting) return;
   ghosting = false;
@@ -346,6 +362,10 @@ export function bindBoardCam(w: unknown) {
   // A board page (src/board/): a tap in comment mode puts a pin on the board (anchoring.ts asks the board where a point is
   // and where a pin sits), and the pins move with the camera.
   S.pageBoards = [] as Listed[];
+  for (const t of ['pointerover', 'pointerout']) W.layer.addEventListener(t, (e: PointerEvent) => {
+    const pin = (e.target as Element).closest?.('.pin');
+    if (pin) showSame(t === 'pointerover' ? W.pinData.get(pin)?.c.id : undefined);
+  });
   if (!S.board && self === top && !globalThis.__LAB_CO__) { // colabit has no boards
     watchBoards();
     void loadBoards();

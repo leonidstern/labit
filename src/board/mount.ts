@@ -36,6 +36,7 @@ const css = `
 #lab-board.grab,#lab-board.grab *{cursor:grab!important}
 #lab-board.grab.grabbing,#lab-board.grab.grabbing *{cursor:grabbing!important}
 #lab-board .f{position:absolute}
+#lab-board .f>.same{position:absolute;pointer-events:none;outline:calc(1.5px*var(--iz,1)) solid rgba(127,127,127,.55);outline-offset:calc(2px*var(--iz,1));border-radius:calc(3px*var(--iz,1));z-index:2}
 #lab-board .f>.chg{position:absolute;pointer-events:none;outline:calc(2px*var(--iz,1)) solid rgb(47,143,78);outline-offset:calc(2px*var(--iz,1));border-radius:calc(3px*var(--iz,1));background:rgba(47,143,78,.12);z-index:2}
 #lab-board .f.upd::before{content:'';position:absolute;inset:0;pointer-events:none;background:rgba(255,255,255,.1);border-radius:inherit;opacity:0;will-change:opacity;animation:lab-upd 2.4s ease-in-out infinite alternate}
 #lab-board .f.upd-stale::before{animation:none;opacity:1;background:rgba(127,127,127,.12)}

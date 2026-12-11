@@ -707,6 +707,18 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       }).catch(() => null);
     },
     spotKey,
+    /** fn run in a tab on the lab's own address (a secure page: WebGPU, and the lab's pictures by their address), each
+     *  run(expression) evaluated there in turn (lib/same.ts); null without a browser, or when it failed. */
+    inLab<T>(fn: (run: <R>(expression: string) => Promise<R>) => Promise<T>): Promise<T | null> {
+      if (!chrome) return Promise.resolve(null);
+      return inTab(async (send, once) => {
+        await send('Page.enable');
+        const loaded = once('Page.loadEventFired');
+        await send('Page.navigate', { url: o.url('/_lab/favicon.svg') });
+        await loaded;
+        return fn(async <R,>(expression: string) => (await send<{ result: { value: R } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value);
+      }).catch(() => null);
+    },
     /** Done once nothing is waiting (tests). */
     idle: () => Promise.allSettled(inFlight),
     close() {

@@ -36,6 +36,7 @@ import * as act from './lib/boardact.ts';
 import * as SEC from './lib/sections.ts';
 import { headTags, pageHas } from './lib/page-head.mjs';
 import { shooter } from './lib/shots.ts';
+import { sameOf } from './lib/same.ts';
 import { imageInfo, MAX_IMAGE, previewWidth } from './lib/images.mjs';
 import { IMAGE_TYPES, IMAGES_SAID, imageLine, imageName, imagesOf, MAX_IMAGES, wordsOf } from './lib/schema.mjs';
 import { proxy as makeProxy } from './lib/proxy.ts';
@@ -1976,6 +1977,26 @@ const shotsSaved = (files) => {
   const names = [...new Set([...gone].flatMap(boardsOf))];
   if (names.length) version = { ...version, boards: version.boards + 1, boardNames: names };
 };
+// The same component (lib/same.ts): a person's pin on a board frame is looked for on all of the board's pictures, and the
+// copies found kept on the pin (same: [frame, x, y, w, h], px of each frame) for the agent's text and the board's faint
+// outlines. A waiting agent gets the pin once it has been looked for (wakeNow, at most 10 s).
+const looking = new Set();
+const lookSame = (page, c) => {
+  const a = c.anchor;
+  const b = !c.parent && a?.kind === 'board' && a.frame && shots.can && boardGet(a.board);
+  if (!b) return;
+  const pics = b.frames.flatMap((f) => {
+    if (f.state === 'archived' || f.building) return [];
+    if (f.kind) return f.iw ? [{ id: f.id, url: f.src, p: f.iw / f.w, wh: [f.w, (f.ih * f.w) / f.iw] }] : [];
+    const s = withShot(f).shot;
+    return s ? [{ id: f.id, url: `/_lab/shot/${s.key}`, p: s.iw / s.w }] : [];
+  });
+  const run = sameOf(shots.inLab, pics, a)
+    .then((same) => same?.length && (setComment(page, c.id, { same }), persist(page), broadcast()))
+    .catch(() => {})
+    .finally(() => looking.delete(run));
+  looking.add(run);
+};
 /** A frame as the board draws it: a page's frame with its picture (none yet: a title card; no browser here: none ever). */
 const withShot = (f) => (f.kind || !shots.can ? f : { ...f, shot: shots.get({ src: f.src, w: f.w, h: f.h }) || undefined });
 
@@ -2591,6 +2612,7 @@ function wake() {
   settleTimer = setTimeout(wakeNow, SETTLE_MS);
 }
 async function wakeNow() {
+  if (looking.size) await Promise.race([Promise.allSettled(looking), new Promise((r) => setTimeout(r, 10000))]);
   for (const w of [...waiters].sort((a, b) => Number(silent.has(a.who)) - Number(silent.has(b.who)))) { // answering sessions first
     if (!waiters.includes(w)) continue;
     const got = await unseen(scopeOf(w), w.who);
@@ -3779,6 +3801,7 @@ const onComments = async (req, res, url, _pathname) => {
     if (out.status === 201 && !agent) {
       const [key] = [...db].find(([k, m]) => k.startsWith('lab:comments:') && m.has(comment.id));
       announce(key.slice('lab:comments:'.length), comment);
+      lookSame(key.slice('lab:comments:'.length), comment);
     }
     // The page that changed (a delete leaves no comment to find it by: then all pages are rebuilt).
     const changed = (() => {
