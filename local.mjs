@@ -2726,7 +2726,7 @@ const widget = (page, admin, me = '', framed = false, req = null) => {
 // The tag carries a short sum of the page as its file has it (data-sum): after a lab restart the widget fetches the page
 // again and, when the sum is the same, leaves a page with its own scripts alone instead of reloading it (#428).
 const inject = (html, tag) => {
-  tag = tag.replace('<script ', `<script data-sum="${sum12(html)}" `);
+  tag = tag.replace(/<script (?=[^>]*data-live)/, `<script data-sum="${sum12(html)}" `); // (the widget's tag, not the boot script before it)
   // A page made for a colabit loses its tag here too (lib/colabit.ts): one comment layer, the lab's.
   html = stripTags(html);
   const lower = html.toLowerCase();

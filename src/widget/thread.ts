@@ -75,8 +75,8 @@ function followPin(node: HTMLElement, tie: Tie) {
 type Side = 'below' | 'above' | 'right' | 'left';
 // A place over the bar (or the zoom button beside it) is not one a card fits in: it went under the bar's edge, or met it, with
 // a pin made near the screen's bottom, on a board zoomed far out (Leo, 11 Dec: "zoomed far and trying to pin page on bottom
-// of screen").
-const onBar = (x: number, y: number, w: number, h: number) => [W.root.querySelector('.bar'), W.root.querySelector('.zb')].some((n) => {
+// of screen"). On a board only: on a page a card beside its pin may reach over the bar, as it always could.
+const onBar = (x: number, y: number, w: number, h: number) => Boolean((window as unknown as { __labBoard?: unknown }).__labBoard) && [W.root.querySelector('.bar'), W.root.querySelector('.zb')].some((n) => {
   const r = (n as HTMLElement | null)?.getBoundingClientRect();
   return Boolean(r && r.width && x < r.right + 8 && x + w > r.left - 8 && y < r.bottom + 8 && y + h > r.top - 8);
 });

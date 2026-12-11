@@ -1,7 +1,7 @@
 // The pin and the arrow in the bar, and folding the bar, in real browsers (WebKit and Chrome's engine). With the pin
 // (a lab page's start), a click on a button drops a comment and the button doesn't run, ⌥ click runs it; with the arrow
-// the page is the page (its pointers, its clicks) and ⌥ click pins. C and V pick them (not while typing), the pick is kept, a board starts with the
-// arrow. › folds the bar into the rabbit, ‹ or H opens it, and a reload keeps it folded.
+// the page is the page (its pointers, its clicks) and ⌥ click pins. C and V pick them (not while typing), the pick is kept, the page's board keeps
+// it. › folds the bar into the rabbit, ‹ or H opens it, and a reload keeps it folded.
 // Run: node test/browser/pointerswitch.mjs (needs playwright; NODE_PATH can point at a node_modules that has it).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -113,7 +113,8 @@ try {
       await p.waitForFunction(() => Boolean(window.__labBoard), null, { timeout: 5000 }).catch(() => {});
       await sleep(300);
       s = await look(p);
-      check(eng, 'a board starts with the arrow, though the page has the pin', s.lit === 'use', JSON.stringify(s));
+      // a page and its board are one view (Leo, 11 Dec): the board keeps the page's tool (it had its own, the arrow)
+      check(eng, 'a board keeps the page\'s tool, the pin', s.lit === 'comment', JSON.stringify(s));
       await ctx.close();
     } finally {
       await browser.close();

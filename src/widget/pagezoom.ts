@@ -61,17 +61,25 @@ export function bindPageZoom({ W, S, showBoard, loadBoards, theBoard, ghost, ung
   // browser's ⌃ wheel; Safari's gesture), on a page goes out to its board, as ⌘− does. Zooming in is the browser's still.
   {
     let sum = 0, at = 0;
-    addEventListener('wheel', (e) => {
+    // (a wheel listener that may cancel makes WebKit wait on it for every plain scroll: it is there only while ⌘ or ⌃ is
+    // held; a pinch in Chrome, ⌃ wheel with no key, comes to the passive one and still goes out to the board)
+    const wheel = (e: WheelEvent) => {
       if (!(e.metaKey || e.ctrlKey) || theBoard() || document.fullscreenElement) return;
       if (e.deltaY <= 0) return void (sum = 0);
-      e.preventDefault(); // (not the browser's zoom out meanwhile)
+      if (held) e.preventDefault(); // (not the browser's zoom out meanwhile)
       if (e.timeStamp - at > 300) sum = 0;
       at = e.timeStamp;
       if ((sum += e.deltaMode ? e.deltaY * 16 : e.deltaY) >= 4) {
         sum = -1e9;
         openMine(true);
       } // (once per gesture: the board comes at 1:1 where the page is, and the gesture zooms it on)
-    }, { capture: true, passive: false });
+    };
+    let held = false;
+    const hold = (on: boolean) => on !== held && ((held = on) ? addEventListener('wheel', wheel, { capture: true, passive: false }) : removeEventListener('wheel', wheel, { capture: true }));
+    addEventListener('keydown', (e) => hold(e.metaKey || e.ctrlKey), true);
+    addEventListener('keyup', (e) => hold(e.metaKey || e.ctrlKey), true);
+    addEventListener('blur', () => hold(false));
+    addEventListener('wheel', (e) => held || wheel(e), { capture: true, passive: true });
     // (A Mac's trackpad only: on a phone a pinch is the browser's, in and back out, and a zoomed page scrolls as it
     // should. Leo, 11 Dec: "if page is zoomed on mobile it breaks scroll": pinching a zoomed page back out took it to the
     // board, the browser's own zoom stopped midway.)
