@@ -233,7 +233,18 @@ export function painter(b: Ctx) {
     // A page's frame waiting for its first picture is a plain page (its 1 px edge below), not a card of words (Leo, 11 Dec:
     // "remove that green thing on loading").
     const pageWait = !img && !t && !sharp && !f.building && !f.video && !/\.md$/i.test(f.src || '');
-    if (!img) items.push({ x, y, w, h, fill: t || sharp || pageWait ? C.page : C.card });
+    // Its shapes (pictures.ts shapesOf), drawn by the GPU at any zoom; on the screen only (words), not into a tile.
+    const shp = words ? c.shp : undefined;
+    // A page whose shapes are on their way (a frame just added): nothing yet, not the card with its name for the few ms
+    // until they come (Leo, 11 Dec: frames "blinked" empty as they arrived).
+    const coming = !shp && !t && !sharp && !img && Boolean(c.shpBusy) && !c.shpV;
+    if (!img && !coming) items.push({ x, y, w, h, fill: t || sharp || shp || pageWait ? C.page : C.card });
+    if (shp && !img) {
+      items.push({ x, y, w, h, shp, sk: w / f.w, clip });
+      const k = w / f.w; // its words over its shapes, each run where it is in the frame
+      for (const r of c.words?.items || []) items.push({ x: x + r.x * k, y: y + r.y * k, w: r.w * k, h: r.h * k, tex: c.words!.tex, uv: r.uv, clip });
+      return void items.push({ x: x - 1, y: y - 1, w: w + 2, h: h + 2, line, lw: 1 });
+    }
     if ((t || c.vok) && img) {
       // whole and centred in its frame (onPicture, api.ts, reads a point of it so); a video playing in place of its poster (videos.ts)
       const [tw, th] = c.vok ? [f.iw || 1, f.ih || 1] : [t!.w, t!.h];
@@ -248,7 +259,7 @@ export function painter(b: Ctx) {
       if (s && tl) c.strips?.forEach((p, n) => p.tex && items.push({ x, y: y + n * tl.sh * k, w, h: Math.min(tl.sh, s.h - n * tl.sh) * k, tex: p.tex, clip }));
     } else if (tiles.under(c, x, y, w, h, items)) {
       // (not there yet: from a tile)
-    } else if (!img && words && !pageWait) {
+    } else if (!img && words && !pageWait && !coming) {
       const s = cardSprite(c);
       if (s) put(items, s, x + 20, y + 20, { clip });
     }

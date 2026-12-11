@@ -312,7 +312,7 @@ export function reloader({ W, reload, loaded, samePath, idOf, selDirty, board, s
     // Only a save of this page's own file patches it (another page saved in the lab changes nothing here).
     const here = decodeURIComponent(location.pathname).replace(/\/$/, '/index').replace(/\.html?$/i, '').toLowerCase();
     if (of('html').some((p) => !p || p.replace(/\.html?$/i, '').toLowerCase() === here)) morphPage();
-    else if (of('html').some((p) => loaded(p, /fetch|xml/))) reload(); // a page a script fetched
+    else if (of('html').some((p) => !p.startsWith('/_lab/') && loaded(p, /fetch|xml/))) reload(); // a page a script fetched (not the lab's own: a board's frames, which the board fetches to draw them, Leo 11 Dec: frames blinked as more came)
     // A picture only a stylesheet shows (a CSS background): its addresses in the CSS get a new version; when none is found but the page loaded it, it reloads.
     // Both run: one picture can be an <img> and a CSS background at once.
     if (of('img').length) {

@@ -765,11 +765,17 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     if (data.comment && !payload.parent && !payload.action && payload.anchor?.kind !== 'page') {
       placed.push(data.comment.id);
       placedAt.set(data.comment.id, Date.now());
+      keepPlaced();
     }
     return data;
   }
-  const placed = [];
-  const placedAt = new Map(); // id -> when it was placed: a board's newer move is what ⌘Z takes back first (Leo, 23 Nov)
+  // Kept for this tab across a reload (Leo, 11 Dec: "cmd z on drawings dont work": the page had reloaded under the new
+  // build, and ⌘Z had forgotten what was placed): the newest 50, in sessionStorage, which a reload keeps and a new tab doesn't.
+  const PLACED_KEY = 'lab-placed';
+  const keptPlaced = (() => { try { return JSON.parse(sessionStorage.getItem(PLACED_KEY) || '[]'); } catch { return []; } })();
+  const placed = keptPlaced.map((p) => p[0]);
+  const placedAt = new Map(keptPlaced); // id -> when it was placed: a board's newer move is what ⌘Z takes back first (Leo, 23 Nov)
+  const keepPlaced = () => { try { sessionStorage.setItem(PLACED_KEY, JSON.stringify(placed.slice(-50).map((id) => [id, placedAt.get(id) || 0]))); } catch {} };
   // Where a thread's pin goes (anchoring.ts).
   const placeOf = (c) => /** @type {any} */ (position(c.anchor || {}));
   // Undo, 3 s after a new pin is sent (Leo, 19 Nov): its card opens with "undo" in the resolve key's place (thread.ts).
@@ -785,7 +791,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     S.comments = S.comments.filter((x) => x.id !== c.id && x.parent !== c.id);
     if (ownKey) store.set(`lab-edit:${c.id}`, '');
     const at = placed.indexOf(c.id);
-    if (at >= 0) placed.splice(at, 1);
+    if (at >= 0) (placed.splice(at, 1), keepPlaced());
     // Gone for good (Leo, 19 Nov: "undo should not leave text in input"): the card closes, no box, no kept words.
     S.openId = null;
     S.draft = null;
@@ -801,8 +807,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     S.comments = S.comments.filter((x) => x.id !== id && x.parent !== id);
   };
   async function undoLast() {
-    const id = placed.pop();
-    const c = id && S.comments.find((x) => x.id === id);
+    let id = placed.pop();
+    let c = id && S.comments.find((x) => x.id === id);
+    while (id && !c) ((id = placed.pop()), (c = id && S.comments.find((x) => x.id === id))); // (one deleted meanwhile: the one before)
+    keepPlaced();
     if (!c) return;
     const ownKey = store.get(`lab-edit:${id}`);
     try {
@@ -810,9 +818,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       else if (ownKey) {
         const { comment } = await send({ action: 'resolve', id, edit: ownKey });
         Object.assign(c, comment);
-      } else return void placed.push(id);
+      } else return void (placed.push(id), keepPlaced());
     } catch {
-      return void placed.push(id); // not taken back: it stays next in line
+      return void (placed.push(id), keepPlaced()); // not taken back: it stays next in line
     }
     if (S.openId === id) S.openId = null;
     if (S.undo?.id === id) S.undo = null;
@@ -1973,6 +1981,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     e.stopImmediatePropagation();
   }, true);
   const typing = (e) => e.composedPath().some(field);
+  // A text box typed in (once) is marked: Backspace in it is never a delete after (the drawing's Backspace, onDocKey).
+  addEventListener('input', (e) => { const t = e.composedPath()[0]; if (t instanceof HTMLTextAreaElement) t.dataset.typed = '1'; }, true);
   const onDocKey = (e) => {
     if (e.labOwn) return; // (the Escape goTo sends a page's dialog to close it: not the widget's)
     const inOtherWidget = document.activeElement?.localName.includes('-') && document.activeElement !== host; // e.g. an input in a closed shadow root
@@ -2001,6 +2011,26 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       && !e.composedPath().some((n) => n instanceof HTMLElement && /^(BUTTON|A)$/.test(n.tagName)) && pickTicked()) {
       e.preventDefault();
       return;
+    }
+    // Backspace or Delete with a drawing's card open (its line clicked) takes that drawing away, as its card's delete does
+    // (Leo, 11 Dec: "cant delete one drawing"). Drawings only: a pin with words keeps them unless deleted from its card.
+    // (Its card puts the cursor in its reply box: an empty one nobody has typed in yet doesn't count as typing here.)
+    const fresh = () => { const t = e.composedPath()[0]; return t instanceof HTMLTextAreaElement && !t.value && !t.dataset.typed && t.closest('.card, .float'); };
+    if (S.on && !coarse && (e.key === 'Backspace' || e.key === 'Delete') && bare && !e.repeat && (!typing(e) || fresh()) && S.openId) {
+      const c = S.comments.find((x) => x.id === S.openId);
+      const ownKey = c && store.get(`lab-edit:${c.id}`);
+      if (c?.anchor?.ink && !c.parent && (S.isAdmin || ownKey)) {
+        e.preventDefault();
+        const id = c.id;
+        void (S.isAdmin ? dropThread(id) : send({ action: 'delete', id, edit: ownKey }).then(() => (S.comments = S.comments.filter((x) => x.id !== id && x.parent !== id)))).then(() => {
+          const at = placed.indexOf(id);
+          if (at >= 0) (placed.splice(at, 1), keepPlaced());
+          if (S.openId === id) S.openId = null;
+          if (S.undo?.id === id) S.undo = null;
+          render();
+        }).catch(() => say("couldn't delete that drawing"));
+        return;
+      }
     }
     if (S.on && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (/^z$/i.test(e.key || '') || (!/^[a-z]$/i.test(e.key || '') && e.code === 'KeyZ')) && !typing(e) && !inOtherWidget && placed.length
       && !(/** @type {any} */ (window).__labBoard?.undoAt?.() > (placedAt.get(placed.at(-1)) || 0))) {

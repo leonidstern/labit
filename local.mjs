@@ -3026,6 +3026,12 @@ const boardApi = async (req, res, url) => {
     boardList = null;
     watchBoards();
     if (out.board) gather(boardGet(out.board.name));
+    // Changed by this call: the boards open on it read it again now, not after the watcher's pause for a burst of saves
+    // (80 ms, 400 while working: a frame an agent added took ~100 ms to show, Leo 11 Dec "how to get <10ms").
+    if (out.board && !out.error && !['list', 'find'].includes(String(b.action))) {
+      version = { ...version, boards: version.boards + 1, boardNames: [out.board.name] };
+      broadcast();
+    }
     if (out.picked) await pickedPin(out.board, out.picked);
     if (out.replaced) void followPins(out.board.name, out.replaced);
     return json(out.error ? 422 : 200, { ...out, home: boardHome(out.board) || undefined });

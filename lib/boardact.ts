@@ -467,6 +467,9 @@ function work(action: string, a: Ask, e: Env): Done {
       f.src = route(b.name, id);
     }
     f.h = heightFor(f.w);
+    // A page that is one SVG keeps the SVG's shape, not a phone's height.
+    const svg = isFile ? /<body[^>]*>\s*<svg\b[^>]*?\bwidth="([\d.]+)"[^>]*?\bheight="([\d.]+)"|^(?:(?!<body)[\s\S])*?<\/style>\s*<svg\b[^>]*?\bwidth="([\d.]+)"[^>]*?\bheight="([\d.]+)"/.exec(fs.readFileSync(file, 'utf8')) : null;
+    if (svg) f.h = Math.min(Math.max(Math.round((f.w * Number(svg[2] ?? svg[4])) / Number(svg[1] ?? svg[3])), 200), 4000);
     // --for <screen>: a proposal, the page beside the screen it changes, its first numbered list its options (each one's mocks:
     // board add <board> mock.png --for <proposal> --option N).
     const scr = a.for !== undefined && a.option === undefined ? frameOf(b, a.for) : null;

@@ -80,6 +80,228 @@ const MOST = 40e6; // the most px of one decoded picture (160 MB): a 16384 px ta
 // So a long page is as sharp as a short one at any zoom (Leo, 9 Dec: "why its live page why not webgpu?"), and only the
 // strips in view are held (a 1280 × 15040 page at 90 % on a 2x screen: one or two of 2304 × 7373, not all four).
 type Shot = NonNullable<Frame['shot']>;
+const HIC = typeof CanvasRenderingContext2D !== 'undefined' && 'drawElementImage' in CanvasRenderingContext2D.prototype;
+/** A page drawn as a picture by this browser, no screenshot: its HTML laid out in a canvas (layoutsubtree) and drawn with
+ *  drawElementImage at w px wide; its scripts left out. null when it can't be. */
+// A page that is one SVG of shapes the board can draw itself on the GPU (draw.ts SHAPES), each its own layer:
+// rect, circle, ellipse (a rect with round ends), line and polyline (each segment a turned rect with round ends: icons),
+// with a fill that is a colour or a two-stop linearGradient, a stroke and its width, opacity, a turn about a point, and a
+// blur (filter → feGaussianBlur: shadows); and text (drawn into a picture of its words, laid over the shapes: textsOf).
+// Anything else in it (paths, images, styles, groups): null, and the page is a picture as before.
+let colorCtx: OffscreenCanvasRenderingContext2D | null = null;
+const rgbaOf = (c: string): [number, number, number, number] => {
+  colorCtx ||= new OffscreenCanvas(1, 1).getContext('2d')!;
+  colorCtx.fillStyle = '#000';
+  colorCtx.fillStyle = c.trim();
+  const v = colorCtx.fillStyle;
+  const m = /^#([0-9a-f]{6})$/i.exec(v) || null;
+  if (m) return [...[0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255), 1] as [number, number, number, number];
+  const r = /rgba?\(([^)]+)\)/.exec(v);
+  const n = r ? r[1].split(',').map(Number) : [0, 0, 0, 1];
+  return [n[0] / 255, n[1] / 255, n[2] / 255, n[3] ?? 1];
+};
+export type Words = { x: number; y: number; size: number; weight: string; fill: string; anchor: string; str: string; op: number; family: string };
+export type Shapes = { d: Float32Array; words: Words[] };
+const SHN = 20; // floats a shape: draw.ts SH
+export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shapes | null> => {
+  const res = await fetch(src, { signal });
+  if (!res.ok) return null;
+  const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+  const els = [...(doc.body?.children || [])].filter((n) => !/^(script|style|link|noscript|template)$/.test(n.localName));
+  const svg = els.length === 1 && els[0].localName === 'svg' ? els[0] : null;
+  if (!svg) return null;
+  const grads = new Map<string, number[]>();
+  for (const g of svg.querySelectorAll('linearGradient')) {
+    const st = [...g.querySelectorAll('stop')];
+    if (st.length < 1) continue;
+    grads.set(g.id, [...rgbaOf(st[0].getAttribute('stop-color') || '#000').slice(0, 3), ...rgbaOf(st.at(-1)!.getAttribute('stop-color') || '#000').slice(0, 3)]);
+  }
+  const blurs = new Map<string, number>();
+  for (const f of svg.querySelectorAll('filter')) blurs.set(f.id, Number(f.querySelector('feGaussianBlur')?.getAttribute('stdDeviation')) || 0);
+  const out: number[] = [];
+  const words: Words[] = [];
+  const num = (n: Element, k: string) => Number(n.getAttribute(k)) || 0;
+  // one shape: its box, corners, turn (degrees, about its middle), fill, stroke and the rest from the element
+  const put = (n: Element, x: number, y: number, w: number, h: number, r: number, deg: number, fillAttr?: string | null) => {
+    const fill = fillAttr ?? n.getAttribute('fill') ?? '#000';
+    const g = /^url\(#([^)]+)\)$/.exec(fill);
+    const fa = g ? 1 : fill === 'none' ? 0 : rgbaOf(fill)[3];
+    const cs = g ? grads.get(g[1]) || [0, 0, 0, 0, 0, 0] : fill === 'none' ? [0, 0, 0, 0, 0, 0] : [...rgbaOf(fill).slice(0, 3), ...rgbaOf(fill).slice(0, 3)];
+    const sk = n.getAttribute('stroke');
+    const sw = sk && sk !== 'none' ? Number(n.getAttribute('stroke-width') ?? 1) : 0;
+    const sc = sw ? rgbaOf(sk!) : [0, 0, 0, 1];
+    const op = Number(n.getAttribute('opacity') ?? 1); // (the whole shape's; the fill's and the stroke's own alphas below)
+    const fid = /^url\(#([^)]+)\)$/.exec(n.getAttribute('filter') || '');
+    // (no fill, a stroke only: the shape's own colour is the stroke's, the fill see-through: drawn as a ring)
+    const ring = fill === 'none' && sw > 0;
+    out.push(x, y, w, h, r, (deg * Math.PI) / 180, ...cs, ...sc.slice(0, 3), sw, fid ? blurs.get(fid[1]) || 0 : 0, op, ring ? 1 : 1 - fa * Number(n.getAttribute('fill-opacity') ?? 1), sc[3] * Number(n.getAttribute('stroke-opacity') ?? 1));
+  };
+  const turn = (n: Element) => Number(/rotate\(\s*(-?[\d.]+)/.exec(n.getAttribute('transform') || '')?.[1] || 0);
+  for (const n of svg.children) {
+    const k = n.localName;
+    if (k === 'defs' || k === 'title' || k === 'desc') continue;
+    if (n.getAttribute('transform') && !/^\s*rotate\([^)]*\)\s*$/.test(n.getAttribute('transform')!)) return null;
+    if (k === 'rect') put(n, num(n, 'x'), num(n, 'y'), num(n, 'width'), num(n, 'height'), num(n, 'rx') || num(n, 'ry'), turn(n));
+    else if (k === 'circle') put(n, num(n, 'cx') - num(n, 'r'), num(n, 'cy') - num(n, 'r'), num(n, 'r') * 2, num(n, 'r') * 2, num(n, 'r'), 0);
+    else if (k === 'ellipse') put(n, num(n, 'cx') - num(n, 'rx'), num(n, 'cy') - num(n, 'ry'), num(n, 'rx') * 2, num(n, 'ry') * 2, Math.min(num(n, 'rx'), num(n, 'ry')), 0);
+    else if (k === 'line' || k === 'polyline') {
+      const pts = k === 'line' ? [num(n, 'x1'), num(n, 'y1'), num(n, 'x2'), num(n, 'y2')] : (n.getAttribute('points') || '').trim().split(/[\s,]+/).map(Number);
+      const sw = Number(n.getAttribute('stroke-width') ?? 1);
+      const col = n.getAttribute('stroke') || '#000';
+      for (let i = 0; i + 3 < pts.length; i += 2) {
+        const [x1, y1, x2, y2] = pts.slice(i, i + 4);
+        const len = Math.hypot(x2 - x1, y2 - y1) + sw; // (round caps: half the width past each end)
+        const [cx, cy] = [(x1 + x2) / 2, (y1 + y2) / 2];
+        const lineEl = doc.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        if (n.getAttribute('opacity')) lineEl.setAttribute('opacity', n.getAttribute('opacity')!);
+        put(lineEl, cx - len / 2, cy - sw / 2, len, sw, sw / 2, (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI, col);
+      }
+    } else if (k === 'text') {
+      const st = (a: string, d: string) => n.getAttribute(a) || (n as SVGElement).style?.getPropertyValue(a) || d;
+      words.push({ x: num(n, 'x'), y: num(n, 'y'), size: Number(st('font-size', '16').replace('px', '')), weight: st('font-weight', '400'), fill: st('fill', '#000'), anchor: st('text-anchor', 'start'), str: n.textContent || '', op: Number(st('opacity', '1')), family: st('font-family', 'system-ui, -apple-system, sans-serif') });
+    } else return null;
+  }
+  return { d: new Float32Array(out), words };
+};
+// A frame's words, drawn once into a picture at `k` px a frame px (sharp until zoomed past it), each run its own place in it:
+// where each sits in the frame (x, y, w, h, frame px) and in the picture (u0, v0, u1, v1).
+export const textsOf = (words: Words[], k = 4) => {
+  if (!words.length) return null;
+  const m = new OffscreenCanvas(1, 1).getContext('2d')!;
+  const runs = words.map((w) => {
+    m.font = `${w.weight} ${w.size * k}px ${w.family}`;
+    const t = m.measureText(w.str);
+    const [asc, desc] = [t.fontBoundingBoxAscent ?? w.size * k * 0.8, t.fontBoundingBoxDescent ?? w.size * k * 0.2];
+    return { w, pw: Math.ceil(t.width) + 4, ph: Math.ceil(asc + desc) + 4, asc };
+  });
+  const width = Math.min(4096, Math.max(...runs.map((r) => r.pw)));
+  let [x, y, row] = [0, 0, 0];
+  const at = runs.map((r) => {
+    if (x + r.pw > width) [x, y, row] = [0, y + row, 0];
+    const p = { x, y };
+    x += r.pw;
+    row = Math.max(row, r.ph);
+    return p;
+  });
+  const height = Math.min(4096, y + row);
+  const cv = new OffscreenCanvas(width, height);
+  const g = cv.getContext('2d')!;
+  const items = runs.map((r, i) => {
+    const { w } = r;
+    g.font = `${w.weight} ${w.size * k}px ${w.family}`;
+    g.fillStyle = w.fill;
+    g.globalAlpha = w.op;
+    g.textBaseline = 'alphabetic';
+    g.fillText(w.str, at[i].x + 2, at[i].y + 2 + r.asc);
+    const fw = r.pw / k;
+    const fx = w.anchor === 'middle' ? w.x - fw / 2 : w.anchor === 'end' ? w.x - fw : w.x;
+    return { x: fx - 2 / k, y: w.y - (r.asc + 2) / k, w: fw, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: w.str };
+  });
+  return { bitmap: cv.transferToImageBitmap(), items };
+};
+// ?draw=pictures: every page as a picture, never its shapes (to race the two).
+const NO_SHAPES = /[?&]draw=pictures\b/.test(location.search) || localStorage.getItem("lab-draw") === "pictures";
+
+// A page without HTML-in-Canvas (Safari, Firefox), and no shot of it: drawn by the browser as an SVG image holding the
+// page in a foreignObject, its stylesheets inlined (an image loads nothing of its own). Laid out and painted by the
+// browser, at the size asked; its scripts don't run and pictures it links don't come (an image of a page can't fetch).
+const foreignPicture = async (doc: Document, src: string, fw: number, fh: number, k: number, signal: AbortSignal): Promise<ImageBitmap | null> => {
+  for (const n of doc.querySelectorAll('script, noscript, template')) n.remove();
+  const sheets = await Promise.all([...doc.querySelectorAll('link[rel~="stylesheet"][href]')].map(async (l) => {
+    const r = await fetch(new URL(l.getAttribute('href')!, new URL(src, location.href)), { signal }).catch(() => null);
+    l.remove();
+    return r?.ok ? r.text() : '';
+  }));
+  const css = [...sheets, ...[...doc.querySelectorAll('style')].map((n) => (n.remove(), n.textContent || ''))].join('\n').replace(/(^|[\s,{}])(:root|html|body)(?=[\s,{.:#\[])/g, '$1.lab-fo');
+  const wrap = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
+  wrap.setAttribute('class', 'lab-fo');
+  wrap.setAttribute('style', `width:${fw}px;height:${fh}px;overflow:hidden;background:#fff;margin:0;transform:scale(${k});transform-origin:0 0`); // (scaled by CSS: WebKit doesn't scale a foreignObject by the SVG's viewBox)
+  const style = document.createElementNS('http://www.w3.org/1999/xhtml', 'style');
+  style.textContent = css;
+  wrap.append(style, ...[...doc.body.childNodes].map((n) => document.importNode(n, true)));
+  const xml = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(fw * k)}" height="${Math.round(fh * k)}" ><foreignObject x="0" y="0" width="${Math.round(fw * k)}" height="${Math.round(fh * k)}">${new XMLSerializer().serializeToString(wrap)}</foreignObject></svg>`;
+  const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml' }));
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const o = new OffscreenCanvas(Math.round(fw * k), Math.round(fh * k));
+    o.getContext('2d')!.drawImage(img, 0, 0);
+    return o.transferToImageBitmap();
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};
+const livePicture = async (src: string, fw: number, fh: number, w: number, signal: AbortSignal, plain = false): Promise<ImageBitmap | null> => {
+  const res = await fetch(src, { signal });
+  if (!res.ok) return null;
+  const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+  const k = w / fw;
+  // A page that is one SVG (its layers: a rect, a path… each): drawn from it as vectors at the size asked, no layout, no
+  // screenshot, so sharp at any zoom.
+  // (the lab's own widget script, added to every page it serves, is not part of the page)
+  const els = [...(doc.body?.children || [])].filter((n) => !/^(script|style|link|noscript|template)$/.test(n.localName));
+  const svg = els.length === 1 && els[0].localName === 'svg' ? (els[0] as SVGSVGElement) : null;
+  if (svg) {
+    const [vw, vh] = [Number(svg.getAttribute('width')) || fw, Number(svg.getAttribute('height')) || fh];
+    if (!svg.getAttribute('viewBox')) svg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
+    svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    svg.setAttribute('width', String(Math.round(vw * k)));
+    svg.setAttribute('height', String(Math.round(vh * k)));
+    const img = new Image();
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
+    try {
+      img.src = url;
+      await img.decode();
+      const o = new OffscreenCanvas(Math.round(w), Math.round(fh * k));
+      const g = o.getContext('2d')!;
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, o.width, o.height);
+      g.drawImage(img, 0, 0);
+      return o.transferToImageBitmap();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  // Other browsers: the page drawn through an SVG's foreignObject, on the 2D board only. Such a picture is "cross-origin"
+  // to WebGPU (Safari: copyExternalImageToTexture refuses it, and its pixels can't be read): there it needs a shot.
+  if (!HIC) return plain ? foreignPicture(doc, src, fw, fh, k, signal) : null;
+  for (const n of doc.querySelectorAll('script')) n.remove();
+  const cv = document.createElement('canvas');
+  cv.setAttribute('layoutsubtree', ''); // (Chrome)
+  cv.setAttribute('content', 'drawable'); // (and what drawElementImage asks of it)
+  [cv.width, cv.height] = [Math.round(w), Math.round(fh * k)];
+  cv.style.cssText = `position:fixed;left:0;top:0;width:${fw}px;height:${fh}px;opacity:0;pointer-events:none;z-index:-1`;
+  const host = document.createElement('div');
+  host.setAttribute('drawable', '');
+  host.style.cssText = `display:block;width:${fw}px;height:${fh}px;overflow:hidden;background:#fff`;
+  const css = [...doc.querySelectorAll('style')].map((n) => n.textContent!.replace(/\b(html|body)\b/g, ':host')).join('\n');
+  host.attachShadow({ mode: 'open' }).innerHTML = `<style>${css}</style>${doc.body.innerHTML}`;
+  cv.append(host);
+  document.body.append(cv);
+  try {
+    const g = cv.getContext('2d')!;
+    const drawn = await new Promise<boolean>((ok) => {
+      const t = setTimeout(() => ok(false), 4000);
+      (cv as HTMLCanvasElement & { onpaint: (() => void) | null }).onpaint = () => {
+        clearTimeout(t);
+        try {
+          g.setTransform(k, 0, 0, k, 0, 0);
+          (g as unknown as { drawElementImage: (e: Element, x: number, y: number) => void }).drawElementImage(host, 0, 0);
+          ok(true);
+        } catch {
+          ok(false);
+        }
+      };
+      (cv as unknown as { requestPaint?: () => void }).requestPaint?.();
+    });
+    return drawn ? await createImageBitmap(cv) : null;
+  } finally {
+    cv.remove();
+  }
+};
 const strip = (s: Shot, n: number): Src => {
   const t = s.tiles!;
   return { url: `/_lab/shot/${s.key}-${n}?v=${s.v}`, small: '', pw: 0, iw: Math.round(s.w * t.s), ih: Math.round(Math.min(t.sh, s.h - n * t.sh) * t.s) };
@@ -93,6 +315,9 @@ const picOf = (f: Frame): Src | null => {
     return { url: `${f.src}${f.v ? `?v=${f.v}` : ''}`, small: f.previewSrc || `${f.src}?preview${f.v ? `&v=${f.v}` : ''}`, pw: previewWidth(iw, ih), iw, ih }; // (v: when the picture was written: a new one is fetched anew)
   }
   const s = f.shot;
+  // No picture of the page (a lab without a Chrome to take them: LABIT_CHROME=none): the page itself, drawn by this browser
+  // (one SVG: its shapes or vectors, in any browser; HTML-in-Canvas for the rest, where it has it: livePicture below).
+  if (!s && f.src && !f.video) return { url: `live:${f.src}${f.v ? `?v=${f.v}` : ''}`, small: '', pw: 0, iw: f.w * 2, ih: f.h * 2 };
   return s ? { url: `/_lab/shot/${s.key}?v=${s.v}`, small: s.preview || `/_lab/shot/${s.key}?preview&v=${s.v}`, pw: previewWidth(s.iw, s.ih), iw: s.iw, ih: s.ih } : null;
 };
 
@@ -184,6 +409,11 @@ export function pictures(b: Ctx) {
     b.gl?.drop(c.tex);
     c.tex = c.v = c.from = undefined;
     c.at = c.job = 0;
+    if ('shp' in c) {
+      b.gl?.dropShapes?.((c as Card).shp);
+      b.gl?.drop((c as Card).words?.tex);
+      (c as Card).shp = (c as Card).shpV = (c as Card).shpData = (c as Card).words = undefined;
+    }
   };
   // url says which picture it is (c.v, c.wantV); from is what is fetched: its preview when it is drawn no wider than that.
   const paintPicture = (c: Placed, p: Src, w: number, far = false) => {
@@ -201,6 +431,14 @@ export function pictures(b: Ctx) {
     const run = async () => {
       try {
         if (c.job !== job || b.signal.aborted || b.gl !== r) return;
+        if (from.startsWith('live:')) {
+          const bm = await livePicture(from.slice(5), c.f.w, c.f.h, w, b.signal, r.kind === '2d');
+          // None this browser can make (an HTML page in Safari's WebGPU, no shot): its live page shows instead, zoomed in (live.ts)
+          c.box.classList.toggle('nopic', !bm);
+          if (!bm) return;
+          if (!useful()) return void bm.close();
+          return later(() => (useful() && b.gl === r ? show(r.texture(bm)) : bm.close()));
+        }
         const px = await inWorker(c, from, w, SAFARI && r.kind === 'webgpu', r.kind === '2d');
         if (px === 'gone') return;
         if (px?.b || px?.px) {
@@ -319,6 +557,33 @@ export function pictures(b: Ctx) {
     const f = c.f;
     const [l, t] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z];
     const seen = Boolean(view) && l < view.w && t < view.h && l + f.w * cam.z > 0 && t + f.h * cam.z > 0; // (no view: a test's board)
+    // A page of shapes: drawn from them on the GPU, sharp at any zoom, no picture.
+    const gl = b.gl;
+    if (!NO_SHAPES && gl.shapes && p.url.startsWith('live:')) {
+      if (c.shpV !== p.url && !c.shpBusy) {
+        c.shpBusy = true;
+        const url = p.url;
+        shapesOf(url.slice(5).split('?')[0]).then(
+          (d) => {
+            c.shpBusy = false;
+            if (b.gl !== gl) return;
+            c.shpV = url;
+            if (!d) return void b.paint(); // (not shapes: its picture, on the next paint)
+            gl.dropShapes?.(c.shp);
+            c.shp = gl.shapes!(d.d);
+            c.shpData = d.d;
+            gl.drop(c.words?.tex);
+            const t = textsOf(d.words);
+            c.words = t ? { tex: gl.texture(t.bitmap), items: t.items } : undefined;
+            (window as unknown as { __shapesAt?: Record<string, number> }).__shapesAt ||= {};
+            (window as unknown as { __shapesAt: Record<string, number> }).__shapesAt[c.f.id] = performance.now();
+            b.paint();
+          },
+          () => (c.shpBusy = false),
+        );
+      }
+      if (c.shp || c.shpBusy || c.shpV !== p.url) return;
+    }
     const want = widthFor(f.w, p);
     keep(c, c.near, p, want, settled, (thumbs() && p.pw && Math.min(THUMB, p.pw)) || p.pw || Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(f.w, p, ahead), seen ? widthFor(f.w, p, 2) : want);
     sharpen(c, settled, ahead);

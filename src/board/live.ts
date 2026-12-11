@@ -110,6 +110,16 @@ export function lives(b: Ctx) {
     soon = window.setTimeout(() => b.picks.size === 1 && b.picks.has(id) && enter(id), 360);
   };
 
+  // A double click (demo, Leo 11 Dec): the frame is zoomed to (input.ts), and its page entered once it is live there.
+  const enterSoon = (id: string) => {
+    clearTimeout(soon);
+    const until = performance.now() + 4000;
+    const tryIt = () => {
+      enter(id);
+      if (inside !== id && performance.now() < until) soon = window.setTimeout(tryIt, 150);
+    };
+    soon = window.setTimeout(tryIt, 400);
+  };
   const drop = (p: Pic) => {
     const c = p as Pic & Live & { f?: { id: string } };
     if (!c.live) return;
@@ -398,7 +408,7 @@ export function lives(b: Ctx) {
 
   return {
     saved,
-    pick, drop, later, leave,
+    pick, drop, later, leave, enterSoon,
     inside: () => inside,
     /** The live pages (tests): each frame's id, loaded, and whether it has the pointer. */
     state: () => b.cards.flatMap((c) => (c.live ? [{ id: c.f.id, loaded: c.live.classList.contains('on'), inside: inside === c.f.id }] : [])),

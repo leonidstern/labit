@@ -8,6 +8,8 @@
  *  each its px x, y, w, h of the whole, and drawn part by part (expand): squeezed into one, a long page was blurred at every
  *  zoom (Leo, 9 Dec). */
 export type Tex = { w: number; h: number; id: number; parts?: Part[] };
+/** A frame's shapes on the GPU (WebGPU only): one rounded box a layer, drawn from them at any zoom (pictures.ts shapesOf). */
+export type Shp = { id: number; n: number };
 type Part = { x: number; y: number; w: number; h: number; t: Tex };
 // An item's parts as the GPU reads them, when it has none of its own.
 const NO_CLIP = [-1e9, -1e9, 1e9, 1e9] as const;
@@ -37,7 +39,7 @@ function premultiply(d: Uint8Array | Uint8ClampedArray) {
 }
 export type RGBA = readonly [number, number, number, number]; // 0..1, not premultiplied
 /** One rectangle: filled, a picture (uv: the part of it, 0..1), and a line inside its edge, lw px wide; clip: l, t, r, b. */
-export type Item = { x: number; y: number; w: number; h: number; clip?: readonly [number, number, number, number]; fill?: RGBA; tex?: Tex; uv?: readonly [number, number, number, number]; alpha?: number; line?: RGBA; lw?: number; vid?: HTMLVideoElement | HTMLCanvasElement }; // (vid: a video's current frame, in place of tex; in 2D, drawn at its size: videos.ts)
+export type Item = { x: number; y: number; w: number; h: number; clip?: readonly [number, number, number, number]; fill?: RGBA; tex?: Tex; uv?: readonly [number, number, number, number]; alpha?: number; line?: RGBA; lw?: number; vid?: HTMLVideoElement | HTMLCanvasElement; shp?: Shp; sk?: number }; // (shp: a frame's shapes, drawn at x, y, sk screen px a frame px) // (vid: a video's current frame, in place of tex; in 2D, drawn at its size: videos.ts)
 /** A frame drawn: the box's size and px ratio, its background, the dots (where the board's 0,0 is and its zoom) and the items, back to front. */
 type Scene = { w: number; h: number; dpr: number; bg: RGBA; dots?: { x: number; y: number; z: number; grid: number; color: RGBA }; items: Item[]; ink?: InkScene };
 /** Drawings' lines over everything (board/ink.ts): zones, two vec4f a drawing (its area on the screen, its colour and how
@@ -51,6 +53,10 @@ export type Renderer = {
   /** Takes the picture, of any size (an ImageBitmap is closed once it is on the GPU). */
   texture: (src: ImageBitmap | HTMLCanvasElement | Raw, smaller?: ImageBitmap[]) => Tex;
   drop: (t: Tex | undefined) => void;
+  /** WebGPU: a frame's shapes, SH floats a shape (above SHAPES). */
+  shapes?: (d: Float32Array) => Shp;
+  dropShapes?: (s: Shp | undefined) => void;
+  updateShapes?: (s: Shp, d: Float32Array) => void;
   /** WebGPU: an empty picture of w × h, and a part of a canvas written into one at x, y (the words' atlas: glyphs.ts). */
   area?: (w: number, h: number) => Tex;
   write?: (t: Tex, src: HTMLCanvasElement, x: number, y: number, w: number, h: number) => void;
@@ -148,6 +154,52 @@ c = vec4f(it.line.rgb * k, k) + c * (1.0 - k);
 return c;
 }`;
 const FLOATS = 24; // an item: six vec4f
+// A frame's shapes: an instance a shape, its quad turned with it (a bit bigger, for the soft edge), each pixel its rounded
+// box's distance (soft over one screen px) and its gradient along the box's diagonal, as an SVG objectBoundingBox one.
+// SH floats a shape (five vec4f): x, y, w, h | corner radius, turn (radians), colour 1 rgb… | …colour 2 rgb | stroke rgb, its
+// width (on the edge, half in and half out, as SVG's) | blur (a soft edge that wide: shadows), opacity, -, -.
+export const SH = 20;
+const SHAPES = `struct U { view: vec2f, dpr: f32, k: f32, org: vec2f, pad: vec2f, clip: vec4f };
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var<storage, read> sh: array<vec4f>;
+struct V { @builtin(position) pos: vec4f, @location(0) l: vec2f, @location(5) @interpolate(flat) i: u32, @location(1) @interpolate(flat) hr: vec4f, @location(2) @interpolate(flat) c0: vec3f, @location(3) @interpolate(flat) c1: vec3f, @location(4) t: f32, @location(6) @interpolate(flat) st: vec4f, @location(7) @interpolate(flat) bo: vec4f };
+@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> V {
+let a = sh[i * 5u]; let b = sh[i * 5u + 1u]; let c = sh[i * 5u + 2u]; let s = sh[i * 5u + 3u]; let e = sh[i * 5u + 4u];
+let half = a.zw * 0.5;
+var o: V;
+// (the quad: the shape, its stroke's outer half, its blur, and a px for the soft edge)
+let grow = s.w * 0.5 + e.x * 1.5 + 1.5 / (u.k * u.dpr);
+let q = (vec2f(f32(v & 1u), f32(v >> 1u)) * 2.0 - 1.0) * (half + vec2f(grow));
+let r = b.y; let cs = cos(r); let sn = sin(r);
+let w = a.xy + half + vec2f(q.x * cs - q.y * sn, q.x * sn + q.y * cs);
+let p = u.org + w * u.k;
+let ctr = u.org + (a.xy + half) * u.k;
+let out = ctr.x < u.clip.x || ctr.y < u.clip.y || ctr.x > u.clip.z || ctr.y > u.clip.w;
+o.pos = select(vec4f(p / u.view * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), vec4f(0.0), out);
+o.l = q;
+o.i = i;
+o.hr = vec4f(half, min(b.x, min(half.x, half.y)), u.k * u.dpr);
+o.c0 = vec3f(b.z, b.w, c.x); o.c1 = c.yzw;
+o.t = (q.x / max(a.z, 1e-3) + q.y / max(a.w, 1e-3)) * 0.5 + 0.5;
+o.st = s; o.bo = e;
+return o;
+}
+@fragment fn fs(v: V) -> @location(0) vec4f {
+let q = abs(v.l) - v.hr.xy + vec2f(v.hr.z);
+let d = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - v.hr.z; // frame px outside the shape (less than 0: in it)
+let px = 1.0 / v.hr.w; // a screen px, in frame px
+let soft = max(v.bo.x, px); // blur: the edge spread over that many frame px
+let fill = clamp(0.5 - d / soft, 0.0, 1.0) * (1.0 - v.bo.z); // (bo.z: how see-through the fill is; 1: none, a ring)
+var col = mix(v.c0, v.c1, clamp(v.t, 0.0, 1.0)) * fill;
+var al = fill;
+if (v.st.w > 0.0) { // the stroke over the fill: its band, half each side of the edge
+let sa = clamp(0.5 - (abs(d) - v.st.w * 0.5) / px, 0.0, 1.0) * v.bo.w; // (bo.w: the stroke's alpha)
+col = v.st.rgb * sa + col * (1.0 - sa);
+al = sa + al * (1.0 - sa);
+}
+let op = v.bo.y;
+return vec4f(col * op, al * op);
+}`;
 // A picture's smaller copies (mips), each half the one before, made on the GPU from it: one triangle over the whole of the
 // smaller one, each pixel the four under it averaged (a linear sample between them).
 const MIP = `@group(0) @binding(0) var src: texture_2d<f32>;
@@ -264,6 +316,9 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     primitive: { topology: 'triangle-strip' },
   });
   let vshared: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const shModule = device.createShaderModule({ code: SHAPES });
+  const shPipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: shModule, entryPoint: 'vs' }, fragment: { module: shModule, entryPoint: 'fs', targets: [{ format, blend }] }, primitive: { topology: 'triangle-strip' } });
+  const shHeld = new Map<number, { buf: any; uni: any; group: any; n: number }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
   // A picture shown smaller than it is reads its smaller copies, blended between two (Leo, 10 Dec: zoomed out, screens
   // shimmered, as each pixel on the screen took one of many in the picture).
   const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
@@ -319,12 +374,28 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     }
   };
   // Items one after another on the same picture are one draw (a name's letters all read the atlas; far out, a tile's pictures).
-  const drawList = (pass: any, list: Item[], from0 = 0) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const drawList = (pass: any, list: Item[], from0 = 0, sv?: { w: number; h: number; dpr: number }) => { // eslint-disable-line @typescript-eslint/no-explicit-any
     let bound = -1;
     let from = 0;
     let n = 0;
     for (let i = from0; i < list.length; i++) {
       const it = list[i];
+      // A frame's shapes (SHAPES): their own pipeline, one instance a shape, at the frame's place and zoom (on the screen only)
+      if (it.shp) {
+        const sh = sv && shHeld.get(it.shp.id);
+        if (!sh) continue;
+        if (n) pass.draw(4, n, 0, from);
+        n = 0;
+        const cl = it.clip || NO_CLIP;
+        device.queue.writeBuffer(sh.uni, 0, new Float32Array([sv.w, sv.h, sv.dpr, it.sk || 1, it.x, it.y, 0, 0, cl[0], cl[1], cl[2], cl[3]]));
+        pass.setPipeline(shPipe);
+        pass.setBindGroup(0, sh.group);
+        pass.draw(4, sh.n);
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, shared);
+        bound = -1;
+        continue;
+      }
       if (it.vid) {
         if (n) pass.draw(4, n, 0, from);
         n = 0;
@@ -419,8 +490,31 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     }
     return (inkTex = hold(make(w, h), w, h));
   };
+  const shapes = (d: Float32Array) => {
+    const buf = device.createBuffer({ size: Math.max(SH * 4, d.byteLength), usage: USAGE.storage | USAGE.copyDst });
+    device.queue.writeBuffer(buf, 0, d);
+    const uni = device.createBuffer({ size: 48, usage: USAGE.uniform | USAGE.copyDst });
+    const group = device.createBindGroup({ layout: shPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uni } }, { binding: 1, resource: { buffer: buf } }] });
+    const id = ++ids;
+    shHeld.set(id, { buf, uni, group, n: d.length / SH });
+    return { id, n: d.length / SH };
+  };
+  const updateShapes = (x: Shp, d: Float32Array) => {
+    const h = shHeld.get(x.id);
+    if (h) device.queue.writeBuffer(h.buf, 0, d);
+  };
+  const dropShapes = (x?: Shp) => {
+    const h = x && shHeld.get(x.id);
+    if (!h) return;
+    shHeld.delete(x!.id);
+    h.buf.destroy();
+    h.uni.destroy();
+  };
   return {
     kind: 'webgpu',
+    shapes,
+    dropShapes,
+    updateShapes,
     canvas,
     max,
     texture: upload,
@@ -498,7 +592,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), clearValue: { r: s.bg[0], g: s.bg[1], b: s.bg[2], a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, shared);
-      drawList(pass, list);
+      drawList(pass, list, 0, s);
       pass.end();
       device.queue.submit([enc.finish()]);
     },
@@ -529,6 +623,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       segs?.destroy();
       zoneBuf?.destroy();
       for (const h of held.values()) h.t.destroy();
+      for (const h of shHeld.values()) (h.buf.destroy(), h.uni.destroy());
       held.clear();
       device.destroy();
       canvas.remove();
