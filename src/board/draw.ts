@@ -59,7 +59,8 @@ export type Renderer = {
    *  board far out, drawn once and then as one picture (tiles.ts). */
   bake?: (items: Item[], w: number, h: number, into?: Tex, add?: boolean) => Tex; // (add: over what it has, not cleared first)
   /** Drawings' lines, six floats a segment (x0, y0, x1, y1 in 0–1000 of its drawing's area, its width in px, its drawing): WebGPU only. */
-  ink?: (segs: Float32Array) => boolean;
+  /** Drawings' pieces (ink.ts packOf), from piece `at` on: what is past it is dropped. False: it can't hold them. */
+  ink?: (segs: Uint32Array, at: number) => boolean;
   destroy: () => void;
 };
 
@@ -167,18 +168,20 @@ return o;
 // board as an item.
 const INK = `struct U { view: vec2f, dpr: f32 };
 @group(0) @binding(0) var<uniform> u: U;
-@group(0) @binding(1) var<storage, read> segs: array<f32>;
+@group(0) @binding(1) var<storage, read> segs: array<u32>;
 @group(0) @binding(2) var<storage, read> zones: array<vec4f>;
 struct V { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @interpolate(flat) a: vec2f, @location(2) @interpolate(flat) b: vec2f, @location(3) @interpolate(flat) r: f32, @location(4) @interpolate(flat) c: vec4f };
 @vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> V {
-let o = i * 6u;
-let k = u32(segs[o + 5u]) * 2u;
+let o = i * 3u;
+let w = segs[o + 2u];
+let k = (w >> 8u) * 2u;
 let z = zones[k];
 var out: V;
 out.c = zones[k + 1u];
-let a = z.xy + vec2f(segs[o], segs[o + 1u]) * 0.001 * z.zw;
-let b = z.xy + vec2f(segs[o + 2u], segs[o + 3u]) * 0.001 * z.zw;
-let r = segs[o + 4u] * 0.5;
+let q = 1500.0 / 65535.0;
+let a = z.xy + (vec2f(f32(segs[o] & 0xffffu), f32(segs[o] >> 16u)) * q - 250.0) * 0.001 * z.zw;
+let b = z.xy + (vec2f(f32(segs[o + 1u] & 0xffffu), f32(segs[o + 1u] >> 16u)) * q - 250.0) * 0.001 * z.zw;
+let r = f32(w & 0xffu) * 0.125;
 let l = length(b - a);
 let d = select(vec2f(1.0, 0.0), (b - a) / l, l > 0.0001);
 let e = r + 1.0;
@@ -201,7 +204,7 @@ return vec4f(v.c.rgb * k, k) * v.c.a;
 
 type GPU = { requestAdapter: (o?: object) => Promise<any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 // (the WebGPU constants, by value: the names are not in every browser's type list)
-const USAGE = { uniform: 0x40, storage: 0x80, copyDst: 0x8, texBind: 0x4, texCopyDst: 0x2, attach: 0x10 };
+const USAGE = { uniform: 0x40, storage: 0x80, copyDst: 0x8, copySrc: 0x4, texBind: 0x4, texCopyDst: 0x2, attach: 0x10 };
 
 // mock/page-board-zoom (Leo, 11 Dec: "120 fps"): the GPU made ready while the page is idle (prewarm), so the first zoom out
 // to the board has no long frame for it: the device asked for, its shaders compiled (the same pipelines made on the same
@@ -212,13 +215,19 @@ export function prewarm() {
   if (warm || !gpu) return;
   warm = gpu.requestAdapter({ powerPreference: 'high-performance' }).then(async (adapter) => {
     if (!adapter) return null;
-    const device = await adapter.requestDevice();
+    const device = await adapter.requestDevice(bigBuffers(adapter));
     const module = device.createShaderModule({ code: WGSL });
     const blend = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } };
     await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: gpu.getPreferredCanvasFormat(), blend }] }, primitive: { topology: 'triangle-strip' } }).catch(() => {});
     return { adapter, device };
   }).catch(() => null);
 }
+// As big a buffer as the GPU takes (the drawings' pieces: 100,000 strokes are 106 MB; the default is 128 MB).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const bigBuffers = (adapter: any) => {
+  const lim = adapter.limits || {};
+  return lim.maxStorageBufferBindingSize ? { requiredLimits: { maxStorageBufferBindingSize: lim.maxStorageBufferBindingSize, maxBufferSize: lim.maxBufferSize } } : undefined;
+};
 async function webgpu(lost: () => void): Promise<Renderer | null> {
   const gpu = (navigator as unknown as { gpu?: GPU }).gpu;
   if (!gpu) return null;
@@ -226,7 +235,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
   warm = null;
   const adapter = w?.adapter || (await gpu.requestAdapter({ powerPreference: 'high-performance' }));
   if (!adapter) return null;
-  const device = w?.device || (await adapter.requestDevice());
+  const device = w?.device || (await adapter.requestDevice(bigBuffers(adapter)));
   const canvas = newCanvas();
   const ctx = canvas.getContext('webgpu') as any; // eslint-disable-line @typescript-eslint/no-explicit-any
   if (!ctx) return (device.destroy(), null);
@@ -409,6 +418,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
   let zoneBuf: any; // eslint-disable-line @typescript-eslint/no-explicit-any
   let inkGroup: any; // eslint-disable-line @typescript-eslint/no-explicit-any
   let segN = 0;
+  let segCap = 0; // (bytes)
   let zoneCap = 0;
   let inkTex: Tex | null = null;
   const inkTo = (w: number, h: number) => {
@@ -441,18 +451,32 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
         fail(e);
       }
     },
-    ink: (lines) => {
-      if (gone || lines.byteLength > (device.limits?.maxStorageBufferBindingSize || 134217728)) return false;
+    ink: (lines, at) => {
+      const need = (at + lines.length / 3) * 12;
+      const most = Math.min(device.limits?.maxStorageBufferBindingSize || 134217728, device.limits?.maxBufferSize || 268435456);
+      if (gone || need > most) return false;
       if (!inkPipe) {
         const m = device.createShaderModule({ code: INK });
         const max = { operation: 'max', srcFactor: 'one', dstFactor: 'one' };
         inkPipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba8unorm', blend: { color: max, alpha: max } }] }, primitive: { topology: 'triangle-strip' } });
       }
-      segs?.destroy();
-      segs = device.createBuffer({ size: Math.max(16, lines.byteLength), usage: USAGE.storage | USAGE.copyDst });
-      device.queue.writeBuffer(segs, 0, lines);
-      segN = lines.length / 6;
-      inkGroup = null;
+      // Room to grow (a drawing drawn adds its pieces after the rest, not all of them again): twice what is needed, what
+      // was there copied over on the GPU.
+      if (need > segCap || !segs) {
+        const cap = Math.min(most, Math.max(65536, 2 ** Math.ceil(Math.log2(need * 2))));
+        const next = device.createBuffer({ size: cap, usage: USAGE.storage | USAGE.copyDst | USAGE.copySrc });
+        if (segs && at) {
+          const enc = device.createCommandEncoder();
+          enc.copyBufferToBuffer(segs, 0, next, 0, at * 12);
+          device.queue.submit([enc.finish()]);
+        }
+        segs?.destroy();
+        segs = next;
+        segCap = cap;
+        inkGroup = null;
+      }
+      if (lines.byteLength) device.queue.writeBuffer(segs, at * 12, lines);
+      segN = at + lines.length / 3;
       return true;
     },
     drop: (t) => {

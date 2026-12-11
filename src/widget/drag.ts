@@ -275,7 +275,8 @@ export function bindDrag(w: unknown) {
       if (!S.drag || e.pointerId !== S.drag.id) return; // another pointer (a palm) moving
       S.drag.x1 = e.clientX;
       S.drag.y1 = e.clientY;
-      if (!S.drag.active && Math.hypot(S.drag.x1 - S.drag.x0, S.drag.y1 - S.drag.y0) > 8) {
+      // (a drawing shows from 3 px: at 8 its line came a frame later than the pen; a smaller wobble is still a click)
+      if (!S.drag.active && Math.hypot(S.drag.x1 - S.drag.x0, S.drag.y1 - S.drag.y0) > (S.drag.ink ? 3 : 8)) {
         S.drag.active = true;
         getSelection?.()?.removeAllRanges();
         document.documentElement.classList.add('lab-dragging');

@@ -4,7 +4,7 @@ import { pinScale } from './camera.ts';
 import { renderer } from './draw.ts';
 import { atlas, type Line, type Run } from './glyphs.ts';
 import type { Item, RGBA, Tex } from './draw.ts';
-import { inkScene } from './ink.ts';
+import { inkScene, type InkHeld } from './ink.ts';
 import { tiler } from './tiles.ts';
 import { label } from './state.ts';
 import type { Card, Ctx, Frame, FramePin } from './state.ts';
@@ -30,7 +30,7 @@ export function painter(b: Ctx) {
     b.gl = null;
     for (const c of b.cards) Object.assign(c, { tex: undefined, at: 0, job: 0, strips: undefined });
     ghostTex.clear();
-    inked.inks = [];
+    Object.assign(inked, { inks: [], n: 0, board: undefined });
     sprites.clear();
     letters?.drop();
     letters = null;
@@ -50,7 +50,7 @@ export function painter(b: Ctx) {
   // as plain text, no count of comments. Its lines, first in bold.
   const cardLines = (c: Card) => [c.s.label || c.s.src, ...(c.s.label ? [c.s.src] : []), ago(b.edited[c.s.src.replace(/\.html?$/i, '').replace(/\/$/, '') || '/'])].filter(Boolean);
   const ghostTex = new Map<HTMLCanvasElement, Tex>();
-  const inked = { inks: [] as unknown[] }; // the drawings whose lines the renderer holds now (ink.ts)
+  const inked: InkHeld = { inks: [] }; // the drawings whose lines the renderer holds now (ink.ts)
 
   // Words are drawn once into a small canvas at the screen's size (the canvas's own text) and kept as a picture: a frame's
   // name over it, a title card's lines. Kept by their words, font and colour; once there are many, the ones the last paint
