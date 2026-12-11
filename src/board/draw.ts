@@ -574,10 +574,15 @@ function plain(): Renderer {
       for (const it of expand(s.items)) {
         const src = it.vid || (it.tex && held.get(it.tex.id));
         if (it.tex && !src) continue;
-        x.save();
-        if (it.clip) {
+        // Cut to its clip only where it reaches past it: a save, a clip and a restore for every item was 6 ms of a frame
+        // with 2000 pictures on the screen (Leo, 11 Dec: "laggy on canvas, on webgpu it's ok"); a picture whole in its
+        // frame needs none.
+        const c = it.clip;
+        const cut = c && (it.x < c[0] || it.y < c[1] || it.x + it.w > c[2] || it.y + it.h > c[3]);
+        if (cut) {
+          x.save();
           x.beginPath();
-          x.rect(it.clip[0], it.clip[1], it.clip[2] - it.clip[0], it.clip[3] - it.clip[1]);
+          x.rect(c[0], c[1], c[2] - c[0], c[3] - c[1]);
           x.clip();
         }
         if (it.fill) {
@@ -601,7 +606,7 @@ function plain(): Renderer {
           x.lineWidth = lw;
           x.strokeRect(it.x + lw / 2, it.y + lw / 2, it.w - lw, it.h - lw);
         }
-        x.restore();
+        if (cut) x.restore();
       }
     },
     destroy: () => {
