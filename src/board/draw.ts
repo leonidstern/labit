@@ -47,6 +47,9 @@ export type InkScene = {
   /** The 2D canvas's own lines of drawing k: its pieces in the board's px from its area's corner, one path a width (ink.ts). */
   lines?: (k: number) => [number, Path2D][];
   z?: number; // (the camera's zoom: an area's board px to screen px)
+  cam?: { x: number; y: number }; // (a board point's place on the screen: (bx + cam.x) * z)
+  moving?: boolean; // (a pan or zoom going on: the lines drawn last are moved, not drawn again)
+  from?: object; // (the drawings' areas these zones come from: the same while only the camera moves)
 };
 export type Renderer = {
   kind: 'webgpu' | '2d';
@@ -660,13 +663,27 @@ function plain(): Renderer {
   // Drawings' lines on the canvas (no WebGPU), still or moving, as WebGPU draws them (INK): the page laid out and painted
   // every drawing's SVG again at each step of a zoom. Each opacity in a layer of its own, its lines drawn there whole and
   // the layer laid over once (as the page draws a drawing under one opacity: a line over another doesn't darken).
-  const layer = document.createElement('canvas');
-  const lx = layer.getContext('2d')!;
+  // Each opacity's layer is kept with the camera it was drawn at: while a pan or zoom goes on, the layers are moved and
+  // scaled to the camera, not drawn again (10,000 drawings: 40 ms a frame of a zoom); drawn again once it rests (ink.ts).
+  const layers = new Map<number, HTMLCanvasElement>();
+  let drawn: { z: number; x: number; y: number; from?: object; W: number; H: number } | null = null;
   const inkOn = (s: Scene, ink: InkScene) => {
     const { zones, lines } = ink;
     const z = ink.z || 1;
     const [W, H] = [canvas.width, canvas.height];
-    if (layer.width !== W || layer.height !== H) Object.assign(layer, { width: W, height: H });
+    const c = ink.cam;
+    if (ink.moving && c && drawn && drawn.from === ink.from && drawn.W === W && drawn.H === H) {
+      const k = z / drawn.z; // a screen point drawn at (bx + d.x) * d.z is now at (bx + c.x) * z
+      x.setTransform(k, 0, 0, k, s.dpr * (c.x - drawn.x) * z, s.dpr * (c.y - drawn.y) * z);
+      for (const [a, cv] of layers) {
+        x.globalAlpha = a;
+        x.drawImage(cv, 0, 0);
+      }
+      x.globalAlpha = 1;
+      x.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
+      return;
+    }
+    drawn = c ? { z, x: c.x, y: c.y, from: ink.from, W, H } : null;
     const by = new Map<number, number[]>(); // opacity -> drawings on the screen
     for (let k = 0, o = 0; o < zones.length; k++, o += 8) {
       const a = zones[o + 7];
@@ -674,9 +691,14 @@ function plain(): Renderer {
       if (!a || zones[o] > s.w + 40 || zones[o + 1] > s.h + 40 || zones[o] + zones[o + 2] < -40 || zones[o + 1] + zones[o + 3] < -40) continue;
       (by.get(a) || by.set(a, []).get(a)!).push(k);
     }
-    lx.lineCap = 'round';
-    lx.lineJoin = 'round';
+    for (const a of [...layers.keys()]) if (!by.has(a)) layers.delete(a);
     for (const [a, ks] of by) {
+      let layer = layers.get(a);
+      if (!layer) layers.set(a, (layer = document.createElement('canvas')));
+      if (layer.width !== W || layer.height !== H) Object.assign(layer, { width: W, height: H });
+      const lx = layer.getContext('2d')!;
+      lx.lineCap = 'round';
+      lx.lineJoin = 'round';
       lx.setTransform(1, 0, 0, 1, 0, 0);
       lx.clearRect(0, 0, W, H);
       for (const k of ks) {

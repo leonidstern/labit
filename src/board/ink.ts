@@ -88,7 +88,7 @@ const rgb = (c: string) => {
 
 /** What the renderer holds of the drawings (paint.ts): the drawings (their lines), how many pieces, and each one's area on
  *  the board (in the board's px, at the camera it was worked out at, with its colour and opacity). */
-export type InkHeld = { inks: unknown[]; n?: number; board?: Float32Array; cam?: string };
+export type InkHeld = { moved?: number; settle?: ReturnType<typeof setTimeout>; inks: unknown[]; n?: number; board?: Float32Array; cam?: string };
 
 /** The board's drawings for this frame: their pieces handed to the renderer when the drawings changed (only the new ones
  *  when drawings were added, as a drawing is drawn), and where each is on the screen. */
@@ -137,6 +137,15 @@ export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefi
     });
     held.board = board;
   }
+  // A pan or zoom going on (the camera moved in the last 150 ms): the 2D canvas moves the lines it drew, and draws them
+  // again once the camera rests (a paint then).
+  if (held.cam !== at) {
+    held.moved = performance.now();
+    if (gl.kind === '2d') {
+      clearTimeout(held.settle);
+      held.settle = setTimeout(() => b.paint(), 160);
+    }
+  }
   held.cam = at;
   // On the screen now: none far out or before the board shows (as the pins: api.ts spot), not one being dragged (the page
   // shows that one's own lines as it goes); the GPU leaves out what is off the screen.
@@ -158,7 +167,8 @@ export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefi
   }
   b.inkZones = zones;
   if (gl.kind !== '2d') return { zones };
-  return { zones, z: cam.z, lines: (k: number) => pathsOf(list[k].ink as Ink, board[k * 8 + 2], board[k * 8 + 3]) };
+  const moving = performance.now() - (held.moved || 0) < 150;
+  return { zones, z: cam.z, cam: { x: cam.x, y: cam.y }, moving, from: board, lines: (k: number) => pathsOf(list[k].ink as Ink, board[k * 8 + 2], board[k * 8 + 3]) };
 }
 
 /** Whether a drawing's lines pass within r px of a point (l, t: on the board's box), its area at x, y, w × h there. */
