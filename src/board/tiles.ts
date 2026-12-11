@@ -45,8 +45,17 @@ export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h
   // What a tile's frames looked like as it was made: each one's picture (a picture taken again is another texture). It is
   // made again when one of them has another picture now, not when one's picture is let go (far off, for memory: then the
   // tile keeps what it showed, rather than going blank where it was).
-  const idsOf = (cs: Card[]) => Int32Array.from(cs, (c) => c.tex?.id || 0);
-  const stale = (t: Tile) => !t.ids || t.cards.some((c, k) => c.tex && c.tex.id !== t.ids![k]);
+  // (by the picture's address, not its texture: the same picture decoded at another size, as a zoom rests, is the same in a
+  // tile; made again for it, the whole board's tiles were drawn again after each zoom: 140 slow frames, Leo, 11 Dec)
+  const idOf = (c: Card) => {
+    if (!c.tex) return 0;
+    const v = c.v || '';
+    let h = 7;
+    for (let k = 0; k < v.length; k++) h = (Math.imul(h, 31) + v.charCodeAt(k)) | 0;
+    return h || 1;
+  };
+  const idsOf = (cs: Card[]) => Int32Array.from(cs, idOf);
+  const stale = (t: Tile) => !t.ids || t.cards.some((c, k) => c.tex && idOf(c) !== t.ids![k]);
   // Ready to be made: the pictures of its frames near the view there (the others are off the screen; made again as they
   // come). Till then a coarser tile stands in, if there is one.
   const ready = (t: Tile) => t.cards.every((c) => !c.near || c.tex || c.vok);

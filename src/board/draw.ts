@@ -331,7 +331,10 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       if (n) pass.draw(4, n, 0, from);
       n = 0;
       if (!h) continue; // (a picture dropped meanwhile)
-      if (id !== bound) pass.setBindGroup(1, h.group), (bound = id);
+      if (id !== bound) {
+        pass.setBindGroup(1, h.group);
+        bound = id;
+      }
       from = i;
       n = 1;
     }

@@ -53,7 +53,10 @@ export function grid(b: Ctx) {
       for (const c of b.cards) if (inside(c)) out.push(c);
       return out;
     }
-    if (++stamp > 2e9) (stamp = 1), at.fill(0);
+    if (++stamp > 2e9) {
+      stamp = 1;
+      at.fill(0);
+    }
     const s = stamp;
     const hit = (c: Card) => {
       const i = c.gi ?? -1;
