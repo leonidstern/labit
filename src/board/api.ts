@@ -340,6 +340,7 @@ export function boardApi(b: Ctx) {
     },
     /** The camera glides by dy screen px (the keyboard is up: a draft pin comes above its sheet), past the board's edges if it must. */
     nudge: b.nudge,
+    nudgeRest: b.nudgeRest,
     /** …and back to where it was before; done once it is there (at once when it never left). */
     nudgeBack: b.nudgeBack,
     selected: () => b.selected,

@@ -32,6 +32,7 @@ const CSS = `
 .bv-box{position:relative;flex:1;min-height:0}
 .bv-box #lab-board{position:absolute}
 @media (pointer:coarse){.bv-bar{z-index:1}.bv-bar button{position:relative;z-index:2;min-width:44px}.bv-bar button::before{content:"";position:absolute;left:0;right:0;top:-9px;bottom:-12px}}
+:host([data-kb])::after{content:'';position:absolute;left:0;right:0;top:100%;height:100vh;background:inherit;pointer-events:none}
 @media (prefers-color-scheme:dark){:host{background:#1b1b1a!important;color:#e9e8e4!important}.bv-bar button:hover{background:var(--lab-hover,rgba(255,255,255,.10))}.bv-bar{border-color:rgba(255,255,255,.08)}}
 @supports (corner-shape:squircle){:host{--_radius:calc(var(--lab-radius,12px)*1.8);--_r-s:11px}*{corner-shape:squircle}}
 `;
@@ -95,6 +96,8 @@ export function show(name: string, o: Opts) {
   const vv = window.visualViewport;
   let pan = 0;
   let nudged = false; // the camera has glided to show a draft pin
+  let fitTop = Infinity; // the sheet's top it was fitted to
+  let lastTop = -1; // the sheet's top a frame ago
   let settling = false; // …and is gliding back
   let scrollFrom = -1; // where the page was when the keyboard came up
   let typed = false; // the keyboard has been up since scrollFrom was taken
@@ -107,10 +110,14 @@ export function show(name: string, o: Opts) {
     // (A sheet on its way out is no sheet: the camera goes back as it slides away, not once it has gone.)
     // mock/page-board-zoom (Leo, 11 Dec: "pinning on mobile underneath… not move camera… seamless everywhere"): any sheet
     // a pin opened (a new comment's box, a thread), with or without the keyboard, and any pin on the board (the page's too).
-    const sheet = sr?.host.hasAttribute('data-leaving') || !sr?.host.hasAttribute('data-sheet') ? undefined : [...(sr?.querySelectorAll<HTMLElement>('.float:not(.out), .card:not(.out)') || [])].map((n) => n.getBoundingClientRect()).filter((r) => r.height && r.bottom >= innerHeight - 40).sort((a, b) => a.top - b.top)[0];
+    // (Its bottom is at what the keyboard leaves, not at the window's: with the keyboard up the sheet was never found.)
+    const low = Math.min(innerHeight, vv.offsetTop + vv.height) - 40;
+    const sheet = sr?.host.hasAttribute('data-leaving') || !sr?.host.hasAttribute('data-sheet') ? undefined : [...(sr?.querySelectorAll<HTMLElement>('.float:not(.out), .card:not(.out)') || [])].map((n) => n.getBoundingClientRect()).filter((r) => r.height && r.bottom >= low).sort((a, b) => a.top - b.top)[0];
     const draft = sr?.querySelector<HTMLElement>('.pin.draft, .pin.open');
     const pin = draft?.getClientRects().length ? draft.getBoundingClientRect() : null;
     let changed = false;
+    // mock/page-board-zoom (iPhone, keyboard up): under the input bar above the keyboard the page showed below the view.
+    view.toggleAttribute('data-kb', typing);
     if (typing) {
       typed = true;
       if (scrollFrom < 0) scrollFrom = scrollY;
@@ -133,13 +140,22 @@ export function show(name: string, o: Opts) {
       changed = true;
     }
     // (The pin was read before the view grew; the board holds it there on the screen, and a glide under way moves with the box.)
-    if (pin && sheet && !nudged && sheet.top > 0) {
-      const over = pin.bottom + 16 - sheet.top;
-      const dy = over > 0 ? -over - 24 : pin.top < 56 ? 56 - pin.top : 0;
-      nudged = true; // looked at once per comment: the pin is not chased as the sheet moves
+    // mock/page-board-zoom (Leo, 11 Dec, iPhone: "pins is about placing them on ios and context window with it and keyboard"):
+    // looked at as the sheet opens, and again once it has risen and stopped (the keyboard comes up a moment after the sheet:
+    // fitted only once, to the sheet at the bottom, the pin went under the keyboard). From where a glide under way will leave it.
+    const top = sheet ? Math.round(sheet.top) : -1;
+    const still = top === lastTop;
+    lastTop = top;
+    if (pin && sheet && sheet.top > 0 && (!nudged || (still && top < fitTop - 8))) {
+      const rest = (board.api as unknown as { nudgeRest?: () => number }).nudgeRest?.() || 0;
+      const over = pin.bottom + rest + 16 - sheet.top;
+      const dy = over > 0 ? -over - 24 : !nudged && pin.top + rest < 56 ? 56 - pin.top - rest : 0;
+      nudged = true; // the pin is not chased down as the sheet goes lower (a drag): only up, above it
+      fitTop = top;
       if (dy) board.api.nudge(dy);
     } else if (!sheet && nudged) {
       nudged = settling = false; // the sheet has gone: the camera stays where it brought the pin (nothing jumps back)
+      fitTop = Infinity;
     }
     // Only when the view moved or changed its size: drawn again on every frame, the comment's box was made anew and took
     // the cursor again each time, which came back here as a focus and kept this going for as long as the box was open.

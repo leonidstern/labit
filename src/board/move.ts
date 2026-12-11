@@ -118,6 +118,7 @@ export function mover(b: Ctx) {
   // The camera goes to next, held to the board's edges: past an edge it just stops (Leo, 19 Nov: "remove weird bounce
   // on edge of canvas": it gave way and sprang back). pan: a move that keeps a fitted frame's focus (a phone's swipe).
   let nudging = 0; // the camera's glide to a draft pin (api.nudge)
+  let aim: number | null = null; // where a glide under way ends
   let home: number | null = null; // where the camera was before that glide (api.nudgeBack takes it there again)
   const go = (next: Cam, user = true, pan = false, camOnly = false) => {
     const c = camOnly ? next : clamp(next, b.boxes(), b.view, b.cam); // a glide's steps are its own (api.nudge): held to the edges, each would jump to them
@@ -186,6 +187,7 @@ export function mover(b: Ctx) {
   // anew and took the cursor every frame of the glide).
   const glide = (to: number, done?: () => void) => {
     const from = b.cam.y;
+    aim = to;
     cancelAnimationFrame(nudging);
     const ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Math.min(380, 240 + Math.abs(to - from) * b.cam.z * 0.3);
     const t0 = performance.now();
@@ -195,15 +197,19 @@ export function mover(b: Ctx) {
       go({ ...b.cam, y: from + (to - from) * (1 - (1 - k) ** 3) }, false, true, true);
       if (k < 1) return void (nudging = requestAnimationFrame(step));
       nudging = 0;
+      aim = null;
       done?.();
     };
     step(t0);
   };
   // The camera glides by dy screen px (the keyboard is up: a draft pin comes above its sheet), past the board's edges if it must.
+  // (Again while it glides, e.g. the keyboard coming up under a sheet already open: from where that glide was going.)
   const nudge = (dy: number) => {
     home ??= b.cam.y;
-    glide(b.cam.y + dy / b.cam.z);
+    glide((nudging && aim != null ? aim : b.cam.y) + dy / b.cam.z);
   };
+  // What is left of a glide under way, in screen px (a pin read now is that far from where the glide leaves it).
+  const nudgeRest = () => (nudging && aim != null ? (aim - b.cam.y) * b.cam.z : 0);
   // …and back to where it was before; done once it is there (at once when it never left).
   const nudgeBack = (done?: () => void) => {
     const to = home;
@@ -240,5 +246,5 @@ export function mover(b: Ctx) {
     cancelAnimationFrame(drawFrame);
     clearTimeout(still);
   };
-  return { draw, paint, flush, go, wake, keepCam, keptCam, writeHash, fly, nudge, nudgeBack, watch, stop };
+  return { draw, paint, flush, go, wake, keepCam, keptCam, writeHash, fly, nudge, nudgeRest, nudgeBack, watch, stop };
 }

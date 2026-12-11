@@ -103,6 +103,7 @@ export type Ctx = {
   writeHash: () => void;
   fly: (wx: number, wy: number, z1: number) => void;
   nudge: (dy: number) => void;
+  nudgeRest: () => number;
   nudgeBack: (done?: () => void) => void;
   find: (id: string) => Card | undefined; // frames.ts
   pickFrames: (ids: Iterable<string>) => void;
