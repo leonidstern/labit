@@ -645,6 +645,9 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
       if (out.status >= 300) die(`Could not resolve: ${out.text}`);
     }
     console.log(`${progress ? 'Progress noted' : cmd === 'reply' ? (opts.resolve ? 'Replied and resolved' : 'Replied') : 'Resolved'} on ${hit.page}.`);
+    // The lab's layout check of the frames your save changed (lib/shots.ts layoutOf): what it found since their last picture.
+    const lay = progress ? null : await labCall(server, '/_lab/layout', { page: hit.page }, session).catch(() => null);
+    if (lay?.status === 200 && lay.text) console.log(`Layout check after your save (fix, then answer again):\n${lay.text.trim()}`);
     // --wait: answer and listen again in one command (one round trip less per pin). It listens where --page or
     // --pages says, as wait does: `reply <id> --wait --page /x` used to listen on every page but /x's claim, so a
     // session listening on one page stopped hearing it after its first answer (Leo, 18 Nov).
