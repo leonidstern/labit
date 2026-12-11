@@ -1004,11 +1004,11 @@ export function pictures(b: Ctx) {
     const seen = Boolean(view) && l < view.w && t < view.h && l + f.w * cam.z > 0 && t + f.h * cam.z > 0; // (no view: a test's board)
     // A page of shapes: drawn from them on the GPU, sharp at any zoom, no picture.
     const gl = b.gl;
-    if (!NO_SHAPES && gl.shapes && p.url.startsWith('live:')) {
+    if (!NO_SHAPES && gl.shapes && (p.url.startsWith('live:') || (f.src && !f.video && f.kind !== 'image'))) {
       if (c.shpV !== p.url && !c.shpBusy) {
         c.shpBusy = true;
         const url = p.url;
-        shapesOf(url.slice(5).split('?')[0]).then(
+        shapesOf(url.startsWith('live:') ? url.slice(5).split('?')[0] : f.src!).then(
           (d) => {
             c.shpBusy = false;
             if (b.gl !== gl) return;
@@ -1035,6 +1035,10 @@ export function pictures(b: Ctx) {
         );
       }
       if (c.shp || c.shpBusy || c.shpV !== p.url) return;
+      // A page that is not shapes (the browser's own HTML): its live page in an iframe at every zoom, never a picture of it
+      // (Leo, 11 Dec: "use iframe for browser html why u do screenshots")
+      if (!(c as Card).box?.classList.contains('nopic')) ((c as Card).box?.classList.add('nopic'), b.live.pick());
+      return;
     }
     const want = widthFor(f.w, p);
     keep(c, c.near, p, want, settled, (thumbs() && p.pw && Math.min(THUMB, p.pw)) || p.pw || Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(f.w, p, ahead), seen ? widthFor(f.w, p, 2) : want);
