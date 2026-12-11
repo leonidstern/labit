@@ -60,7 +60,9 @@ export function keys(b: Ctx) {
         b.drop(d, true);
         b.hand();
       } else if (picks.size) b.pickFrames([]);
-      else if (opts.back && !coarse) back(); // an empty board's Esc goes back to the page, as ⇧B does
+      else if (opts.back && opts.hash && !coarse) back(); // a board page's Esc on an empty board goes back to its page, as ⇧B does. Over its
+      // page it does nothing: the page and its board are one view, and Esc only goes out (page → board), never in (Leo, 11 Dec:
+      // "escape exit canvas now it also enters it")
       else return false;
     } else return false;
     return true;

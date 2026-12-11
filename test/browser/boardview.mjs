@@ -79,11 +79,11 @@ try {
       // board are one, the corner button goes back (Leo, 11 Dec)
       const whole = await p.evaluate(() => { const v = document.querySelector('[data-lab-board-view]'); const r = v.getBoundingClientRect(); const c = v.shadowRoot.querySelector('.bv-close'); return { h: r.height, top: r.top, size: Boolean(v.shadowRoot.querySelector('.bv-size, .bv-grip')), back: Boolean(c && c.getClientRects().length) }; });
       check(eng, 'a board opens over the whole window, with no back and no size controls', Math.abs(whole.h - 800) < 4 && whole.top === 0 && !whole.size && !whole.back, JSON.stringify(whole));
-      await p.keyboard.press('Escape'); // (no back on a board over its page: Esc, or zooming into a frame)
+      await p.evaluate(() => document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('.bv-close').click()); // back to the page (the corner button's way when the board shows no frame of it): Esc on a board over its page does nothing, it only goes out (Leo, 11 Dec)
       await sleep(400);
       // closed from here, then opened from the link again
       const y1 = await p.evaluate(() => scrollY);
-      check(eng, 'Esc takes it away and the address loses #board', await p.evaluate(() => !document.querySelector('[data-lab-board-view]') && !location.hash));
+      check(eng, 'back takes it away and the address loses #board', await p.evaluate(() => !document.querySelector('[data-lab-board-view]') && !location.hash));
       await p.evaluate(() => document.getElementById('go').scrollIntoView({ block: 'center' }));
       await sleep(200);
       const y2 = await p.evaluate(() => scrollY);
@@ -93,10 +93,10 @@ try {
       await p.mouse.wheel(0, 600); // over the board: pans it, never the page
       await sleep(400);
       const camLeft = await p.evaluate(() => window.__labBoard.camera());
-      await p.keyboard.press('Escape');
+      await p.evaluate(() => document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('.bv-close').click());
       await sleep(500);
       const after = await p.evaluate(() => ({ y: scrollY, view: Boolean(document.querySelector('[data-lab-board-view]')), hash: location.hash }));
-      check(eng, 'Esc closes it and the page is where it was scrolled', !after.view && !after.hash && Math.abs(after.y - y2) < 2 && p.url() === url0, JSON.stringify({ ...after, y2, y1, y0 }));
+      check(eng, 'back closes it and the page is where it was scrolled', !after.view && !after.hash && Math.abs(after.y - y2) < 2 && p.url() === url0, JSON.stringify({ ...after, y2, y1, y0 }));
       await p.click('#go', { modifiers: ['Alt'] }) /* with the pin a plain click comments; ⌥ follows the link */;
       await p.waitForFunction(() => document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board'), null, { timeout: 6000 });
       await sleep(600);
@@ -118,7 +118,7 @@ try {
         await sleep(1000);
         const hp = await hiddenPin();
         check(eng, `a page pin under the board is hidden (opened ${round === 1 ? 'first' : 'again'})`, hp && hp.hidden, JSON.stringify(hp));
-        await p.keyboard.press('Escape');
+        await p.evaluate(() => document.querySelector('[data-lab-board-view]').shadowRoot.querySelector('.bv-close').click());
         await sleep(600);
       }
       await ctx.close();
