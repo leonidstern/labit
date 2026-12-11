@@ -194,7 +194,15 @@ export function lives(b: Ctx) {
       if (was) win!.addEventListener('click', (c) => (c.preventDefault(), c.stopPropagation()), { capture: true, once: true }); // (the drag's end is no click on a link)
     };
     win.addEventListener('pointerup', lift, o);
-    for (const t of ['contextmenu', 'blur']) win.addEventListener(t, () => (press = null), o); // (a menu took the lift)
+    win.addEventListener('blur', () => (press = null), o);
+    // A right click in a live page is the board's menu at that point, never the browser's frame menu (Leo, 11 Dec: "sometime
+    // opening browser context"), but in its fields (paste, spelling). ⇧ keeps the browser's, as on the board.
+    win.addEventListener('contextmenu', (e: MouseEvent) => {
+      press = null; // (a menu took the lift)
+      if (e.shiftKey || (e.target as Element)?.closest?.('input,textarea,select,[contenteditable=""],[contenteditable=true]')) return;
+      e.preventDefault();
+      b.root.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, ...out(e), button: 2 }));
+    }, o);
     win.addEventListener('pointercancel', lift, o);
     // An Esc the page didn't use (a menu of its own closing) gives the pointer back.
     win.addEventListener('keydown', (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && leave());
