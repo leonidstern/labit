@@ -358,7 +358,7 @@ export function painter(b: Ctx) {
         // (in a row of its own name, the name without it: "Home · Loaded" is "Loaded" in row Home)
         const full = b.renamed?.get(f.id) ?? (label(c.s) || '');
         const pre = rowNames.find((n) => full.startsWith(n));
-        const room = w - (nx - x) - (c.small ? 0 : c.vfw || 0); // (less its ‹ ›, frames.ts flips)
+        const room = w - (nx - x) - (c.small ? 0 : Math.min(c.vfw || 0, w * 0.7)); // (less its ‹ ›, frames.ts flips)
         const s = zooming && had && !had.gone ? null : title(pre ? full.slice(pre.length) : full, `12px ${FONT}`, room);
         const was = s || (owed ? had : undefined); // (not made yet: the one it had, no wider than the frame)
         if (s) named.set(c, s);

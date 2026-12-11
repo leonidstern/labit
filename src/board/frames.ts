@@ -234,6 +234,7 @@ export function frames(b: Ctx) {
     const s = c.f.shot;
     return s?.past ? s.past.map((p) => ({ at: when(p.at), src: `/_lab/shot/${s.key}~${p.v}` })) : [];
   };
+  let vfMeasure: CanvasRenderingContext2D | null = null;
   function flips(c: Card) {
     const vs = pastOf(c);
     let bar = c.box.querySelector<HTMLElement>('.vf');
@@ -272,13 +273,21 @@ export function frames(b: Ctx) {
     const one = vs.length === 1;
     bar.classList.toggle('one', one);
     const [back, mid, on] = bar.querySelectorAll('button');
-    mid.textContent = one ? `${v ? v.at : 'now'} ⇄` : v ? `${v.at} · ${vs.length - n + 1}/${vs.length + 1}` : `now · ${vs.length + 1}/${vs.length + 1}`;
+    // (short, it shares the name's line on a frame a phone shows small: which one by its time, the count in its label)
+    mid.textContent = one ? `${v ? v.at : 'now'} ⇄` : v ? v.at : 'now';
+    mid.title = one ? '' : `${vs.length - n + 1} of ${vs.length + 1}`;
     mid.tabIndex = one ? 0 : -1;
     mid.setAttribute('aria-label', one ? (v ? 'Show now' : 'Show the picture before') : '');
     back.disabled = n >= vs.length;
     on.disabled = n === 0;
     // On the name's line, at its right: the name is cut that much shorter (paint.ts), not drawn under it (Leo, 11 Dec).
-    const vfw = Math.ceil(bar.getBoundingClientRect().width) + 8;
+    // (its width on the screen from its words, not read from the page: read before the camera rests it is at the wrong zoom)
+    const m = (vfMeasure ||= document.createElement('canvas').getContext('2d'));
+    let vfw = 8;
+    if (m) {
+      m.font = '500 12px system-ui,-apple-system,sans-serif';
+      vfw += Math.ceil(m.measureText(mid.textContent).width) + 16 + (one ? 0 : 2 * (Math.ceil(m.measureText('‹').width) + 8 + 2));
+    }
     if (vfw !== c.vfw) {
       c.vfw = vfw;
       b.paint();

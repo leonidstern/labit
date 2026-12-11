@@ -64,6 +64,7 @@ const css = `
 #lab-board .vf button:hover{background:rgba(127,127,127,.15)}
 #lab-board .vf button:disabled{opacity:.3;cursor:default;background:none}
 #lab-board .vf.one .vb,#lab-board .vf.one .vn{display:none}
+#lab-board .vf .vb,#lab-board .vf .vn{padding:calc(4px*var(--vz))}
 #lab-board .vf:not(.one) .vm{pointer-events:none}
 #lab-board .fd{position:absolute;left:max(10px,env(safe-area-inset-left));top:10px;z-index:5;display:flex;align-items:center;gap:8px;padding:4px 10px 4px 4px;border-radius:var(--_radius,12px);background:#fff;box-shadow:0 1px 0 rgba(0,0,0,.06),0 4px 16px rgba(0,0,0,.1);font:500 12px/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
 #lab-board .fd input{width:220px;font:400 14px/1.2 system-ui,-apple-system,sans-serif;color:inherit;background:none;border:0;outline:0;padding:6px 8px}
