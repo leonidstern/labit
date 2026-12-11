@@ -434,7 +434,7 @@ export function pictures(b: Ctx) {
         if (from.startsWith('live:')) {
           const bm = await livePicture(from.slice(5), c.f.w, c.f.h, w, b.signal, r.kind === '2d');
           // None this browser can make (an HTML page in Safari's WebGPU, no shot): its live page shows instead, zoomed in (live.ts)
-          c.box.classList.toggle('nopic', !bm);
+          if (c.box.classList.toggle('nopic', !bm)) b.live.pick();
           if (!bm) return;
           if (!useful()) return void bm.close();
           return later(() => (useful() && b.gl === r ? show(r.texture(bm)) : bm.close()));

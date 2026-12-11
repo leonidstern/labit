@@ -249,9 +249,12 @@ export function lives(b: Ctx) {
       const f = c.f;
       const [x, y, w, h] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z, f.w * cam.z, f.h * cam.z];
       const seen = x < view.w && y < view.h && x + w > 0 && y + h > 0;
-      return seen && cam.z * k(c) >= (c.live ? OFF : READ) ? [{ c, d: c.f.id === inside ? -1 : Math.hypot(Math.max(0, Math.min(x + w, view.w) + Math.max(x, 0)) / 2 - view.w / 2, Math.max(0, Math.min(y + h, view.h) + Math.max(y, 0)) / 2 - view.h / 2) }] : [];
+      // (demo) a frame no picture can be made of (pictures.ts: nopic) is its live page at every zoom: else it is a blank card
+      const np = c.box.classList.contains('nopic');
+      return seen && (np || cam.z * k(c) >= (c.live ? OFF : READ)) ? [{ c, d: c.f.id === inside ? -1 : Math.hypot(Math.max(0, Math.min(x + w, view.w) + Math.max(x, 0)) / 2 - view.w / 2, Math.max(0, Math.min(y + h, view.h) + Math.max(y, 0)) / 2 - view.h / 2) }] : [];
     });
-    const want = on.sort((p, q) => p.d - q.d).slice(0, CAP).map((o) => o.c);
+    const np = (o: { c: Card }) => o.c.box.classList.contains('nopic');
+    const want = [...on.filter(np).slice(0, 24), ...on.filter((o) => !np(o)).sort((p, q) => p.d - q.d).slice(0, CAP)].map((o) => o.c);
     for (const c of b.cards) if (c.live && (!want.includes(c) || c.live.dataset.v !== ver(c))) drop(c);
     for (const c of want) {
       if (c.live) size(c);
