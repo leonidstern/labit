@@ -75,14 +75,15 @@ try {
       check(eng, 'a chat message sent with the board open names the board', said?.anchor?.kind === 'page' && said.anchor.board === 'pricing', JSON.stringify(said?.anchor));
       await p.keyboard.press('Escape'); // the chat closes
       await sleep(300);
-      // the whole window over the page, with no half and no edge to drag (Leo, 23 Nov, #422)
-      const whole = await p.evaluate(() => { const v = document.querySelector('[data-lab-board-view]'); const r = v.getBoundingClientRect(); return { h: r.height, top: r.top, size: Boolean(v.shadowRoot.querySelector('.bv-size, .bv-grip')), back: v.shadowRoot.querySelector('.bv-close')?.textContent }; });
-      check(eng, 'a board opens over the whole window, with back and no size controls', Math.abs(whole.h - 800) < 4 && whole.top === 0 && !whole.size && /back/.test(whole.back || ''), JSON.stringify(whole));
-      await p.click('[data-lab-board-view] .bv-close');
+      // the whole window over the page, with no half and no edge to drag (Leo, 23 Nov, #422), and no back: the page and its
+      // board are one, the corner button goes back (Leo, 11 Dec)
+      const whole = await p.evaluate(() => { const v = document.querySelector('[data-lab-board-view]'); const r = v.getBoundingClientRect(); const c = v.shadowRoot.querySelector('.bv-close'); return { h: r.height, top: r.top, size: Boolean(v.shadowRoot.querySelector('.bv-size, .bv-grip')), back: Boolean(c && c.getClientRects().length) }; });
+      check(eng, 'a board opens over the whole window, with no back and no size controls', Math.abs(whole.h - 800) < 4 && whole.top === 0 && !whole.size && !whole.back, JSON.stringify(whole));
+      await p.keyboard.press('Escape'); // (no back on a board over its page: Esc, or zooming into a frame)
       await sleep(400);
       // closed from here, then opened from the link again
       const y1 = await p.evaluate(() => scrollY);
-      check(eng, 'close takes it away and the address loses #board', await p.evaluate(() => !document.querySelector('[data-lab-board-view]') && !location.hash));
+      check(eng, 'Esc takes it away and the address loses #board', await p.evaluate(() => !document.querySelector('[data-lab-board-view]') && !location.hash));
       await p.evaluate(() => document.getElementById('go').scrollIntoView({ block: 'center' }));
       await sleep(200);
       const y2 = await p.evaluate(() => scrollY);

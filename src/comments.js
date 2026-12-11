@@ -1181,9 +1181,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     // held to the screen like a board pin (as one of the page's, scrolled with the page, it sat as far below its spot as the
     // page was scrolled, and slid off it as the camera zoomed: Leo, 11 Dec, "why pins also follow camera?").
     const W0 = /** @type {any} */ (window);
-    const held = a?.kind === 'board' || (a && a.kind !== 'page' && W0.__labBoard?.pageFrame && !W0.__labZoomOut);
+    const held = a?.kind === 'board' || (a && a.kind !== 'page' && W0.__labBoard?.pageFrame && !W0.__labZoomOut && W.host.hasAttribute('data-board')); // (not as the board starts to leave: the page's pins come back on the page then)
     n.classList.toggle('onb', held && !heldPin(n)); // hidden while the view slides (styles.css)
     n.classList.toggle('onp', !held); // the page's own: hidden all at once while a board is over the page (styles.css)
+    n.classList.toggle('offb', held && heldPin(n) && a?.kind !== 'board'); // a page pin the browser holds (a sticky bar's): not on the frame, so hidden under the board
     if (!held || heldPin(n)) return void (n.style.position && (n.style.position = ''));
     n.style.position = 'fixed';
     n.style.left = `${parseFloat(n.style.left) - scrollX}px`;

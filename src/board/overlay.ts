@@ -71,7 +71,7 @@ export function show(name: string, o: Opts) {
   // #422 pick 3B: no half view, no edge to drag). Back goes to the page where it was left.
   const closeBtn = o.own ? btn('‹ back', 'back to the page', () => backTo(o.of || '')) : btn('‹ back', 'back to the page', () => close());
   closeBtn.className = 'bv-close';
-  closeBtn.style.display = "none"; // mock/page-board-zoom: a page and its board are one, no "back" (Leo, 11 Dec); the corner button and zooming in go to a page. (Still clicked by the corner button: the way back as it was.)
+  if (!o.own) closeBtn.style.display = "none"; // over a page: a page and its board are one, no "back" (Leo, 11 Dec); a board page of its own (no corner button) keeps it; the corner button and zooming in go to a page. (Still clicked by the corner button: the way back as it was.)
   // The board's own address: the way back only when it says which page it is about.
   bar.append(...(!o.own || o.of ? [closeBtn] : []), title);
   const box = document.createElement('div');
@@ -283,6 +283,7 @@ function close() {
     closing = true;
     // The page's pins come back as it starts to leave, not once it is gone (Leo, 26 Nov: "appearing with lag now").
     document.querySelector('[data-lab-comments]')?.removeAttribute('data-board');
+    dispatchEvent(new Event('lab-board-leaving')); // (the widget lays the page's pins out on the page again, in this frame)
     const was = cur;
     return void setTimeout(() => ((closing = false), cur === was && now()), slide(cur.view)); // (not a board opened meanwhile)
   }

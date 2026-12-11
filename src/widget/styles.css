@@ -142,7 +142,8 @@ button.pin.ink, button.pin.ink:is(:hover, :active, .open) { margin: 0; backgroun
 :host([data-board-slide]) .onb { opacity: 0 !important; transition: none; pointer-events: none; }
 /* A board over the page hides every pin of the page in the frame it shows, by this one attribute (boardcam.ts): pin by pin,
    as each was found under the view, Safari showed them going one by one, and back while the view slid in. */
-:host([data-board]) .onp:not(.open) { visibility: visible; } /* mock/page-board-zoom: page pins show on the page's frame */
+:host([data-board]:not([data-zoomout])) .onp:not(.open) { visibility: hidden !important; } /* zooming out of the page (pagezoom.ts), its pins stay till the board starts where the page is */
+:host([data-board]) .offb:not(.open) { visibility: hidden !important; } /* a page pin the browser holds (a sticky bar's) is not on the frame */
 .pin.ink:is(:hover, .open) path:not(.hit) { stroke-width: 4px; }
 .zone { position: absolute; background: none;
         border-radius: var(--_radius); pointer-events: none; }
