@@ -80,7 +80,12 @@ export function mover(b: Ctx) {
       if (zin && cam.z * ahead > sharpAt) {
         const dpr = devicePixelRatio || 1;
         sharpAt = Infinity;
-        for (const c of nearOf === b.cards ? nearList : b.cards) {
+        // (the frames near the view now, not all those near it since the zoom began: zooming into one spot from far out, the
+        // whole board was made sharper on each step and its pictures filled 40 GB till Chrome gave up; Leo, 11 Dec, "it lags")
+        const { view } = b;
+        const [mx, my] = [Math.max(200, view.w / 2) / cam.z, Math.max(200, view.h / 2) / cam.z];
+        for (const c of b.inRect(-cam.x - mx, -cam.y - my, -cam.x + view.w / cam.z + mx, -cam.y + view.h / cam.z + my)) {
+          if (!c.near) continue;
           b.pictureOf(c, false, ahead);
           const have = c.f.kind === 'image' ? (c.job ? c.want || 0 : c.at || 0) : 0; // (a page has its strips to sharpen: always)
           sharpAt = Math.min(sharpAt, have / (c.f.w * dpr));
@@ -180,8 +185,6 @@ export function mover(b: Ctx) {
       }
     }
   };
-  let nearOf: Card[] | null = null; // the frames the list below is of
-  let nearList: Card[] = []; // the frames near the view (c.near), as wake left them
   function wake(load = true) {
     if (b.signal.aborted) return;
     const { cam, view } = b;
@@ -195,14 +198,12 @@ export function mover(b: Ctx) {
     // rest. Sorting and asking all of them was 4 ms of a frame with 8000 on the board, every few frames of a zoom (Leo, 11 Dec).
     // (mid-move only the ones that came near: those near already are sized as the camera moves, paintCam; found by grid.ts,
     // not by going over all of them: 9 ms of a wheel event with 30 000 frames near)
-    const was = nearOf === b.cards ? nearList : b.cards.filter((c) => c.near);
     const todo = load ? b.cards : b.inRect(-cam.x - mx / cam.z, -cam.y - my / cam.z, -cam.x + (view.w + mx) / cam.z, -cam.y + (view.h + my) / cam.z).filter((c) => !c.near);
     for (const c of todo.map((c) => [mid(c), c] as const).sort((p, q) => p[0] - q[0]).map((o) => o[1])) {
       const close = isClose(c.f);
       if (close || load) c.near = close;
       b.pictureOf(c, load);
     }
-    [nearOf, nearList] = [b.cards, load ? b.cards.filter((c) => c.near) : todo.length ? [...was, ...todo.filter((c) => c.near)] : was];
     sharpAt = 0; // (looked at again on the next zoom in)
     boxesNear(load);
     // Videos start and stop once the camera rests, not at each step of a zoom or a pan (each start and stop costs Safari
