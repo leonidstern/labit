@@ -59,8 +59,10 @@ export function text(b: Board, o: { origin: string; file?: string | null; json?:
   if (b.rows?.length) lines.push(`rows: ${b.rows.join(' · ')} (a frame goes in one: --row; a screen already there is replaced: --replaces <frame>)`);
   // (shown: only the frames on the board now; the archived ones in one line. A pin's board in a wait, where 120 archived
   // frames of a board pushed the new pins to the end of a 200-line message and they were missed, Leo 11 Dec)
-  const gone = o.shown ? b.frames.filter((f) => f.state === 'archived').length : 0;
-  for (const f of b.frames) if (!gone || f.state !== 'archived') lines.push(line(b, f, o.pins?.(f) || 0, o));
+  // (an archived frame with open pins on it is still listed: its pins are still to answer)
+  const hidden = (f: Frame) => Boolean(o.shown) && f.state === 'archived' && !(o.pins?.(f) || 0);
+  const gone = b.frames.filter(hidden).length;
+  for (const f of b.frames) if (!hidden(f)) lines.push(line(b, f, o.pins?.(f) || 0, o));
   if (gone) lines.push(`(and ${gone} archived frame${gone === 1 ? '' : 's'}: board list ${b.name} shows them)`);
   return lines.join('\n') + '\n';
 }

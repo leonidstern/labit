@@ -2497,7 +2497,14 @@ async function unseen(scope = pages(), who = '') {
   const lost = pins.filter(({ c }) => !c.resolved && c.unmatched && !c.lostTold);
   const own = pins.filter(({ c }) => !c.resolved).length + ticks.length;
   // First line: how many things this message holds, so an agent that only reads part of it can tell.
-  const count = [given.filter((f) => !f.c.parent || !known(f)).length && `${given.filter((f) => !f.c.parent || !known(f)).length} new`, replies.length && `${replies.length} repl${replies.length === 1 ? 'y' : 'ies'}`, missed.length && `${missed.length} still waiting`].filter(Boolean).join(', ');
+  // (and the messages in those threads still owed an answer from an earlier hand-off: one of them, a whole request, was
+  // only a "not answered yet" mark mid-thread, and was missed)
+  const head = (page, c, tail = '') => `→ ${page} · id ${c.id}: "${cut(wordsOf(c).replace(/\s+/g, ' '), 90)}"${tail}`;
+  const givenIds = new Set(given.map((f) => f.c.id));
+  const owedHere = [...sent].flatMap((k) => { const [pg, id] = k.split('\n'); return [...owedIn(pg, id)].filter((i) => !givenIds.has(i)).map((i) => ({ page: pg, c: commentsOf(pg).find((c) => c.id === i) })).filter((o) => o.c); });
+  const heads = [...given.map((f) => head(f.page, f.c)), ...owedHere.map((o) => head(o.page, o.c, ' (not answered yet)'))].join('\n');
+  const ids = [...given.map((f) => f.c.id), ...owedHere.map((o) => o.c.id)];
+  const count = [given.filter((f) => !f.c.parent || !known(f)).length && `${given.filter((f) => !f.c.parent || !known(f)).length} new`, replies.length && `${replies.length} repl${replies.length === 1 ? 'y' : 'ies'}`, owedHere.length && `${owedHere.length} not answered yet`, missed.length && `${missed.length} still waiting`].filter(Boolean).join(', ');
   const full = !toldAt.has(who);
   // The standing lines (how to read, answer, report progress, write) are said in full to a session the first time it
   // hears, and again only when the lab restarts or the session changes; after that, one line.
@@ -2509,13 +2516,12 @@ async function unseen(scope = pages(), who = '') {
       `\nIf it will take more than about a minute (a build, a restart, a PR): send one ${CMD} reply <id> --progress "<what you're doing>" on each first (a status line, not a message), then start, and a new one when the step changes (about 3 minutes after your last, the page says no update; with the labit plugin, about 10 while this session keeps working); a quick ask needs none (an answer within 2 minutes counts). A plain "go" gets no words: resolve it when done.` +
       `\n${NEW_VERSION_NEAR}` +
       `\n${WRITE_SHORT}`
-    : `\n\nAnswer each: ${CMD} reply <id> --done "what you did" (or --question) [--wait --bg]; the standing lines (read threads whole, --progress before long work, short answers) as before.`;
+    : `\n\nAnswer each${ids.length ? ` (${ids.join(', ')})` : ''}: ${CMD} reply <id> --done "what you did" (or --question) [--wait --bg]; the standing lines (read threads whole, --progress before long work, short answers) as before.`;
   // Listen again first (Leo, 23 Nov: "why stopped"): a wait that ended with a pin while the agent went on to work left
   // nobody listening for 13 minutes. Said at the top, where it is read before the work starts, not only in the answer line.
   const again = `Listen again first: run ${CMD} wait --bg in the background now, before you work on these, so pins that come meanwhile are heard (answers then without --wait). In the middle of other work? Before going back to it, answer what is quick and send a --progress line on the rest, so the person sees you have them.`;
   // Each new message in one line at the very top, before any thread or board: what was said is never only at the end of
   // a long message (Leo, 11 Dec: two pins at lines 208-209 of 211 were missed).
-  const heads = given.map((f) => `→ ${f.page} · id ${f.c.id}: "${cut(wordsOf(f.c).replace(/\s+/g, ' '), 90)}"`).join('\n');
   const text = `In this message: ${count}. Read all of it; each one is marked handed to you.\n${heads ? `${heads}\n` : ''}${again}\n\n${whole.length ? '# New comments\n\n' : ''}${groups.length ? `${groups.join('\n')}\n\n` : ''}${blocks.join('\n\n')}` +
     standing +
     lost.map(({ page, c }) => `\n${UNMATCHED(c.id, page, c.anchor.selector)}`).join('') +
