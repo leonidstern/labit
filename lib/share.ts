@@ -99,7 +99,7 @@ async function boardFiles(root: string, name: string, die: (m: string) => never)
     const got = readBoard(root, name);
     if (!got) die(`No board "${name}" in ${root}. Run this in the lab's folder.`);
     b = place(got) as typeof b;
-    console.error('The lab is not running here: only pasted pictures go up, not the pages\' pictures. Start the lab and share again for those.');
+    console.error('The lab is not running here: only pasted pictures go up, not the pages\'. Start the lab and share again for those.');
   }
   const out: [string, string | Buffer][] = [];
   const pics: Record<string, string> = {};
@@ -298,5 +298,5 @@ export async function share(src: string | undefined, name: string, die: (m: stri
   fs.writeFileSync(SENT, JSON.stringify(sent));
   console.log(body.url);
   const kept = body.sent !== undefined && body.sent < files.length ? ` (${body.sent} changed, sent; the rest as they were)` : '';
-  console.log(`Shared ${files.length} file${files.length === 1 ? '' : 's'}${kept} as "${name}". Anyone with the link pins comments; you see them on ${BASE}. Share again to update it, same link.`);
+  console.log(`Shared ${files.length} file${files.length === 1 ? '' : 's'}${kept} as "${name}". Anyone with the link can pin; you see the pins on ${BASE}. Share again to update, same link.`);
 }

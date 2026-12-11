@@ -284,7 +284,7 @@ export const badName = (b: Board, label: string) => {
   if (row) return `the row already says "${row}": "${label.slice(row.length).replace(/^\s*[·:\-–]\s*/, '')}" alone shows more of what differs`;
   const word = STATUS_WORDS.exec(label);
   if (word) return `"${word[0]}" says a state, not the screen: the name keeps what differs`;
-  if (label.length > NAME_MAX) return `names over ${NAME_MAX} characters are cut to the frame's width: what differs first shows best`;
+  if (label.length > NAME_MAX) return `names over ${NAME_MAX} characters are cut: put what differs first`;
   return '';
 };
 /** A frame's row: its own, else its name's start before " · " (boards made before rows were kept on frames). */

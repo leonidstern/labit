@@ -63,9 +63,9 @@ export const labAck = (server: Server, delivery: string, session: Session) =>
 /** What a wait that ended without pins says, by the lab's answer. */
 export const WAIT_SAID: Record<number, string> = {
   204: 'No new comments yet. Run wait again to keep listening.',
-  409: 'Another session is listening on these pages now; this one stopped. Leave them to that session: two sessions waiting on one page take turns ending each other\'s wait, and its pins go to whichever is open.',
-  410: 'The page was closed, so this stopped listening. Wait again only when the person asks or opens the page.',
-  423: 'The person stopped listening from the page (labs & pages). Don\'t wait again until they ask you to.',
+  409: 'Another session is listening on these pages now; this one stopped. Leave them to it: two sessions on one page end each other\'s waits, and pins go to whichever is open.',
+  410: 'The page was closed, so this stopped listening. Wait again only when the person asks or opens it.',
+  423: 'The person stopped listening from the page (labs & pages). Don\'t wait again until they ask.',
 };
 
 /** Turns the wifi on or off in the lab for folder `dir`: the lab starts again in its own place (same port, name and
@@ -77,7 +77,7 @@ export async function setWifi(dir: string, on: boolean, session: Session, say: (
   if (!first) return { error: "the lab doesn't answer" };
   if (first.status === 200) return { changed: false };
   if (first.status !== 202) return { error: first.text };
-  say(`${on ? 'Turning wifi on' : 'Turning wifi off'} for this lab (it restarts for a moment, same address)…`);
+  say(`Turning wifi ${on ? 'on' : 'off'} for this lab (it restarts for a moment, same address)…`);
   for (const until = Date.now() + 30000; Date.now() < until; await new Promise((r) => setTimeout(r, 250))) {
     try {
       const now = read();

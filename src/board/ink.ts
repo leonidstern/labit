@@ -34,16 +34,6 @@ function pieces(ink: Ink, on: (x0: number, y0: number, x1: number, y1: number, l
     }
   }
 }
-// Its pieces, five floats each, for finding a drawing under the pointer (inkHit): made for the drawings near it only.
-const made = new WeakMap<object, Float32Array>();
-function segsOf(ink: Ink) {
-  let out = made.get(ink);
-  if (out) return out;
-  const all: number[] = [];
-  pieces(ink, (x0, y0, x1, y1, lw) => all.push(x0, y0, x1, y1, lw));
-  made.set(ink, (out = new Float32Array(all)));
-  return out;
-}
 // Its pieces as the GPU holds them, three 32-bit words each (12 bytes, half of five floats, so 100,000 strokes fit a
 // GPU's usual 128 MB buffer): x0 and y0 in 16 bits each (−250 to 1250 of its area: a curve's handles pass its edges, to
 // 1/40 of a unit), x1 and y1, and its place in the list (24 bits) with its width in quarter px (8 bits). Made once a
@@ -155,14 +145,8 @@ export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefi
     for (let k = 0; k < list.length; k++) {
       const o = k * 8;
       if (!board[o + 7] || list[k].pin.classList.contains('dragging')) continue;
-      zones[o] = (board[o] + cam.x) * cam.z;
-      zones[o + 1] = (board[o + 1] + cam.y) * cam.z;
-      zones[o + 2] = board[o + 2] * cam.z;
-      zones[o + 3] = board[o + 3] * cam.z;
-      zones[o + 4] = board[o + 4];
-      zones[o + 5] = board[o + 5];
-      zones[o + 6] = board[o + 6];
-      zones[o + 7] = board[o + 7];
+      zones.set(board.subarray(o, o + 8), o);
+      for (let j = 0; j < 4; j++) zones[o + j] = (board[o + j] + (j ? (j < 2 ? cam.y : 0) : cam.x)) * cam.z;
     }
   }
   b.inkZones = zones;
@@ -173,13 +157,12 @@ export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefi
 
 /** Whether a drawing's lines pass within r px of a point (l, t: on the board's box), its area at x, y, w × h there. */
 export function inkHit(ink: Ink, x: number, y: number, w: number, h: number, l: number, t: number, r: number) {
-  const s = segsOf(ink);
-  const [kx, ky] = [w / 1000, h / 1000];
-  for (let i = 0; i < s.length; i += 5) {
-    const [ax, ay, bx, by] = [x + s[i] * kx, y + s[i + 1] * ky, x + s[i + 2] * kx, y + s[i + 3] * ky];
-    const [dx, dy] = [bx - ax, by - ay];
+  // (its pieces worked out again each time: it is asked of the drawings near the pointer only)
+  let hit = false;
+  pieces(ink, (x0, y0, x1, y1, lw) => {
+    const [ax, ay, dx, dy] = [x + (x0 * w) / 1000, y + (y0 * h) / 1000, ((x1 - x0) * w) / 1000, ((y1 - y0) * h) / 1000];
     const k = Math.max(0, Math.min(1, ((l - ax) * dx + (t - ay) * dy) / (dx * dx + dy * dy || 1)));
-    if (Math.hypot(l - ax - dx * k, t - ay - dy * k) <= r + s[i + 4] / 2) return true;
-  }
-  return false;
+    hit ||= Math.hypot(l - ax - dx * k, t - ay - dy * k) <= r + lw / 2;
+  });
+  return hit;
 }

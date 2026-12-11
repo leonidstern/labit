@@ -18,7 +18,7 @@ export function windowsPagePath(opts: Opts): string | null {
     const bad = opts[flag].split(',').map((p: string) => p.trim()).find((p: string) => /^[A-Za-z]:[\\/]/.test(p));
     if (!bad) continue;
     const page = bad.replace(/\\/g, '/').match(/\/Git\/(?:usr\/)?(.+)$/i)?.[1] || '<page>';
-    return `--${flag} got "${bad}", a Windows path: Git Bash turns an argument that starts with / into one. Write the page without its first slash (--${flag} ${page}), or run the command with MSYS_NO_PATHCONV=1.`;
+    return `--${flag} got "${bad}", a Windows path: Git Bash turns an argument starting with / into one. Drop the first slash (--${flag} ${page}), or run with MSYS_NO_PATHCONV=1.`;
   }
   return null;
 }
@@ -69,7 +69,7 @@ export function replyChoices(opts: Opts): { choices: string[]; recommend?: numbe
   // --recommend B, or b, or 2 (counted from 1, as the letters are).
   const r = String(opts.recommend).trim();
   const n = /^[a-z]$/i.test(r) ? r.toUpperCase().charCodeAt(0) - 65 : /^\d+$/.test(r) ? Number(r) - 1 : -1;
-  if (n < 0 || n >= choices.length) return new Error(`--recommend takes the letter of one of the choices (A to ${String.fromCharCode(64 + choices.length)}) or its number.`);
+  if (n < 0 || n >= choices.length) return new Error(`--recommend takes a choice's letter (A to ${String.fromCharCode(64 + choices.length)}) or number.`);
   return { choices, recommend: n, ...more };
 }
 /** Choices that seem to reach past the quoted words they stand in for (the page tries each one in their place): one
@@ -86,7 +86,7 @@ export function choiceSpills(quote: { exact?: string; prefix?: string; suffix?: 
     const spills = (before && w[0] === before && q[0] !== before) || (next && w[w.length - 1] === next && q[q.length - 1] !== next) || (w.length > 1 && w[1] === q[0] && w[0] !== q[0] && !q.includes(w[0]));
     if (!spills) return [];
     const reads = `…${(quote.prefix || '').slice(-30)}${c}${(quote.suffix || '').slice(0, 30)}…`.replace(/\s+/g, ' ');
-    return [`Choice ${letter(n)} goes in place of "${quote.exact}" only, so it reads "${reads}". Give each choice as the quoted words' stand-in.`];
+    return [`Choice ${letter(n)} goes in place of "${quote.exact}" only, so it reads "${reads}". Give each as a stand-in for the quoted words.`];
   });
 }
 /** The letter of a choice: A, B, C… */
@@ -111,7 +111,7 @@ export function waitSeconds(opts: Opts, isTTY = false): { seconds: number; cappe
 }
 
 // How answers should read, said with every pin (the page shows short blocks and '- ' lists as such).
-export const WRITE_SHORT = "Write answers short: they're read in a small window, often on a phone. One point per line or two, a blank line between points, '- ' lines for lists.";
+export const WRITE_SHORT = "Write answers short (read in a small window, often a phone): one point per line or two, a blank line between points, '- ' for lists.";
 // Where a new version of something goes: beside the one it follows, so nobody hunts for it at the page's end (Leo, 23 Nov).
 // The first hand-off says it short; the skill says it whole (test/skill-sync).
 export const NEW_VERSION_NEAR = 'A new version: on a research page, right after the one it follows, never at the bottom, its heading saying so; on a live project, where it was asked, as a board variant, the page unchanged until picked.';
