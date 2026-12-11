@@ -248,12 +248,9 @@ export function lives(b: Ctx) {
   // the pointer first, while it is on the screen. Mid-move (load false) a live page only ever goes, never comes.
   const pick = (load = true) => {
     if (off || b.signal.aborted) return;
-    // (demo) no live pages at all: nothing enters a page, so its iframe only ever showed, white while it loaded, over a
-    // picture the GPU already draws (Leo, 11 Dec: "still sometimes white")
-    if (DEMO_NO_ENTER) {
-      for (const c of b.cards) if (c.live) drop(c);
-      return;
-    }
+    // (demo) no live page over a picture: nothing enters a page, and its iframe only flashed white while it loaded (Leo,
+    // 11 Dec: "still sometimes white")
+    // (only a frame no picture can be made of keeps its live page, shown, as its picture: Leo, 11 Dec, "empty")
     const { cam, view } = b;
     const on = b.cards.filter((c) => c.f.kind !== 'image' && !c.f.video && c.f.src && !(c as Card & { shp?: unknown }).shp).flatMap((c) => {
       const f = c.f;
@@ -261,7 +258,7 @@ export function lives(b: Ctx) {
       const seen = x < view.w && y < view.h && x + w > 0 && y + h > 0;
       // (demo) a frame no picture can be made of (pictures.ts: nopic) is its live page at every zoom: else it is a blank card
       const np = c.box.classList.contains('nopic');
-      return seen && (np || cam.z * k(c) >= (c.live ? OFF : READ)) ? [{ c, d: c.f.id === inside ? -1 : Math.hypot(Math.max(0, Math.min(x + w, view.w) + Math.max(x, 0)) / 2 - view.w / 2, Math.max(0, Math.min(y + h, view.h) + Math.max(y, 0)) / 2 - view.h / 2) }] : [];
+      return seen && (np || (!DEMO_NO_ENTER && cam.z * k(c) >= (c.live ? OFF : READ))) ? [{ c, d: c.f.id === inside ? -1 : Math.hypot(Math.max(0, Math.min(x + w, view.w) + Math.max(x, 0)) / 2 - view.w / 2, Math.max(0, Math.min(y + h, view.h) + Math.max(y, 0)) / 2 - view.h / 2) }] : [];
     });
     const np = (o: { c: Card }) => o.c.box.classList.contains('nopic');
     const want = [...on.filter(np).slice(0, 24), ...on.filter((o) => !np(o)).sort((p, q) => p.d - q.d).slice(0, CAP)].map((o) => o.c);
