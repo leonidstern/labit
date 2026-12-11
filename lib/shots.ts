@@ -13,7 +13,9 @@ import path from 'node:path';
 // picture is made small to fit SIDE (a page 15040 tall: 697 px wide for a frame 1280 wide), and the board drew it blurred at any
 // zoom (Leo, 9 Dec: "why its live page why not webgpu?"). The board draws the strips over it where it is shown big.
 type Tiles = { n: number; sh: number; s: number };
-type Shot = { v: number; w: number; h: number; ah?: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string; uses?: string[]; changed?: { v: number; boxes: number[][] | null } };
+type Shot = { v: number; w: number; h: number; ah?: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string; uses?: string[]; changed?: { v: number; boxes: number[][] | null }; layout?: Layout };
+// The layout check of a save (layoutOf): hi, told to the agent (news: those its last picture didn't have, till told); lo, kept.
+type Layout = { hi: string[]; lo: string[]; news: string[] };
 type Ask = { src: string; w: number; h: number };
 type Anchor = Record<string, unknown>;
 
@@ -105,17 +107,51 @@ function browser(bin: string) {
 // Each is handed to the page as its own source (String(fn)): it must use nothing from here.
 // Before the page's own scripts: what it still waits on. Its fetches and XHRs in flight, and its timers of under 300 ms not yet
 // run (a page that draws a moment after it loads), so the shot is taken once they are done, not after a fixed wait.
-const MARK = `window.__labShot = 1; (() => {
-  const w = window; w.__labBusy = 0;
-  const go = () => w.__labBusy++, done = () => w.__labBusy--;
-  const f = w.fetch; if (f) w.fetch = function () { go(); const p = f.apply(this, arguments); p.then(done, done); return p; };
-  const X = w.XMLHttpRequest && w.XMLHttpRequest.prototype, send = X && X.send;
-  if (send) X.send = function () { go(); this.addEventListener('loadend', done, { once: true }); return send.apply(this, arguments); };
-  const st = w.setTimeout, ct = w.clearTimeout, short = new Set();
+const mark = () => {
+  const w = window as unknown as Window & { __labShot: number; __labBusy: number };
+  w.__labShot = 1;
+  w.__labBusy = 0;
+  const go = () => w.__labBusy++;
+  const done = () => w.__labBusy--;
+  const f = w.fetch;
+  if (f) w.fetch = function (this: unknown, ...a: Parameters<typeof fetch>) {
+    go();
+    const p = f.apply(this, a);
+    p.then(done, done);
+    return p;
+  };
+  const X = globalThis.XMLHttpRequest?.prototype;
+  const send = X?.send;
+  if (send) X.send = function (this: XMLHttpRequest, ...a: Parameters<typeof send>) {
+    go();
+    this.addEventListener('loadend', done, { once: true });
+    return send.apply(this, a);
+  };
+  const [st, ct, short] = [w.setTimeout, w.clearTimeout, new Set<number>()];
   let inTimer = false; // (one set from a timer is a loop going on: an animation never ends, so it isn't waited for)
-  w.setTimeout = function (fn, ms) { if (+ms > 300) return st.apply(w, arguments); const count = !inTimer, args = [].slice.call(arguments, 2); const id = st.call(w, () => { if (count && short.delete(id)) done(); inTimer = true; try { typeof fn === 'function' ? fn.apply(w, args) : (0, eval)(String(fn)); } finally { inTimer = false; } }, ms); if (count) (short.add(id), go()); return id; };
-  w.clearTimeout = function (id) { short.delete(id) && done(); return ct.call(w, id); };
-})()`;
+  w.setTimeout = function (fn: TimerHandler, ms?: number, ...args: unknown[]) {
+    if (+ms! > 300 || typeof fn !== 'function') return st(fn, ms, ...args); // (a timer of code in words isn't waited for)
+    const count = !inTimer;
+    const id = st(() => {
+      if (count && short.delete(id)) done();
+      inTimer = true;
+      try {
+        fn.apply(w, args);
+      } finally {
+        inTimer = false;
+      }
+    }, ms);
+    if (count) {
+      short.add(id);
+      go();
+    }
+    return id;
+  } as typeof setTimeout;
+  w.clearTimeout = (id?: number) => {
+    if (short.delete(id!)) done();
+    ct(id);
+  };
+};
 type Page = Window & { __labWas: [HTMLElement, number][]; __labSpot?: { anchor: (x: number, y: number) => Anchor | null; spot: (a: Anchor) => { left: number; top: number } | null } };
 const settle = async () => {
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -257,6 +293,92 @@ const lookOf = async (url: string) => {
   return Array.from(out, Math.round);
 };
 
+// A page's layout after a save (Leo, 11 Dec: picked "layout check after reshoots"), as the agent is told it: text out of its
+// box or off the screen, text over other text, a page wider than its frame (once, with its widest part: not a line for each
+// line it cuts). lo: text cut by a box's overflow: hidden with no ellipsis, kept but not told (rows and chips drawn to
+// scroll are most of them). Cut with an ellipsis or a line clamp is by design, and text under an opaque layer isn't seen:
+// neither. (Tried on 40 lab pages with 40 faults put in: all found, in Chrome and WebKit, ~2 ms a page.) In the page as it
+// is shot: its window the whole page, not scrolled.
+const layoutOf = () => {
+  const de = document.documentElement;
+  const W = de.clientWidth;
+  const hi = new Set<string>();
+  const lo = new Set<string>();
+  const runs: [Element, DOMRect][] = [];
+  const cs = getComputedStyle;
+  const q = (s: string | null) => JSON.stringify(s!.replace(/\s+/g, ' ').trim().slice(0, 60));
+  // Text of el (at r) seen at the middle of p: what is drawn there is el, or nothing opaque (90% and over) that covers all of
+  // r lies between.
+  const seen = (el: Element, p: DOMRect, r: DOMRect) => {
+    for (let h = document.elementFromPoint(p.x + p.width / 2, p.y + p.height / 2); h && !h.contains(el) && !el.contains(h); h = h.parentElement) {
+      const b = h.getBoundingClientRect();
+      if (!/^rgba.*, 0(\.[0-8]\d*)?\)$/.test(cs(h).backgroundColor) && b.left <= r.left + 1 && b.right >= r.right - 1 && b.top <= r.top + 1 && b.bottom >= r.bottom - 1) return false;
+    }
+    return true;
+  };
+  let wide: Element = document.body;
+  let edge = W + 1;
+  const walk = document.createTreeWalker(document.body, 4); // (its text)
+  const range = document.createRange();
+  for (let n: Node | null; (n = walk.nextNode()); ) {
+    const el = n.parentElement!;
+    const c = cs(el);
+    if (el.closest('svg') || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || /^rgba.*, 0\)$/.test(c.color)) continue;
+    let blk = el;
+    while (/^(inline|contents)$/.test(cs(blk).display)) blk = blk.parentElement!;
+    const b = blk.getBoundingClientRect();
+    const tol = parseFloat(c.fontSize) * 0.35;
+    range.selectNodeContents(n);
+    for (const r of range.getClientRects()) {
+      if (r.width < 1) continue;
+      if (r.right > edge) [wide, edge] = [el, r.right];
+      // Out of a box that clips it. 1: no fault (a scroller's, all of it out: hidden on purpose, an ellipsis); 2: cut, kept apart.
+      let cut = 0;
+      for (let p = el; p !== document.body && !cut; p = p.parentElement!) {
+        const pc = cs(p);
+        if (pc.overflow === 'visible') continue;
+        const k = p.getBoundingClientRect();
+        const [R, B] = [k.left + p.clientWidth, k.top + p.clientHeight]; // (its inside: borders are thin)
+        const x = r.left < k.left - 1 || r.right > R + 1;
+        if (x || r.top < k.top - 2 || r.bottom > B + 2) cut = r.left > R - 2 || r.right < k.left + 2 || r.top > B - 2 || r.bottom < k.top + 2 || /auto|scroll/.test(x ? pc.overflowX : pc.overflowY) || pc.textOverflow === 'ellipsis' || pc.webkitLineClamp !== 'none' ? 1 : 2;
+      }
+      if (cut > 1) lo.add(q(n.nodeValue));
+      if (cut) continue;
+      const off = r.right > W + 1 || r.left < -1;
+      let fault: string | false = off ? de.scrollWidth <= W + 1 && r.left < W && r.right > 0 && 'text runs off the screen'
+        : (Math.max(r.right - b.right, b.left - r.left) > 1.5 || Math.max(r.bottom - b.bottom, b.top - r.top) > tol) && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top && b.width > 3 && b.height > 3 && 'text overflows its box';
+      for (let e: Element | null = el; e && fault; e = e.parentElement) if (cs(e).transform.split(', ').some((v, i) => i && i < 3 && +v)) fault = false; // turned (matrix(a, b, c…): b or c): its box is not its text's
+      if (fault && seen(el, r, r)) hi.add(`${fault}: ${q(n.nodeValue)}`);
+      else if (!off && r.height >= 7) runs.push([el, r]);
+    }
+  }
+  // Text over other text: over half the shorter line's height (tight leading overlaps a little), and both seen there.
+  runs.sort((a, b) => a[1].top - b[1].top);
+  for (let i = 0; i < runs.length; i++)
+    for (let j = i + 1; j < runs.length; j++) {
+      const [[A, a], [B, b]] = [runs[i], runs[j]];
+      if (b.top >= a.bottom) break;
+      const [l, t] = [Math.max(a.left, b.left), Math.max(a.top, b.top)];
+      const I = new DOMRect(l, t, Math.min(a.right, b.right) - l, Math.min(a.bottom, b.bottom) - t);
+      if (A !== B && I.width > 3 && I.height > Math.min(a.height, b.height) / 2 && seen(A, I, a) && seen(B, I, b)) hi.add(`text overlaps other text: ${q(A.textContent)} and ${q(B.textContent)}`);
+    }
+  if (de.scrollWidth > W + 1) {
+    for (const e of document.body.querySelectorAll('*')) if (e.getBoundingClientRect().right > edge) [wide, edge] = [e, e.getBoundingClientRect().right];
+    hi.add(`the page scrolls sideways: ${de.scrollWidth} px wide (widest: <${[wide.localName, ...wide.classList].join('.')}> ${q(wide.textContent)})`);
+  }
+  return { hi: [...hi].slice(0, 8), lo: [...lo].slice(0, 8) };
+};
+
+// The files a page loaded, by their paths on the lab.
+const usesOf = () =>
+  [...new Set(performance.getEntriesByType('resource').map((e) => {
+    try {
+      return decodeURIComponent(new URL(e.name).pathname);
+    } catch {
+      return '';
+    }
+  }).filter(Boolean))].slice(0, 400);
+
 const call = (fn: (...a: never[]) => unknown, ...args: unknown[]) => `(${String(fn)})(${args.map((a) => JSON.stringify(a)).join()})`;
 
 /**
@@ -278,7 +400,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
   let busy = 0;
   const asked = new Set<string>(); // keys waiting to be taken
   const fresh = new Map<string, number>(); // key -> when its shot was taken in this run (a lab started again takes them again)
-  const saved = new Set<string>(); // shots out of date from a save: the next one says what the save changed (changedAreas)
+  const saved = new Map<string, number>(); // shots out of date from a save (since when): the next one says what the save changed (changedAreas)
   const seenLooks = new Map<string, number[]>(); // "<file> <mtime> <size>" -> its look (looks)
 
   const keyOf = (a: Ask) => createHash('sha1').update(`${a.src} ${a.w} ${a.h}`).digest('hex').slice(0, 16);
@@ -340,7 +462,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       // Light, whatever the computer is set to: the board's live page is shown light too (src/board/live.ts), so the two match.
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
       await send('Network.setExtraHTTPHeaders', { headers: { 'x-lab-shot': '1' } });
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: MARK });
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: call(mark) });
       await size(a.h, 1);
       const loaded = once('Page.loadEventFired');
       await send('Page.navigate', { url: o.url(a.src) });
@@ -444,7 +566,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         pins.forEach((p, i) => result.value?.[i] && (spots[spotKey(p)] = [Math.round(result.value[i]!.left), Math.round(result.value[i]!.top)]));
       }
       // The files it loaded (its stylesheets, pictures, fonts, scripts): a save of one of them is what makes it out of date.
-      const uses = (await send<{ result: { value?: string[] } }>('Runtime.evaluate', { expression: `[...new Set(performance.getEntriesByType('resource').map((e) => { try { return decodeURIComponent(new URL(e.name).pathname) } catch { return '' } }).filter(Boolean))].slice(0, 400)`, returnByValue: true })).result.value || [];
+      const uses = (await send<{ result: { value?: string[] } }>('Runtime.evaluate', { expression: call(usesOf), returnByValue: true })).result.value || [];
       const bytes = Buffer.from(data, 'base64');
       const was = meta(key);
       let same = false;
@@ -464,7 +586,10 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         metas.set(key, kept);
         return false;
       }
-      const next = { src: a.src, v: Math.max(at, (was?.v || 0) + 1), w: a.w, h, ah: a.h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(tiles && { tiles }), ...(Object.keys(spots).length && { spots }), at, build, uses };
+      const next: Shot & { src: string } = { src: a.src, v: Math.max(at, (was?.v || 0) + 1), w: a.w, h, ah: a.h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(tiles && { tiles }), ...(Object.keys(spots).length && { spots }), at, build, uses };
+      // After a save, its layout (layoutOf); taken again with nothing saved, the last save's stays, told already.
+      const lay = fromSave ? (await send<{ result: { value?: Layout } }>('Runtime.evaluate', { expression: call(layoutOf), returnByValue: true }).catch(() => null))?.result.value : was?.layout;
+      if (lay) next.layout = { ...lay, news: lay.hi.filter((l) => !was?.layout?.hi.includes(l)) };
       fs.mkdirSync(o.dir, { recursive: true });
       dropTiles(key); // the old page's: taken again after the pictures
       // After a save: what it changed, from the picture before it and this one (Leo, 10 Dec: picked "quiet by default": the
@@ -515,6 +640,12 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       }
       return had && fs.existsSync(file(key)) ? { ...had, key } : null;
     },
+    /** A frame's shot as it is (none taken), and whether a new one is on its way: being taken, or a save made it out of date
+     *  a moment ago (an open board asks for it). */
+    peek(a: Ask) {
+      const key = keyOf(a);
+      return { key, m: meta(key), busy: asked.has(key) || Date.now() - (saved.get(key) || 0) < 2000 };
+    },
     /** A page's strips, now (a frame shown big). */
     strips: stripsOf,
     /** These pages changed (null: any may have; srcs gets each one's page and the files it loaded when last taken): their
@@ -526,7 +657,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         const src = m?.src || '';
         if (srcs && !srcs(src, m?.uses)) continue;
         fresh.delete(key);
-        saved.add(key);
+        saved.set(key, Date.now());
         if (src) out.add(src);
       }
       return out; // the pages whose pictures are out of date

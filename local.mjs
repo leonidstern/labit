@@ -3238,6 +3238,21 @@ const onPending = async (req, res, url, _pathname) => {
   });
 };
 // The agent's wait printed a hand-off (see unacked): it is the agent's now.
+// The layout check of what a save changed (lib/shots.ts layoutOf), for `labit reply`: each frame's faults new since its last
+// picture, once. The frames: those of the boards on the pin's page (or the board it is on), and those showing that page; a
+// picture on its way is waited for, 5 s at most.
+const onLayout = async (req, res, _url, _pathname) => {
+  if (!isAgent(req)) return res.writeHead(403).end('forbidden');
+  const { page } = await sent(req);
+  const on = B.names(ROOT).flatMap((n) => (boardGet(n)?.frames || []).filter((f) => boardHome(boardGet(n)) === page || `${page}/`.startsWith(`/_board/${n}/`) || boardPage(f.src) === page));
+  for (const t = Date.now(); on.some((f) => shots.peek(f).busy) && Date.now() - t < 5000; ) await new Promise((r) => setTimeout(r, 200));
+  return plain(res, 200, on.flatMap((f) => {
+    const lay = shots.peek(f).m?.layout;
+    const news = lay?.news || [];
+    if (lay) lay.news = []; // (told: kept so till the lab starts again)
+    return news.map((l) => `- ${l.replace(': ', ` on frame ${f.label || f.id} (${f.w} px): `)}\n`);
+  }).join(''));
+};
 const onAck = async (req, res, _url, _pathname) => {
   if (!isAgent(req)) return res.writeHead(403).end('forbidden');
   const { id } = await sent(req);
@@ -3836,6 +3851,7 @@ const ROUTES = [
   { path: '/_lab/bye', run: onBye },
   { method: 'GET', path: '/_lab/pending', run: onPending },
   { method: 'POST', path: '/_lab/ack', run: onAck },
+  { method: 'POST', path: '/_lab/layout', run: onLayout },
   { path: '/_lab/wait', run: onWait },
   { method: 'GET', path: '/_lab/labs', run: onLabs },
   { method: 'GET', path: '/_lab/hop', run: onHop },
