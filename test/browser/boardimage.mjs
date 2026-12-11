@@ -162,10 +162,11 @@ try {
       const aa = drawn?.anchor;
       check(eng, 'an area on the picture says its corners on the file (85%–95% across, 80%–92% down)', Boolean(aa) && aa.frame === 'c' && Math.abs(aa.imgX - 0.85) < 0.04 && Math.abs(aa.imgX2 - 0.95) < 0.04 && Math.abs(aa.imgY - 0.8) < 0.04 && Math.abs(aa.imgY2 - 0.92) < 0.04, JSON.stringify(aa));
       check(eng, 'and the agent reads it as an area in the original, with the file path', Boolean(drawn) && /on: image "c\.(png|webp)" \(pasted onto this board: \.lab\/boards\/[^)]+\)\narea in original: 8\d%–9\d% across, [78]\d%–9\d% down of 2400×1600 \(pixels 20\d\d,1[23]\d\d to 2[23]\d\d,1[45]\d\d\)/.test(await (await fetch(`${B}/_lab/agent/_board/${name}`)).text()));
-      // a wide banner sits in a 200 px tall frame with bars above and below: a point on a bar is held to the picture's edge
+      // a banner longer than 20:1 sits in a 200 px tall frame with bars above and below (a frame keeps its picture's shape
+      // up to 20:1, lib/board.ts shapeOf): a point on a bar is held to the picture's edge
       await p.keyboard.press('Escape');
-      await p.locator('.zm input[type=file]').setInputFiles({ name: 'banner.png', mimeType: 'image/png', buffer: png(3000, 150) });
-      const banner = await until(async () => (await frames(name)).find((f) => f.kind === 'image' && f.iw === 2400 && f.ih === 120));
+      await p.locator('.zm input[type=file]').setInputFiles({ name: 'banner.png', mimeType: 'image/png', buffer: png(4000, 100) });
+      const banner = await until(async () => (await frames(name)).find((f) => f.kind === 'image' && f.iw === 2400 && f.ih === 60));
       check(eng, 'a banner picture is drawn again at 2400 px and held to a 200 px tall frame', Boolean(banner) && banner.h === 200, JSON.stringify(banner));
       await until(async () => (await shown(banner?.id)) > 0);
       await p.keyboard.press('Shift+Digit1'); // fit all

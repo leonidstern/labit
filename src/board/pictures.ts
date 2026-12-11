@@ -161,6 +161,7 @@ export function pictures(b: Ctx) {
       const q = waiting[i];
       if (q.c.job !== q.job) {
         waiting.splice(i, 1);
+        if (at > i) at--; // (the best one found so far was after it: one place nearer now; it took the one after it, or none)
         continue;
       }
       const r = rank(q.c, q.far);
@@ -297,6 +298,15 @@ export function pictures(b: Ctx) {
   };
   // ahead: zooming in, a step ahead of the zoom, so the sharper one is there as it gets there (move.ts paintCam).
   const pictureOf = (c: Card, settled: boolean, ahead = 1) => {
+    // Far from the view mid-move: nothing to do till the camera rests (keep and sharpen do nothing then). Asked of every
+    // frame on each frame of a zoom, it was 3 ms of the frame with 8000 frames on the board (Leo, 11 Dec).
+    if (!settled && !c.near) return;
+    // Mid-move a picture is only ever made sharper (keep): one already as sharp as the screen needs has nothing to do. Far
+    // out every frame of a big board is near the view, and each one's sizes were worked out again on every frame.
+    if (!settled && c.f.kind === 'image') {
+      const have = c.job ? c.want || 0 : c.at || 0;
+      if (have && c.f.w * b.cam.z * devicePixelRatio <= have) return;
+    }
     const p = picOf(c.f);
     if (!p || !b.gl) return;
     const { cam, view } = b;

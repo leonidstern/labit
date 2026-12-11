@@ -86,7 +86,7 @@ test('a picture posted on a board is a frame centred on the point, its bytes kep
   assert.equal((await fetch(`${B}/_lab/board/hero/b`, { headers: { 'if-none-match': got.headers.get('etag') } })).status, 304);
 });
 
-test('a picture is shown at half its pixels (2x), at most 1440 on its long side, a banner held to 200 px tall, the file keeps its own size', async () => {
+test('a picture is shown at half its pixels (2x), at most 1440 on its long side, a banner held to 200 px tall in its own shape, the file keeps its own size', async () => {
   await put('sizes');
   const shot = await (await post('board=sizes', png(2000, 1200))).json();
   assert.deepEqual([shot.frame.iw, shot.frame.ih, shot.frame.w, shot.frame.h], [2000, 1200, 1000, 600]);
@@ -95,7 +95,7 @@ test('a picture is shown at half its pixels (2x), at most 1440 on its long side,
   const big = await (await post('board=sizes', png(3000, 2000))).json();
   assert.deepEqual([big.frame.iw, big.frame.ih, big.frame.w, big.frame.h], [3000, 2000, 1440, 960]);
   const banner = await (await post('board=sizes', png(3000, 150))).json();
-  assert.deepEqual([banner.frame.w, banner.frame.h], [1440, 200 /* 72 held up to 200 */]);
+  assert.deepEqual([banner.frame.w, banner.frame.h], [4000, 200], 'a banner keeps its shape: 72 tall held up to 200, its width with it (no bands over and under it)');
 });
 
 test('a page that has no board yet gets a clean one, then the picture', async () => {

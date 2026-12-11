@@ -4,6 +4,8 @@ import { clamp, fitAll } from './camera.ts';
 import type { Cam } from './camera.ts';
 import type { Card, Ctx } from './state.ts';
 
+/** A board of more frames than this keeps only the boxes near the view in the page (boxesNear). */
+export const BIG = 1500;
 export const READ = 0.75; // a page's words readable: its 13 px text about 10 px on the screen
 
 // localStorage as JSON: read (no value given) or written; nothing when it can't be (a private window, blocked site data).
@@ -21,6 +23,7 @@ export function mover(b: Ctx) {
   let movedAt = -1e9; // when the camera last moved
   let layered = false; // the camera is moving
   let paintedZ = 0; // the zoom the pictures were last sized for
+  let sharpAt = 0; // the zoom past which a near frame's picture is no longer sharp enough (paintCam)
   // The camera a view left the board at, kept for this board on this page (opts.keep), so reopened it is where it was
   // (Leo, 21 Nov: "closing/opening board drawer should not move zoom/position inside board"). Only once moved by hand.
   const keepCam = () => b.opts.keep && b.moved && ls(b.opts.keep, { x: Math.round(b.cam.x), y: Math.round(b.cam.y), z: +b.cam.z.toFixed(4) });
@@ -61,7 +64,6 @@ export function mover(b: Ctx) {
     b.world.style.transform = `scale(${cam.z}) translate(${cam.x}px,${cam.y}px)`;
     if (cam.z !== paintedZ) {
       const ahead = cam.z > paintedZ ? Math.min(2, Math.max(1.25, (cam.z / paintedZ) ** 8)) : 1; // (where the zoom will be some 8 frames on)
-      paintedZ = cam.z;
       if (!layered || !b.shown) sizeGhost();
       // (else what is sized by --iz would grow and shrink with the pinch, then jump: a frame's ‹ › keeps its size in this same
       // frame, as the names drawn beside it do (only those few, not the whole board's style); the changed spots hide till
@@ -70,7 +72,25 @@ export function mover(b: Ctx) {
         b.world.classList.add('scaling');
         for (const v of b.world.querySelectorAll<HTMLElement>('.vf')) v.style.setProperty('--vz', String(1 / cam.z));
       }
-      for (const c of b.cards) b.pictureOf(c, false, ahead);
+      // Mid-move a picture is only made sharper (pictures.ts pictureOf): zooming out, none is; zooming in, only once the zoom
+      // passes the first one's size (sharpAt). Only a frame near the view has one to size (wake's list). Going over 30 000
+      // frames on each frame of a zoom was 2 ms of it (Leo, 11 Dec: "make board much bigger").
+      const zin = cam.z > paintedZ;
+      paintedZ = cam.z;
+      if (zin && cam.z * ahead > sharpAt) {
+        const dpr = devicePixelRatio || 1;
+        sharpAt = Infinity;
+        // (the frames near the view now, not all those near it since the zoom began: zooming into one spot from far out, the
+        // whole board was made sharper on each step and its pictures filled 40 GB till Chrome gave up; Leo, 11 Dec, "it lags")
+        const { view } = b;
+        const [mx, my] = [Math.max(200, view.w / 2) / cam.z, Math.max(200, view.h / 2) / cam.z];
+        for (const c of b.inRect(-cam.x - mx, -cam.y - my, -cam.x + view.w / cam.z + mx, -cam.y + view.h / cam.z + my)) {
+          if (!c.near) continue;
+          b.pictureOf(c, false, ahead);
+          const have = c.f.kind === 'image' ? (c.job ? c.want || 0 : c.at || 0) : 0; // (a page has its strips to sharpen: always)
+          sharpAt = Math.min(sharpAt, have / (c.f.w * dpr));
+        }
+      }
       const pc = `${Math.round(cam.z * 100)}%`;
       if (b.zoomBtn.textContent !== pc) b.zoomBtn.textContent = pc;
     }
@@ -135,6 +155,36 @@ export function mover(b: Ctx) {
 
   // Which pictures are near the view: within half a view of it, so a pan finds the next ones there. Mid-move (load false) a
   // picture only ever comes, never goes.
+  // On a big board only the frames near the view (a view's width round it) and 40 px or more on the screen have their box in
+  // the page, and those something is shown in or held to (a pin: api.ts box, a live page, what a save changed): 30 000 boxes were 25 ms of style each time
+  // a class on the world changed (Leo, 11 Dec: "make board much bigger"). Moving, boxes only come; at rest the far ones go.
+  const placed = new Set<Card>();
+  const boxesNear = (rest: boolean) => {
+    if (b.cards.length <= BIG) {
+      if (placed.size) for (const c of b.cards) if (!c.box.isConnected) b.world.append(c.box);
+      return placed.clear();
+    }
+    const { cam, view } = b;
+    const [mx, my] = [view.w / cam.z, view.h / cam.z];
+    const near = b.inRect(-cam.x - mx, -cam.y - my, -cam.x + 2 * mx, -cam.y + 2 * my);
+    // (a frame under 40 px on the screen shows nothing in its box: its ‹ › and title go then, mount.ts .small; nor does an
+    // empty box, a picture's with no name: the board draws the picture. 10 000 of them came and went as a zoom rested, 0.6 s
+    // of Safari each time: Leo, 11 Dec, "30k feels laggy")
+    const big = near.filter((c) => c.box.firstChild && c.f.w * cam.z >= 40);
+    for (const c of big) {
+      if (!c.box.isConnected) b.world.append(c.box);
+      placed.add(c);
+    }
+    if (!rest) return;
+    const now = new Set(big);
+    for (const c of placed) {
+      const gone = b.cards[c.gi ?? -1] !== c; // (taken off the board: frames.ts removed its box)
+      if (gone || (!now.has(c) && !c.held && !c.live && !c.box.matches('[data-lab-anchor],.hot,.upd,.bld,.in,.fresh,.pick') && !c.box.querySelector('.chg,.same'))) {
+        if (!gone) c.box.remove();
+        placed.delete(c);
+      }
+    }
+  };
   function wake(load = true) {
     if (b.signal.aborted) return;
     const { cam, view } = b;
@@ -143,13 +193,19 @@ export function mover(b: Ctx) {
     // Nearest the middle of the view first: the first turns to fetch a picture go to the frames in it, not to the first
     // frames of the board around it.
     const mid = (c: Card) => Math.hypot((c.f.x + c.f.w / 2 + cam.x) * cam.z - view.w / 2, (c.f.y + c.f.h / 2 + cam.y) * cam.z - view.h / 2);
-    for (const c of b.cards.map((c) => [mid(c), c] as const).sort((p, q) => p[0] - q[0]).map((o) => o[1])) {
-      const f = c.f;
-      const [l, t, r, bt] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z, (f.x + f.w + cam.x) * cam.z, (f.y + f.h + cam.y) * cam.z];
-      const close = r > -mx && l < view.w + mx && bt > -my && t < view.h + my;
+    const isClose = (f: Card['f']) => (f.x + f.w + cam.x) * cam.z > -mx && (f.x + cam.x) * cam.z < view.w + mx && (f.y + f.h + cam.y) * cam.z > -my && (f.y + cam.y) * cam.z < view.h + my;
+    // Mid-move only the frames near the view, or near it before, have anything to do: a far one waits for the camera to
+    // rest. Sorting and asking all of them was 4 ms of a frame with 8000 on the board, every few frames of a zoom (Leo, 11 Dec).
+    // (mid-move only the ones that came near: those near already are sized as the camera moves, paintCam; found by grid.ts,
+    // not by going over all of them: 9 ms of a wheel event with 30 000 frames near)
+    const todo = load ? b.cards : b.inRect(-cam.x - mx / cam.z, -cam.y - my / cam.z, -cam.x + (view.w + mx) / cam.z, -cam.y + (view.h + my) / cam.z).filter((c) => !c.near);
+    for (const c of todo.map((c) => [mid(c), c] as const).sort((p, q) => p[0] - q[0]).map((o) => o[1])) {
+      const close = isClose(c.f);
       if (close || load) c.near = close;
       b.pictureOf(c, load);
     }
+    sharpAt = 0; // (looked at again on the next zoom in)
+    boxesNear(load);
     // Videos start and stop once the camera rests, not at each step of a zoom or a pan (each start and stop costs Safari
     // a pass over all its media: videos.ts).
     if (load) b.videos();
@@ -240,5 +296,5 @@ export function mover(b: Ctx) {
     cancelAnimationFrame(drawFrame);
     clearTimeout(still);
   };
-  return { draw, paint, flush, go, wake, keepCam, keptCam, writeHash, fly, nudge, nudgeBack, watch, stop };
+  return { draw, paint, flush, go, wake, boxesNear, keepCam, keptCam, writeHash, fly, nudge, nudgeBack, watch, stop };
 }

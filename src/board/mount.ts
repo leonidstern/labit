@@ -10,6 +10,8 @@
 // and never painted: what the widget ties a board's pins to (pinhold.ts), so the browser carries them with the camera.
 import { changedOutlines } from './changed.ts';
 import { fitAll, zoomAt } from './camera.ts';
+import type { Box } from './camera.ts';
+import { grid } from './grid.ts';
 import type { Ctx, MountOpts } from './state.ts';
 import { pictures } from './pictures.ts';
 import { painter } from './paint.ts';
@@ -22,7 +24,10 @@ import { boardApi } from './api.ts';
 import { videos } from './videos.ts';
 import { lives } from './live.ts';
 
-// The boxes are empty and see-through: the canvas under them draws (paintAll). .pick: a selected frame is dragged, with the
+// The boxes are empty and see-through: the canvas under them draws (paintAll). They are hidden too, all but those something
+// is drawn in or a pin is held on: over the GPU's canvas every visible box was laid into Chrome's layers again on each frame
+// of a move, empty as it was (30 ms a frame with 2000 frames, 126 ms with 4000: 120 fps up to ~300; Leo, 11 Dec). Nothing
+// finds a frame by its box under a point: the board says what is there (api.ts anchor). .pick: a selected frame is dragged, with the
 // others selected. A live page's iframe (live.ts) shows and takes the pointer only in the frame it was handed to (.in), and
 // never under the pin or draw pointer (.alt), the hand (.grab), or while the board draws the pins itself (.ghosting: a zoom).
 // It is light, as the page's picture is (lib/shots.ts): an iframe's page takes its colour scheme from the iframe's. Hidden by
@@ -36,6 +41,8 @@ const css = `
 #lab-board.grab,#lab-board.grab *{cursor:grab!important}
 #lab-board.grab.grabbing,#lab-board.grab.grabbing *{cursor:grabbing!important}
 #lab-board .f{position:absolute}
+#lab-board .f:not([data-lab-anchor],.hot,.upd,.bld,.in,.fresh){visibility:hidden}
+#lab-board .f>*{visibility:visible}
 #lab-board .f>.same{position:absolute;pointer-events:none;outline:calc(1.5px*var(--iz,1)) solid rgba(127,127,127,.55);outline-offset:calc(2px*var(--iz,1));border-radius:calc(3px*var(--iz,1));z-index:2}
 #lab-board .f>.chg{position:absolute;pointer-events:none;outline:calc(2px*var(--iz,1)) solid rgb(47,143,78);outline-offset:calc(2px*var(--iz,1));border-radius:calc(3px*var(--iz,1));background:rgba(47,143,78,.12);z-index:2}
 #lab-board .f.hot::after{content:'';position:absolute;inset:0;pointer-events:none;background:rgb(47,143,78);opacity:0;transition:opacity var(--lab-t-base,.2s) var(--lab-ease,cubic-bezier(.2,.8,.2,1))}
@@ -145,13 +152,14 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     root, world, scope, name, opts, signal, on,
     inside: (e, n) => Boolean(n) && e.composedPath().includes(n!),
     hovers: matchMedia('(hover: hover)').matches,
-    gl: null, of: opts.of || '', latest: null, cards: [], rows: null, areas: null, edited: {},
+    gl: null, of: opts.of || '', latest: null, cards: [], laid: 0, rows: null, areas: null, edited: {},
     cam: { x: 0, y: 0, z: 1 }, view: { w: 1, h: 1 }, ox: 0, oy: 0,
     shown: false, moved: false, kept: false, focus: false, whole: false,
     selected: '', picks: new Set(), hover: '', pressed: '', down: null, space: false, last: null, alt: false, ghosts: null, taken: [],
   } as Partial<Ctx> as Ctx;
   // A part's jobs put on the board for the other parts.
   const fill = (part: Partial<Ctx>) => Object.assign(b, part);
+  const boxed: { of: unknown; laid: number; list: Box[] } = { of: null, laid: -1, list: [] };
   fill({
     measure: () => {
       const r = root.getBoundingClientRect();
@@ -168,9 +176,14 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     inBox: (x, y) => x >= b.ox && x <= b.ox + b.view.w && y >= b.oy && y <= b.oy + b.view.h,
     cardAt: (sx, sy) => {
       const [x, y] = [(sx - b.ox) / b.cam.z - b.cam.x, (sy - b.oy) / b.cam.z - b.cam.y];
-      return b.cards.findLast((c) => x >= c.f.x && x <= c.f.x + c.f.w && y >= c.f.y && y <= c.f.y + c.f.h);
+      return b.inRect(x, y, x, y).findLast((c) => x >= c.f.x && x <= c.f.x + c.f.w && y >= c.f.y && y <= c.f.y + c.f.h);
     },
-    boxes: () => b.cards.map((c) => c.f),
+    // The same list till the frames change (camera.ts keeps their extent by it); a new one each time while frames are dragged.
+    boxes: () => {
+      if (boxed.of !== b.cards || boxed.laid !== b.laid || b.down?.mode === 'move') Object.assign(boxed, { of: b.cards, laid: b.laid, list: b.cards.map((c) => c.f) });
+      return boxed.list;
+    },
+    ...grid(b),
   });
   const pics = pictures(b);
   const vids = videos(b);
