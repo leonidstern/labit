@@ -79,9 +79,9 @@ const REACH = {
   'src/board/input.ts': ['boardsharp', 'boardlive', 'board', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardimage', 'phonepins', 'boardmode', 'boardpins', 'boardzones', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard'],
   'src/board/keys.ts': ['boardlive', 'board', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardimage', 'phonepins', 'boardmode', 'boardpins', 'boardzones', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard'],
   'src/board/add.ts': ['board', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardimage', 'phonepins', 'boardmode', 'boardpins', 'boardzones', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard'],
-  'src/board/api.ts': ['boardsame', 'boardsharp', 'boardlive', 'board', 'boardimagepins', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardimage', 'phonepins', 'boardmode', 'boardpins', 'boardzones', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard'],
+  'src/board/api.ts': ['boardsame', 'boardsharp', 'boardlive', 'board', 'boardimagepins', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardimage', 'phonepins', 'boardmode', 'boardpins', 'boardzones', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard', 'boardfollow'],
   'src/board/draw.ts': ['boardsharp', 'board', 'boardvideo', 'boardgpu', 'boardframes', 'boardfull', 'boardimage', 'boardcanvas', 'boardview', 'pagecss'],
-  'lib/shots.ts': ['boardlayout', 'boardchanged', 'boardsharp', 'board', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard', 'boardsame'],
+  'lib/shots.ts': ['boardlayout', 'boardchanged', 'boardsharp', 'board', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard', 'boardsame', 'boardfollow'],
   'lib/same.ts': ['boardsame'],
   'src/board/overlay.ts': ['board', 'boardlinkclose', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardimage', 'phonepins', 'boardmode', 'boardpins', 'boardzones', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard'],
   'src/widget/attach.ts': ['attach'],
@@ -91,11 +91,12 @@ const REACH = {
   'lib/actions.ts': ['actions', 'behaviours', 'behaviours-choices', 'behaviours-questions', 'nativepins', 'selection', 'shortcuts'],
   'lib/agents.ts': ['behaviours', 'behaviours-choices', 'behaviours-questions', 'connection', 'edge-draw1', 'edge-draw2', 'edge-draw3', 'edge-draw4', 'moment', 'moved', 'native', 'progress', 'shortcuts', 'updbadge'],
   'lib/board.ts': ['board', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardmode', 'boardpins', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard', 'boardoptions'],
-  'lib/boardact.ts': ['board', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardmode', 'boardpins', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard', 'boardoptions'],
+  'lib/boardact.ts': ['board', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardmode', 'boardpins', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard', 'boardoptions', 'boardfollow'],
   'lib/commands.ts': ['boardlayout', 'behaviours', 'behaviours-choices', 'behaviours-questions', 'connection', 'moved', 'progress'],
   'lib/labcall.ts': ['behaviours', 'behaviours-choices', 'behaviours-questions', 'connection', 'moved', 'progress'],
   'lib/proxy.ts': ['devroutes', 'proxyreload'],
   'lib/update.ts': ['update'],
+  'lib/refind.ts': ['boardfollow'],
 };
 
 // The browser tests CI runs, with how long each takes in one engine on a CI runner (seconds, from a CI run): the plan

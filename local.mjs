@@ -1883,6 +1883,28 @@ const shotPins = (src) => B.names(ROOT).flatMap((n) => {
   if (!ids.size) return [];
   return [...new Set([boardHome(b), `/_board/${n}`].filter(Boolean))].flatMap((k) => commentsOf(k)).filter((c) => !c.parent && c.anchor?.kind === 'board' && c.anchor.board === n && ids.has(c.anchor.frame) && c.anchor.selector).map((c) => c.anchor);
 });
+// A picture replaced (board add --replaces): its open pins follow what they were on (lib/refind.ts), found again in the
+// new picture by the screenshot browser, one replace after another. Moved or changed in place: the pin is on it in the new
+// picture; deleted: the pin is lost, as a page's pin whose spot was removed (anchor.gone).
+let following = Promise.resolve();
+const followPins = (name, id) => (following = following.then(async () => {
+  const b = boardGet(name);
+  const f = b?.frames.find((g) => g.id === id);
+  const was = f?.versions?.at(-1);
+  if (!was?.iw || !f.iw) return;
+  const pins = [boardHome(b), `/_board/${name}`].flatMap((page) => (page ? commentsOf(page).filter(({ parent, resolved, anchor: a }) => !parent && !resolved && a?.board === name && a.frame === id && a.imgX !== undefined && !a.gone).map((c) => [page, c]) : []));
+  // In the picture before, in its px: a pin's point, an area's box
+  const spots = pins.map(([, { anchor: a }]) => [a.imgX * was.iw, a.imgY * was.ih, ...(a.imgX2 === undefined ? [] : [(a.imgX2 - a.imgX) * was.iw, (a.imgY2 - a.imgY) * was.ih])]);
+  const now = pins.length && (await shots.refind(B.imageFile(ROOT, name, was.file), B.imageFile(ROOT, name, f.file), spots));
+  if (!now) return;
+  const [s, share] = [f.iw / was.iw, (v, n) => Math.min(1, Math.max(0, v / n))];
+  pins.forEach(([page, c], i) => {
+    const [x, y] = now[i] || [];
+    const [, , w, h] = spots[i];
+    setComment(page, c.id, { anchor: { ...c.anchor, file: f.file, nw: f.iw, nh: f.ih, ...(now[i] ? { imgX: share(x, f.iw), imgY: share(y, f.ih), fx: Math.round((x / f.iw) * f.w), fy: Math.round((y / f.ih) * f.h), ...(w !== undefined && { imgX2: share(x + w * s, f.iw), imgY2: share(y + h * s, f.ih) }) } : { gone: true }) } });
+  });
+  broadcast();
+}).catch(() => {})); // (not found: the pins stay where they were)
 const boardsOf = (src) => B.names(ROOT).filter((n) => boardGet(n)?.frames.some((f) => f.src === src));
 // When a file a page may show was last saved: the served folder (as the watcher sees it) and the boards' own pages. A shot
 // taken after it, by this build, is kept across lab starts. Walked when first asked after a start or a save; a folder
@@ -2969,6 +2991,7 @@ const boardApi = async (req, res, url) => {
     watchBoards();
     if (out.board) gather(boardGet(out.board.name));
     if (out.picked) await pickedPin(out.board, out.picked);
+    if (out.replaced) void followPins(out.board.name, out.replaced);
     return json(out.error ? 422 : 200, { ...out, home: boardHome(out.board) || undefined });
   }
   const page = url.searchParams.get('page');

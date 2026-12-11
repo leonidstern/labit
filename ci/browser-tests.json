@@ -50,6 +50,7 @@
   "boardlive": 20,
   "boardchanged": 15,
   "boardlayout": 15,
+  "boardfollow": 15,
   "boardsharp": 70,
   "attach": 29,
   "phonepins": 4,

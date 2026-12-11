@@ -1446,7 +1446,7 @@ export function position(anchor) {
     const { node, sure, alike } = anchor.element && anchor.selector ? proof(anchor) : ({} as Proof);
     return node && !sure ? (alike ? 'unsure' : 'changed') : undefined;
   };
-  if (at.moved) return { ...at, from: at.left, left: edgeFor(anchor), why: 'lost' };
+  if (at.moved) return { ...at, from: at.left, left: anchor.kind === 'board' ? at.left : edgeFor(anchor), why: 'lost' }; // (on a board: on its frame, where it stood)
   if (anchor.kind === 'board') return at;
   if (!at.zone) at.left = reachable(at.left);
   // (A board's view over the page hides the page's pins by one attribute, styles.css .onp, not pin by pin.)

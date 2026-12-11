@@ -190,7 +190,8 @@ export function boardApi(b: Ctx) {
       // (Leo, 9 Dec: "pin on zoom it disappears", "selection - - - disappears").
       const [px, py] = [sx + (zone && a.pinX ? zone.width : 0), sy + (zone && a.pinY ? zone.height : 0)];
       const seen = b.inBox(px, py) || Boolean(zone && sx < b.ox + b.view.w && sy < b.oy + b.view.h && sx + zone.width > b.ox && sy + zone.height > b.oy);
-      return { left: px + scrollX, top: py + scrollY, zone, ...((!seen || !b.shown || !pinScale(cam.z)) && { clipped: true }) }; // (far out, where pins are not shown: camera.ts pinScale)
+      // Gone from its picture's new version (lib/refind.ts): lost, as a page's pin whose spot was removed.
+      return { left: px + scrollX, top: py + scrollY, zone, ...((!seen || !b.shown || !pinScale(cam.z)) && { clipped: true }), ...(a.gone && { moved: true }) }; // (far out, where pins are not shown: camera.ts pinScale)
     },
     /** The board's videos to labit's motion (widget/motion.ts): hold one on a pin's moment (its sync group too) and letGo;
      *  all now, the one drawn at a screen point or in a frame, a video's frame (videos.ts). */
