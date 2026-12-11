@@ -274,7 +274,14 @@ export function boardApi(b: Ctx) {
     key: (k: Key) => b.press(k),
     /** A page's frame opened: its page, in this tab. */
     open: b.open,
-    box: (id: string) => b.find(id)?.box || null, // a frame's box in the world: what the widget ties a board pin to
+    // a frame's box in the world: what the widget ties a board pin to (kept in the page from then on: move.ts boxesNear)
+    box: (id: string) => {
+      const c = b.find(id);
+      if (!c) return null;
+      c.held = true;
+      if (!c.box.isConnected) b.world.append(c.box);
+      return c.box;
+    },
     size: (id: string) => { const c = b.find(id); return c ? { w: c.s.ow || c.s.w, h: c.s.oh || c.s.h, t: c.f.oh || c.f.h } : null; }, // its size in world px, read without laying the page out: h as stored (an area's shares), t as drawn (its whole page)
     /** A screen point is on this board (a page's view is less than the window). Its box read now: read as the view slid
      * in, it was still below the screen on a busy machine, and an ⌥-click on the board went to the page. */
@@ -327,7 +334,8 @@ export function boardApi(b: Ctx) {
       // (Leo, 9 Dec: "pin on zoom it disappears", "selection - - - disappears").
       const [px, py] = [sx + (zone && a.pinX ? zone.width : 0), sy + (zone && a.pinY ? zone.height : 0)];
       const seen = b.inBox(px, py) || Boolean(zone && sx < b.ox + b.view.w && sy < b.oy + b.view.h && sx + zone.width > b.ox && sy + zone.height > b.oy);
-      return { left: px + scrollX, top: py + scrollY, zone, ...((!seen || !b.shown || !pinScale(cam.z)) && { clipped: true }) }; // (far out, where pins are not shown: camera.ts pinScale)
+      // Gone from its picture's new version (lib/refind.ts): lost, as a page's pin whose spot was removed.
+      return { left: px + scrollX, top: py + scrollY, zone, ...((!seen || !b.shown || !pinScale(cam.z)) && { clipped: true }), ...(a.gone && { moved: true }) }; // (far out, where pins are not shown: camera.ts pinScale)
     },
     /** The board's videos to labit's motion (widget/motion.ts): hold one on a pin's moment (its sync group too) and letGo;
      *  all now, the one drawn at a screen point or in a frame, a video's frame (videos.ts). */

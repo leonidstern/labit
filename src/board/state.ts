@@ -8,14 +8,14 @@ import type { Ghost } from '../widget/pinghost.ts';
 import type { InkPin } from '../widget/boardcam.ts';
 import type { Row } from './rows.ts';
 
-type Shot = { key: string; preview?: string; v: number; w: number; h: number; iw: number; ih: number; tiles?: { n: number; sh: number; s: number }; spots?: Record<string, [number, number]>; changed?: { v: number; boxes: number[][] | null }; past?: { v: number; at: number }[] }; // a page's picture (lib/shots.ts): h, the page's height at its width
+type Shot = { key: string; preview?: string; v: number; w: number; h: number; iw: number; ih: number; tiles?: { n: number; sh: number; s: number }; spots?: Record<string, [number, number]>; changed?: { v: number; boxes: number[][] | null }; past?: { v: number; at: number }[]; hot?: number[] }; // a page's picture (lib/shots.ts): h, the page's height at its width
 export type Frame = { id: string; src: string; building?: string; auto?: boolean; ow?: number; oh?: number; kind?: string; for?: string; options?: { t: string; d?: string; r?: true }[]; option?: number; picked?: number[]; file?: string; video?: string; videoSrc?: string; previewSrc?: string; sync?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot; row?: string; versions?: { file: string; at: string; label?: string; iw?: number; ih?: number }[] };
 export type Board = { rev: number; frames: Frame[]; of?: string; shots?: boolean } & Record<string, unknown>;
 export type Pic = { tex?: Tex; at?: number; job?: number; want?: number; near?: boolean; v?: string; wantV?: string; from?: string }; // (from: the address fetched for the one drawn: v's preview while it is drawn small)
-export type Card = Pic & { strips?: Pic[]; s: Frame; f: Frame; box: HTMLElement; small?: boolean; tall?: boolean; cap?: { n: number; title: string; desc: string; rec: boolean }; vid?: HTMLVideoElement; vok?: boolean; vcv?: HTMLCanvasElement; live?: HTMLIFrameElement; vfw?: number }; // (vid: a video frame's video while it plays, vok: it has a frame to draw, vcv: that frame at its size on the screen, in 2D) // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
-export type Spot = { left: number; top: number; zone: { left: number; top: number; width: number; height: number } | null; clipped?: boolean };
+export type Card = Pic & { gi?: number; held?: boolean; strips?: Pic[]; s: Frame; f: Frame; box: HTMLElement; small?: boolean; tall?: boolean; cap?: { n: number; title: string; desc: string; rec: boolean }; vid?: HTMLVideoElement; vok?: boolean; vcv?: HTMLCanvasElement; live?: HTMLIFrameElement; vfw?: number }; // (vid: a video frame's video while it plays, vok: it has a frame to draw, vcv: that frame at its size on the screen, in 2D) // (tex: its picture on the GPU; v, wantV: the address of the one drawn, or being drawn; tall: it has had its page's picture)
+export type Spot = { left: number; top: number; zone: { left: number; top: number; width: number; height: number } | null; clipped?: boolean; moved?: boolean }; // moved: lost (anchoring.ts), a pin whose spot left its picture
 export type Undo = { items: { id: string; x?: number; y?: number }[]; archived: boolean; at?: number };
-export type FramePin = { frame?: string; fx?: number; fy?: number; selector?: string; zw?: number };
+export type FramePin = { frame?: string; fx?: number; fy?: number; selector?: string; zw?: number; gone?: boolean };
 // down.hand: this press pans (Space, the middle button, a finger); else (a mouse or pen, the primary button) it draws a box on the
 // canvas (marq) or, on a frame, moves the picked ones (move), once it has gone 4 px. mid: the middle or a side button (the hand without Space).
 export type Down = { x: number; y: number; id: string; far: boolean; at: number; t: number; held?: boolean; hand?: boolean; mid?: boolean; shift?: boolean; mode?: 'marq' | 'move'; base?: Set<string>; start?: Map<string, { x: number; y: number }> };
@@ -57,6 +57,7 @@ export type Ctx = {
   of: string; // the page the board is about
   latest: Board | null; // the board as last read: its rev and frames, for a change written back (a picture taken off)
   cards: Card[];
+  laid: number; // counts the frames being laid out again (frames.ts lay: each frame's place and size anew): grid.ts sorts them again
   rows: Row[] | null; // a phone's rows (rows.ts), top to bottom
   areas: Row[] | null; // a computer's rows of a board made with rows (an app's screens): each one's frames, its band and name drawn behind them
   edited: Record<string, string>; // page path -> when its file was saved
@@ -90,6 +91,8 @@ export type Ctx = {
   inBox: (x: number, y: number) => boolean;
   cardAt: (x: number, y: number) => Card | undefined; // mount.ts: the frame drawn at a screen point (the top one)
   boxes: () => Box[];
+  extent: () => { l: number; t: number; r: number; b: number }; // grid.ts: the box round all the frames
+  inRect: (l: number, t: number, r: number, b: number) => Card[]; // grid.ts: the frames in that part of the world, back to front
   release: (c: Pic) => void; // pictures.ts
   pictureOf: (c: Card, settled: boolean, ahead?: number) => void;
   paintNow: () => void; // paint.ts
@@ -98,6 +101,7 @@ export type Ctx = {
   flush: () => void;
   go: (next: Cam, user?: boolean, pan?: boolean, camOnly?: boolean) => void;
   wake: (load?: boolean) => void;
+  boxesNear: (rest: boolean) => void; // move.ts: on a big board, only the frames near the view have their box in the page
   keepCam: () => void;
   keptCam: () => Cam | null;
   writeHash: () => void;

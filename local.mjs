@@ -1889,6 +1889,28 @@ const pagePinsOf = (src) => {
   const page = String(src).split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') || '/';
   return commentsOf(page).filter((c) => !c.parent && c.anchor?.selector && c.anchor.kind !== 'board' && c.anchor.kind !== 'page').flatMap((c) => [...ws].map((w) => ({ ...c.anchor, fx: Math.round((c.anchor.docX || 0) * w), fy: Math.round(c.anchor.docY || 0) })));
 };
+// A picture replaced (board add --replaces): its open pins follow what they were on (lib/refind.ts), found again in the
+// new picture by the screenshot browser, one replace after another. Moved or changed in place: the pin is on it in the new
+// picture; deleted: the pin is lost, as a page's pin whose spot was removed (anchor.gone).
+let following = Promise.resolve();
+const followPins = (name, id) => (following = following.then(async () => {
+  const b = boardGet(name);
+  const f = b?.frames.find((g) => g.id === id);
+  const was = f?.versions?.at(-1);
+  if (!was?.iw || !f.iw) return;
+  const pins = [boardHome(b), `/_board/${name}`].flatMap((page) => (page ? commentsOf(page).filter(({ parent, resolved, anchor: a }) => !parent && !resolved && a?.board === name && a.frame === id && a.imgX !== undefined && !a.gone).map((c) => [page, c]) : []));
+  // In the picture before, in its px: a pin's point, an area's box
+  const spots = pins.map(([, { anchor: a }]) => [a.imgX * was.iw, a.imgY * was.ih, ...(a.imgX2 === undefined ? [] : [(a.imgX2 - a.imgX) * was.iw, (a.imgY2 - a.imgY) * was.ih])]);
+  const now = pins.length && (await shots.refind(B.imageFile(ROOT, name, was.file), B.imageFile(ROOT, name, f.file), spots));
+  if (!now) return;
+  const [s, share] = [f.iw / was.iw, (v, n) => Math.min(1, Math.max(0, v / n))];
+  pins.forEach(([page, c], i) => {
+    const [x, y] = now[i] || [];
+    const [, , w, h] = spots[i];
+    setComment(page, c.id, { anchor: { ...c.anchor, file: f.file, nw: f.iw, nh: f.ih, ...(now[i] ? { imgX: share(x, f.iw), imgY: share(y, f.ih), fx: Math.round((x / f.iw) * f.w), fy: Math.round((y / f.ih) * f.h), ...(w !== undefined && { imgX2: share(x + w * s, f.iw), imgY2: share(y + h * s, f.ih) }) } : { gone: true }) } });
+  });
+  broadcast();
+}).catch(() => {})); // (not found: the pins stay where they were)
 const boardsOf = (src) => B.names(ROOT).filter((n) => boardGet(n)?.frames.some((f) => f.src === src));
 // When a file a page may show was last saved: the served folder (as the watcher sees it) and the boards' own pages. A shot
 // taken after it, by this build, is kept across lab starts. Walked when first asked after a start or a save; a folder
@@ -1933,10 +1955,26 @@ const shots = shooter({
   },
 });
 process.on('exit', () => shots.close());
+// Once a lab has started, and a day on: shots no board shows and previews nobody asked for in a week go (caches, made again
+// when asked for; they had grown to 100 of 116 MB in one lab).
+const sweep = () => {
+  const n = shots.sweep(B.names(ROOT).flatMap((name) => boardGet(name)?.frames.filter((f) => !f.kind) || []));
+  let m = 0;
+  for (const f of fs.existsSync(PREVIEWS) ? fs.readdirSync(PREVIEWS) : []) {
+    try {
+      if (Date.now() - fs.statSync(path.join(PREVIEWS, f)).mtimeMs < 7 * DAY) continue;
+      fs.rmSync(path.join(PREVIEWS, f));
+      m++;
+    } catch {}
+  }
+  if (n + m) console.log(`[lab] cleared ${n} old board picture(s) and ${m} preview(s)`);
+};
+setTimeout(() => (sweep(), setInterval(sweep, DAY).unref()), 60_000).unref();
 // A board picture's preview (lib/images.mjs previewWidth): made by the screenshot browser the first time it is asked for,
 // then kept in .lab/previews under the picture's path, size and time (a picture written again gets a new one). None
 // (no browser here, a picture small already): null, and the picture itself is sent in its place.
 const PREVIEWS = path.join(LAB, 'previews');
+const DAY = 864e5;
 const previewing = new Map();
 const previewOf = (file) => {
   let st;
@@ -1945,21 +1983,29 @@ const previewOf = (file) => {
   } catch {
     return Promise.resolve(null);
   }
-  const key = createHash('sha1').update(`${file} ${st.size} ${st.mtimeMs}`).digest('hex').slice(0, 16);
+  // One preview a picture, named by its path: a picture written again overwrites it (named by its size and time too,
+  // each one left a file behind: 26 of 30 MB of one lab's previews). Newer than the picture: still its preview.
+  const key = createHash('sha1').update(file).digest('hex').slice(0, 16);
   const out = path.join(PREVIEWS, `${key}.webp`);
-  if (fs.existsSync(out)) return Promise.resolve(out);
-  if (!previewing.has(key)) {
+  const at = fs.statSync(out, { throwIfNoEntry: false })?.mtimeMs || 0;
+  if (at >= st.mtimeMs) {
+    if (Date.now() - at > DAY) fs.utimes(out, new Date(), new Date(), () => {}); // (in use: the sweep above leaves it)
+    return Promise.resolve(out);
+  }
+  const making = `${key} ${st.mtimeMs}`;
+  if (!previewing.has(making)) {
     const make = async () => {
       const info = B.imageAt(file);
       const w = info ? previewWidth(info.w, info.h) : 0;
       const bytes = w ? await shots.preview(file, w) : null;
       if (!bytes?.length) return null;
       writeWhole(out, bytes);
+      if (fs.statSync(file).mtimeMs !== st.mtimeMs) return fs.rmSync(out, { force: true }), null; // (written again meanwhile)
       return out;
     };
-    previewing.set(key, make().catch(() => null).finally(() => previewing.delete(key)));
+    previewing.set(making, make().catch(() => null).finally(() => previewing.delete(making)));
   }
-  return previewing.get(key);
+  return previewing.get(making);
 };
 // The file a picture's address sends: with ?preview, its preview when there is one (x-lab-preview says it is: share sends only those).
 const previewed = async (url, file) => {
@@ -2981,6 +3027,7 @@ const boardApi = async (req, res, url) => {
     watchBoards();
     if (out.board) gather(boardGet(out.board.name));
     if (out.picked) await pickedPin(out.board, out.picked);
+    if (out.replaced) void followPins(out.board.name, out.replaced);
     return json(out.error ? 422 : 200, { ...out, home: boardHome(out.board) || undefined });
   }
   const page = url.searchParams.get('page');

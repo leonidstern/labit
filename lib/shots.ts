@@ -8,12 +8,13 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { refind } from './refind.ts';
 
 // tiles: the page again, sharp (TILE_PIXELS), in strips of sh page px drawn s times bigger, as <key>-<n>.webp: a long page's
 // picture is made small to fit SIDE (a page 15040 tall: 697 px wide for a frame 1280 wide), and the board drew it blurred at any
 // zoom (Leo, 9 Dec: "why its live page why not webgpu?"). The board draws the strips over it where it is shown big.
 type Tiles = { n: number; sh: number; s: number };
-type Shot = { v: number; w: number; h: number; ah?: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string; uses?: string[]; changed?: { v: number; boxes: number[][] | null }; layout?: Layout; past?: { v: number; at: number }[] };
+type Shot = { v: number; w: number; h: number; ah?: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string; uses?: string[]; changed?: { v: number; boxes: number[][] | null }; layout?: Layout; past?: { v: number; at: number }[]; hot?: number[] };
 // The layout check of a save (layoutOf): hi, told to the agent (news: those its last picture didn't have, till told); lo, kept.
 type Layout = { hi: string[]; lo: string[]; news: string[] };
 type Ask = { src: string; w: number; h: number };
@@ -580,6 +581,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       const tiles = tilesFor(a.w, h, scale);
       if (tiles && !(same && was && JSON.stringify(was.tiles) === JSON.stringify(tiles))) same = false; // (its strips are taken after the pictures)
       const fromSave = saved.delete(key);
+      const hot = (was?.hot || []).filter((t) => t > at - 36e5); // when a save changed its picture, the last hour's (board/changed.ts tints them)
       if (same && was) {
         // A save that changed nothing here: said so (agents: no visible change), no outline.
         const kept = { ...was, at, build, uses, ...(fromSave && { changed: { v: was.v, boxes: [] } }) };
@@ -594,15 +596,25 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       fs.mkdirSync(o.dir, { recursive: true });
       dropTiles(key); // the old page's: taken again after the pictures
       // After a save: what it changed, from the picture before it and this one (Leo, 10 Dec: picked "quiet by default": the
-      // board outlines it once, agents get the boxes). In this tab made blank (the page's own rules can't stop it).
+      // board outlines it once, agents get the boxes). In this tab made blank (the page's own rules can't stop it). The new
+      // picture goes out first and its outline right after (it held the picture back 60 ms a page, 0.6 s on a 12-page save).
       let before: Buffer | null = null;
       try {
         if (fromSave && was) before = fs.readFileSync(file(key));
       } catch {}
+      if (hot.length) next.hot = hot; // (the last hour's; this save's joins once its changes are known)
+      const write = () => {
+        fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(next));
+        metas.set(key, next);
+      };
+      fs.writeFileSync(file(key), bytes);
+      write();
       if (before) {
+        o.done(a.src);
         await send('Page.navigate', { url: 'about:blank' });
         const { result } = await send<{ result: { value?: number[][] | null } }>('Runtime.evaluate', { expression: call(changedAreas, before.toString('base64'), data), awaitPromise: true, returnByValue: true }).catch(() => ({ result: { value: undefined } }));
-        if (result.value !== undefined) Object.assign(next, { changed: { v: next.v, boxes: result.value } });
+        if (result.value === undefined) return false;
+        Object.assign(next, { changed: { v: next.v, boxes: result.value } });
         // A save that changed what it looks like: the picture from before it kept (<key>~<v>.webp), the last PAST of them, for
         // the board's ‹ › on the frame's name line (Leo, 11 Dec: picked "2", the frame steps back through its saves as a section does).
         if (result.value === null || result.value?.length) {
@@ -610,11 +622,11 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
           const past = [...(was!.past || []), { v: was!.v, at: was!.at || at }];
           for (const old of past.splice(0, Math.max(0, past.length - PAST))) fs.rmSync(path.join(o.dir, `${key}~${old.v}.webp`), { force: true });
           next.past = past;
+          hot.push(at);
+          next.hot = hot;
         }
+        write();
       }
-      fs.writeFileSync(file(key), bytes);
-      fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(next));
-      metas.set(key, next);
       return true;
     });
 
@@ -671,6 +683,31 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       }
       return out; // the pages whose pictures are out of date
     },
+    /** Shots of pages at sizes no board shows any more (a frame resized, a board deleted), untouched for a day: deleted with
+     *  their strips (75 of 84 MB of one lab's shots). Taken again if a board asks for one. How many went. */
+    sweep(keep: Ask[], day = 864e5) {
+      const kept = new Set(keep.map(keyOf));
+      let n = 0;
+      for (const f of fs.existsSync(o.dir) ? fs.readdirSync(o.dir) : []) {
+        const key = /^([a-f0-9]{16})\.json$/.exec(f)?.[1];
+        if (!key || kept.has(key) || asked.has(key)) continue;
+        try {
+          if (Date.now() - fs.statSync(path.join(o.dir, f)).mtimeMs < day) continue;
+          dropTiles(key);
+          fs.rmSync(file(key), { force: true });
+          fs.rmSync(path.join(o.dir, f));
+          metas.delete(key);
+          fresh.delete(key);
+          n++;
+        } catch {}
+      }
+      // (and the pictures kept from before a shot's saves, for the board's ‹ ›: none left once their shot has gone)
+      for (const f of fs.existsSync(o.dir) ? fs.readdirSync(o.dir) : []) {
+        const key = /^([a-f0-9]{16})~\d+\.webp$/.exec(f)?.[1];
+        if (key && !fs.existsSync(path.join(o.dir, `${key}.json`))) fs.rmSync(path.join(o.dir, f), { force: true });
+      }
+      return n;
+    },
     /** A picture drawn w px wide as webp (null: no browser here, or it could not be read). */
     preview(file: string, w: number): Promise<Buffer | null> {
       if (!chrome) return Promise.resolve(null);
@@ -712,6 +749,16 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       return inPage(a, async (send) => {
         const expression = call(anchorAt, Number(x), Number(y));
         const { result } = await send<{ result: { value: Anchor | null } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+        return result.value || null;
+      }).catch(() => null);
+    },
+    /** Spots of a picture found again in the picture that replaced it (lib/refind.ts): where each is now (null: gone), or
+     *  null when it can't be told (no browser here, or it failed). */
+    refind(was: string, now: string, spots: number[][]): Promise<(number[] | null)[] | null> {
+      if (!chrome) return Promise.resolve(null);
+      return inTab(async (send) => {
+        const expression = call(refind, fs.readFileSync(was).toString('base64'), fs.readFileSync(now).toString('base64'), spots);
+        const { result } = await send<{ result: { value?: (number[] | null)[] } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
         return result.value || null;
       }).catch(() => null);
     },

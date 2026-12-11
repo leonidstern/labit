@@ -106,6 +106,18 @@ export function optionsOf(root: string, b: Board, f: Frame, fileOf?: (page: stri
 }
 export const one = (t: unknown, max: number) => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const px = (v: unknown, lo: number, hi: number) => (Number.isFinite(v) ? Math.min(Math.max(Math.round(v as number), lo), hi) : undefined);
+/** A picture's frame about w wide for a picture iw × ih: its sides held to 200..4000 together, so the frame keeps the
+ *  picture's shape (each side held alone, a picture drawn 140 px tall had a frame 200 tall, bands over and under it; Leo,
+ *  11 Dec: "frames bigger than images"). Only a picture longer than 20:1 can't keep it. */
+export const shapeOf = (w: number, iw: number, ih: number) => {
+  let [W, H] = [w, (w * ih) / iw];
+  const lo = Math.min(W, H);
+  if (lo < 200) [W, H] = [(W * 200) / lo, (H * 200) / lo];
+  const hi = Math.max(W, H);
+  if (hi > 4000) [W, H] = [(W * 4000) / hi, (H * 4000) / hi];
+  return { w: px(W, 200, 4000)!, h: px(H, 200, 4000)! };
+};
+
 /** A page on this lab: a path, never another origin. */
 export const labPath = (s: unknown) => typeof s === 'string' && s.length <= 300 && /^\/(?!\/)[^\\\s<>"']*$/.test(s) && !/(^|\/)\.\.?(\/|$)/.test(s);
 
@@ -132,6 +144,7 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
     // the board and shown as the option is hovered.
     if (image && typeof f.for === 'string' && FRAME.test(f.for) && Number.isInteger(f.option) && f.option >= 1 && f.option <= 99) Object.assign(out, { for: f.for, option: f.option });
     if (image) Object.assign(out, { kind: 'image', file: f.file, iw: px(f.iw, 1, 16384), ih: px(f.ih, 1, 16384), ...(f.guest === true ? { guest: true } : {}) });
+    if (image && out.iw && out.ih) Object.assign(out, shapeOf(out.w, out.iw, out.ih));
     // A video frame is a picture frame (its poster) with the video beside it, <id>.mp4 or .webm; frames of one sync group play together.
     if (image && typeof f.video === 'string' && VIDEO_FILE.test(f.video) && f.video.split('.')[0] === f.id) Object.assign(out, { video: f.video, ...(typeof f.sync === 'string' && SYNC.test(f.sync) && { sync: f.sync }) });
     const auto = f.auto === true || !Number.isFinite(f.x) || !Number.isFinite(f.y);
@@ -331,7 +344,7 @@ export function replaceImage(root: string, b: Board, f: Frame, bytes: Buffer, in
     const blank = f.file;
     const file = `${f.id}.${info.ext}`;
     const was = { ...f };
-    Object.assign(f, { file, iw: info.w, ih: info.h, h: px((f.w * info.h) / info.w, 200, 4000)!, ...(opts.label && { label: one(opts.label, 80) }), ...opts.big });
+    Object.assign(f, { file, iw: info.w, ih: info.h, ...shapeOf(f.w, info.w, info.h), ...(opts.label && { label: one(opts.label, 80) }), ...opts.big });
     delete f.building;
     try {
       writeAtomic(imageFile(root, b.name, file), bytes);
@@ -353,7 +366,7 @@ export function replaceImage(root: string, b: Board, f: Frame, bytes: Buffer, in
   fs.renameSync(imageFile(root, b.name, f.file), imageFile(root, b.name, keep));
   const versions = [...(f.versions || []), { file: keep, at: new Date().toISOString().slice(0, 10), ...(f.label && { label: f.label }), iw: f.iw, ih: f.ih }].slice(-MAX_VERSIONS);
   const file = `${f.id}.${info.ext}`;
-  Object.assign(f, { file, iw: info.w, ih: info.h, h: px((f.w * info.h) / info.w, 200, 4000)!, versions, ...(opts.label && { label: one(opts.label, 80) }), ...opts.big });
+  Object.assign(f, { file, iw: info.w, ih: info.h, ...shapeOf(f.w, info.w, info.h), versions, ...(opts.label && { label: one(opts.label, 80) }), ...opts.big });
   try {
     writeAtomic(imageFile(root, b.name, file), bytes);
     b.rev++;
@@ -386,10 +399,9 @@ export function addImage(root: string, b: Board, bytes: Buffer, info: { ext: str
   const dir = path.join(dirOf(root), safeName(b.name));
   const id = nextId(b.frames, leftIn(root, b.name));
   const file = `${id}.${info.ext}`;
-  // The size it is drawn at: the width asked for, else as a 2x picture (images.mjs boardScale); each side held to 200..4000.
+  // The size it is drawn at: the width asked for, else as a 2x picture (images.mjs boardScale); its sides held to 200..4000 together (shapeOf).
   const k = opts?.width ? opts.width / info.w : boardScale(info.w, info.h);
-  const w = px(info.w * k, 200, 4000)!;
-  const h = px(info.h * k, 200, 4000)!;
+  const { w, h } = shapeOf(info.w * k, info.w, info.h);
   const f: Frame = { id, src: `/_lab/board/${b.name}/${id}`, kind: 'image', file, iw: info.w, ih: info.h, w, h, state: 'live', ...(opts?.guest ? { guest: true } : {}), ...(opts?.label ? { label: one(opts.label, 80) } : {}), ...opts?.big };
   if (at) [f.x, f.y] = at.corner ? [px(at.x, -1e6, 1e6)!, px(at.y, -1e6, 1e6)!] : [px(at.x - w / 2, -1e6, 1e6)!, px(at.y - h / 2, -1e6, 1e6)!]; // its centre, or (corner) its top left
   const v = opts?.video;

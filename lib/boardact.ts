@@ -132,7 +132,7 @@ function blankPng(w: number, h: number): Buffer {
 
 type Ask = { for?: string; option?: string | number; picked?: string | number[]; query?: string; rows?: string; row?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; beside?: boolean; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
 type Env = { root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean; pins?: (b: Board, f: Frame) => number; looks?: Record<string, number[]> };
-type Done = { text: string; board?: Board; picked?: Frame; error?: string };
+type Done = { text: string; board?: Board; picked?: Frame; replaced?: string; error?: string }; // replaced: the frame whose picture was replaced (its pins follow it: local.mjs)
 
 const no = (error: string): Done => ({ text: error, error });
 const frameOf = (b: Board, id: unknown) => b.frames.find((f) => f.id === id);
@@ -421,7 +421,7 @@ function work(action: string, a: Ask, e: Env): Done {
     if (bytes && pic && old) {
       const placeholder = Boolean(old.building);
       const put = replaceImage(e.root, b, old, bytes, pic, { label: a.label, big: g || undefined });
-      return 'error' in put ? no(put.error) : { text: placeholder ? `Put the picture in placeholder ${old.id} (${shown(b, old)}).` : `Replaced ${old.id}'s picture (${shown(b, old)}); the one before is kept as version ${old.versions!.length}.`, board: b };
+      return 'error' in put ? no(put.error) : { text: placeholder ? `Put the picture in placeholder ${old.id} (${shown(b, old)}).` : `Replaced ${old.id}'s picture (${shown(b, old)}); the one before is kept as version ${old.versions!.length}.`, board: b, ...(!placeholder && { replaced: old.id }) };
     }
     // A proposal page given again (--replaces): its copy's words are the new ones, the frame and its mocks stay.
     if (old && !old.kind && old.src === route(b.name, old.id) && isFile && /\.html?$/i.test(t)) {

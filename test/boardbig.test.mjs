@@ -7,7 +7,7 @@ import path from 'node:path';
 import { tmp, rm } from './harness.mjs';
 import { png } from './pictures.mjs';
 import { act } from '../lib/boardact.ts';
-import { badName, read } from '../lib/board.ts';
+import { badName, check, read } from '../lib/board.ts';
 
 const DIR = fs.realpathSync(tmp('boardbig'));
 after(() => rm([DIR]));
@@ -251,4 +251,12 @@ test('an .html page added to a board of rows gets the tip to put it beside its s
   const r = act('add', { name, target: 'opts.html', row: 'Token' }, env);
   assert.ok(!r.error, r.error);
   assert.match(r.text + (r.tips || []).join(' '), /one screenshot.*proposal\.html --for <screen>.*--option N/);
+});
+
+test('a picture frame keeps its picture\'s shape: sides held to 200..4000 together (Leo, 11 Dec: "frames bigger than images")', () => {
+  const b = check({ v: 1, frames: [
+    { id: 'a', src: '/_lab/board/s/a', kind: 'image', file: 'a.webp', iw: 600, ih: 420, w: 200, h: 140 },
+    { id: 'b', src: '/_lab/board/s/b', kind: 'image', file: 'b.webp', iw: 1440, ih: 960, w: 6000, h: 4000 },
+  ] }, 's');
+  assert.deepEqual(b.frames.map((f) => [f.w, f.h]), [[286, 200], [4000, 2667]]);
 });
