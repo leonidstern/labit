@@ -16,6 +16,7 @@ const PARTS = {
   'goto.js': ['offset:.7', 'border-radius:3px;background:color-mix'],
   'frame.js': ['__labSpot'],
   'chat.js': ['say something about the page as a whole'],
+  'boardview.js': ['lab-zoom-back', '.zb{position:fixed'],
 };
 
 test('the page script carries none of its parts\' code', () => {
