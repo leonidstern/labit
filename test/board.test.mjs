@@ -329,7 +329,11 @@ test('a board pin keeps signed numbers; the board text lists frames in order, th
   // a pin made on a phone says so, and that its spot was scaled to the frame as stored
   const onPhone = await pin('/pricing', { text: 'phone pin', anchor: { kind: 'board', frame: 'b', fx: 100, fy: 50, bx: 1, by: 1, board: name, lay: 390, selector: '', x: 0, y: 0, docX: 0, docY: 0, width: 390 } });
   assert.ok(onPhone.comment);
-  assert.match(await text('/pricing'), /near: frame b "Wide" \(\/pricing at 1280×800\), 100 px right of its left edge, 50 px below its top \(made on a phone, the page laid out 390 px wide: the spot is scaled to the frame's size above\)/);
+  const two = await text('/pricing');
+  assert.match(two, /near: frame b "Wide" \(\/pricing at 1280×800\), 100 px right of its left edge, 50 px below its top \(made on a phone, the page laid out 390 px wide: the spot is scaled to the frame's size above\)/);
+  // the board's rule is said whole once; its next pin points back to it, with its own frame
+  assert.equal(two.match(new RegExp(`^answer on the board: a change to this frame replaces it in place: board add ${name} `, 'gm')).length, 1);
+  assert.match(two, new RegExp(`^answer on the board: as under pin \\d+ above, for board ${name}; a change to this frame --replaces b, something new --after b$`, 'm'));
   // a pin on a page, made on a board
   const p = await pin('/cart', { text: 'x', anchor: { kind: 'element', selector: 'h1', x: 0.5, y: 0.5, board: name, frame: 'a' } });
   assert.match(await text('/cart'), new RegExp(`^seen on: board ${name}, frame a "?`, 'm'));
@@ -355,6 +359,19 @@ test('wait with no pages hears a variant\'s pin, with the frame line; --pages on
   const n2 = /# Board (\S+)/.exec(other.out)[1];
   await pin(`/_board/${n2}/a`, { text: 'via the page', anchor: { kind: 'element', selector: 'h1', x: 0.5, y: 0.5 } });
   assert.match(await wait(DIR, '--pages', '/pricing'), /via the page/);
+});
+
+test('a board\'s rule for answering is given whole once to a session; its next waits point back to it', async () => {
+  const made = await cli(DIR, 'new', 'Told', '--of', '/pricing', '--widths', '390,1280');
+  const name = /# Board (\S+)/.exec(made.out)[1];
+  await pin('/pricing', { text: 'first board pin', anchor: { kind: 'board', frame: 'a', fx: 10, fy: 10, bx: 1, by: 1, board: name } });
+  const one = await wait(DIR, '--pages', '/pricing');
+  assert.match(one, new RegExp(`^answer on the board: a change to this frame replaces it in place: .*board add ${name} `, 'm'));
+  await pin('/pricing', { text: 'second board pin', anchor: { kind: 'board', frame: 'b', fx: 10, fy: 10, bx: 1, by: 1, board: name } });
+  const two = await wait(DIR, '--pages', '/pricing');
+  assert.match(two, /second board pin/);
+  assert.match(two, new RegExp(`^answer on the board: as given before for board ${name}; a change to this frame --replaces b, something new --after b$`, 'm'));
+  assert.doesNotMatch(two, new RegExp(`board add ${name} <new file`));
 });
 
 test('a wait on a board is heard by its frames', async () => {
