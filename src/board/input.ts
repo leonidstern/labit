@@ -300,24 +300,6 @@ export function input(b: Ctx) {
   // so e^(-deltaY / 100) is that scale again, as Safari's gesture gives it below (it was four times that: a small pinch
   // shot to the most zoom). ⌘ + wheel is the same per px. One event never does more than a quarter.
   let wheelAt = -1e9;
-  let easeTo = 0; // the zoom a wheel's notches go to (0: none under way)
-  let easeAt = { x: 0, y: 0 };
-  let easing = 0;
-  const ease = (x: number, y: number, by: number) => {
-    easeTo = (easeTo || b.cam.z) * by;
-    easeAt = { x, y };
-    if (easing) return;
-    const step = () => {
-      easing = 0;
-      if (!easeTo || b.signal.aborted) return;
-      const z = b.cam.z, k = Math.log(easeTo / z);
-      const next = Math.abs(k) < 0.004 ? easeTo : z * Math.exp(k * 0.38);
-      b.go(zoomAt(b.cam, easeAt.x, easeAt.y, next, b.boxes(), b.view));
-      if (b.cam.z === z || next === easeTo) return void (easeTo = 0); // (there, or held at the zoom's ends)
-      easing = requestAnimationFrame(step);
-    };
-    easing = requestAnimationFrame(step);
-  };
   const wheel = (e: WheelEvent) => {
     const [x, y] = [e.clientX, e.clientY];
     e.preventDefault();
@@ -331,11 +313,6 @@ export function input(b: Ctx) {
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? b.view.h : 1; // lines (a mouse in Firefox), pages, px
     if (e.ctrlKey || e.metaKey) {
       const dy = Math.max(-24, Math.min(24, e.deltaY * unit));
-      // mock/page-board-zoom (Leo, 11 Dec: "can be more smooth zoom in zoom out on web safari?"): a mouse wheel's notch
-      // (a big step, about 20 % of zoom at once, then nothing) eases there over a few frames; a trackpad's or a pinch's
-      // many small steps go as they come (eased, they would trail the fingers).
-      if (Math.abs(e.deltaY * unit) >= 20 && !(matchMedia('(prefers-reduced-motion: reduce)').matches)) return void ease(x - b.ox, y - b.oy, Math.exp(-dy * 0.01));
-      easeTo = 0;
       b.go(zoomAt(b.cam, x - b.ox, y - b.oy, b.cam.z * Math.exp(-dy * 0.01), b.boxes(), b.view));
     } else {
       boardWidget()?.panned?.();
