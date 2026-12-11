@@ -24,7 +24,7 @@ after(() => {
 const strips = () => fs.readdirSync(dir).filter((f) => /-\d+\.webp$/.test(f)).sort();
 
 const until = async (ok) => {
-  for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 600 && !ok(); i++) await new Promise((r) => setTimeout(r, 50));
   return ok();
 };
 
@@ -39,6 +39,7 @@ test('a long page\'s picture is written before its strips; they follow on their 
   assert.ok(await until(() => strips().length === shot.tiles.n), 'its strips follow on their own');
   clearInterval(seen);
   assert.equal(at, 'picture first');
+  await s.strips(shot.key); // (the run that took them has ended: on a slow machine it was still going, and kept the old ones' promise)
   // gone (a lab whose strips were never taken): a board asking for one has them taken at once
   for (const f of strips()) fs.rmSync(`${dir}/${f}`);
   assert.equal(await s.strips(shot.key), true);
