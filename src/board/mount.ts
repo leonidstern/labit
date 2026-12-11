@@ -71,7 +71,7 @@ const css = `
 #lab-board .fd span{opacity:.55;min-width:2.5em;text-align:right}
 @media (prefers-color-scheme:dark){#lab-board .fd{background:#2a2a28}}
 #lab-board .small .vf{display:none}
-#lab-board .scaling .vf,#lab-board .scaling .chg{visibility:hidden}
+#lab-board .scaling .chg{visibility:hidden}
 #lab-board .vf .vm{overflow:hidden;text-overflow:ellipsis;min-width:0}
 #lab-board .mo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;pointer-events:none;z-index:2}
 #lab-board .f>iframe.live{position:absolute;left:0;top:0;margin:0;padding:0;border:0;transform-origin:0 0;background:#fff;color-scheme:light;opacity:0;pointer-events:none}
