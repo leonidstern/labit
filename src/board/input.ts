@@ -89,11 +89,6 @@ export function input(b: Ctx) {
     // labit's right-click menu open (a video's motion menu): this press only closes it, as on a page. The board's press
     // listener comes before the widget's, and stopped the press, so the menu stayed (Leo, 9 Dec: "its stuck").
     if (boardWidget()?.menuPress?.(e)) return void eat(e);
-    const w = boardWidget(); // (a press on the board lets the picked drawings go: Shift keeps them, for a box to add to)
-    if (w?.S?.inkSel && !e.shiftKey && !e.composedPath().some((n) => (n as Element).matches?.('.ink.sel'))) {
-      w.S.inkSel = null;
-      w.render?.();
-    }
     b.live.leave(); // a press outside the page that had the pointer: the board's again (one in it never comes here)
     if (b.zoomBox.classList.contains('open')) b.zoomBox.classList.remove('open');
     b.measure();
@@ -205,7 +200,7 @@ export function input(b: Ctx) {
         d.start = new Map([...b.picks].map((id) => [id, { x: b.find(id)!.f.x, y: b.find(id)!.f.y }]));
       } else {
         d.base = new Set(d.shift ? b.picks : []);
-        d.inks = d.shift ? boardWidget()?.S?.inkSel || '' : '';
+        d.inks = d.shift ? boardWidget()?.W?.S.inkSel || '' : '';
         marq.hidden = false;
       }
     }
@@ -231,7 +226,7 @@ export function input(b: Ctx) {
     // The drawings whose line the box touches are picked too, as in Figma: a long stroke by a small box over a bit of it, not
     // only once the box holds all of it (Leo, 11 Dec: "selection of these long drawings should be not if i only select
     // everything"). Delete takes them all away, ⌘Z brings them back (widget/draw.ts).
-    const w = boardWidget();
+    const w = boardWidget()?.W;
     const spot = (window as unknown as { __labBoard?: { spot?: (a: unknown) => { zone?: { left: number; top: number; width: number; height: number } | null } } }).__labBoard?.spot;
     if (w?.S && spot) {
       const hits = (w.S.comments || []).filter((c) => {
@@ -246,7 +241,8 @@ export function input(b: Ctx) {
       const ids = [...new Set([...was, ...hits])].join(' ');
       if ((w.S.inkSel || '') !== ids) {
         w.S.inkSel = ids || null;
-        w.render?.();
+        w.render();
+        if (ids) void w.part('draw').then((d) => d.watch(w)); // (a press elsewhere lets them go, a drag from one moves them)
       }
     }
   };

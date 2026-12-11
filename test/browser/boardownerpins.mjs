@@ -110,6 +110,16 @@ try {
       check(eng, 'and it is gone from the page', await until(() => p2.evaluate(() => !document.querySelector('[data-lab-comments]').shadowRoot.querySelector('svg.ink')), 3000));
       await p2.keyboard.press('Control+z');
       check(eng, '⌘Z brings it back', await until(async () => (await count()) === 3, 5000) && await until(() => p2.evaluate(() => Boolean(document.querySelector('[data-lab-comments]').shadowRoot.querySelector('svg.ink'))), 3000), `threads ${await count()}`);
+      // On the page, picked, a drag from its line moves it (1:1 here: 80 px is 80 of its frame's px), written where let go.
+      const inkA = async () => ((await (await fetch(`${B}/_lab/api/comments?page=%2Fp1`)).json()).comments || []).find((c) => !c.parent && c.anchor?.ink)?.anchor;
+      const before = await inkA();
+      await p2.mouse.click(400, 445);
+      await sleep(300);
+      await p2.mouse.move(400, 445);
+      await p2.mouse.down();
+      for (const i of [1, 2]) await p2.mouse.move(400 + 40 * i, 445 + 20 * i);
+      await p2.mouse.up();
+      check(eng, 'on the page a drag moves the picked drawing', await until(async () => { const a = await inkA(); return a && Math.abs(a.fx - before.fx - 80) <= 3 && Math.abs(a.fy - before.fy - 40) <= 3; }, 5000), JSON.stringify([before.fx, before.fy, (await inkA())?.fx, (await inkA())?.fy]));
       // On the board too: a click on its lines picks it, Delete takes it away.
       await p2.goto(B + '/index#board=note');
       await p2.waitForFunction(() => window.__labBoard && document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .f'), null, { timeout: 10000 });
