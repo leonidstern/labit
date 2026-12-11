@@ -89,9 +89,9 @@ For the agent:
   labit pin <selector> "text" [--page /path] [--at x,y] [--quote words] [--question|--choice …] [--no-check]
   labit pin --file points.json | --board <name> [--frame <id>] <selector|-> "text"
   labit board new topic --of /page [--variants 3|--widths 390,820|--flow /a,/b] | list [board]
-  labit board new topic --rows "Home,Trade,…"   (an app's screens, row by row)
-  labit board add <board> <frame|/page|file|image|video|words.md|placeholder> [--for <frame>] [--label] [--row] [--replaces <frame>] [--width] [--after] [--sync] [--poster-at]
-  labit board set <board> <frame> [--label] [--row] [--picked 1,2|none] [--for <proposal> --option N]
+  labit board new topic --screens   (an app's screens: a board about no one page)
+  labit board add <board> <frame|/page|file|image|video|words.md|placeholder> [--for <frame>] [--label] [--replaces <frame>] [--width] [--after] [--sync] [--poster-at]
+  labit board set <board> <frame> [--label] [--picked 1,2|none] [--for <proposal> --option N]
   labit board find [board] "words" | list <board>
   labit board move <board> <frame> --after <frame> | pick <board> <frame>
 
@@ -3004,7 +3004,7 @@ const boardApi = async (req, res, url) => {
     if (!isAgent(req) && !isOwner(req)) return plain(res, 403, 'forbidden');
     const b = await sent(req);
     // A board asked for with no page is about the page the agent's pins came from; with none, it says which page.
-    if (String(b.action) === 'new' && !b.of && !b.flow && !b.rows) {
+    if (String(b.action) === 'new' && !b.of && !b.flow && !b.screens) {
       b.of = handedPage.get(whoOf(sessionFrom(req)));
       const say = 'Say which page the board is about: labit board new "<topic>" --of /page (it is a pin on that page).';
       if (!b.of) return json(422, { error: say, text: say });

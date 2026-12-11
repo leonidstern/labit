@@ -87,7 +87,7 @@ Show looks as frames side by side, not described.
 - Pictures on a board are files: open the one a pin names; never edit or delete them. They are drawn as 2x; a phone shot (3x) goes in with its width in points, `--width 402`. Check the board at 100%: nothing blurry, cut off, empty or oversized.
 - "Picked b" comes as a pin: put b's change into the real page, then `LAB resolve <id>` with no words. The lab archives the rest; never delete variant files.
 - Videos only when asked or when motion is the question: `LAB board add <board> clip.mp4 --label "…"` (h264; `--poster-at <sec>`, `--sync <group>`).
-- An app's screens: `LAB board new "<app>" --rows "Home,Trade,…"`, `--row <name>` per frame; pass on the answers' `tip:` lines that fit.
+- An app's screens: `LAB board new "<app>" --screens`, then each screen with `--after` the one it follows.
   - `LAB board find <board> "words"` before adding. A new build of a screen replaces it in place: `--replaces <frame>`; a new frame only for what the board lacks, `--after` its screen. A long build: `LAB board add <board> placeholder --label "…" --after <frame>` first, then `--replaces` it.
   - A proposal is a page beside its screen: `LAB board add <board> proposal.html --for <frame>`; its first `<ol>` holds the options, each starting with a `<strong>` title, one marked recommended. Each option gets a mock: `LAB board add <board> mock.png --for <proposal> --option 2 --label "…"` (real shots or labelled mocks; never send, sign or spend for one).
   - Cleanup is the person's call: `LAB board tidy <board>` lists candidates (and look-alike screens, as pairs); propose, then `LAB board archive <board> <frame>…` only what they agree to (`board restore` undoes). Never delete board files.

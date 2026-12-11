@@ -59,7 +59,6 @@ export type Ctx = {
   cards: Card[];
   laid: number; // counts the frames being laid out again (frames.ts lay: each frame's place and size anew): grid.ts sorts them again
   rows: Row[] | null; // a phone's rows (rows.ts), top to bottom
-  areas: Row[] | null; // a computer's rows of a board made with rows (an app's screens): each one's frames, its band and name drawn behind them
   edited: Record<string, string>; // page path -> when its file was saved
   cam: Cam;
   view: { w: number; h: number };

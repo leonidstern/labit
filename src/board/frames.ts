@@ -103,12 +103,10 @@ export function frames(b: Ctx) {
     // A phone shows each frame at a phone's width, side by side in its row, the board's rows kept top to bottom (rows.ts;
     // Leo, 8 Dec: one strip of 156 was "all one row"). Only how it's drawn here. A picture can't reflow to a phone's width:
     // it keeps its own shape, never a tall phone box with the picture small in its middle (Leo, 8 Dec).
-    const laid = coarse ? phoneRows(shown, Array.isArray(board.rows) ? board.rows : []) : null;
+    const laid = coarse ? phoneRows(shown) : null;
     b.rows = laid?.rows || null;
-    // A computer keeps the frames where they are, and draws each of the board's rows (its areas) as a band with its name.
-    const names = !laid && Array.isArray(board.rows) ? (board.rows as unknown[]).filter((r): r is string => typeof r === 'string' && Boolean(r)) : [];
-    const rowOf = (f: Frame) => f.row || names.find((n) => f.label?.startsWith(`${n} · `)) || '';
-    b.areas = names.length ? names.map((name) => ({ name, ids: shown.filter((f) => rowOf(f) === name).map((f) => f.id) })).filter((r) => r.ids.length) : null;
+    // A computer keeps the frames where they are, on the plain board: no bands or row names behind them (Leo, 11 Dec: "remove
+    // that auto grey board behind my canvases", rows taken out of labit).
     const next = laid ? laid.frames : shown;
     const old = new Map(b.cards.map((c) => [c.f.id, c]));
     // Each frame is an empty box in the world, never painted (the canvas draws it): what its pins are held to.

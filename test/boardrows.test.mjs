@@ -21,10 +21,9 @@ test('rows as stored: by y (within half a frame), each laid side by side at a ph
   assert.deepEqual([at.a.w, at.a.h, at.a.ow, at.a.oh], [PHONE, Math.round((PHONE * 783) / 360), 360, 783], 'a phone width, its shape kept, its stored size as ow, oh');
 });
 
-test('row names: the board\'s own, else what all its labels start with, else the first one\'s', () => {
+test('row names: what all its labels start with, else the first one\'s', () => {
   const fs = [pic('a', 0, 0, 'Home · a'), pic('b', 400, 0, 'Home · b'), pic('m', 0, 1000, 'M1 before · x'), pic('n', 400, 1000, 'M1 after · x'), pic('p', 0, 2000, 'plain')];
   assert.deepEqual(phoneRows(fs).rows.map((r) => r.name), ['Home', 'M1 before', '']);
-  assert.deepEqual(phoneRows(fs, ['', 'Motion']).rows.map((r) => r.name), ['Home', 'Motion', '']);
 });
 
 test('a page frame keeps its shape, as its picture does; a tall frame and a short one in a row stay one row', () => {
@@ -33,7 +32,8 @@ test('a page frame keeps its shape, as its picture does; a tall frame and a shor
   assert.ok(frames.every((f) => f.h === Math.round((390 * 800) / 1280)));
 });
 
-test('the board file keeps its row names', () => {
-  const b = check({ rows: ['Signed out', 'Motion', 7], frames: [] }, 'r');
-  assert.deepEqual(b.rows, ['Signed out', 'Motion', '']);
+test('a board file\'s rows and a frame\'s row are dropped as it is read (rows went, Leo 11 Dec)', () => {
+  const b = check({ rows: ['Signed out', 'Motion'], frames: [{ id: 'a', src: '/x', w: 1280, h: 800, row: 'Motion' }] }, 'r');
+  assert.equal(b.rows, undefined);
+  assert.equal(b.frames[0].row, undefined);
 });
