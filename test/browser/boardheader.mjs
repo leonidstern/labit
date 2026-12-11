@@ -84,7 +84,7 @@ try {
       const k = a.w / 600;
       const selN = () => p.evaluate(() => document.querySelector('[data-lab-comments]').shadowRoot.querySelectorAll('.pin.ink.sel').length);
       // where a drawing's line is on the screen: n of the way along its first stroke's first segment (spot: its zone there)
-      const on = (i, n) => p.evaluate(([i, n]) => { const c = window.__labBoardWidget.W.S.comments.filter((x) => x.anchor?.ink)[i]; const z = window.__labBoard.spot(c.anchor).zone; const q = c.anchor.ink.pts[0]; return [z.left - scrollX + ((q[0] + (q[2] - q[0]) * n) / 1000) * z.width, z.top - scrollY + ((q[1] + (q[3] - q[1]) * n) / 1000) * z.height]; }, [i, n]);
+      const on = (i, n) => p.evaluate(([i, n]) => { const c = window.__labBoardWidget.S.comments.filter((x) => x.anchor?.ink)[i]; const z = window.__labBoard.spot(c.anchor).zone; const q = c.anchor.ink.pts[0]; return [z.left - scrollX + ((q[0] + (q[2] - q[0]) * n) / 1000) * z.width, z.top - scrollY + ((q[1] + (q[3] - q[1]) * n) / 1000) * z.height]; }, [i, n]);
       const boxAt = async ([x, y], dy = 0) => drag(x - 12, y - 12 + dy, 24, 24, 6);
       // A small box over a bit of the long line picks it (it need not hold all of it); one beside the line, not on it, does not.
       await boxAt(await on(2, 0.7), -45); // (45 px over the line)
@@ -109,32 +109,6 @@ try {
       check(eng, 'Delete takes them all away', await until(async () => (await drawings()) === 0), `left ${await drawings()}`);
       await p.keyboard.press('Control+z');
       check(eng, '⌘Z brings them back', await until(async () => (await drawings()) === 3), `now ${await drawings()}`);
-      // Picked drawings move together by a drag from one's line, a fast one too; written where let go; ⌘Z puts them back.
-      await sleep(600);
-      const inks = async () => ((await json('/_lab/api/comments?page=%2Findex')).comments || []).filter((c) => !c.parent && c.anchor?.ink);
-      const long = async () => (await inks()).find((c) => c.anchor.zw === 0.8).anchor;
-      const sc2 = async () => (await inks()).find((c) => c.anchor.zw !== 0.8 && c.anchor.fy > 200).anchor;
-      const [l0, s0b] = [await long(), await sc2()];
-      await p.mouse.click(5, 790); // (nothing picked)
-      await boxAt(await on(2, 0.5));
-      const q = await on(1, 0.5);
-      await p.mouse.move(q[0], q[1]);
-      await sleep(200);
-      await p.keyboard.down('Shift');
-      await p.mouse.click(q[0], q[1]);
-      await p.keyboard.up('Shift');
-      await sleep(300);
-      check(eng, 'two drawings picked to move', (await selN()) === 2, `picked ${await selN()}`);
-      const g = await on(2, 0.5);
-      await p.mouse.move(g[0], g[1]);
-      await sleep(200);
-      await drag(g[0], g[1], 60, 40, 3, 0); // fast: 3 moves, no wait
-      const want = (a0, a1) => Math.abs(a1.fx - a0.fx - 60 / k) <= 2 && Math.abs(a1.fy - a0.fy - 40 / k) <= 2;
-      const okMove = await until(async () => want(l0, await long()) && want(s0b, await sc2()));
-      check(eng, 'a fast drag from a picked line moves both picked drawings, written where let go', okMove, JSON.stringify([l0.fx, (await long()).fx, l0.fy, (await long()).fy, s0b.fy, (await sc2()).fy, 40 / k]));
-      check(eng, 'they stay picked', (await selN()) === 2, `picked ${await selN()}`);
-      await p.keyboard.press('Control+z');
-      check(eng, '⌘Z puts the moved drawings back', await until(async () => Math.abs((await long()).fx - l0.fx) < 0.5 && Math.abs((await sc2()).fx - s0b.fx) < 0.5), JSON.stringify([l0.fx, (await long()).fx]));
       check(eng, 'a drawing shows no hand cursor', await p.evaluate(() => [...document.querySelector('[data-lab-comments]').shadowRoot.querySelectorAll('.ink path.hit')].every((n) => getComputedStyle(n).cursor !== 'pointer')));
       await ctx.close();
     } finally {

@@ -332,75 +332,14 @@ export function pickInk(W: Wd, id: string, more: boolean) {
   S.inkSel = (had.includes(id) ? had.filter((x) => x !== id) : more ? [...had, id] : S.inkSel === id ? [] : [id]).join(' ') || null;
   S.openId = null;
   W.render();
-  watch(W);
-}
-// Once a drawing is picked (a click; a box on the board: board/input.ts): a press anywhere but on a picked one lets them go,
-// and a drag from a picked one's line moves all the picked ones (Leo, 11 Dec: "drawings should be selected and moved too").
-export function watch(W: Wd) {
   if (letGo) return;
   letGo = true;
-  const { S } = W;
   addEventListener('pointerdown', (e) => {
-    if (!S.inkSel || e.shiftKey) return;
-    if (e.button || !e.composedPath().some((n) => (n as Element).matches?.('.ink.sel'))) {
-      if (!e.button) S.inkSel = null;
-      return void W.render();
+    if (S.inkSel && !e.shiftKey && !e.composedPath().some((n) => (n as Element).matches?.('.ink.sel'))) {
+      S.inkSel = null;
+      W.render();
     }
-    e.stopPropagation(); // (not the board's box, nor the pin's own drag)
-    moveInk(W, e);
   }, true);
-}
-type A = { kind?: string; fx?: number; fy?: number; bx?: number; by?: number; fw?: number; zw?: number };
-// The picked drawings follow the pointer; let go, each is written where it is now (its place on its frame, and on the board),
-// kept for ⌘Z (backInk) to put back. A press that moves less than 4 px is a click (it picks or lets go, comments.js).
-function moveInk(W: Wd, e: PointerEvent) {
-  const { S } = W;
-  const z = (window as unknown as { __labBoard?: { camera?: () => { z: number } } }).__labBoard?.camera?.().z; // (none on a page: its frame's units are the board's)
-  const list = S.inkSel.split(' ').flatMap((id: string) => {
-    const c = S.comments.find((x: { id: string }) => x.id === id);
-    const r = W.pinsById.get(id)?.querySelector(':scope > svg.ink')?.getBoundingClientRect();
-    const a: A = c?.anchor;
-    // screen px a frame's unit is: the zone's width as shown over its width on the frame
-    return a?.kind === 'board' && r?.width ? [{ c, a, k: r.width / ((a.zw || 0) * (a.fw || 0)) || z || 1 }] : []; // (a page scales the same both ways: its width says)
-  });
-  let [dx, dy, moved, frame] = [0, 0, false, 0];
-  const at = (a: A, k: number, x: number, y: number): A => ({ ...a, ...(a.fx != null && { fx: a.fx + x / k, fy: (a.fy || 0) + y / k }), ...(a.bx != null && { bx: a.bx + x / (z || k), by: (a.by || 0) + y / (z || k) }) });
-  const show = () => {
-    frame = 0;
-    for (const m of list) m.c.anchor = at(m.a, m.k, dx, dy);
-    W.render();
-  };
-  const move = (ev: PointerEvent) => {
-    [dx, dy] = [ev.clientX - e.clientX, ev.clientY - e.clientY];
-    if (!moved && Math.hypot(dx, dy) < 4) return;
-    moved = true;
-    frame ||= requestAnimationFrame(show);
-  };
-  const up = async (ev: PointerEvent) => {
-    removeEventListener('pointermove', move, true);
-    removeEventListener('pointerup', up, true);
-    removeEventListener('pointercancel', up, true);
-    cancelAnimationFrame(frame);
-    if (!moved) return;
-    addEventListener('click', (c) => c.stopPropagation(), { capture: true, once: true }); // (the drop is no click on a pin)
-    if (ev.type !== 'pointercancel') [dx, dy] = [ev.clientX - e.clientX, ev.clientY - e.clientY]; // (where it was let go: a fast drag's last move may not have come)
-    show();
-    const group = [];
-    for (const m of list) {
-      try {
-        const { comment } = await W.send({ action: 'move', id: m.c.id, anchor: m.c.anchor, edit: W.store.get(`lab-edit:${m.c.id}`) || undefined });
-        Object.assign(m.c, comment);
-        group.push({ id: m.c.id, anchor: m.a });
-      } catch {
-        m.c.anchor = m.a; // not saved: back where it was
-      }
-    }
-    if (group.length) (S.inkGone ||= []).push({ group, moved: true, at: Date.now() });
-    W.render();
-  };
-  addEventListener('pointermove', move, true);
-  addEventListener('pointerup', up, true);
-  addEventListener('pointercancel', up, true);
 }
 export async function dropInk(W: Wd, key: string) {
   const { S } = W;
@@ -432,12 +371,6 @@ export async function backInk(W: Wd) {
   const { S } = W;
   const g = S.inkGone.pop();
   for (const b of g.group) {
-    if (g.moved) {
-      // a move: back where it was
-      const c = S.comments.find((x: { id: string }) => x.id === b.id);
-      if (c) await W.send({ action: 'move', id: b.id, anchor: (c.anchor = b.anchor), edit: W.store.get(`lab-edit:${b.id}`) || undefined }).catch(() => W.say("couldn't move that drawing back"));
-      continue;
-    }
     try {
       const { comment, edit } = await W.send({ page: b.page, name: b.name, text: b.text, anchor: b.anchor });
       if (edit) W.store.set(`lab-edit:${comment.id}`, edit);

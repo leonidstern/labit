@@ -21,7 +21,7 @@ export type FramePin = { frame?: string; fx?: number; fy?: number; selector?: st
 export type Down = { x: number; y: number; id: string; far: boolean; at: number; t: number; held?: boolean; hand?: boolean; mid?: boolean; shift?: boolean; mode?: 'marq' | 'move'; head?: boolean; inside?: boolean; inks?: string; base?: Set<string>; start?: Map<string, { x: number; y: number }> };
 export type Key = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey'> & { repeat?: boolean };
 // The widget's side of the board (comments.js sets it): what a press on the board can be for it.
-export type BoardWidget = { W?: { S: { inkSel?: string | null; comments?: { id: string; parent?: string; anchor?: { ink?: unknown } }[] }; render: () => void; part: (n: string) => Promise<{ watch: (W: unknown) => void }> }; dismiss?: () => boolean; panned?: () => void; menuPress?: (e: Event) => boolean; pinning: () => boolean; drawing?: () => boolean; holding?: () => boolean; hold?: (x: number, y: number, lift?: boolean) => void; place: (x: number, y: number) => void; pointer?: (e: PointerEvent) => void };
+export type BoardWidget = { S?: { inkSel?: string | null; comments?: { id: string; parent?: string; anchor?: { ink?: unknown } }[] }; render?: () => void; dismiss?: () => boolean; panned?: () => void; menuPress?: (e: Event) => boolean; pinning: () => boolean; drawing?: () => boolean; holding?: () => boolean; hold?: (x: number, y: number, lift?: boolean) => void; place: (x: number, y: number) => void; pointer?: (e: PointerEvent) => void };
 
 export type MountOpts = {
   of?: string; // the page this board is about (the API's ?page=, and where back goes on the board page)
