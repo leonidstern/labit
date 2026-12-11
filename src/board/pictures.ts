@@ -89,7 +89,14 @@ const HIC = typeof CanvasRenderingContext2D !== 'undefined' && 'drawElementImage
 // blur (filter → feGaussianBlur: shadows); and text (drawn into a picture of its words, laid over the shapes: textsOf).
 // Anything else in it (paths, images, styles, groups): null, and the page is a picture as before.
 let colorCtx: OffscreenCanvasRenderingContext2D | null = null;
+let VARS: string[] | null = null; // (while a page is read: its variables' names, a var(--x) colour the -(index + 1) of x)
 const rgbaOf = (c: string): [number, number, number, number] => {
+  const vm = VARS && /^\s*var\(--([\w-]+)\)\s*$/.exec(c);
+  if (vm && VARS) {
+    let i = VARS.indexOf(vm[1]);
+    if (i < 0) i = VARS.push(vm[1]) - 1;
+    return [-(i + 1), 0, 0, 1];
+  }
   colorCtx ||= new OffscreenCanvas(1, 1).getContext('2d')!;
   colorCtx.fillStyle = '#000';
   colorCtx.fillStyle = c.trim();
@@ -100,9 +107,20 @@ const rgbaOf = (c: string): [number, number, number, number] => {
   const n = r ? r[1].split(',').map(Number) : [0, 0, 0, 1];
   return [n[0] / 255, n[1] / 255, n[2] / 255, n[3] ?? 1];
 };
+// A page's words in its variables' colours: each keeps what it says (var(--x)), and takes the mode's value of it now
+export const setWordVars = (words: Words[], v: Vars, mode = varMode()) => {
+  for (const w of words) {
+    const raw = (w.vf ??= JSON.stringify([w.fill, w.icon?.color, w.icon?.paths.map((q) => [q.fill, q.stroke])]));
+    if (!raw.includes('var(')) continue;
+    const [f, ic, ps] = JSON.parse(raw) as [string, string | undefined, [string | null, string | null][] | undefined];
+    w.fill = resolveVars(f, v, mode);
+    if (w.icon && ic) w.icon.color = resolveVars(ic, v, mode);
+    w.icon?.paths.forEach((q, i) => { q.fill = ps?.[i][0] != null ? resolveVars(ps[i][0]!, v, mode) : q.fill; q.stroke = ps?.[i][1] != null ? resolveVars(ps[i][1]!, v, mode) : q.stroke; });
+  }
+};
 // (img: a picture, drawn into the words' picture at its box, cut to its clip's rounded box; cl: the clip of the group it is in,
 // frame px x, y, w, h, r: the GPU cuts its run to that box)
-export type Words = { x: number; y: number; size: number; weight: string; fill: string; anchor: string; str: string; op: number; family: string; icon?: Icon; img?: { b?: ImageBitmap; w: number; h: number }; cl?: number[]; z?: number };
+export type Words = { x: number; y: number; size: number; weight: string; fill: string; anchor: string; str: string; op: number; family: string; icon?: Icon; img?: { b?: ImageBitmap; w: number; h: number }; cl?: number[]; z?: number; vf?: string };
 // (z: a picture drawn by the browser in among the shapes, after the first z of them: the shapes after it go over it)
 const ICON_PAD = 6; // (px each side: a stroke may reach past its viewBox)
 // An icon: a nested <svg x y width height viewBox> of paths, drawn into the words' picture (Path2D) as a word is.
@@ -110,7 +128,18 @@ type Icon = { w: number; h: number; vb: number[]; color: string; paths: { d: str
 // A shape's animation (an SVG <animate> or <animateTransform> in it, Leo 11 Dec: "drawing mockups and animations with gpu"):
 // which of its floats it moves, their values at each key time, the easing between them, its timing.
 export type Track = { at: number[]; vals: number[][]; times: number[]; ease: (number[] | null)[]; dur: number; begin: number; rep: number; freeze: boolean };
-export type Shapes = { d: Float32Array; words: Words[]; anim: Track[]; wd: Float32Array; wanim: Track[] }; // (wd: each word's move and opacity, 3 floats: dx, dy, opacity; wanim: their animations)
+export type Shapes = { d: Float32Array; words: Words[]; anim: Track[]; wd: Float32Array; wanim: Track[]; refs: Uint32Array; places: Float32Array; vars?: Vars };
+// (refs: what is drawn, in order, two u32 each: a shape of d and the place it is moved to (places: dx, dy floats; 0 is none).
+// A component's shapes (a <symbol>, put by <use>s) are in d once and drawn at each of its places: Leo 11 Dec "do those")
+// (vars: a page's colours by name, as CSS custom properties, in its modes: shapes in a var(--x) colour read it from a table
+// on the GPU, so a mode's switch recolours them without a redraw)
+export type Vars = { names: string[]; modes: Record<string, Record<string, string>> };
+// the mode a board draws its frames' variables in: the system's (light or dark), as a page's prefers-color-scheme
+export const varMode = () => (typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+export const paletteOf = (v: Vars, mode = varMode()) => new Float32Array(Math.max(1, v.names.length) * 4).map((_, i) => rgbaOf(valueOf(v, v.names[i >> 2], mode) || '#000')[i & 3]);
+const valueOf = (v: Vars, name: string | undefined, mode: string): string | undefined => (name ? v.modes[mode]?.[name] ?? v.modes.dark?.[name] ?? Object.values(v.modes)[0]?.[name] : undefined);
+// a colour string with var(--x) in it, as its mode has it
+export const resolveVars = (c: string, v: Vars | undefined, mode = varMode()) => (v && c.includes('var(') ? c.replace(/var\(--([\w-]+)\)/g, (m, n) => valueOf(v, n, mode) || '#000') : c); // (wd: each word's move and opacity, 3 floats: dx, dy, opacity; wanim: their animations)
 const secs = (v: string | null, d = 0) => (!v ? d : /ms$/.test(v) ? parseFloat(v) / 1000 : /min$/.test(v) ? parseFloat(v) * 60 : parseFloat(v) || d);
 // a cubic-bezier easing (keySplines), x in 0..1 → y
 const bezier = ([x1, y1, x2, y2]: number[], x: number) => {
@@ -158,6 +187,9 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
   const els = [...(doc.body?.children || [])].filter((n) => !/^(script|style|link|noscript|template)$/.test(n.localName));
   const svg = els.length === 1 && els[0].localName === 'svg' ? els[0] : null;
   if (!svg) return null;
+  let vars: Vars | undefined;
+  try { const m = JSON.parse(svg.getAttribute('data-vars') || 'null'); if (m) vars = { names: [], modes: m }; } catch { /* (no variables) */ }
+  VARS = vars ? vars.names : null; // (from here, a var(--x) colour is read as x's place in the table: see rgbaOf)
   const grads = new Map<string, number[]>();
   // (a gradient the shader has: two colours, corner to corner. Any other, a pattern: the shape drawn by the browser)
   const fancy = new Set<string>();
@@ -188,6 +220,11 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     else if (q?.localName === 'circle') clips.set(c.id, [nn('cx') - nn('r'), nn('cy') - nn('r'), 2 * nn('r'), 2 * nn('r'), nn('r')]);
   }
   let CL: number[] | null = null; // (the clip the shapes now read are in)
+  const refs: number[] = [];
+  const places: number[] = [0, 0];
+  let REC: number[] | null = null; // (a component's shapes being read: their indices kept, not drawn)
+  const syms = new Map<string, number[]>();
+  const emit = (...f: number[]) => { const si = out.length / SHN; out.push(...f); if (REC) REC.push(si); else refs.push(si, 0); };
   const loads: Promise<unknown>[] = [];
   const base = new URL(src, location.href);
   const out: number[] = [];
@@ -218,10 +255,10 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     const kind = n.hasAttribute('data-smooth') ? 1 : 0;
     const da = (n.getAttribute('stroke-dasharray') || '').split(/[\s,]+/).filter(Boolean).map(Number);
     const tail = (k: number, dash = [0, 0]) => [...(CL ?? [0, 0, -1, -1, 0]), 0, ...dash, ...corners, k];
-    if (drop) { const dc = rgbaOf(drop.color); out.push(x + drop.dx, y + drop.dy, w, h, r, (deg * Math.PI) / 180, ...dc.slice(0, 3), ...dc.slice(0, 3), 0, 0, 0, 0, drop.blur, op * dc[3] * drop.op, 0, 0, ...tail(kind)); }
+    if (drop) { const dc = rgbaOf(drop.color); emit(x + drop.dx, y + drop.dy, w, h, r, (deg * Math.PI) / 180, ...dc.slice(0, 3), ...dc.slice(0, 3), 0, 0, 0, 0, drop.blur, op * dc[3] * drop.op, 0, 0, ...tail(kind)); }
     const o = out.length;
-    out.push(x, y, w, h, r, (deg * Math.PI) / 180, ...cs, ...sc.slice(0, 3), sw, fid && !drop && !inset ? blurs.get(fid[1]) || 0 : 0, op, ring ? 1 : 1 - fa * Number(n.getAttribute('fill-opacity') ?? 1), sc[3] * Number(n.getAttribute('stroke-opacity') ?? 1), ...tail(kind, da.length ? [da[0], da[1] ?? da[0]] : [0, 0]));
-    if (inset) out.push(x, y, w, h, r, (deg * Math.PI) / 180, ...inset.slice(3, 6), inset[0], inset[1], 0, 0, 0, 0, 0, Math.max(inset[2], 0.01), op * inset[6], 0, 0, ...tail(kind | 2));
+    emit(x, y, w, h, r, (deg * Math.PI) / 180, ...cs, ...sc.slice(0, 3), sw, fid && !drop && !inset ? blurs.get(fid[1]) || 0 : 0, op, ring ? 1 : 1 - fa * Number(n.getAttribute('fill-opacity') ?? 1), sc[3] * Number(n.getAttribute('stroke-opacity') ?? 1), ...tail(kind, da.length ? [da[0], da[1] ?? da[0]] : [0, 0]));
+    if (inset) emit(x, y, w, h, r, (deg * Math.PI) / 180, ...inset.slice(3, 6), inset[0], inset[1], 0, 0, 0, 0, 0, Math.max(inset[2], 0.01), op * inset[6], 0, 0, ...tail(kind | 2));
     // its animations: each attribute as the floats it moves (a circle's centre and radius as its box)
     const circ = n.localName === 'circle';
     for (const m of n.children) {
@@ -285,7 +322,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     if (how === 'conic') { // (an angular gradient: data-conic="degrees colour colour…", data-r its corners)
       const [deg, ...cols] = (n.getAttribute('data-conic') || '0 #000 #fff').split(/\s+/);
       const gr = g.createConicGradient(((+deg - 90) * Math.PI) / 180, cv.width / 2, cv.height / 2);
-      cols.forEach((c, i) => gr.addColorStop(i / Math.max(1, cols.length - 1), c));
+      cols.forEach((c, i) => gr.addColorStop(i / Math.max(1, cols.length - 1), resolveVars(c, vars)));
       g.fillStyle = gr;
       g.beginPath(); g.roundRect(0, 0, cv.width, cv.height, (Number(n.getAttribute('data-r')) || 0) * k); g.fill();
       return cv.transferToImageBitmap();
@@ -295,6 +332,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     root.setAttribute('width', String(cv.width)); root.setAttribute('height', String(cv.height));
     root.setAttribute('viewBox', `${bx} ${by} ${bw} ${bh}`);
     for (const d of svg.querySelectorAll(DEFS)) if (!d.parentElement?.closest(DEFS)) root.append(d.cloneNode(true));
+    if (vars) { const st = document.createElementNS(NS, 'style'); const m = varMode(); st.textContent = `svg{${vars.names.concat(Object.keys(vars.modes.dark || {})).map((q) => `--${q}:${valueOf(vars!, q, m)}`).join(';')}}`; root.append(st); }
     if (how === 'self') root.append(n.cloneNode(true));
     else { // (what is under it in its box, then it: blurred under a frosted one, mixed under a blend)
       const before = svg.cloneNode(true) as Element;
@@ -348,7 +386,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     if (!bb) return;
     const pad = how === 'self' ? 16 : 0;
     const box = [bb.x - pad, bb.y - pad, bb.w + 2 * pad, bb.h + 2 * pad];
-    const iw: Words = { x: box[0], y: box[1], size: 0, weight: '400', fill: '#000', anchor: 'start', str: '', op: 1, family: '', img: { w: box[2], h: box[3] }, z: out.length / SHN, ...(CL ? { cl: CL } : {}) };
+    const iw: Words = { x: box[0], y: box[1], size: 0, weight: '400', fill: '#000', anchor: 'start', str: '', op: 1, family: '', img: { w: box[2], h: box[3] }, z: refs.length / 2, ...(CL ? { cl: CL } : {}) };
     words.push(iw);
     wd.push(0, 0, 1);
     loads.push(drawn(n, how, box).then((b) => (iw.img!.b = b), (e) => console.warn('labit board: a piece the browser draws failed', how, e)));
@@ -377,6 +415,21 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
       lines.at(-1)!.push(t);
       used += mt.measureText(t.s).width;
     }
+    // (data-lines N: no more lines than that, the last ending in "…" where it was cut: CSS line-clamp)
+    const L = Number(n.getAttribute('data-lines')) || 0;
+    if (L && lines.length > L) {
+      lines.length = L;
+      const ln = lines[L - 1];
+      const wOf = () => ln.reduce((a, t) => { mt.font = `${t.weight} ${size}px ${family}`; return a + mt.measureText(t.s).width; }, 0);
+      ln.push({ ...ln.at(-1)!, s: '…' });
+      while (ln.length > 1 && wOf() > W) {
+        const t = ln[ln.length - 2];
+        t.s = t.s.trimEnd().slice(0, -1);
+        if (!t.s) ln.splice(ln.length - 2, 1);
+      }
+      const t = ln[ln.length - 2];
+      if (t) t.s = t.s.trimEnd();
+    }
     lines.forEach((ln, i) => {
       let cx = x;
       const by = y + i * lh + lh / 2 + size * 0.35;
@@ -396,7 +449,25 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
   const walk = (kids: Iterable<Element>): boolean => {
   for (const n of kids) {
     const k = n.localName;
-    if (k === 'defs' || k === 'title' || k === 'desc' || k === 'clipPath' || k === 'filter' || k === 'linearGradient' || k === 'radialGradient' || k === 'pattern' || k === 'mask' || k === 'style') continue;
+    if (k === 'defs' || k === 'title' || k === 'desc' || k === 'clipPath' || k === 'filter' || k === 'linearGradient' || k === 'radialGradient' || k === 'pattern' || k === 'mask' || k === 'style' || k === 'symbol') continue;
+    if (k === 'use') { // a component: its shapes read once, drawn again at each place it is put
+      const id = (n.getAttribute('href') || n.getAttribute('xlink:href') || '').replace(/^#/, '');
+      let sym = syms.get(id);
+      if (!sym) {
+        const def = [...svg.querySelectorAll('symbol')].find((q) => q.id === id);
+        if (!def || REC) return false;
+        const nw = words.length;
+        REC = [];
+        const ok = walk(def.children);
+        sym = REC;
+        REC = null;
+        if (!ok || words.length !== nw) return false; // (a component's own shapes only: its words are the page's, outside it)
+        syms.set(id, sym);
+      }
+      places.push(num(n, 'x'), num(n, 'y'));
+      for (const si of sym) refs.push(si, places.length / 2 - 1);
+      continue;
+    }
     const how = pieceOf(n);
     if (how) { piece(n, how); continue; }
     if (k === 'foreignObject' && n.hasAttribute('data-text')) { wrap(n); continue; }
@@ -469,7 +540,14 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
         wanim.push({ at: how[name][0].map((i) => o + i), vals: raw.map(how[name][1]), times, ease: times.slice(1).map((_, i) => (sp[i]?.length === 4 ? sp[i] : null)), dur: secs(m.getAttribute('dur'), 1), begin: secs(m.getAttribute('begin')), rep: rc === 'indefinite' ? Infinity : Number(rc) || 1, freeze: m.getAttribute('fill') === 'freeze' });
       }
       wd.push(0, 0, 1);
-      words.push({ x: wx, y: wy, size: Number(st('font-size', '16').replace('px', '')), weight: st('font-weight', '400'), fill: st('fill', '#000'), anchor: st('text-anchor', 'start'), str: n.textContent || '', op: fades ? 1 : Number(st('opacity', '1')), family: st('font-family', 'system-ui, -apple-system, sans-serif'), ...(CL ? { cl: CL } : {}) });
+      // (data-max: no wider than that, cut with "…": CSS text-overflow: ellipsis)
+      let str = n.textContent || '';
+      const mx = Number(n.getAttribute('data-max')) || 0;
+      if (mx) {
+        mt.font = `${st('font-weight', '400')} ${st('font-size', '16').replace('px', '')}px ${st('font-family', 'system-ui')}`;
+        if (mt.measureText(str).width > mx) { while (str && mt.measureText(str + '…').width > mx) str = str.slice(0, -1); str = str.trimEnd() + '…'; }
+      }
+      words.push({ x: wx, y: wy, size: Number(st('font-size', '16').replace('px', '')), weight: st('font-weight', '400'), fill: st('fill', '#000'), anchor: st('text-anchor', 'start'), str, op: fades ? 1 : Number(st('opacity', '1')), family: st('font-family', 'system-ui, -apple-system, sans-serif'), ...(CL ? { cl: CL } : {}) });
     } else if (k === 'svg') {
       const vb = (n.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
       const [w, h] = [num(n, 'width'), num(n, 'height')];
@@ -481,11 +559,13 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
   }
   return true;
   };
-  const ok = walk(svg.children);
+  let ok = false;
+  try { ok = walk(svg.children); } finally { VARS = null; }
   (liveSvg as Element | null)?.parentElement?.remove();
   if (!ok) return null;
+  if (vars) setWordVars(words, vars);
   await Promise.all(loads);
-  return { d: new Float32Array(out), words, anim, wd: new Float32Array(wd), wanim };
+  return { d: new Float32Array(out), words, anim, wd: new Float32Array(wd), wanim, refs: new Uint32Array(refs), places: new Float32Array(places), vars };
 };
 // A frame's words, drawn once into a picture at `k` px a frame px (sharp until zoomed past it), each run its own place in it:
 // where each sits in the frame (x, y, w, h, frame px) and in the picture (u0, v0, u1, v1).
@@ -1015,7 +1095,9 @@ export function pictures(b: Ctx) {
             c.shpV = url;
             if (!d) return void b.paint(); // (not shapes: its picture, on the next paint)
             gl.dropShapes?.(c.shp);
-            c.shp = gl.shapes!(d.d);
+            c.shp = gl.shapes!(d.d, d.refs, d.places, d.vars ? paletteOf(d.vars) : undefined);
+            c.shpVars = d.vars;
+            c.shpWords = d.words;
             c.shpData = d.d;
             c.shpAnim = d.anim.length ? d.anim : undefined;
             c.wordsAt = d.wanim.length ? { base: d.wd, anim: d.wanim } : undefined;
@@ -1044,5 +1126,26 @@ export function pictures(b: Ctx) {
     keep(c, c.near, p, want, settled, (thumbs() && p.pw && Math.min(THUMB, p.pw)) || p.pw || Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(f.w, p, ahead), seen ? widthFor(f.w, p, 2) : want);
     sharpen(c, settled, ahead);
   };
+  // The system's light or dark switched: each page with variables takes its mode's colours: the shapes' table on the GPU
+  // rewritten (nothing redrawn), the words drawn again in theirs
+  const modeQ = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
+  const onMode = () => {
+    for (const c of b.cards as Card[]) {
+      if (!c.shp || !c.shpVars || !b.gl?.setPalette) continue;
+      b.gl.setPalette(c.shp, paletteOf(c.shpVars));
+      if (!c.shpWords?.some((w) => w.vf?.includes('var('))) continue;
+      setWordVars(c.shpWords, c.shpVars);
+      const gl = b.gl, v = c.shpV;
+      void textsOf(c.shpWords).then((t) => {
+        if (b.gl !== gl || c.shpV !== v || !t) return;
+        gl.drop(c.words?.tex);
+        c.words = { tex: gl.texture(t.bitmap), items: t.items };
+        b.paint();
+      });
+    }
+    b.paint();
+  };
+  modeQ?.addEventListener('change', onMode);
+  b.signal.addEventListener('abort', () => modeQ?.removeEventListener('change', onMode));
   return { release, pictureOf, stop: () => worker?.terminate() };
 }

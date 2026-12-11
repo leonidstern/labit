@@ -86,6 +86,7 @@ const css = `
 #lab-board .mo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;pointer-events:none;z-index:2}
 #lab-board .f>iframe.live{position:absolute;left:0;top:0;margin:0;padding:0;border:0;transform-origin:0 0;background:#fff;color-scheme:light;opacity:0;pointer-events:none}
 #lab-board .f.in>iframe.live.on,#lab-board .f.fresh>iframe.live.on,#lab-board .f.nopic>iframe.live.on{opacity:1}
+#lab-board .f.nopic>iframe.live{color-scheme:light dark;background:transparent}
 #lab-board:not(.alt,.grab,.ghosting) .f.in>iframe.live{pointer-events:auto}
 #lab-board.ghosting .f.in>iframe.live.on,#lab-board.ghosting .f.fresh>iframe.live.on{visibility:hidden}
 #lab-board .marq{position:absolute;z-index:4;box-sizing:border-box;border:1px solid #1f7a4d;background:color-mix(in srgb,#1f7a4d 8%,transparent);pointer-events:none}

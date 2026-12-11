@@ -54,7 +54,8 @@ export type Renderer = {
   texture: (src: ImageBitmap | HTMLCanvasElement | Raw, smaller?: ImageBitmap[]) => Tex;
   drop: (t: Tex | undefined) => void;
   /** WebGPU: a frame's shapes, SH floats a shape (above SHAPES). */
-  shapes?: (d: Float32Array) => Shp;
+  shapes?: (d: Float32Array, refs?: Uint32Array, places?: Float32Array, pal?: Float32Array) => Shp;
+  setPalette?: (s: Shp, pal: Float32Array) => void;
   dropShapes?: (s: Shp | undefined) => void;
   updateShapes?: (s: Shp, d: Float32Array) => void;
   /** WebGPU: an empty picture of w × h, and a part of a canvas written into one at x, y (the words' atlas: glyphs.ts). */
@@ -170,9 +171,24 @@ export const SH = 32;
 const SHAPES = `struct U { view: vec2f, dpr: f32, k: f32, org: vec2f, pad: vec2f, clip: vec4f };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> sh: array<vec4f>;
+@group(0) @binding(2) var<storage, read> rf: array<vec2u>;
+@group(0) @binding(3) var<storage, read> pl: array<vec2f>;
+@group(0) @binding(4) var<storage, read> pal: array<vec4f>;
+// a colour: its own, or (r less than 0) the page's variable -(r + 1), from the table
+fn pc(c: vec3f) -> vec4f { if (c.x < 0.0) { return pal[u32(-c.x) - 1u]; } return vec4f(c, 1.0); }
 struct V { @builtin(position) pos: vec4f, @location(0) l: vec2f, @location(5) @interpolate(flat) i: u32, @location(1) @interpolate(flat) hr: vec4f, @location(2) @interpolate(flat) c0: vec3f, @location(3) @interpolate(flat) c1: vec3f, @location(4) t: f32, @location(6) @interpolate(flat) st: vec4f, @location(7) @interpolate(flat) bo: vec4f, @location(8) w: vec2f, @location(9) @interpolate(flat) cb: vec4f, @location(10) @interpolate(flat) cx: vec4f, @location(11) @interpolate(flat) rs: vec4f, @location(12) @interpolate(flat) kd: u32 };
-@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> V {
-let a = sh[i * 8u]; let b = sh[i * 8u + 1u]; let c = sh[i * 8u + 2u]; let s = sh[i * 8u + 3u]; let e = sh[i * 8u + 4u]; let f = sh[i * 8u + 5u]; let g = sh[i * 8u + 6u]; let h = sh[i * 8u + 7u];
+@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) ii: u32) -> V {
+// (what is drawn: a shape and the place it is moved to; a component's shapes are kept once, drawn at each of its places)
+let rq = rf[ii]; let i = rq.x; let mv = pl[rq.y];
+var a = sh[i * 8u]; let b = sh[i * 8u + 1u]; let c = sh[i * 8u + 2u]; var s = sh[i * 8u + 3u]; var e = sh[i * 8u + 4u]; var f = sh[i * 8u + 5u]; let g = sh[i * 8u + 6u]; let h = sh[i * 8u + 7u];
+a = vec4f(a.xy + mv, a.zw);
+if (f.z >= 0.0) { f = vec4f(f.xy + mv, f.zw); }
+let kd0 = u32(max(h.w, 0.0));
+let k0 = pc(vec3f(b.z, b.w, c.x));
+let k1 = select(pc(c.yzw), vec4f(c.yzw, 1.0), (kd0 & 2u) == 2u); // (an inner shadow's colour 2: its move, not a colour)
+let ks = pc(s.rgb);
+s = vec4f(ks.rgb, s.w);
+e = vec4f(e.x, e.y, 1.0 - (1.0 - e.z) * k0.a, e.w * ks.a); // (a variable's alpha: the fill's and the stroke's)
 let half = a.zw * 0.5;
 var o: V;
 // (the quad: the shape, its stroke's outer part, its blur, and a px for the soft edge)
@@ -185,9 +201,9 @@ let ctr = u.org + (a.xy + half) * u.k;
 let out = ctr.x < u.clip.x || ctr.y < u.clip.y || ctr.x > u.clip.z || ctr.y > u.clip.w;
 o.pos = select(vec4f(p / u.view * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), vec4f(0.0), out);
 o.l = q;
-o.i = i;
+o.i = ii;
 o.hr = vec4f(half, b.x, u.k * u.dpr);
-o.c0 = vec3f(b.z, b.w, c.x); o.c1 = c.yzw;
+o.c0 = k0.rgb; o.c1 = k1.rgb;
 o.t = (q.x / max(a.z, 1e-3) + q.y / max(a.w, 1e-3)) * 0.5 + 0.5;
 o.st = s; o.bo = e;
 o.w = w; o.cb = f; o.cx = g;
@@ -364,7 +380,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
   let vshared: any; // eslint-disable-line @typescript-eslint/no-explicit-any
   const shModule = device.createShaderModule({ code: SHAPES });
   const shPipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: shModule, entryPoint: 'vs' }, fragment: { module: shModule, entryPoint: 'fs', targets: [{ format, blend }] }, primitive: { topology: 'triangle-strip' } });
-  const shHeld = new Map<number, { buf: any; uni: any; group: any; n: number }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const shHeld = new Map<number, { buf: any; uni: any; group: any; n: number; more?: any[] }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
   // A picture shown smaller than it is reads its smaller copies, blended between two (Leo, 10 Dec: zoomed out, screens
   // shimmered, as each pixel on the screen took one of many in the picture).
   const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
@@ -536,14 +552,28 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     }
     return (inkTex = hold(make(w, h), w, h));
   };
-  const shapes = (d: Float32Array) => {
-    const buf = device.createBuffer({ size: Math.max(SH * 4, d.byteLength), usage: USAGE.storage | USAGE.copyDst });
-    device.queue.writeBuffer(buf, 0, d);
+  const storeBuf = (data: ArrayBufferView, min: number) => {
+    const b = device.createBuffer({ size: Math.max(min, Math.ceil(data.byteLength / 16) * 16), usage: USAGE.storage | USAGE.copyDst });
+    if (data.byteLength) device.queue.writeBuffer(b, 0, data);
+    return b;
+  };
+  // (refs: two u32 a drawn shape, its shape and its place; none given: each shape once, where it is. pal: the variables' colours)
+  const shapes = (d: Float32Array, refs?: Uint32Array, places?: Float32Array, pal?: Float32Array) => {
+    const buf = storeBuf(d, SH * 4);
+    const rf = refs || new Uint32Array(d.length / SH * 2).map((_, i) => (i & 1 ? 0 : i >> 1));
+    const rbuf = storeBuf(rf, 8);
+    const pbuf = storeBuf(places || new Float32Array(2), 8);
+    const cbuf = storeBuf(pal || new Float32Array(4), 16);
     const uni = device.createBuffer({ size: 48, usage: USAGE.uniform | USAGE.copyDst });
-    const group = device.createBindGroup({ layout: shPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uni } }, { binding: 1, resource: { buffer: buf } }] });
+    const group = device.createBindGroup({ layout: shPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uni } }, { binding: 1, resource: { buffer: buf } }, { binding: 2, resource: { buffer: rbuf } }, { binding: 3, resource: { buffer: pbuf } }, { binding: 4, resource: { buffer: cbuf } }] });
     const id = ++ids;
-    shHeld.set(id, { buf, uni, group, n: d.length / SH });
-    return { id, n: d.length / SH };
+    shHeld.set(id, { buf, uni, group, n: rf.length / 2, more: [rbuf, pbuf, cbuf] });
+    return { id, n: rf.length / 2 };
+  };
+  // a mode's switch: the variables' colours written again, nothing else (the shapes keep pointing at the table)
+  const setPalette = (x: Shp, pal: Float32Array) => {
+    const h = shHeld.get(x.id);
+    if (h?.more && pal.byteLength <= h.more[2].size) device.queue.writeBuffer(h.more[2], 0, pal);
   };
   const updateShapes = (x: Shp, d: Float32Array) => {
     const h = shHeld.get(x.id);
@@ -555,10 +585,12 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     shHeld.delete(x!.id);
     h.buf.destroy();
     h.uni.destroy();
+    h.more?.forEach((q) => q.destroy());
   };
   return {
     kind: 'webgpu',
     shapes,
+    setPalette,
     dropShapes,
     updateShapes,
     canvas,

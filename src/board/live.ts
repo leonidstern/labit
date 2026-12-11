@@ -73,7 +73,7 @@ export function lives(b: Ctx) {
     try {
       doc = fr.contentDocument;
     } catch {}
-    if (doc) light(doc);
+    if (doc && !c.box.classList.contains('nopic')) light(doc); // (a page with no picture, the browser's own HTML: in the system's mode, as the GPU's frames are)
     // (the board's frames, not the page's: WebKit runs none in an iframe that is not seen, and it is not seen till it has the pointer)
     const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     size(c, false); // (a page the person went to in it, from a link: laid out in the device's height again first)
