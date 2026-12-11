@@ -32,7 +32,8 @@ try {
       await ctx.addInitScript(() => { localStorage.setItem('lab-name', 'leo'); localStorage.setItem('lab-on', '1'); });
       const p = await ctx.newPage();
       const errors = [];
-      p.on('pageerror', (e) => errors.push(e.message));
+      // (a frame's picture still loading as the page goes: WebKit reports that fetch, cut off, as an error of the page)
+      p.on('pageerror', (e) => /\/_lab\/shot\/.*access control checks/.test(e.message) || errors.push(e.message));
       // Every pin that shows: its words (aria-label's "by Sam" pins), visible and on the screen.
       const shown = () => p.evaluate(() => {
         const r = document.querySelector('[data-lab-comments]')?.shadowRoot;
