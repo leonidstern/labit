@@ -75,7 +75,12 @@ export function bindPageZoom({ W, S, showBoard, loadBoards, theBoard, ghost, ung
       } // (once per gesture: the board comes at 1:1 where the page is, and the gesture zooms it on)
     };
     let held = false;
-    const hold = (on: boolean) => on !== held && ((held = on) ? addEventListener('wheel', wheel, { capture: true, passive: false }) : removeEventListener('wheel', wheel, { capture: true }));
+    const hold = (on: boolean) => {
+      if (on === held) return;
+      held = on;
+      if (on) addEventListener('wheel', wheel, { capture: true, passive: false });
+      else removeEventListener('wheel', wheel, { capture: true });
+    };
     addEventListener('keydown', (e) => hold(e.metaKey || e.ctrlKey), true);
     addEventListener('keyup', (e) => hold(e.metaKey || e.ctrlKey), true);
     addEventListener('blur', () => hold(false));
