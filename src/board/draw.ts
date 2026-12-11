@@ -42,7 +42,12 @@ export type Item = { x: number; y: number; w: number; h: number; clip?: readonly
 type Scene = { w: number; h: number; dpr: number; bg: RGBA; dots?: { x: number; y: number; z: number; grid: number; color: RGBA }; items: Item[]; ink?: InkScene };
 /** Drawings' lines over everything (board/ink.ts): zones, two vec4f a drawing (its area on the screen, its colour and how
  *  see-through it is; 0: not drawn). The lines are the renderer's (ink). */
-export type InkScene = { zones: Float32Array };
+export type InkScene = {
+  zones: Float32Array;
+  /** The 2D canvas's own lines of drawing k: its pieces in the board's px from its area's corner, one path a width (ink.ts). */
+  lines?: (k: number) => [number, Path2D][];
+  z?: number; // (the camera's zoom: an area's board px to screen px)
+};
 export type Renderer = {
   kind: 'webgpu' | '2d';
   canvas: HTMLCanvasElement;
@@ -652,10 +657,49 @@ function plain(): Renderer {
       if (cut) x.restore();
     }
   };
+  // Drawings' lines on the canvas (no WebGPU), still or moving, as WebGPU draws them (INK): the page laid out and painted
+  // every drawing's SVG again at each step of a zoom. Each opacity in a layer of its own, its lines drawn there whole and
+  // the layer laid over once (as the page draws a drawing under one opacity: a line over another doesn't darken).
+  const layer = document.createElement('canvas');
+  const lx = layer.getContext('2d')!;
+  const inkOn = (s: Scene, ink: InkScene) => {
+    const { zones, lines } = ink;
+    const z = ink.z || 1;
+    const [W, H] = [canvas.width, canvas.height];
+    if (layer.width !== W || layer.height !== H) Object.assign(layer, { width: W, height: H });
+    const by = new Map<number, number[]>(); // opacity -> drawings on the screen
+    for (let k = 0, o = 0; o < zones.length; k++, o += 8) {
+      const a = zones[o + 7];
+      // (off the screen: its area plus the widest pen past each side)
+      if (!a || zones[o] > s.w + 40 || zones[o + 1] > s.h + 40 || zones[o] + zones[o + 2] < -40 || zones[o + 1] + zones[o + 3] < -40) continue;
+      (by.get(a) || by.set(a, []).get(a)!).push(k);
+    }
+    lx.lineCap = 'round';
+    lx.lineJoin = 'round';
+    for (const [a, ks] of by) {
+      lx.setTransform(1, 0, 0, 1, 0, 0);
+      lx.clearRect(0, 0, W, H);
+      for (const k of ks) {
+        const o = k * 8;
+        lx.setTransform(s.dpr * z, 0, 0, s.dpr * z, s.dpr * zones[o], s.dpr * zones[o + 1]);
+        lx.strokeStyle = `rgb(${Math.round(zones[o + 4] * 255)} ${Math.round(zones[o + 5] * 255)} ${Math.round(zones[o + 6] * 255)})`;
+        for (const [lw, path] of lines!(k)) {
+          lx.lineWidth = lw / z; // (as wide on the screen at any zoom, as the page's non-scaling stroke)
+          lx.stroke(path);
+        }
+      }
+      x.setTransform(1, 0, 0, 1, 0, 0);
+      x.globalAlpha = a;
+      x.drawImage(layer, 0, 0);
+      x.globalAlpha = 1;
+      x.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
+    }
+  };
   return {
     kind: '2d',
     canvas,
     max,
+    ink: () => true, // (the canvas needs no pieces: it draws each drawing's paths, lines above)
     texture: (src, made) => {
       if ('data' in src) throw new Error('2d: a picture, not its pixels'); // (only WebGPU asks for pixels: pictures.ts)
       if (src.width <= max && src.height <= max) return keep(src, made);
@@ -701,6 +745,7 @@ function plain(): Renderer {
         x.fillRect(0, 0, s.w, s.h);
       }
       paintItems(x, s.items, s.dpr);
+      if (s.ink?.lines) inkOn(s, s.ink);
     },
     bake: (items, w, h, into, add) => {
       const had = into && held.get(into.id);

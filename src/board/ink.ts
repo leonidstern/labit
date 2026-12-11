@@ -59,6 +59,24 @@ function packOf(ink: Ink) {
   packed.set(ink, (out = new Uint32Array(all)));
   return out;
 }
+// Its pieces as the 2D canvas draws them (no WebGPU): in the board's px from its area's corner (the area bw × bh), one
+// path a width. Made again only if its area's size changed.
+const paths = new WeakMap<object, { bw: number; bh: number; list: [number, Path2D][] }>();
+function pathsOf(ink: Ink, bw: number, bh: number) {
+  const had = paths.get(ink);
+  if (had && Math.abs(had.bw - bw) < 0.01 && Math.abs(had.bh - bh) < 0.01) return had.list;
+  const by = new Map<number, Path2D>();
+  const [kx, ky] = [bw / 1000, bh / 1000];
+  pieces(ink, (x0, y0, x1, y1, lw) => {
+    let p = by.get(lw);
+    if (!p) by.set(lw, (p = new Path2D()));
+    p.moveTo(x0 * kx, y0 * ky);
+    p.lineTo(x1 * kx, y1 * ky);
+  });
+  const list = [...by];
+  paths.set(ink, { bw, bh, list });
+  return list;
+}
 // The same lines, read again from the lab (a save, a reload of the comments): the same drawing, its pieces held already.
 const same = (a: Ink, b: Ink) => a === b || (a.pts.length === b.pts.length && a.pts.every((p, i) => { const o = b.pts[i]; return p.length === o.length && p[0] === o[0] && p[1] === o[1] && p[p.length - 1] === o[o.length - 1]; }) && (a.w?.length || 0) === (b.w?.length || 0));
 
@@ -80,7 +98,10 @@ export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefi
   let kept = 0;
   while (kept < list.length && kept < held.inks.length && same(list[kept].ink as Ink, held.inks[kept] as Ink)) kept++;
   const changed = kept !== list.length || kept !== held.inks.length;
-  if (changed) {
+  if (changed && gl.kind === '2d') {
+    held.inks = list.map((g) => g.ink); // (the canvas draws each drawing's own paths: nothing to hand over)
+    held.board = undefined;
+  } else if (changed) {
     // Added at the end (a new drawing; the lab's reply to a save): only those go to the GPU, after what it has. Else all.
     const from = kept === held.inks.length && kept > 0 ? kept : 0;
     const parts = list.slice(from).map((g) => packOf(g.ink as Ink));
@@ -136,7 +157,8 @@ export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefi
     }
   }
   b.inkZones = zones;
-  return { zones };
+  if (gl.kind !== '2d') return { zones };
+  return { zones, z: cam.z, lines: (k: number) => pathsOf(list[k].ink as Ink, board[k * 8 + 2], board[k * 8 + 3]) };
 }
 
 /** Whether a drawing's lines pass within r px of a point (l, t: on the board's box), its area at x, y, w × h there. */
