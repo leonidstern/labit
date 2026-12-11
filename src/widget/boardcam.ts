@@ -449,6 +449,24 @@ export function bindBoardCam(w: unknown) {
       e.preventDefault();
       openMine();
     }, true);
+    // mock/page-board-zoom (Leo, 11 Dec: "cmd mouse zoom out?"): ⌘ or ⌃ with the wheel down, or a trackpad's pinch out (the
+    // browser's ⌃ wheel; Safari's gesture), on a page goes out to its board, as ⌘− does. Zooming in is the browser's still.
+    if (!pageOnly) {
+      let sum = 0, at = 0;
+      addEventListener('wheel', (e) => {
+        if (!(e.metaKey || e.ctrlKey) || theBoard() || document.fullscreenElement) return;
+        if (e.deltaY <= 0) return void (sum = 0);
+        e.preventDefault(); // (not the browser's zoom out meanwhile)
+        if (e.timeStamp - at > 300) sum = 0;
+        at = e.timeStamp;
+        if ((sum += e.deltaMode ? e.deltaY * 16 : e.deltaY) >= 12) (sum = -1e9), openMine(); // (once per gesture)
+      }, { capture: true, passive: false });
+      addEventListener('gesturechange', (e) => {
+        if (theBoard() || (e as unknown as { scale: number }).scale > 0.9) return;
+        e.preventDefault();
+        openMine();
+      }, { capture: true, passive: false } as AddEventListenerOptions);
+    }
     // mock/page-board-zoom (Leo, 11 Dec: "also escape exit from zoomed in"): Esc on a page goes out to its board, as the
     // corner button does, once nothing is open that Esc would close first (a comment, a menu, the chat, the list, labs),
     // and never while typing. Read before the widget's own Esc closes anything (capture, first): one Esc does one thing.
