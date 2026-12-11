@@ -209,10 +209,8 @@ export function boardApi(b: Ctx) {
       const f = b.inBox(sx, sy) ? b.cardAt(sx, sy)?.f : undefined;
       if (!f || !b.latest) return [];
       const id = f.id;
-      const mark = (status?: 'pick' | 'built') => () => void b.write((g) => (g.id === id ? { status, ...(status !== 'built' && { branch: undefined }) } : undefined));
-      const now = f.status || 'today';
-      const said = (s: string, l: string) => `${now === s ? '✓ ' : ''}${l}`;
-      const rows: [string, () => void][] = [[said('pick', 'needs a pick'), mark('pick')], [said('built', 'built, not shipped'), mark('built')], [said('today', 'the app today'), mark(undefined)]];
+      // (No status rows: "needs a pick / built, not shipped / the app today" went, Leo 11 Dec: "remove this feature".)
+      const rows: [string, () => void][] = [];
       const names = (Array.isArray(b.latest.rows) ? (b.latest.rows as unknown[]) : []).filter((r): r is string => typeof r === 'string' && Boolean(r));
       const mine = f.row || names.find((r) => f.label?.startsWith(`${r} · `)) || '';
       // Moved to another row: after that row's last frame, its name losing the old row in front.
