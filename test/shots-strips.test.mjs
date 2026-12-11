@@ -50,7 +50,7 @@ test('a long page\'s picture is written before its strips; they follow on their 
   s.stale();
   s.get(A);
   await s.idle();
-  assert.equal(done, 2);
+  assert.equal(done, 3); // (the new picture, then its outline of what changed)
   const now = s.get(A);
   assert.ok(await until(() => strips().length === now.tiles.n));
   assert.equal(await s.strips('0000000000000000'), false); // (no such shot)
