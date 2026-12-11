@@ -239,7 +239,10 @@ export function painter(b: Ctx) {
     // A page whose shapes are on their way (a frame just added): nothing yet, not the card with its name for the few ms
     // until they come (Leo, 11 Dec: frames "blinked" empty as they arrived).
     const coming = !shp && !t && !sharp && !img && Boolean(c.shpBusy) && !c.shpV;
-    if (!img && !coming) items.push({ x, y, w, h, fill: t || sharp || shp || pageWait ? C.page : C.card });
+    // (demo) its page's white only under a picture or shapes: a frame whose picture is on its way (zoomed to, or back from
+    // far off) is its outline on the board, never a white sheet first (Leo, 11 Dec: "also white boards on zoom in out")
+    if (!img && !coming && (t || sharp || shp)) items.push({ x, y, w, h, fill: C.page });
+    else if (!img && !coming && !pageWait) items.push({ x, y, w, h, fill: C.card });
     if (shp && !img) {
       // its animations (pictures.ts shapesAt): the shapes as they are now, and another paint next frame
       if (c.shpAnim && c.shpData && b.gl?.updateShapes) {
@@ -248,7 +251,13 @@ export function painter(b: Ctx) {
       }
       items.push({ x, y, w, h, shp, sk: w / f.w, clip });
       const k = w / f.w; // its words over its shapes, each run where it is in the frame
-      for (const r of c.words?.items || []) items.push({ x: x + r.x * k, y: y + r.y * k, w: r.w * k, h: r.h * k, tex: c.words!.tex, uv: r.uv, clip });
+      // (its words' own animations: each moved and faded as they say now)
+      const wa = c.wordsAt ? shapesAt(c.wordsAt.base, c.wordsAt.anim, performance.now() - (c.shpT0 || 0)) : null;
+      if (wa) owed = true;
+      (c.words?.items || []).forEach((r, i) => {
+        const [dx, dy, a] = wa ? [wa[i * 3], wa[i * 3 + 1], wa[i * 3 + 2]] : [0, 0, 1];
+        if (a > 0.003) items.push({ x: x + (r.x + dx) * k, y: y + (r.y + dy) * k, w: r.w * k, h: r.h * k, tex: c.words!.tex, uv: r.uv, clip, ...(a < 1 ? { alpha: a } : {}) });
+      });
       return void items.push({ x: x - 1, y: y - 1, w: w + 2, h: h + 2, line, lw: 1 });
     }
     if ((t || c.vok) && img) {

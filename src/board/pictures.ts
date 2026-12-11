@@ -100,11 +100,14 @@ const rgbaOf = (c: string): [number, number, number, number] => {
   const n = r ? r[1].split(',').map(Number) : [0, 0, 0, 1];
   return [n[0] / 255, n[1] / 255, n[2] / 255, n[3] ?? 1];
 };
-export type Words = { x: number; y: number; size: number; weight: string; fill: string; anchor: string; str: string; op: number; family: string };
+export type Words = { x: number; y: number; size: number; weight: string; fill: string; anchor: string; str: string; op: number; family: string; icon?: Icon };
+const ICON_PAD = 6; // (px each side: a stroke may reach past its viewBox)
+// An icon: a nested <svg x y width height viewBox> of paths, drawn into the words' picture (Path2D) as a word is.
+type Icon = { w: number; h: number; vb: number[]; color: string; paths: { d: string; fill: string | null; stroke: string | null; sw: number; rule: string; cap: string; join: string; op: number }[] };
 // A shape's animation (an SVG <animate> or <animateTransform> in it, Leo 11 Dec: "drawing mockups and animations with gpu"):
 // which of its floats it moves, their values at each key time, the easing between them, its timing.
 export type Track = { at: number[]; vals: number[][]; times: number[]; ease: (number[] | null)[]; dur: number; begin: number; rep: number; freeze: boolean };
-export type Shapes = { d: Float32Array; words: Words[]; anim: Track[] };
+export type Shapes = { d: Float32Array; words: Words[]; anim: Track[]; wd: Float32Array; wanim: Track[] }; // (wd: each word's move and opacity, 3 floats: dx, dy, opacity; wanim: their animations)
 const secs = (v: string | null, d = 0) => (!v ? d : /ms$/.test(v) ? parseFloat(v) / 1000 : /min$/.test(v) ? parseFloat(v) * 60 : parseFloat(v) || d);
 // a cubic-bezier easing (keySplines), x in 0..1 → y
 const bezier = ([x1, y1, x2, y2]: number[], x: number) => {
@@ -155,6 +158,8 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
   const out: number[] = [];
   const words: Words[] = [];
   const anim: Track[] = [];
+  const wd: number[] = [];
+  const wanim: Track[] = [];
   const num = (n: Element, k: string) => Number(n.getAttribute(k)) || 0;
   // one shape: its box, corners, turn (degrees, about its middle), fill, stroke and the rest from the element
   const put = (n: Element, x: number, y: number, w: number, h: number, r: number, deg: number, fillAttr?: string | null) => {
@@ -220,23 +225,52 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
       }
     } else if (k === 'text') {
       const st = (a: string, d: string) => n.getAttribute(a) || (n as SVGElement).style?.getPropertyValue(a) || d;
-      words.push({ x: num(n, 'x'), y: num(n, 'y'), size: Number(st('font-size', '16').replace('px', '')), weight: st('font-weight', '400'), fill: st('fill', '#000'), anchor: st('text-anchor', 'start'), str: n.textContent || '', op: Number(st('opacity', '1')), family: st('font-family', 'system-ui, -apple-system, sans-serif') });
+      const [wx, wy] = [num(n, 'x'), num(n, 'y')];
+      // its animations (fade, move): its 3 floats, each word's own; an animated opacity is the word's whole opacity
+      const o = wd.length;
+      let fades = false;
+      for (const m of n.children) {
+        if (m.localName !== 'animate' && m.localName !== 'animateTransform') continue;
+        const name = m.localName === 'animateTransform' ? m.getAttribute('type') || 'translate' : m.getAttribute('attributeName') || '';
+        const raw = (m.getAttribute('values') || `${m.getAttribute('from') ?? ''};${m.getAttribute('to') ?? ''}`).split(';').map((v) => v.trim()).filter(Boolean);
+        const how: Record<string, [number[], (v: string) => number[]]> = { x: [[0], (v) => [+v - wx]], y: [[1], (v) => [+v - wy]], opacity: [[2], (v) => [+v]], translate: [[0, 1], (v) => { const q = (v.match(/-?[\d.]+/g) || []).map(Number); return [q[0] || 0, q[1] || 0]; }] };
+        if (!how[name] || raw.length < 2) continue;
+        fades ||= name === 'opacity';
+        const kt = m.getAttribute('keyTimes')?.split(';').map(Number);
+        const times = kt?.length === raw.length ? kt : raw.map((_, i) => i / (raw.length - 1));
+        const sp = m.getAttribute('calcMode') === 'spline' ? (m.getAttribute('keySplines') || '').split(';').map((q) => q.trim().split(/[\s,]+/).map(Number)) : [];
+        const rc = m.getAttribute('repeatCount');
+        wanim.push({ at: how[name][0].map((i) => o + i), vals: raw.map(how[name][1]), times, ease: times.slice(1).map((_, i) => (sp[i]?.length === 4 ? sp[i] : null)), dur: secs(m.getAttribute('dur'), 1), begin: secs(m.getAttribute('begin')), rep: rc === 'indefinite' ? Infinity : Number(rc) || 1, freeze: m.getAttribute('fill') === 'freeze' });
+      }
+      wd.push(0, 0, 1);
+      words.push({ x: wx, y: wy, size: Number(st('font-size', '16').replace('px', '')), weight: st('font-weight', '400'), fill: st('fill', '#000'), anchor: st('text-anchor', 'start'), str: n.textContent || '', op: fades ? 1 : Number(st('opacity', '1')), family: st('font-family', 'system-ui, -apple-system, sans-serif') });
+    } else if (k === 'svg') {
+      const vb = (n.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+      const [w, h] = [num(n, 'width'), num(n, 'height')];
+      if (vb.length !== 4 || !w || !h) return null;
+      const paths = [...n.querySelectorAll('path')].map((q) => ({ d: q.getAttribute('d') || '', fill: q.getAttribute('fill'), stroke: q.getAttribute('stroke'), sw: Number(q.getAttribute('stroke-width') ?? 1), rule: q.getAttribute('fill-rule') || 'nonzero', cap: q.getAttribute('stroke-linecap') || 'butt', join: q.getAttribute('stroke-linejoin') || 'miter', op: Number(q.getAttribute('opacity') ?? 1) }));
+      wd.push(0, 0, 1);
+      words.push({ x: num(n, 'x'), y: num(n, 'y'), size: h, weight: '400', fill: '#000', anchor: 'start', str: '', op: Number(n.getAttribute('opacity') ?? 1), family: '', icon: { w, h, vb, paths, color: n.getAttribute('color') || '#fff' } });
     } else return null;
   }
-  return { d: new Float32Array(out), words, anim };
+  return { d: new Float32Array(out), words, anim, wd: new Float32Array(wd), wanim };
 };
 // A frame's words, drawn once into a picture at `k` px a frame px (sharp until zoomed past it), each run its own place in it:
 // where each sits in the frame (x, y, w, h, frame px) and in the picture (u0, v0, u1, v1).
-export const textsOf = (words: Words[], k = 4) => {
+export const textsOf = (words: Words[], k = 4): { bitmap: ImageBitmap; items: { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string }[] } | null => {
   if (!words.length) return null;
   const m = new OffscreenCanvas(1, 1).getContext('2d')!;
   const runs = words.map((w) => {
+    if (w.icon) return { w, pw: Math.ceil(w.icon.w * k) + 2 * ICON_PAD, ph: Math.ceil(w.icon.h * k) + 2 * ICON_PAD, asc: 0 };
     m.font = `${w.weight} ${w.size * k}px ${w.family}`;
     const t = m.measureText(w.str);
     const [asc, desc] = [t.fontBoundingBoxAscent ?? w.size * k * 0.8, t.fontBoundingBoxDescent ?? w.size * k * 0.2];
     return { w, pw: Math.ceil(t.width) + 4, ph: Math.ceil(asc + desc) + 4, asc };
   });
-  const width = Math.min(4096, Math.max(...runs.map((r) => r.pw)));
+  // As square as it packs (a page of many words in one narrow strip ran past 4096 and lost the rest: Leo, 11 Dec, a trade
+  // page's order panel with no words on it)
+  const area = runs.reduce((s, r) => s + r.pw * r.ph, 0);
+  const width = Math.min(4096, Math.max(...runs.map((r) => r.pw), Math.ceil(Math.sqrt(area) * 1.15)));
   let [x, y, row] = [0, 0, 0];
   const at = runs.map((r) => {
     if (x + r.pw > width) [x, y, row] = [0, y + row, 0];
@@ -245,11 +279,33 @@ export const textsOf = (words: Words[], k = 4) => {
     row = Math.max(row, r.ph);
     return p;
   });
+  // Still more than a picture holds: drawn less sharp, never cut
+  if (y + row > 4096 && k > 1) return textsOf(words, Math.max(1, k * Math.sqrt(4096 / (y + row)) * 0.95));
   const height = Math.min(4096, y + row);
   const cv = new OffscreenCanvas(width, height);
   const g = cv.getContext('2d')!;
   const items = runs.map((r, i) => {
     const { w } = r;
+    if (w.icon) {
+      const ic = w.icon;
+      g.save();
+      g.beginPath();
+      g.rect(at[i].x, at[i].y, r.pw, r.ph); // (stay in its own cell of the picture)
+      g.clip();
+      g.globalAlpha = w.op;
+      g.translate(at[i].x + ICON_PAD, at[i].y + ICON_PAD);
+      g.scale((k * ic.w) / ic.vb[2], (k * ic.h) / ic.vb[3]);
+      g.translate(-ic.vb[0], -ic.vb[1]);
+      for (const q of ic.paths) {
+        const p2 = new Path2D(q.d);
+        const c = (v: string | null) => (v === 'currentColor' ? ic.color : v);
+        g.globalAlpha = w.op * q.op;
+        if (q.fill !== 'none' && !(q.fill == null && q.stroke)) ((g.fillStyle = c(q.fill) || ic.color), g.fill(p2, q.rule as CanvasFillRule));
+        if (q.stroke && q.stroke !== 'none') ((g.strokeStyle = c(q.stroke)!), (g.lineWidth = q.sw), (g.lineCap = q.cap as CanvasLineCap), (g.lineJoin = q.join as CanvasLineJoin), g.stroke(p2));
+      }
+      g.restore();
+      return { x: w.x - ICON_PAD / k, y: w.y - ICON_PAD / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: '' };
+    }
     g.font = `${w.weight} ${w.size * k}px ${w.family}`;
     g.fillStyle = w.fill;
     g.globalAlpha = w.op;
@@ -496,7 +552,7 @@ export function pictures(b: Ctx) {
         if (from.startsWith('live:')) {
           const bm = await livePicture(from.slice(5), c.f.w, c.f.h, w, b.signal, r.kind === '2d');
           // None this browser can make (an HTML page in Safari's WebGPU, no shot): its live page shows instead, zoomed in (live.ts)
-          if (c.box.classList.toggle('nopic', !bm)) b.live.pick();
+          if ((c as Card).box?.classList.toggle('nopic', !bm)) b.live.pick();
           if (!bm) return;
           if (!useful()) return void bm.close();
           return later(() => (useful() && b.gl === r ? show(r.texture(bm)) : bm.close()));
@@ -635,6 +691,7 @@ export function pictures(b: Ctx) {
             c.shp = gl.shapes!(d.d);
             c.shpData = d.d;
             c.shpAnim = d.anim.length ? d.anim : undefined;
+            c.wordsAt = d.wanim.length ? { base: d.wd, anim: d.wanim } : undefined;
             c.shpT0 = performance.now();
             gl.drop(c.words?.tex);
             const t = textsOf(d.words);

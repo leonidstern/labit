@@ -304,6 +304,7 @@ export function frames(b: Ctx) {
   function open(id: string) {
     const c = find(id);
     if (!c || c.f.kind === 'image') return;
+    return b.focusOn(id); // (demo) a double click fits the frame, never opens its page (Leo, 11 Dec: "we should avoid entering to level like this")
     const zi = (window as unknown as { __labBoardZoomInto?: (id: string) => boolean }).__labBoardZoomInto; // mock/page-board-zoom
     if (zi?.(id)) return;
     b.moved = true;
