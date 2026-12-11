@@ -954,7 +954,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     }
     return box;
   };
-  const pageHeld = heldKeys([['draw', `hold ${KEYS.draw}`], ['comment · use', `${KEYS.pinTool} · ${KEYS.arrowTool}`], ['fold the bar', KEYS.fold], ['the other one', `${MAC ? '⌥' : 'alt'} click`], ['quote words', '⇧ drag']]);
+  const pageHeld = heldKeys([['draw', `hold ${KEYS.draw}`], ['comment · use', `${KEYS.pinTool} · ${KEYS.arrowTool}`], ['fold the bar', KEYS.fold], ['swap comment · use for a click', `${MAC ? '⌥' : 'alt'} click`], ['quote words', '⇧ drag']]);
   const boardHeld = heldKeys([['pin', `${MAC ? '⌥' : 'alt'} click`], ['move around', 'hold space'], ['back to the page', '⇧b']]);
   const labHead = LABS && !globalThis.__LAB_CO__ ? el('div', { class: 'lab-head' }, `${script?.dataset.labName || 'lab'} · ${location.port || '80'}`) : null;
   const labsBtn = LABS ? el('button', { type: 'button' }) : null;
