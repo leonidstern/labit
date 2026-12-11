@@ -2655,12 +2655,16 @@ const LABIT_ATTR = ` data-labit="${esc(`labit ${VERSION}${EDGE ? ` · edge: ${ED
 /** @type {{ version: string, notes: string[] } | null} */
 let UPDATE = null;
 const updateAttr = () => (UPDATE ? ` data-update="${esc(JSON.stringify(UPDATE))}"` : '');
+// Page or board (mock/page-board-zoom): labit on top of a real project stays a plain page, no board: a lab in front of a dev
+// server, or a site folder (an index.html at the lab's root). labit.json "view": "page" | "board" says otherwise. Every other
+// lab page zooms out (⌘−) into its board.
+const pageOnly = () => SET.view === 'page' || (SET.view !== 'board' && (Boolean(PROXY) || fs.existsSync(path.join(ROOT, 'index.html'))));
 const widget = (page, admin, me = '', framed = false, req = null) => {
   if (!framed) markOpened(page); // a page loaded into a board's frame is not somebody opening it
   if (req && !framed && isNavigation(req.headers)) setErrors(page, deviceOf(req), []);
   return `<script src="/_lab/comments.js" data-live="/_lab/live" data-on="1" data-page="${page}" data-version="${version.files}" data-hot="${version.hot || 0}" data-lab="${version.lab}" data-widget="${version.widget}" data-schema="${SCHEMA}"${req && onThisMachine(req) ? ` data-mem="${Math.round(os.totalmem() / 2 ** 30)}"` : ''}` +
   `${me ? ` data-me="${esc(me)}"` : ''}` +
-  `${KEYS_ATTR}${actionsAttr()}${LABIT_ATTR}${updateAttr()}${PROXY ? ' data-proxied="1"' : ''} data-lab-name="${esc(LAB_NAME)}"` +
+  `${KEYS_ATTR}${actionsAttr()}${LABIT_ATTR}${updateAttr()}${PROXY ? ' data-proxied="1"' : ''}${pageOnly() ? ' data-view="page"' : ''} data-lab-name="${esc(LAB_NAME)}"` +
   `${admin ? ` data-admin="${TOKEN}"` : ''} defer></script>\n`;
 };
 // Before the last </body>, unless that one sits inside a script (a template string); then at the end.

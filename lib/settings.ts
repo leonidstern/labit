@@ -18,6 +18,7 @@ const SPEC: Record<string, { type: Kind | 'shortcuts' | 'actions'; def: unknown;
   port: { type: 'number', def: 4400, min: 1 },
   proxy: { type: 'string', def: '', only: 'project' },
   folder: { type: 'string', def: '.', only: 'project' },
+  view: { type: 'string', def: 'auto', only: 'project' }, // page | board | auto (mock/page-board-zoom)
   open: { type: 'boolean', def: true },
   wifi: { type: 'boolean', def: false, only: 'personal' },
   batchSeconds: { type: 'number', def: 2, min: 0 },

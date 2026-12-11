@@ -23,7 +23,7 @@ export function drawList() {
   W.listBtn.classList.toggle('quiet', !freshAll);
   const doneCount = all.filter((c) => !W.isPage(c) && (c.resolved || workState(c)[0] === 'done') && !W.unread(c).length).length;
   const boards = W.S.pageBoards?.length || 0; // this page's boards (boardcam.ts): the bar's part while there are any
-  W.boardsBtn.hidden = !W.S.on || !boards;
+  W.boardsBtn.hidden = true; // no boards in menus: a page zooms out into its board (⌘−) (mock/page-board-zoom)
   W.boardsBtn.textContent = `boards · ${boards}`;
   W.doneBtn.hidden = !W.S.on;
   W.doneBtn.disabled = !doneCount && !W.S.showDone;

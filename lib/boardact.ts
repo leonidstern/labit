@@ -143,7 +143,7 @@ function blankPng(w: number, h: number): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-type Ask = { for?: string; option?: string | number; picked?: string | number[]; query?: string; repo?: string; rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
+type Ask = { for?: string; option?: string | number; picked?: string | number[]; query?: string; repo?: string; rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; beside?: boolean; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
 type Env = { merged?: (branch: string, repo: string) => boolean | null; root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean; pins?: (b: Board, f: Frame) => number; looks?: Record<string, number[]> };
 type Done = { text: string; board?: Board; picked?: Frame; error?: string };
 
@@ -274,6 +274,19 @@ function work(action: string, a: Ask, e: Env): Done {
       const pages = String(a.flow).split(',').map((s) => s.trim()).filter(Boolean);
       if (!pages.length || pages.some((p) => !labPath(p))) return no('--flow takes pages of this lab in order: --flow /cart,/checkout,/thanks');
       pages.forEach((p, i) => add({ src: p, w: 1280, label: `${i + 1} ${e.titleOf(p) || p.slice(1) || 'home'}` }));
+    } else if (a.beside) {
+      // Made on the spot when a lab page is zoomed out of and has no board yet (mock/page-board-zoom): the page, its 820
+      // and 390 widths, and the pages beside it in its folder, so zooming out of a page never shows nothing.
+      const rel = e.fileOf(page);
+      if (!of || !rel) return no('--beside goes with --of /page');
+      add({ src: page, w: 1280, label: path.basename(rel) });
+      for (const w of [820, 390]) add({ src: page, w, label: `${w} wide` });
+      const dir = path.dirname(rel);
+      const near = fs.readdirSync(path.join(e.root, dir)).filter((f) => /\.html?$/i.test(f) && f !== path.basename(rel)).sort();
+      for (const f of near.slice(0, 12)) {
+        const p = '/' + path.posix.join(dir === '.' ? '' : dir.split(path.sep).join('/'), f.replace(/\.html?$/i, '').replace(/^index$/, ''));
+        if (labPath(p)) add({ src: p.replace(/\/$/, '') || '/', w: 1280, label: f });
+      }
     } // else it starts empty: the person or agent adds what goes on it (Leo, 24 Nov: a new board "should be empty").
     // Saved only as the reader takes it (a board it would put aside as damaged is never written).
     const bad = check({ ...b, rev: 1 }, into);

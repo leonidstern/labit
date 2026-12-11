@@ -372,6 +372,19 @@ export function bindBoardCam(w: unknown) {
     Object.assign(window, { __labBoardView: { show: showBoard } });
     const bn = /^#board=([a-z0-9][a-z0-9_-]*)/i.exec(location.hash)?.[1];
     if (bn) showBoard(bn, '', false);
+    // Zooming out of a lab page (⌘− / Ctrl−) opens its board, its first one, or one made on the spot from the page, its
+    // widths and the pages beside it. labit on top of a real project (data-view="page") leaves ⌘− to the browser.
+    // (mock/page-board-zoom)
+    const pageOnly = document.querySelector<HTMLScriptElement>('script[data-live]')?.dataset.view === 'page';
+    if (!pageOnly) addEventListener('keydown', (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || (e.key !== '-' && e.code !== 'Minus') || theBoard() || (e.target as Element)?.closest?.('input,textarea,select,[contenteditable=""],[contenteditable=true]')) return;
+      e.preventDefault();
+      const has = (S.pageBoards as Listed[])[0];
+      if (has) return void showBoard(has.name);
+      void fetch('/_lab/api/board', { method: 'POST', headers: W.headers(), body: JSON.stringify({ action: 'new', of: S.page, beside: true }) })
+        .then((r) => (r.ok ? r.json() : null), () => null)
+        .then((made) => (made?.board ? (void loadBoards(), showBoard(made.board.name)) : W.say("the board couldn't be made")));
+    }, true);
   }
   Object.assign(window, { __labBoardWidget: { menuPress: (e: Event) => Boolean(S.motionPress?.(e)) /* a press on the board while labit's right-click menu is open: it only closes it */, pinning: () => W.commenting() /* the pin tool picked (C): a plain click on the board comments */, drawing: () => S.dKey || S.penTool /* D held, or the board's draw tool (⋯ → draw) */, holding: () => S.on /* a phone's hold comments in either mode, as on a page */, hold: (x: number, y: number, lift?: boolean) => { if (S.draft || S.openId) W.closeOrNudge(); else { S.pinnedByHold = Boolean(lift); W.begin(anchorAt(x, y)); } } /* lift: opened in the finger's lift, whose touchend puts the cursor in (comments.js), as a page's hold does: iOS opens the keyboard only for a focus in the touch */, place: (x: number, y: number) => (S.draft || S.openId ? W.closeOrNudge() : W.begin(anchorAt(x, y))), dismiss, panned, pointer: (e: PointerEvent) => S.followMouse?.(e) /* a move the board's pan eats: the drawn pin follows it (comments.js) */ } });
   addEventListener('pointermove', pointed, { passive: true, capture: true });
