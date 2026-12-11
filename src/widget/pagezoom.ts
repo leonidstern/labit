@@ -25,7 +25,9 @@ export function bindPageZoom({ W, S, showBoard, loadBoards, theBoard, ghost, ung
   const cameFrom = () => {
     try {
       const back = JSON.parse(sessionStorage.getItem('lab-zoom-back') || 'null');
-      return back?.page === here && typeof back.board === 'string' ? back.board : '';
+      // (a frame's own file is served at /_lab/board/<board>/<id> but named /_board/<board>/<id>: either is this page)
+      const at = location.pathname.replace(/\.html?$/i, '');
+      return (back?.page === here || back?.page === at) && typeof back.board === 'string' ? back.board : '';
     } catch {
       return '';
     }
