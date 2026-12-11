@@ -357,8 +357,8 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
   };
   const tileFile = (key: string, n: number) => path.join(o.dir, `${key}-${n}.webp`);
   // Each strip taken in the page as it is laid out (only its clip drawn bigger: the page itself is the same).
-  // Taken only when the board asks for one (a frame shown big: lib/shots.ts strips()), all of a page's at once: most frames are
-  // never zoomed into, and the strips were 42% of a shot's time (19 lab pages: 5.4 of 13 s).
+  // Taken after the pictures (stripsLater below), all of a page's at once: they were 42% of a shot's time (19 lab pages: 5.4 of
+  // 13 s), and held every page's picture back till they were done.
   const shootTiles = async (send: Send, key: string, w: number, h: number, t: Tiles | undefined) => {
     for (let n = 0; n < (t?.n || 0); n++) {
       const y = n * t!.sh;
@@ -372,6 +372,38 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
     for (let n = 0; fs.existsSync(tileFile(key, n)); n++) fs.rmSync(tileFile(key, n), { force: true });
   };
   const striping = new Map<string, Promise<boolean>>(); // key -> its strips being taken
+  /** A page's sharp strips, taken now if they aren't there. False: none to take, or they could not be. */
+  const stripsOf = (key: string): Promise<boolean> => {
+    const m = meta(key);
+    if (!chrome || !m?.tiles || !fs.existsSync(file(key))) return Promise.resolve(false);
+    if (tilesThere(key, m.tiles)) return Promise.resolve(true);
+    if (!striping.has(key)) {
+      const t = m.tiles;
+      const run = inPage({ src: m.src, w: m.w, h: m.ah || Math.min(m.h, 800) }, async (send, h, size) => {
+        await size(h, 1);
+        await shootTiles(send, key, m.w, Math.min(h, m.h), t);
+        return true;
+      }).catch((e) => (o.log?.(`no sharp strips of ${m.src}: ${(e as Error).message}`), false)).finally(() => striping.delete(key));
+      striping.set(key, run);
+    }
+    return striping.get(key)!;
+  };
+  // Pictures first, strips after: a page's strips are taken once no picture is waiting, one page at a time, so a board's
+  // pictures show twice as soon and the strips are there by the time a frame is zoomed into (taken on the first zoom, a
+  // long page stayed blurry 1.5 s longer). A frame shown big before then asks for its own at once (onShot).
+  const later = new Set<string>();
+  let behind = false;
+  const stripsLater = (key: string) => {
+    later.add(key);
+    if (behind || asked.size) return;
+    const next = [...later][0];
+    later.delete(next);
+    behind = true;
+    void stripsOf(next).finally(() => {
+      behind = false;
+      if (later.size) stripsLater([...later][0]);
+    });
+  };
 
   // Where each pin of the page is now: its element found again by the widget in the page (src/widget/frame.ts).
   const spotKey = (a: Anchor) => `${a.fx},${a.fy},${a.selector}`;
@@ -398,7 +430,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       fresh.set(key, at);
       const build = o.kept?.().build;
       const tiles = tilesFor(a.w, h, scale);
-      if (tiles && !(same && was && JSON.stringify(was.tiles) === JSON.stringify(tiles))) same = false; // (its strips are taken when asked for)
+      if (tiles && !(same && was && JSON.stringify(was.tiles) === JSON.stringify(tiles))) same = false; // (its strips are taken after the pictures)
       const fromSave = saved.delete(key);
       if (same && was) {
         // A save that changed nothing here: said so (agents: no visible change), no outline.
@@ -409,7 +441,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       }
       const next = { src: a.src, v: Math.max(at, (was?.v || 0) + 1), w: a.w, h, ah: a.h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(tiles && { tiles }), ...(Object.keys(spots).length && { spots }), at, build, uses };
       fs.mkdirSync(o.dir, { recursive: true });
-      dropTiles(key); // the old page's: taken again when asked for
+      dropTiles(key); // the old page's: taken again after the pictures
       // After a save: what it changed, from the picture before it and this one (Leo, 10 Dec: picked "quiet by default": the
       // board outlines it once, agents get the boxes). In this tab made blank (the page's own rules can't stop it).
       let before: Buffer | null = null;
@@ -450,27 +482,16 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
             fresh.set(key, Date.now()); // not asked again until the page changes
             o.log?.(`no screenshot of ${a.src}: ${(e as Error).message}`);
           })
-          .finally(() => asked.delete(key));
+          .finally(() => {
+            asked.delete(key);
+            if (meta(key)?.tiles && !tilesThere(key, meta(key)!.tiles)) stripsLater(key);
+            else if (later.size) stripsLater([...later][0]);
+          });
       }
       return had && fs.existsSync(file(key)) ? { ...had, key } : null;
     },
-    /** A page's sharp strips, taken now if they aren't there (a frame shown big asks for one: lib/shots.ts Tiles). False:
-     *  none to take, or they could not be. */
-    strips(key: string): Promise<boolean> {
-      const m = meta(key);
-      if (!chrome || !m?.tiles || !fs.existsSync(file(key))) return Promise.resolve(false);
-      if (tilesThere(key, m.tiles)) return Promise.resolve(true);
-      if (!striping.has(key)) {
-        const t = m.tiles;
-        const run = inPage({ src: m.src, w: m.w, h: m.ah || Math.min(m.h, 800) }, async (send, h, size) => {
-          await size(h, 1);
-          await shootTiles(send, key, m.w, Math.min(h, m.h), t);
-          return true;
-        }).catch((e) => (o.log?.(`no sharp strips of ${m.src}: ${(e as Error).message}`), false)).finally(() => striping.delete(key));
-        striping.set(key, run);
-      }
-      return striping.get(key)!;
-    },
+    /** A page's sharp strips, taken now if they aren't there (a frame shown big asks for one). */
+    strips: stripsOf,
     /** These pages changed (null: any may have; srcs gets each one's page and the files it loaded when last taken): their
      *  shots are taken again the next time they are asked for. */
     stale(srcs: ((src: string, uses: string[] | undefined) => boolean) | null = null) {

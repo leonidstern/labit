@@ -3532,7 +3532,7 @@ const onBoard = async (req, res, url, pathname) => {
 const onShot = async (req, res, url, pathname) => {
   const key = pathname.slice('/_lab/shot/'.length);
   const file = shots.file(key);
-  // A page's sharp strip: taken the first time a board shows the frame big (lib/shots.ts strips).
+  // A page's sharp strip asked for before it was taken (a frame shown big while the pictures were still being taken): now.
   if (file && !fs.existsSync(file) && /-\d{1,2}$/.test(key)) await shots.strips(key.replace(/-\d+$/, ''));
   if (!file || !fs.existsSync(file)) return notFound(req, res, pathname);
   const send = await previewed(url, file);
