@@ -742,6 +742,19 @@ const keptOf = (page) => {
   return list;
 };
 const commentsOf = (page) => keptOf(page).slice();
+// A page's replies by the thread they answer, once per version of its comments (a wait went over every pin for every
+// handed pin: 1.3 s of CPU per wait at 4,000 pins, 0.15 s so).
+const repliesKept = new WeakMap();
+const repliesOf = (page, id) => {
+  const all = keptOf(page);
+  let by = repliesKept.get(all);
+  if (!by) {
+    by = new Map();
+    for (const c of all) if (c.parent) (by.get(c.parent) || by.set(c.parent, []).get(c.parent)).push(c);
+    repliesKept.set(all, by);
+  }
+  return by.get(id) || NONE;
+};
 const pages = () => [...db.keys()].filter((k) => k.startsWith('lab:comments:') && db.get(k).size).map((k) => k.slice('lab:comments:'.length));
 
 // Done threads leave the live store when nothing has been said or done in them for a month (the last message, or the
@@ -2322,7 +2335,7 @@ async function unseen(scope = pages(), who = '') {
   // A safety net: threads handed over more than 3 minutes ago that still have no answer after the person's last
   // words come back (as one line each, at most every 10 minutes), so a pin an agent missed isn't left spinning.
   const now = Date.now();
-  const lastBy = (c, mine) => [c, ...commentsOf(c._page).filter((r) => r.parent === c.id)].filter((m) => Boolean(m.session) === mine).map((m) => m.createdAt).sort().pop() || '';
+  const lastBy = (c, mine) => [c, ...repliesOf(c._page, c.id)].filter((m) => Boolean(m.session) === mine).map((m) => m.createdAt).sort().pop() || '';
   // The same after an "on it" or a progress line (labit reply --on-it / --progress) with no sign since: the page greys such
   // a pin after 5 minutes, and the agent hears of it after these 3. sign: [when it last showed a sign, its last progress line].
   const signOf = (c) => {
@@ -2330,7 +2343,7 @@ async function unseen(scope = pages(), who = '') {
     // A status line is a sign only while it is renewed (PROGRESS_MS); lapsed, the pin is as quiet as before it.
     const [at, line] = [now - Date.parse(c.progress?.at) < PROGRESS_LIFE ? c.progress.at : '', c.progress?.text];
     if (person >= agent || (c.handedAt || '') > agent) return [[c.handedAt, at].sort().pop(), line]; // handed again since its last word (a correction it answered early)
-    return c.progress || commentsOf(c._page).some((r) => r.parent === c.id && r.session && r.intent === 'working' && r.createdAt === agent) ? [[agent, at].sort().pop(), line] : null;
+    return c.progress || repliesOf(c._page, c.id).some((r) => r.session && r.intent === 'working' && r.createdAt === agent) ? [[agent, at].sort().pop(), line] : null;
   };
   const missed = scope.flatMap((page) => commentsOf(page).filter((c) => !c.parent && !c.resolved && c.handedAt).map((c) => ({ page, c: Object.assign(Object.create(c), { _page: page }) })))
     .map((m) => ({ ...m, sign: signOf(m.c) }))
@@ -3189,8 +3202,8 @@ const onPending = async (req, res, url, _pathname) => {
   // Handed and not a word back since the person's last (no answer, no status line): `quiet`, for the hook to tell a
   // session busy with other work mid-turn, so it says it has them instead of leaving the person looking at "picked up".
   const quiet = [];
-  const working = pages().flatMap((page) => commentsOf(page).filter((c) => !c.parent && !c.resolved && c.handedAt && !(asker && (handoff[c.id]?.[1] || ownerOf(page)) !== asker)).flatMap((c) => {
-    const msgs = commentsOf(page).filter((r) => r.parent === c.id);
+  const working = pages().flatMap((page) => keptOf(page).filter((c) => !c.parent && !c.resolved && c.handedAt && !(asker && (handoff[c.id]?.[1] || ownerOf(page)) !== asker)).flatMap((c) => {
+    const msgs = repliesOf(page, c.id);
     const lastAt = (mine) => [c, ...msgs].filter((m) => Boolean(m.session) === mine).map((m) => m.createdAt).sort().pop() || '';
     const reply = msgs.filter((m) => m.session).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).pop();
     const answered = reply && reply.createdAt > lastAt(false);
@@ -3310,7 +3323,7 @@ const onWait = async (req, res, _url, _pathname) => {
   w.timer = setTimeout(() => {
     if (!waiters.includes(w)) return;
     waiters = waiters.filter((x) => x !== w);
-    persist().catch(() => {});
+    flush().catch(() => {});
     waitEnded = Date.now();
     res.writeHead(204).end();
     // Its pages stay heard for the next wait to come, as when it was the only one (Leo, 9 Dec: with another session's
@@ -3330,12 +3343,12 @@ const onWait = async (req, res, _url, _pathname) => {
   claim(want, w.sid);
   setMode('listening');
   pagesChanged();
-  persist().catch(() => {}); // comments.md's note about unheard pins follows who is listening
+  flush().catch(() => {}); // comments.md's note about unheard pins follows who is listening (its pages' texts are the same: not rebuilt)
   // Claude stopped listening (the wait was cancelled): the page says so.
   res.on('close', () => {
     if (!waiters.includes(w)) return;
     waiters = waiters.filter((x) => x !== w);
-    persist().catch(() => {});
+    flush().catch(() => {});
     waitEnded = Date.now();
     clearTimeout(w.timer);
     if (!waiters.length) setMode('away');
