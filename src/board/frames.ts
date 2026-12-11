@@ -222,9 +222,20 @@ export function frames(b: Ctx) {
   }
   // A frame with pictures before (versions, lib/board.ts replaceImage) has ‹ › under it: they show an earlier picture in
   // the frame itself, over its own, and back. Nothing opens over the board (Leo, 10 Dec: "idk about overlays", "1 maybe").
+  // A page's frame has them too: its pictures from before its last saves (lib/shots.ts past; Leo, 11 Dec: picked "2").
   const flipped = new Map<string, number>(); // frame id -> how many back it shows (0: the picture it has now)
+  const when = (t: number) => {
+    const d = new Date(t);
+    const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${hm}`;
+  };
+  const pastOf = (c: Card): { at: string; src: string }[] => {
+    if (c.f.kind === 'image') return (c.f.versions || []).map((v, i) => ({ at: v.at, src: `${c.f.src}?version=${i + 1}` }));
+    const s = c.f.shot;
+    return s?.past ? s.past.map((p) => ({ at: when(p.at), src: `/_lab/shot/${s.key}~${p.v}` })) : [];
+  };
   function flips(c: Card) {
-    const vs = c.f.kind === 'image' ? c.f.versions || [] : [];
+    const vs = pastOf(c);
     let bar = c.box.querySelector<HTMLElement>('.vf');
     let pic = c.box.querySelector<HTMLImageElement>('.vo');
     if (!vs.length) {
@@ -239,7 +250,7 @@ export function frames(b: Ctx) {
       bar.innerHTML = '<button type="button" class="b" aria-label="Earlier picture">‹</button><button type="button" class="m"></button><button type="button" class="f" aria-label="Later picture">›</button>';
       const [back, mid, on] = bar.querySelectorAll('button');
       const step = (d: number) => () => {
-        const all = c.f.versions?.length || 0;
+        const all = pastOf(c).length;
         flipped.set(c.f.id, Math.max(0, Math.min(all, (flipped.get(c.f.id) || 0) + d)));
         flips(c);
       };
@@ -247,7 +258,7 @@ export function frames(b: Ctx) {
       on.addEventListener('click', step(-1), { signal: b.signal });
       // One picture before: the name itself toggles between it and now (Leo, 10 Dec: "if just one version flip is toggle").
       mid.addEventListener('click', () => {
-        if (c.f.versions?.length !== 1) return;
+        if (pastOf(c).length !== 1) return;
         flipped.set(c.f.id, flipped.get(c.f.id) ? 0 : 1);
         flips(c);
       }, { signal: b.signal });
@@ -264,7 +275,7 @@ export function frames(b: Ctx) {
     on.disabled = n === 0;
     if (!v) return void pic?.remove();
     if (!pic) c.box.append((pic = Object.assign(document.createElement('img'), { className: 'vo', alt: '', decoding: 'async' })));
-    pic.src = `${c.f.src}?version=${vs.length - n + 1}`;
+    pic.src = v.src;
   }
   // A double click on a page's frame opens the page itself, in this tab (Leo, 5 Dec: "i dont like iframes"; 9 Dec: live when
   // zoomed in, live.ts, and this still opens it); the board keeps its camera for the way back. A picture is only looked at.

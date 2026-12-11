@@ -13,7 +13,7 @@ import path from 'node:path';
 // picture is made small to fit SIDE (a page 15040 tall: 697 px wide for a frame 1280 wide), and the board drew it blurred at any
 // zoom (Leo, 9 Dec: "why its live page why not webgpu?"). The board draws the strips over it where it is shown big.
 type Tiles = { n: number; sh: number; s: number };
-type Shot = { v: number; w: number; h: number; ah?: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string; uses?: string[]; changed?: { v: number; boxes: number[][] | null }; layout?: Layout };
+type Shot = { v: number; w: number; h: number; ah?: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string; uses?: string[]; changed?: { v: number; boxes: number[][] | null }; layout?: Layout; past?: { v: number; at: number }[] };
 // The layout check of a save (layoutOf): hi, told to the agent (news: those its last picture didn't have, till told); lo, kept.
 type Layout = { hi: string[]; lo: string[]; news: string[] };
 type Ask = { src: string; w: number; h: number };
@@ -405,6 +405,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
 
   const keyOf = (a: Ask) => createHash('sha1').update(`${a.src} ${a.w} ${a.h}`).digest('hex').slice(0, 16);
   const file = (key: string) => path.join(o.dir, `${key}.webp`);
+  const PAST = 5; // pictures kept from before a page's saves, per frame
   const metas = new Map<string, Shot & { src: string }>();
   const meta = (key: string) => {
     if (!metas.has(key)) {
@@ -586,7 +587,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         metas.set(key, kept);
         return false;
       }
-      const next: Shot & { src: string } = { src: a.src, v: Math.max(at, (was?.v || 0) + 1), w: a.w, h, ah: a.h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(tiles && { tiles }), ...(Object.keys(spots).length && { spots }), at, build, uses };
+      const next: Shot & { src: string } = { src: a.src, v: Math.max(at, (was?.v || 0) + 1), w: a.w, h, ah: a.h, iw: Math.round(a.w * scale), ih: Math.round(h * scale), ...(tiles && { tiles }), ...(Object.keys(spots).length && { spots }), at, build, uses, ...(was?.past && { past: was.past }) };
       // After a save, its layout (layoutOf); taken again with nothing saved, the last save's stays, told already.
       const lay = fromSave ? (await send<{ result: { value?: Layout } }>('Runtime.evaluate', { expression: call(layoutOf), returnByValue: true }).catch(() => null))?.result.value : was?.layout;
       if (lay) next.layout = { ...lay, news: lay.hi.filter((l) => !was?.layout?.hi.includes(l)) };
@@ -602,6 +603,14 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         await send('Page.navigate', { url: 'about:blank' });
         const { result } = await send<{ result: { value?: number[][] | null } }>('Runtime.evaluate', { expression: call(changedAreas, before.toString('base64'), data), awaitPromise: true, returnByValue: true }).catch(() => ({ result: { value: undefined } }));
         if (result.value !== undefined) Object.assign(next, { changed: { v: next.v, boxes: result.value } });
+        // A save that changed what it looks like: the picture from before it kept (<key>~<v>.webp), the last PAST of them, for
+        // the board's ‹ › under the frame (Leo, 11 Dec: picked "2", the frame steps back through its saves as a section does).
+        if (result.value === null || result.value?.length) {
+          fs.writeFileSync(path.join(o.dir, `${key}~${was!.v}.webp`), before);
+          const past = [...(was!.past || []), { v: was!.v, at: was!.at || at }];
+          for (const old of past.splice(0, Math.max(0, past.length - PAST))) fs.rmSync(path.join(o.dir, `${key}~${old.v}.webp`), { force: true });
+          next.past = past;
+        }
       }
       fs.writeFileSync(file(key), bytes);
       fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(next));
@@ -612,7 +621,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
   return {
     /** No browser on this computer: boards show title cards. */
     can: Boolean(chrome),
-    file: (key: string) => (/^[a-f0-9]{16}$/.test(key) ? file(key) : /^[a-f0-9]{16}-\d{1,2}$/.test(key) ? path.join(o.dir, `${key}.webp`) : null), // (<key>-<n>: a strip of it)
+    file: (key: string) => (/^[a-f0-9]{16}$/.test(key) ? file(key) : /^[a-f0-9]{16}(-\d{1,2}|~\d{1,16})$/.test(key) ? path.join(o.dir, `${key}.webp`) : null), // (<key>-<n>: a strip of it; <key>~<v>: its picture before a save)
     /** The shot there is of a page at a size (null: none yet). One that was never taken in this run, or older than
      *  maxAge ms, is taken again behind it; done() says when there is a new picture. */
     get(a: Ask, maxAge = Infinity): (Shot & { key: string }) | null {

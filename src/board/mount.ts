@@ -54,6 +54,9 @@ const css = `
 #lab-board .oc:hover p{-webkit-line-clamp:unset;overflow:visible}
 #lab-board .far .oc,#lab-board .zooming .oc{visibility:hidden}
 @media (prefers-color-scheme:dark){#lab-board .oc{color:#ecece9}}
+#lab-board .f>.chg.tint{outline:0;background:rgba(47,143,78,.28)}
+#lab-board .f>.peek{position:absolute;overflow:hidden;pointer-events:none;z-index:2}
+#lab-board .peek>img{position:absolute;max-width:none}
 #lab-board .vo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 /* (as a frame's name: 12 px on the screen at any zoom, cut to the frame's width, gone once the frame is under 40 px: Leo, 10 Dec "should be same behavior as text") */
 #lab-board .vf{--vz:var(--iz,1);max-width:100%;overflow:hidden;position:absolute;left:50%;top:100%;translate:-50% 0;margin-top:calc(6px*var(--vz));display:flex;align-items:center;gap:calc(2px*var(--vz));font:500 calc(12px*var(--vz))/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:.7}

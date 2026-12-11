@@ -3,6 +3,7 @@
 // its changed areas are outlined in green for a moment, as a page in a tab outlines what a save changed. Never for a
 // picture taken again with nothing saved (live prices, a clock: that would flash all the time), and once for each save.
 import type { Card, Ctx } from './state.ts';
+import { typing } from './keys.ts';
 
 export function changedOutlines(b: Ctx) {
   const done = new Set<string>(); // frame id + picture version: outlined (or seen when the board opened: not outlined)
@@ -32,8 +33,52 @@ export function changedOutlines(b: Ctx) {
     }
     if (waiting.size) timer = window.setTimeout(tick, 100);
   };
+  // Hold B: each frame a save changed shows, in the spots that changed and nowhere else, what was there before (the
+  // picture kept from before the save, lib/shots.ts past), no outline; let go and it is as now (Leo, 11 Dec: "1 but maybe just
+  // show changed no outline"). G: the spots the last save changed on every frame tinted, till G again ("6"; D draws).
+  const lastSave = (c: Card) => {
+    const s = c.f.shot;
+    const ch = s?.changed;
+    return s?.past?.length && ch && ch.v === s.v && (ch.boxes === null || ch.boxes.length) ? { src: `/_lab/shot/${s.key}~${s.past.at(-1)!.v}`, boxes: ch.boxes } : null;
+  };
+  const place = (d: HTMLElement, [l, t, r, bt]: number[]) => (Object.assign(d.style, { left: `${l * 100}%`, top: `${t * 100}%`, width: `${(r - l) * 100}%`, height: `${(bt - t) * 100}%` }), d);
+  let peeking = false;
+  const peek = (on: boolean) => {
+    if (on === peeking) return;
+    peeking = on;
+    for (const d of b.root.querySelectorAll('.peek')) d.remove();
+    if (on) for (const c of b.cards) {
+      const was = lastSave(c);
+      if (!was) continue;
+      for (const box of was.boxes || [[0, 0, 1, 1]]) {
+        const [l, t, r, bt] = box;
+        const d = place(Object.assign(document.createElement('div'), { className: 'peek' }), box);
+        const img = Object.assign(document.createElement('img'), { alt: '', decoding: 'async', src: was.src });
+        Object.assign(img.style, { width: `${100 / (r - l)}%`, height: `${100 / (bt - t)}%`, left: `${(-l / (r - l)) * 100}%`, top: `${(-t / (bt - t)) * 100}%` });
+        d.append(img);
+        c.box.append(d);
+      }
+    }
+  };
+  let tinted = false;
+  const tint = (on: boolean) => {
+    tinted = on;
+    for (const d of b.root.querySelectorAll('.chg.tint')) d.remove();
+    if (on) for (const c of b.cards) {
+      const ch = c.f.shot?.changed;
+      if (ch?.boxes?.length && ch.v === c.f.shot!.v) for (const box of ch.boxes) c.box.append(place(Object.assign(document.createElement('div'), { className: 'chg tint' }), box));
+    }
+  };
+  const plain = (e: KeyboardEvent) => !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !typing(e);
+  b.on('keydown', (e: KeyboardEvent) => {
+    if (e.code === 'KeyB' && plain(e)) peek(true);
+    else if (e.code === 'KeyG' && plain(e) && !e.repeat) tint(!tinted);
+  });
+  b.on('keyup', (e: KeyboardEvent) => e.code === 'KeyB' && peek(false));
+  b.on('blur', () => peek(false));
   /** The board was read (it opened, or the lab said it changed): frames with a new save's changes wait for their picture. */
   return () => {
+    if (tinted) tint(true); // (on the frames as they are now)
     for (const c of b.cards) {
       const ch = c.f.shot?.changed;
       if (!ch?.boxes?.length || ch.v !== c.f.shot!.v) continue;
