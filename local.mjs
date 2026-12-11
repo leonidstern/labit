@@ -1949,10 +1949,26 @@ const shots = shooter({
   },
 });
 process.on('exit', () => shots.close());
+// Once a lab has started, and a day on: shots no board shows and previews nobody asked for in a week go (caches, made again
+// when asked for; they had grown to 100 of 116 MB in one lab).
+const sweep = () => {
+  const n = shots.sweep(B.names(ROOT).flatMap((name) => boardGet(name)?.frames.filter((f) => !f.kind) || []));
+  let m = 0;
+  for (const f of fs.existsSync(PREVIEWS) ? fs.readdirSync(PREVIEWS) : []) {
+    try {
+      if (Date.now() - fs.statSync(path.join(PREVIEWS, f)).mtimeMs < 7 * DAY) continue;
+      fs.rmSync(path.join(PREVIEWS, f));
+      m++;
+    } catch {}
+  }
+  if (n + m) console.log(`[lab] cleared ${n} old board picture(s) and ${m} preview(s)`);
+};
+setTimeout(() => (sweep(), setInterval(sweep, DAY).unref()), 60_000).unref();
 // A board picture's preview (lib/images.mjs previewWidth): made by the screenshot browser the first time it is asked for,
 // then kept in .lab/previews under the picture's path, size and time (a picture written again gets a new one). None
 // (no browser here, a picture small already): null, and the picture itself is sent in its place.
 const PREVIEWS = path.join(LAB, 'previews');
+const DAY = 864e5;
 const previewing = new Map();
 const previewOf = (file) => {
   let st;
@@ -1961,21 +1977,29 @@ const previewOf = (file) => {
   } catch {
     return Promise.resolve(null);
   }
-  const key = createHash('sha1').update(`${file} ${st.size} ${st.mtimeMs}`).digest('hex').slice(0, 16);
+  // One preview a picture, named by its path: a picture written again overwrites it (named by its size and time too,
+  // each one left a file behind: 26 of 30 MB of one lab's previews). Newer than the picture: still its preview.
+  const key = createHash('sha1').update(file).digest('hex').slice(0, 16);
   const out = path.join(PREVIEWS, `${key}.webp`);
-  if (fs.existsSync(out)) return Promise.resolve(out);
-  if (!previewing.has(key)) {
+  const at = fs.statSync(out, { throwIfNoEntry: false })?.mtimeMs || 0;
+  if (at >= st.mtimeMs) {
+    if (Date.now() - at > DAY) fs.utimes(out, new Date(), new Date(), () => {}); // (in use: the sweep above leaves it)
+    return Promise.resolve(out);
+  }
+  const making = `${key} ${st.mtimeMs}`;
+  if (!previewing.has(making)) {
     const make = async () => {
       const info = B.imageAt(file);
       const w = info ? previewWidth(info.w, info.h) : 0;
       const bytes = w ? await shots.preview(file, w) : null;
       if (!bytes?.length) return null;
       writeWhole(out, bytes);
+      if (fs.statSync(file).mtimeMs !== st.mtimeMs) return fs.rmSync(out, { force: true }), null; // (written again meanwhile)
       return out;
     };
-    previewing.set(key, make().catch(() => null).finally(() => previewing.delete(key)));
+    previewing.set(making, make().catch(() => null).finally(() => previewing.delete(making)));
   }
-  return previewing.get(key);
+  return previewing.get(making);
 };
 // The file a picture's address sends: with ?preview, its preview when there is one (x-lab-preview says it is: share sends only those).
 const previewed = async (url, file) => {

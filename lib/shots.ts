@@ -672,6 +672,26 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       }
       return out; // the pages whose pictures are out of date
     },
+    /** Shots of pages at sizes no board shows any more (a frame resized, a board deleted), untouched for a day: deleted with
+     *  their strips (75 of 84 MB of one lab's shots). Taken again if a board asks for one. How many went. */
+    sweep(keep: Ask[], day = 864e5) {
+      const kept = new Set(keep.map(keyOf));
+      let n = 0;
+      for (const f of fs.existsSync(o.dir) ? fs.readdirSync(o.dir) : []) {
+        const key = /^([a-f0-9]{16})\.json$/.exec(f)?.[1];
+        if (!key || kept.has(key) || asked.has(key)) continue;
+        try {
+          if (Date.now() - fs.statSync(path.join(o.dir, f)).mtimeMs < day) continue;
+          dropTiles(key);
+          fs.rmSync(file(key), { force: true });
+          fs.rmSync(path.join(o.dir, f));
+          metas.delete(key);
+          fresh.delete(key);
+          n++;
+        } catch {}
+      }
+      return n;
+    },
     /** A picture drawn w px wide as webp (null: no browser here, or it could not be read). */
     preview(file: string, w: number): Promise<Buffer | null> {
       if (!chrome) return Promise.resolve(null);
