@@ -467,6 +467,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       await send('Page.addScriptToEvaluateOnNewDocument', { source: call(mark) });
       await size(a.h, 1);
       const loaded = once('Page.loadEventFired');
+      loaded.catch(() => {}); // awaited below: a navigate that fails first leaves it unawaited, and its timeout ended the lab
       await send('Page.navigate', { url: o.url(a.src) });
       await loaded;
       const clamp = (h: number) => Math.max(a.h, Math.min(30000, Math.ceil(h) || 0));
@@ -733,6 +734,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         const mine = want.filter((_, i) => i % n === t);
         await send('Page.enable');
         const loaded = once('Page.loadEventFired');
+        loaded.catch(() => {}); // awaited below: a navigate that fails first leaves it unawaited, and its timeout ended the lab
         await send('Page.navigate', { url: o.url('/_lab/favicon.svg') }); // (the lab's origin: a picture's own page is sandboxed)
         await loaded;
         for (let i = 0; i < mine.length; i += 4)
@@ -770,6 +772,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       return inTab(async (send, once) => {
         await send('Page.enable');
         const loaded = once('Page.loadEventFired');
+        loaded.catch(() => {}); // awaited below: a navigate that fails first leaves it unawaited, and its timeout ended the lab
         await send('Page.navigate', { url: o.url('/_lab/favicon.svg') });
         await loaded;
         return fn(async <R,>(expression: string) => (await send<{ result: { value: R } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value);
