@@ -9,6 +9,7 @@
 // nothing else on it, and own() below puts the view over all of it (no half, nothing is under it). That is for a board
 // with no page of its own to be over; one that is about a page goes there (the lab redirects), so it has one set of pins.
 import { mountBoard } from './mount.ts';
+export { prewarm } from './draw.ts';
 
 type Opts = { page: string; of?: string; push?: boolean; onClose?: () => void; own?: boolean; view?: boolean }; // own: the board's own address (own() below)
 type Open = { name: string; view: HTMLElement; destroy: () => void; onClose?: () => void; restoration: ScrollRestoration; pushed: boolean };

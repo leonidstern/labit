@@ -426,7 +426,7 @@ export function bindBoardCam(w: unknown) {
     // a zoom with many pins (no pin's own place written each frame: Leo, 11 Dec, "120 fps").
     addEventListener('lab-board-glide', (e) => ((e as CustomEvent).detail ? ghost(true) : unghost()));
     // The board's code fetched while the page is idle, so the first zoom out doesn't wait for it.
-    if (!pageOnly) (window.requestIdleCallback || ((f: () => void) => setTimeout(f, 1500)))(() => void W.part('boardview').catch(() => {}));
+    if (!pageOnly) (window.requestIdleCallback || ((f: () => void) => setTimeout(f, 1500)))(() => void W.part('boardview').then((m: { prewarm?: () => void }) => m.prewarm?.(), () => {}));
     // The board's own way back (its ‹ back), so the corner button goes back exactly as it does.
     const backToPage = () => (document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('.bv-close') as HTMLElement | null)?.click();
     if (!pageOnly) addEventListener('keydown', (e) => {
