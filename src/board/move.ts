@@ -63,6 +63,13 @@ export function mover(b: Ctx) {
       const ahead = cam.z > paintedZ ? Math.min(2, Math.max(1.25, (cam.z / paintedZ) ** 8)) : 1; // (where the zoom will be some 8 frames on)
       paintedZ = cam.z;
       if (!layered || !b.shown) sizeGhost();
+      // (else what is sized by --iz would grow and shrink with the pinch, then jump: a frame's ‹ › keeps its size in this same
+      // frame, as the names drawn beside it do (only those few, not the whole board's style); the changed spots hide till
+      // it rests. Leo, 11 Dec: "text weirdly resizing on pinch", "in sync with text on left")
+      else {
+        b.world.classList.add('scaling');
+        for (const v of b.world.querySelectorAll<HTMLElement>('.vf')) v.style.setProperty('--vz', String(1 / cam.z));
+      }
       for (const c of b.cards) b.pictureOf(c, false, ahead);
       const pc = `${Math.round(cam.z * 100)}%`;
       if (b.zoomBtn.textContent !== pc) b.zoomBtn.textContent = pc;
@@ -94,6 +101,8 @@ export function mover(b: Ctx) {
     }
     layered = false;
     sizeGhost();
+    b.world.classList.remove('scaling');
+    for (const v of b.world.querySelectorAll<HTMLElement>('.vf')) v.style.removeProperty('--vz'); // (--iz again)
     wake();
     keepCam();
     if (!b.opts.hash) return;

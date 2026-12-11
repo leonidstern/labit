@@ -27,10 +27,10 @@ test('row names: the board\'s own, else what all its labels start with, else the
   assert.deepEqual(phoneRows(fs, ['', 'Motion']).rows.map((r) => r.name), ['Home', 'Motion', '']);
 });
 
-test('a page frame is a phone tall; a tall frame and a short one in a row stay one row', () => {
+test('a page frame keeps its shape, as its picture does; a tall frame and a short one in a row stay one row', () => {
   const { frames, rows } = phoneRows([{ id: 'a', x: 0, y: 0, w: 1280, h: 800 }, { id: 'b', x: 1400, y: 300, w: 1280, h: 800 }]);
   assert.equal(rows.length, 1);
-  assert.ok(frames.every((f) => f.h === 844));
+  assert.ok(frames.every((f) => f.h === Math.round((390 * 800) / 1280)));
 });
 
 test('the board file keeps its row names', () => {

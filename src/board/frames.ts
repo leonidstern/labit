@@ -222,24 +222,40 @@ export function frames(b: Ctx) {
   }
   // A frame with pictures before (versions, lib/board.ts replaceImage) has ‹ › under it: they show an earlier picture in
   // the frame itself, over its own, and back. Nothing opens over the board (Leo, 10 Dec: "idk about overlays", "1 maybe").
+  // A page's frame has them too: its pictures from before its last saves (lib/shots.ts past; Leo, 11 Dec: picked "2").
   const flipped = new Map<string, number>(); // frame id -> how many back it shows (0: the picture it has now)
+  const when = (t: number) => {
+    const d = new Date(t);
+    const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); // (short: it shares the name's line)
+    return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${hm}`;
+  };
+  const pastOf = (c: Card): { at: string; src: string }[] => {
+    if (c.f.kind === 'image') return (c.f.versions || []).map((v, i) => ({ at: v.at, src: `${c.f.src}?version=${i + 1}` }));
+    const s = c.f.shot;
+    return s?.past ? s.past.map((p) => ({ at: when(p.at), src: `/_lab/shot/${s.key}~${p.v}` })) : [];
+  };
+  let vfMeasure: CanvasRenderingContext2D | null = null;
   function flips(c: Card) {
-    const vs = c.f.kind === 'image' ? c.f.versions || [] : [];
+    const vs = pastOf(c);
     let bar = c.box.querySelector<HTMLElement>('.vf');
     let pic = c.box.querySelector<HTMLImageElement>('.vo');
     if (!vs.length) {
       bar?.remove();
       pic?.remove();
       flipped.delete(c.f.id);
+      if (c.vfw) {
+        c.vfw = 0;
+        b.paint();
+      }
       return;
     }
     const n = Math.min(flipped.get(c.f.id) || 0, vs.length);
     if (!bar) {
       bar = Object.assign(document.createElement('div'), { className: 'vf' });
-      bar.innerHTML = '<button type="button" class="b" aria-label="Earlier picture">‹</button><button type="button" class="m"></button><button type="button" class="f" aria-label="Later picture">›</button>';
+      bar.innerHTML = '<button type="button" class="vb" aria-label="Earlier picture">‹</button><button type="button" class="vm"></button><button type="button" class="vn" aria-label="Later picture">›</button>';
       const [back, mid, on] = bar.querySelectorAll('button');
       const step = (d: number) => () => {
-        const all = c.f.versions?.length || 0;
+        const all = pastOf(c).length;
         flipped.set(c.f.id, Math.max(0, Math.min(all, (flipped.get(c.f.id) || 0) + d)));
         flips(c);
       };
@@ -247,7 +263,7 @@ export function frames(b: Ctx) {
       on.addEventListener('click', step(-1), { signal: b.signal });
       // One picture before: the name itself toggles between it and now (Leo, 10 Dec: "if just one version flip is toggle").
       mid.addEventListener('click', () => {
-        if (c.f.versions?.length !== 1) return;
+        if (pastOf(c).length !== 1) return;
         flipped.set(c.f.id, flipped.get(c.f.id) ? 0 : 1);
         flips(c);
       }, { signal: b.signal });
@@ -257,14 +273,28 @@ export function frames(b: Ctx) {
     const one = vs.length === 1;
     bar.classList.toggle('one', one);
     const [back, mid, on] = bar.querySelectorAll('button');
-    mid.textContent = one ? `${v ? v.at : 'now'} ⇄` : v ? `${v.at} · ${vs.length - n + 1}/${vs.length + 1}` : `now · ${vs.length + 1}/${vs.length + 1}`;
+    // (short, it shares the name's line on a frame a phone shows small: which one by its time, the count in its label)
+    mid.textContent = one ? `${v ? v.at : 'now'} ⇄` : v ? v.at : 'now';
+    mid.title = one ? '' : `${vs.length - n + 1} of ${vs.length + 1}`;
     mid.tabIndex = one ? 0 : -1;
     mid.setAttribute('aria-label', one ? (v ? 'Show now' : 'Show the picture before') : '');
     back.disabled = n >= vs.length;
     on.disabled = n === 0;
+    // On the name's line, at its right: the name is cut that much shorter (paint.ts), not drawn under it (Leo, 11 Dec).
+    // (its width on the screen from its words, not read from the page: read before the camera rests it is at the wrong zoom)
+    const m = (vfMeasure ||= document.createElement('canvas').getContext('2d'));
+    let vfw = 8;
+    if (m) {
+      m.font = '500 12px system-ui,-apple-system,sans-serif';
+      vfw += Math.ceil(m.measureText(mid.textContent).width) + 16 + (one ? 0 : 2 * (Math.ceil(m.measureText('‹').width) + 8 + 2));
+    }
+    if (vfw !== c.vfw) {
+      c.vfw = vfw;
+      b.paint();
+    }
     if (!v) return void pic?.remove();
     if (!pic) c.box.append((pic = Object.assign(document.createElement('img'), { className: 'vo', alt: '', decoding: 'async' })));
-    pic.src = `${c.f.src}?version=${vs.length - n + 1}`;
+    pic.src = v.src;
   }
   // A double click on a page's frame opens the page itself, in this tab (Leo, 5 Dec: "i dont like iframes"; 9 Dec: live when
   // zoomed in, live.ts, and this still opens it); the board keeps its camera for the way back. A picture is only looked at.
