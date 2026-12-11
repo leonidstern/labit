@@ -63,14 +63,14 @@ const css = `
 #lab-board .vf button{font:inherit;color:inherit;background:none;border:0;border-radius:calc(6px*var(--vz));padding:calc(4px*var(--vz)) calc(8px*var(--vz));cursor:pointer}
 #lab-board .vf button:hover{background:rgba(127,127,127,.15)}
 #lab-board .vf button:disabled{opacity:.3;cursor:default;background:none}
-#lab-board .vf.one .b,#lab-board .vf.one .f{display:none}
-#lab-board .vf:not(.one) .m{pointer-events:none}
+#lab-board .vf.one .vb,#lab-board .vf.one .vn{display:none}
+#lab-board .vf:not(.one) .vm{pointer-events:none}
 #lab-board .fd{position:absolute;left:max(10px,env(safe-area-inset-left));top:10px;z-index:5;display:flex;align-items:center;gap:8px;padding:4px 10px 4px 4px;border-radius:var(--_radius,12px);background:#fff;box-shadow:0 1px 0 rgba(0,0,0,.06),0 4px 16px rgba(0,0,0,.1);font:500 12px/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
 #lab-board .fd input{width:220px;font:400 14px/1.2 system-ui,-apple-system,sans-serif;color:inherit;background:none;border:0;outline:0;padding:6px 8px}
 #lab-board .fd span{opacity:.55;min-width:2.5em;text-align:right}
 @media (prefers-color-scheme:dark){#lab-board .fd{background:#2a2a28}}
 #lab-board .small .vf{display:none}
-#lab-board .vf .m{overflow:hidden;text-overflow:ellipsis;min-width:0}
+#lab-board .vf .vm{overflow:hidden;text-overflow:ellipsis;min-width:0}
 #lab-board .mo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;pointer-events:none;z-index:2}
 #lab-board .f>iframe.live{position:absolute;left:0;top:0;margin:0;padding:0;border:0;transform-origin:0 0;background:#fff;color-scheme:light;opacity:0;pointer-events:none}
 #lab-board .f.in>iframe.live.on,#lab-board .f.fresh>iframe.live.on{opacity:1}

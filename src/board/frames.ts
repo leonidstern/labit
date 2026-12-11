@@ -247,7 +247,7 @@ export function frames(b: Ctx) {
     const n = Math.min(flipped.get(c.f.id) || 0, vs.length);
     if (!bar) {
       bar = Object.assign(document.createElement('div'), { className: 'vf' });
-      bar.innerHTML = '<button type="button" class="b" aria-label="Earlier picture">‹</button><button type="button" class="m"></button><button type="button" class="f" aria-label="Later picture">›</button>';
+      bar.innerHTML = '<button type="button" class="vb" aria-label="Earlier picture">‹</button><button type="button" class="vm"></button><button type="button" class="vn" aria-label="Later picture">›</button>';
       const [back, mid, on] = bar.querySelectorAll('button');
       const step = (d: number) => () => {
         const all = pastOf(c).length;

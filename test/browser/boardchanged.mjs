@@ -62,9 +62,9 @@ try {
       check(eng, '… and served', (await fetch(`${B}/_lab/shot/${after.key}~${first.v}`)).status === 200);
       await p.waitForFunction(`${root}.querySelector('.f .vf')`, null, { timeout: 5000 }).catch(() => {});
       check(eng, 'the frame has ‹ › under it', await p.evaluate(`Boolean(${root}.querySelector('.f .vf'))`));
-      await p.evaluate(`${root}.querySelector('.f .vf .m').click()`);
+      await p.evaluate(`${root}.querySelector('.f .vf .vm').click()`);
       check(eng, 'its toggle shows the picture before', await p.evaluate(`${root}.querySelector('.f .vo')?.getAttribute('src')`) === `/_lab/shot/${after.key}~${first.v}`);
-      await p.evaluate(`${root}.querySelector('.f .vf .m').click()`);
+      await p.evaluate(`${root}.querySelector('.f .vf .vm').click()`);
       check(eng, '… and back to now', await p.evaluate(`!${root}.querySelector('.f .vo')`));
       const count = (sel) => p.evaluate(`${root}.querySelectorAll('${sel}').length`);
       await p.evaluate(() => document.activeElement?.blur()); // (the board has the keys)
