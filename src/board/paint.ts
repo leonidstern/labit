@@ -6,6 +6,7 @@ import { atlas, type Line, type Run } from './glyphs.ts';
 import type { Item, RGBA, Tex } from './draw.ts';
 import { inkScene } from './ink.ts';
 import { tiler } from './tiles.ts';
+import { shapesAt } from './pictures.ts';
 import { label } from './state.ts';
 import type { Card, Ctx, Frame, FramePin } from './state.ts';
 
@@ -240,6 +241,11 @@ export function painter(b: Ctx) {
     const coming = !shp && !t && !sharp && !img && Boolean(c.shpBusy) && !c.shpV;
     if (!img && !coming) items.push({ x, y, w, h, fill: t || sharp || shp || pageWait ? C.page : C.card });
     if (shp && !img) {
+      // its animations (pictures.ts shapesAt): the shapes as they are now, and another paint next frame
+      if (c.shpAnim && c.shpData && b.gl?.updateShapes) {
+        b.gl.updateShapes(shp, shapesAt(c.shpData, c.shpAnim, performance.now() - (c.shpT0 || 0)));
+        owed = true;
+      }
       items.push({ x, y, w, h, shp, sk: w / f.w, clip });
       const k = w / f.w; // its words over its shapes, each run where it is in the frame
       for (const r of c.words?.items || []) items.push({ x: x + r.x * k, y: y + r.y * k, w: r.w * k, h: r.h * k, tex: c.words!.tex, uv: r.uv, clip });

@@ -101,7 +101,41 @@ const rgbaOf = (c: string): [number, number, number, number] => {
   return [n[0] / 255, n[1] / 255, n[2] / 255, n[3] ?? 1];
 };
 export type Words = { x: number; y: number; size: number; weight: string; fill: string; anchor: string; str: string; op: number; family: string };
-export type Shapes = { d: Float32Array; words: Words[] };
+// A shape's animation (an SVG <animate> or <animateTransform> in it, Leo 11 Dec: "drawing mockups and animations with gpu"):
+// which of its floats it moves, their values at each key time, the easing between them, its timing.
+export type Track = { at: number[]; vals: number[][]; times: number[]; ease: (number[] | null)[]; dur: number; begin: number; rep: number; freeze: boolean };
+export type Shapes = { d: Float32Array; words: Words[]; anim: Track[] };
+const secs = (v: string | null, d = 0) => (!v ? d : /ms$/.test(v) ? parseFloat(v) / 1000 : /min$/.test(v) ? parseFloat(v) * 60 : parseFloat(v) || d);
+// a cubic-bezier easing (keySplines), x in 0..1 → y
+const bezier = ([x1, y1, x2, y2]: number[], x: number) => {
+  const at = (a: number, b: number, t: number) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  let [lo, hi, t] = [0, 1, x];
+  for (let i = 0; i < 24; i++) ((t = (lo + hi) / 2), at(x1, x2, t) < x ? (lo = t) : (hi = t));
+  return at(y1, y2, t);
+};
+// The shapes at time `ms` (since the frame came): each track's floats put where its key times say.
+export const shapesAt = (base: Float32Array, anim: Track[], ms: number) => {
+  const d = base.slice();
+  const s = ms / 1000;
+  for (const a of anim) {
+    let t = s - a.begin;
+    if (t < 0) continue;
+    const loops = t / a.dur;
+    if (loops >= a.rep) {
+      if (!a.freeze) continue;
+      t = a.dur;
+    } else t %= a.dur;
+    const p = Math.min(1, t / a.dur);
+    let k = 0;
+    while (k < a.times.length - 2 && p > a.times[k + 1]) k++;
+    const span = a.times[k + 1] - a.times[k] || 1;
+    let u = Math.min(1, Math.max(0, (p - a.times[k]) / span));
+    if (a.ease[k]) u = bezier(a.ease[k]!, u);
+    const [v0, v1] = [a.vals[k], a.vals[k + 1] || a.vals[k]];
+    a.at.forEach((i, j) => (d[i] = v0[j] + (v1[j] - v0[j]) * u));
+  }
+  return d;
+};
 const SHN = 20; // floats a shape: draw.ts SH
 export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shapes | null> => {
   const res = await fetch(src, { signal });
@@ -120,6 +154,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
   for (const f of svg.querySelectorAll('filter')) blurs.set(f.id, Number(f.querySelector('feGaussianBlur')?.getAttribute('stdDeviation')) || 0);
   const out: number[] = [];
   const words: Words[] = [];
+  const anim: Track[] = [];
   const num = (n: Element, k: string) => Number(n.getAttribute(k)) || 0;
   // one shape: its box, corners, turn (degrees, about its middle), fill, stroke and the rest from the element
   const put = (n: Element, x: number, y: number, w: number, h: number, r: number, deg: number, fillAttr?: string | null) => {
@@ -134,7 +169,34 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     const fid = /^url\(#([^)]+)\)$/.exec(n.getAttribute('filter') || '');
     // (no fill, a stroke only: the shape's own colour is the stroke's, the fill see-through: drawn as a ring)
     const ring = fill === 'none' && sw > 0;
+    const o = out.length;
     out.push(x, y, w, h, r, (deg * Math.PI) / 180, ...cs, ...sc.slice(0, 3), sw, fid ? blurs.get(fid[1]) || 0 : 0, op, ring ? 1 : 1 - fa * Number(n.getAttribute('fill-opacity') ?? 1), sc[3] * Number(n.getAttribute('stroke-opacity') ?? 1));
+    // its animations: each attribute as the floats it moves (a circle's centre and radius as its box)
+    const circ = n.localName === 'circle';
+    for (const m of n.children) {
+      if (m.localName !== 'animate' && m.localName !== 'animateTransform') continue;
+      const name = m.localName === 'animateTransform' ? m.getAttribute('type') || 'translate' : m.getAttribute('attributeName') || '';
+      const raw = (m.getAttribute('values') || `${m.getAttribute('from') ?? ''};${m.getAttribute('to') ?? ''}`).split(';').map((v) => v.trim()).filter(Boolean);
+      const nums = (v: string) => (v.match(/-?[\d.]+(e-?\d+)?/g) || []).map(Number);
+      const map: Record<string, [number[], (v: string) => number[]]> = circ
+        ? { cx: [[0], (v) => [+v - w / 2]], cy: [[1], (v) => [+v - h / 2]], r: [[0, 1, 2, 3, 4], (v) => [x + w / 2 - +v, y + h / 2 - +v, 2 * +v, 2 * +v, +v]] }
+        : { x: [[0], (v) => [+v]], y: [[1], (v) => [+v]], width: [[2], (v) => [+v]], height: [[3], (v) => [+v]], rx: [[4], (v) => [+v]] };
+      Object.assign(map, {
+        opacity: [[17], (v: string) => [+v]],
+        fill: [[6, 7, 8, 9, 10, 11, 18], (v: string) => { const c = rgbaOf(v); return [c[0], c[1], c[2], c[0], c[1], c[2], 1 - c[3]]; }],
+        stroke: [[12, 13, 14], (v: string) => rgbaOf(v).slice(0, 3)],
+        'stroke-width': [[15], (v: string) => [+v]],
+        rotate: [[5], (v: string) => [(nums(v)[0] * Math.PI) / 180]],
+        scale: [[0, 1, 2, 3, 4], (v: string) => { const k = nums(v)[0]; return [x + (w * (1 - k)) / 2, y + (h * (1 - k)) / 2, w * k, h * k, r * k]; }],
+      });
+      const how = map[name];
+      if (!how || raw.length < 2) continue;
+      const kt = m.getAttribute('keyTimes')?.split(';').map(Number);
+      const times = kt?.length === raw.length ? kt : raw.map((_, i) => i / (raw.length - 1));
+      const sp = m.getAttribute('calcMode') === 'spline' ? (m.getAttribute('keySplines') || '').split(';').map((q) => q.trim().split(/[\s,]+/).map(Number)) : [];
+      const rc = m.getAttribute('repeatCount');
+      anim.push({ at: how[0].map((i) => o + i), vals: raw.map(how[1]), times, ease: times.slice(1).map((_, i) => (sp[i]?.length === 4 ? sp[i] : null)), dur: secs(m.getAttribute('dur'), 1), begin: secs(m.getAttribute('begin')), rep: rc === 'indefinite' ? Infinity : Number(rc) || 1, freeze: m.getAttribute('fill') === 'freeze' });
+    }
   };
   const turn = (n: Element) => Number(/rotate\(\s*(-?[\d.]+)/.exec(n.getAttribute('transform') || '')?.[1] || 0);
   for (const n of svg.children) {
@@ -161,7 +223,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
       words.push({ x: num(n, 'x'), y: num(n, 'y'), size: Number(st('font-size', '16').replace('px', '')), weight: st('font-weight', '400'), fill: st('fill', '#000'), anchor: st('text-anchor', 'start'), str: n.textContent || '', op: Number(st('opacity', '1')), family: st('font-family', 'system-ui, -apple-system, sans-serif') });
     } else return null;
   }
-  return { d: new Float32Array(out), words };
+  return { d: new Float32Array(out), words, anim };
 };
 // A frame's words, drawn once into a picture at `k` px a frame px (sharp until zoomed past it), each run its own place in it:
 // where each sits in the frame (x, y, w, h, frame px) and in the picture (u0, v0, u1, v1).
@@ -572,6 +634,8 @@ export function pictures(b: Ctx) {
             gl.dropShapes?.(c.shp);
             c.shp = gl.shapes!(d.d);
             c.shpData = d.d;
+            c.shpAnim = d.anim.length ? d.anim : undefined;
+            c.shpT0 = performance.now();
             gl.drop(c.words?.tex);
             const t = textsOf(d.words);
             c.words = t ? { tex: gl.texture(t.bitmap), items: t.items } : undefined;
