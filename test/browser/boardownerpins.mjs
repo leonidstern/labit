@@ -24,7 +24,7 @@ try {
   for (const eng of engines('webkit,chromium')) {
     await L.up();
     await fetch(`${B}/_lab/api/board?name=note`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ v: 1, rev: 0, of: '/index', frames: [{ id: 'f0', src: '/p0', w: 1200, h: 900, x: 0, y: 0 }, { id: 'f1', src: '/p1', w: 1200, h: 900, x: 1300, y: 0 }] }) });
-    await post({ bx: 100, by: 1000 }, 'on the board');
+    await post({ bx: 1250, by: 300 }, 'on the board'); // (between the frames: in view when they are fitted)
     for (const [f, pg] of [['f0', '/p0'], ['f1', '/p1']]) for (const fy of [120, 260]) await post({ frame: f, page: pg, fx: 300, fy, bx: (f === 'f1' ? 1300 : 0) + 300, by: fy }, `${pg} at ${fy}`);
     const browser = await pw[eng].launch();
     try {
@@ -33,7 +33,9 @@ try {
       const p = await ctx.newPage();
       const errors = [];
       // (a frame's picture still loading as the page goes: WebKit reports that fetch, cut off, as an error of the page)
-      p.on('pageerror', (e) => /\/_lab\/shot\/.*access control checks/.test(e.message) || errors.push(e.message));
+      // (and Chrome's going into a page from its frame: the page-to-page view transition it gives up on, "opt-in disabled", is
+      // the browser's, with no script of the page's in it)
+      p.on('pageerror', (e) => /\/_lab\/shot\/.*access control checks|ViewTransition opt-in disabled/.test(e.message) || errors.push(e.message));
       // Every pin that shows: its words (aria-label's "by Sam" pins), visible and on the screen.
       const shown = () => p.evaluate(() => {
         const r = document.querySelector('[data-lab-comments]')?.shadowRoot;
@@ -60,6 +62,24 @@ try {
       await sleep(600);
       await until(async () => (n = await shown()) >= 2);
       check(eng, '/p1 shows the pins put on its frame', n === 2, `shown ${n}`);
+      // The round trip (Leo, 11 Dec, still after #833): the board of /index opened from /index, the corner button into the page
+      // most in view, and the corner button back out: the board over that page still shows all five.
+      const zb = () => p.evaluate(() => document.querySelector('[data-lab-comments]').shadowRoot.querySelector('.zb').click());
+      const onBoard = () => p.waitForFunction(() => window.__labBoard && document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('#lab-board .f'), null, { timeout: 10000 });
+      await p.goto(B + '/index#board=note');
+      await onBoard();
+      await sleep(1200);
+      await zb();
+      const into = await until(async () => /^\/p[01]$/.test(await p.evaluate(() => location.pathname)) && !(await p.evaluate(() => Boolean(document.querySelector('[data-lab-board-view]')))), 10000);
+      const at = await p.evaluate(() => location.pathname);
+      check(eng, 'the corner button on the board goes into a page', into, at);
+      await sleep(1200);
+      await zb();
+      await onBoard();
+      await sleep(1200);
+      await p.keyboard.press('Shift+Digit1');
+      await until(async () => (n = await shown()) >= 5);
+      check(eng, `and back out of ${at} the board shows all its pins again`, n === 5, `shown ${n} at ${await p.evaluate(() => location.pathname + location.hash)}`);
       check(eng, 'no page errors', !errors.length, errors.join(' | '));
       await ctx.close();
     } finally {
