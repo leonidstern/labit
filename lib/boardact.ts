@@ -62,7 +62,18 @@ export function text(b: Board, o: { origin: string; file?: string | null; json?:
   // (an archived frame with open pins on it is still listed: its pins are still to answer)
   const hidden = (f: Frame) => Boolean(o.shown) && f.state === 'archived' && !(o.pins?.(f) || 0);
   const gone = b.frames.filter(hidden).length;
-  for (const f of b.frames) if (!hidden(f)) lines.push(line(b, f, o.pins?.(f) || 0, o));
+  // (and on a big board, the first SHOWN of its frames, and every one with open pins: a board of 80 frames listed whole
+  // in a wait was 80 lines before the pins, Leo 11 Dec)
+  const SHOWN = 12;
+  let more = 0, n = 0;
+  for (const f of b.frames) {
+    if (hidden(f)) continue;
+    const open = o.pins?.(f) || 0;
+    if (o.shown && !open && n >= SHOWN) { more++; continue; }
+    n++;
+    lines.push(line(b, f, open, o));
+  }
+  if (more) lines.push(`(and ${more} more frame${more === 1 ? '' : 's'} on it: board list ${b.name} shows them all)`);
   if (gone) lines.push(`(and ${gone} archived frame${gone === 1 ? '' : 's'}: board list ${b.name} shows them)`);
   return lines.join('\n') + '\n';
 }

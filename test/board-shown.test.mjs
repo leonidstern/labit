@@ -11,3 +11,12 @@ test("a pin's board in a wait lists the frames on it now, and the archived ones 
   assert.match(shown, /\(and 120 archived frames: board list b shows them\)/);
   assert.ok(shown.split('\n').length < 10);
 });
+
+test("a big board in a wait: its first frames and every one with open pins, the rest in one line", () => {
+  const b = { name: 'b', frames: Array.from({ length: 80 }, (_, i) => ({ id: `f${i}`, src: `/_lab/f${i}.html`, w: 400, h: 300 })) };
+  const shown = act.text(b, { origin: 'http://x', shown: true, pins: (f) => (f.id === 'f70' ? 2 : 0) });
+  assert.ok(shown.includes('f0 ') && shown.includes('f11 ') && !shown.includes('f12 '));
+  assert.match(shown, /f70 .*2 open/);
+  assert.match(shown, /\(and 67 more frames on it: board list b shows them all\)/);
+  assert.ok(act.text(b, { origin: 'http://x' }).includes('f79 '));
+});
