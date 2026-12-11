@@ -125,7 +125,7 @@ try {
         await p.keyboard.press('Escape');
         await sleep(300);
         // A new comment near the window's bottom: its box stays inside the window.
-        await p.mouse.click(900, 780);
+        await p.mouse.click(600, 780); // left of the bar (it ends 32 px from the window's edge since #832; 900 was on it)
         await sleep(500);
         const box = await p.evaluate(`(() => { const f = ${root}.querySelector('.float:not(.out)'); if (!f) return null; const b = f.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), vh: innerHeight }; })()`);
         check(eng, `${tag} a new-comment box near the window's bottom stays inside it`, box && box.top >= 0 && box.bottom <= box.vh, JSON.stringify(box));
