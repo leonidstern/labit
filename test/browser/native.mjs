@@ -211,7 +211,7 @@ try {
           await sleep(300);
         }
 
-        // A drawing's card (computers): tied below its drawing, not below a pin.
+        // A drawing (computers): no card since 11 Dec (a drawing is no pin): a click on its line picks it.
         if (!phone && can.anchor) {
           await p.evaluate(() => document.getElementById('mid').scrollIntoView({ block: 'center' }));
           await settle(p);
@@ -226,11 +226,8 @@ try {
           await p.keyboard.press('Escape');
           await sleep(500);
           await p.mouse.click(c.x + 120, c.y); // on its line
-          await untilRoot(p, (r) => Boolean(r.querySelector('.card:not(.out)')));
-          await settle(p);
-          const ink = await inRoot(p, (r) => { const card = r.querySelector('.card:not(.out)'), svg = r.querySelector('.pin.ink.open svg') || r.querySelector('.pin.ink svg'); const a = card.getBoundingClientRect(), z = svg.getBoundingClientRect(); return { tied: card.classList.contains('tied-card') || card.hasAttribute('part'), pos: getComputedStyle(card).position, cardTop: Math.round(a.top), cardBottom: Math.round(a.bottom), zoneTop: Math.round(z.top), zoneBottom: Math.round(z.bottom) }; });
-          const below = Math.abs(ink.cardTop - ink.zoneBottom - 10) <= 3, above = Math.abs(ink.cardBottom - ink.zoneTop + 12) <= 3;
-          check(tag, "a drawing's card is just below its drawing (or above it, without room)", (ink.pos === 'fixed' || ink.pos === 'absolute') && (below || above), JSON.stringify(ink));
+          const picked = await untilRoot(p, (r) => Boolean(r.querySelector('.pin.ink.sel')));
+          check(tag, 'a click on a drawing\'s line picks it, with no card', Boolean(picked) && !(await inRoot(p, (r) => Boolean(r.querySelector('.card:not(.out)')))));
           await p.keyboard.press('Escape');
           await sleep(300);
         }
