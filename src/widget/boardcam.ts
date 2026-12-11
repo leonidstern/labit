@@ -376,15 +376,32 @@ export function bindBoardCam(w: unknown) {
     // widths and the pages beside it. labit on top of a real project (data-view="page") leaves ⌘− to the browser.
     // (mock/page-board-zoom)
     const pageOnly = document.querySelector<HTMLScriptElement>('script[data-live]')?.dataset.view === 'page';
-    if (!pageOnly) addEventListener('keydown', (e) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || (e.key !== '-' && e.code !== 'Minus') || theBoard() || (e.target as Element)?.closest?.('input,textarea,select,[contenteditable=""],[contenteditable=true]')) return;
-      e.preventDefault();
+    const openMine = () => {
       const has = (S.pageBoards as Listed[])[0];
       if (has) return void showBoard(has.name);
       void fetch('/_lab/api/board', { method: 'POST', headers: W.headers(), body: JSON.stringify({ action: 'new', of: S.page, beside: true }) })
         .then((r) => (r.ok ? r.json() : null), () => null)
         .then((made) => (made?.board ? (void loadBoards(), showBoard(made.board.name)) : W.say("the board couldn't be made")));
+    };
+    // The board's own way back (its ‹ back), so the corner button goes back exactly as it does.
+    const backToPage = () => (document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('.bv-close') as HTMLElement | null)?.click();
+    if (!pageOnly) addEventListener('keydown', (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || (e.key !== '-' && e.code !== 'Minus') || theBoard() || (e.target as Element)?.closest?.('input,textarea,select,[contenteditable=""],[contenteditable=true]')) return;
+      e.preventDefault();
+      openMine();
     }, true);
+    // A small corner button, the same on a phone and a laptop: on a page it opens the page's board, on the board it goes
+    // back to the page. Bottom left, level with the bar (bottom right): clear of it and of a phone browser's own bars.
+    if (!pageOnly) {
+      const r = W.host.shadowRoot as ShadowRoot;
+      r.append(Object.assign(document.createElement('style'), { textContent: `.zb{position:fixed;left:calc(16px + env(safe-area-inset-left,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));width:var(--_pill-h);height:var(--_pill-h);display:grid;place-items:center;padding:0;border:0;border-radius:var(--_radius);background:var(--_bg);color:var(--_fg);box-shadow:var(--_shadow);cursor:pointer;z-index:2147483646;-webkit-tap-highlight-color:transparent}.zb:focus-visible{outline:2px solid currentColor;outline-offset:2px}.zb svg{width:17px;height:17px;display:block}.zb .in{display:none}:host([data-board]) .zb .in{display:block}:host([data-board]) .zb .out{display:none}` }));
+      const zb = Object.assign(document.createElement('button'), { type: 'button', className: 'zb' });
+      zb.setAttribute('data-lab-off', '');
+      zb.setAttribute('aria-label', 'board');
+      zb.innerHTML = '<svg class="out" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="6" height="6" rx="1.5"/><rect x="10" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="10" width="6" height="6" rx="1.5"/><rect x="10" y="10" width="6" height="6" rx="1.5"/></svg><svg class="in" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="2.5" width="13" height="13" rx="2.5"/></svg>';
+      zb.addEventListener('click', (e) => (e.stopPropagation(), theBoard() ? backToPage() : openMine()));
+      r.append(zb);
+    }
   }
   Object.assign(window, { __labBoardWidget: { menuPress: (e: Event) => Boolean(S.motionPress?.(e)) /* a press on the board while labit's right-click menu is open: it only closes it */, pinning: () => W.commenting() /* the pin tool picked (C): a plain click on the board comments */, drawing: () => S.dKey || S.penTool /* D held, or the board's draw tool (⋯ → draw) */, holding: () => S.on /* a phone's hold comments in either mode, as on a page */, hold: (x: number, y: number, lift?: boolean) => { if (S.draft || S.openId) W.closeOrNudge(); else { S.pinnedByHold = Boolean(lift); W.begin(anchorAt(x, y)); } } /* lift: opened in the finger's lift, whose touchend puts the cursor in (comments.js), as a page's hold does: iOS opens the keyboard only for a focus in the touch */, place: (x: number, y: number) => (S.draft || S.openId ? W.closeOrNudge() : W.begin(anchorAt(x, y))), dismiss, panned, pointer: (e: PointerEvent) => S.followMouse?.(e) /* a move the board's pan eats: the drawn pin follows it (comments.js) */ } });
   addEventListener('pointermove', pointed, { passive: true, capture: true });

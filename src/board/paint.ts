@@ -324,7 +324,10 @@ export function painter(b: Ctx) {
       const img = f.kind === 'image';
       const t = c.tex;
       const sharp = c.strips?.some((p) => p.tex);
-      if (!img) items.push({ x, y, w, h, fill: t || sharp ? C.page : C.card });
+      // A page's frame waiting for its first picture is a plain page (its 1 px edge below), not a card of words
+      // (mock/page-board-zoom, Leo 11 Dec: "remove that green thing on loading").
+      const pageWait = !img && !t && !sharp && !f.building && !f.video && !/\.md$/i.test(f.src || '');
+      if (!img) items.push({ x, y, w, h, fill: t || sharp || pageWait ? C.page : C.card });
       if ((t || c.vok) && img) {
         // whole and centred in its frame (onPicture, api.ts, reads a point of it so); a video playing in place of its poster (videos.ts)
         const [tw, th] = c.vok ? [f.iw || 1, f.ih || 1] : [t!.w, t!.h];
@@ -338,7 +341,7 @@ export function painter(b: Ctx) {
         const k = s ? w / s.w : 0;
         if (s && tl) c.strips?.forEach((p, n) => p.tex && items.push({ x, y: y + n * tl.sh * k, w, h: Math.min(tl.sh, s.h - n * tl.sh) * k, tex: p.tex, clip }));
       }
-      else if (!img) {
+      else if (!img && !pageWait) {
         const s = cardSprite(c);
         if (s) put(items, s, x + 20, y + 20, { clip });
       }

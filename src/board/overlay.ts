@@ -80,6 +80,7 @@ export function show(name: string, o: Opts) {
   // A page's zoom on <html> or <body> scales what is drawn in the view: it zooms the other way, by what 100 px comes out as
   // (a probe, left in the shadow root).
   document.body.append(view);
+  document.documentElement.classList.remove('lab-boot'); // (local.mjs: the page stayed hidden till the board was here)
   const k = view.shadowRoot!.appendChild(Object.assign(document.createElement('i'), { style: 'position:absolute;width:100px;height:0;visibility:hidden' })).getBoundingClientRect().width / 100;
   if (k > 0 && Math.abs(k - 1) > 0.001) view.style.setProperty('--bv-z', String(Math.min(10, Math.max(0.1, 1 / k))));
   // A phone's keyboard: iOS pans what the screen shows up by its height (visualViewport.offsetTop) and scrolls the page

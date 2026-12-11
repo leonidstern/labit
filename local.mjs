@@ -2662,7 +2662,9 @@ const pageOnly = () => SET.view === 'page' || (SET.view !== 'board' && (Boolean(
 const widget = (page, admin, me = '', framed = false, req = null) => {
   if (!framed) markOpened(page); // a page loaded into a board's frame is not somebody opening it
   if (req && !framed && isNavigation(req.headers)) setErrors(page, deviceOf(req), []);
-  return `<script src="/_lab/comments.js" data-live="/_lab/live" data-on="1" data-page="${page}" data-version="${version.files}" data-hot="${version.hot || 0}" data-lab="${version.lab}" data-widget="${version.widget}" data-schema="${SCHEMA}"${req && onThisMachine(req) ? ` data-mem="${Math.round(os.totalmem() / 2 ** 30)}"` : ''}` +
+  // mock/page-board-zoom: a reload on #board=… shows the board at once, never the page a moment before it (Leo, 11 Dec)
+  const boot = framed ? '' : `<style>html.lab-boot body>:not([data-lab-board-view]):not([data-lab-comments]){visibility:hidden!important}</style><script>/^#board=/.test(location.hash)&&self===top&&(document.documentElement.classList.add('lab-boot'),setTimeout(()=>document.documentElement.classList.remove('lab-boot'),4000))</script>`;
+  return boot + `<script src="/_lab/comments.js" data-live="/_lab/live" data-on="1" data-page="${page}" data-version="${version.files}" data-hot="${version.hot || 0}" data-lab="${version.lab}" data-widget="${version.widget}" data-schema="${SCHEMA}"${req && onThisMachine(req) ? ` data-mem="${Math.round(os.totalmem() / 2 ** 30)}"` : ''}` +
   `${me ? ` data-me="${esc(me)}"` : ''}` +
   `${KEYS_ATTR}${actionsAttr()}${LABIT_ATTR}${updateAttr()}${PROXY ? ' data-proxied="1"' : ''}${pageOnly() ? ' data-view="page"' : ''} data-lab-name="${esc(LAB_NAME)}"` +
   `${admin ? ` data-admin="${TOKEN}"` : ''} defer></script>\n`;
