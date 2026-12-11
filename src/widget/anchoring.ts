@@ -1515,7 +1515,27 @@ function onWords(range, anchor, rect) {
 // A pin in the margin beside its element's line: that many px out from it, kept on the page (a window too narrow for a
 // margin puts it at the page's edge instead of off it).
 const sideLeft = (left: number, anchor): number => (anchor.sx ? Math.min(Math.max(left + anchor.sx, 4), winW() - 4) : left);
+// mock/page-board-zoom: one set of pins for a page and its board. The page's path as the lab names it (no .html, no /index).
+const pagePath = (p: string) => String(p || '').replace(/\.html?$/i, '').replace(/\/index$/, '') || '/';
+const thisPage = () => pagePath(document.querySelector<HTMLScriptElement>('script[data-live]')?.dataset.page || location.pathname);
 function spotOf(anchor): Spot {
+  const B = (window as unknown as { __labBoard?: { name?: string; spot: (a: unknown) => Spot; pageFrame?: (p: string) => { id: string; w: number } | null } }).__labBoard;
+  // A pin made on the page, with its board open over it: drawn on the page's frame, where its element is on the page
+  // (the page is laid out under the board at the window's width; the frame nearest that width shows it).
+  if (anchor.kind !== 'board' && anchor.kind !== 'page' && B?.pageFrame) {
+    const pf = B.pageFrame(thisPage());
+    if (!pf) return { left: 0, top: 0, zone: null, clipped: true };
+    const s = spotOnPage(anchor);
+    if (s.hidden || s.clipped) return s;
+    const k = pf.w / Math.max(1, document.documentElement.clientWidth);
+    return B.spot({ kind: 'board', frame: pf.id, fx: Math.round(s.left * k), fy: Math.round(s.top * k) });
+  }
+  // A pin made on a frame of this page, with no board open: on the page, on what it was put on in the frame.
+  if (anchor.kind === 'board' && !B && anchor.page && anchor.selector && pagePath(anchor.page) === thisPage())
+    return spotOnPage({ ...anchor, kind: anchor.quote?.exact ? 'text' : 'element' });
+  return spotOnPage(anchor);
+}
+function spotOnPage(anchor): Spot {
   if (anchor.kind === 'board') {
     // A board pin on a page shows only while that board is open in it (overlay.ts); the list still has it.
     const board = (window as unknown as { __labBoard?: { name?: string; spot: (a: unknown) => Spot } }).__labBoard;

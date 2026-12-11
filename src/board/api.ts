@@ -155,7 +155,7 @@ export function boardApi(b: Ctx) {
       const f = near && (!page || !gap(near)) ? near.f : undefined;
       // A point on a frame is its px of the frame as stored (the same on every device); a phone draws it at 390 wide, so it is scaled up
       // from there, and says it was laid out so (lay).
-      const on = f && { frame: f.id, fx: Math.round((wx - f.x) * kx(f)), fy: Math.round((wy - f.y) * ky(f)) };
+      const on = f && { frame: f.id, fx: Math.round((wx - f.x) * kx(f)), fy: Math.round((wy - f.y) * ky(f)), ...(f.kind !== 'image' && f.src.startsWith('/') && !f.src.startsWith('/_lab/') && { page: f.src.split(/[?#]/)[0] }) }; // page: one set of pins (mock/page-board-zoom)
       // A pin (not an area's corners) on a page's frame: what it is on in the page too, asked for now and taken on as it is sent (settled).
       if (page && on && f.kind !== 'image' && b.latest?.shots && !gap(near)) onPage(near, on.fx, on.fy, askKey(on));
       return { kind: 'board', board: b.name, ...(on && { ...on, ...(f.ow && { lay: f.w }) }), ...(f?.kind === 'image' && onPicture(f, wx - f.x, wy - f.y)), bx: wx, by: wy, selector: '', x: 0, y: 0, docX: 0, docY: 0, width: view.w, height: view.h };
@@ -196,6 +196,35 @@ export function boardApi(b: Ctx) {
      *  all now, the one drawn at a screen point or in a frame, a video's frame (videos.ts). */
     ...b.vids,
     camera: () => ({ ...b.cam }),
+    /** mock/page-board-zoom, the corner button on a board: the page whose frame takes the most of the screen now (none in
+     *  sight: the one nearest the middle) grows to fill the view with the board's own camera, then opens; this page's
+     *  own frame goes back to it (same). False when the board has no page. */
+    openMost: (page: string, same: () => void) => {
+      b.measure();
+      const { cam, view } = b;
+      const pages = b.cards.filter((c) => c.f.kind !== 'image' && !c.f.building && !c.f.video && c.f.src.startsWith('/'));
+      const seen = (c: Card) => {
+        const [x0, y0] = [(c.f.x + cam.x) * cam.z, (c.f.y + cam.y) * cam.z];
+        const [x1, y1] = [x0 + c.f.w * cam.z, y0 + c.f.h * cam.z];
+        return Math.max(0, Math.min(x1, view.w) - Math.max(x0, 0)) * Math.max(0, Math.min(y1, view.h) - Math.max(y0, 0));
+      };
+      const mid = (c: Card) => Math.hypot((c.f.x + c.f.w / 2 + cam.x) * cam.z - view.w / 2, (c.f.y + c.f.h / 2 + cam.y) * cam.z - view.h / 2);
+      const best = [...pages].sort((p, q) => seen(q) - seen(p) || mid(p) - mid(q))[0];
+      if (!best) return false;
+      const f = best.f;
+      const z1 = Math.min(view.w / f.w, 4);
+      b.fly(f.x + f.w / 2, f.y + view.h / 3 / z1, z1); // (fly puts the point a third down: the frame's top at the top)
+      const mine = f.src.split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') === page;
+      setTimeout(() => (mine ? same() : b.open(f.id)), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 440);
+      return true;
+    },
+    /** mock/page-board-zoom: the frame that shows this page, the one nearest the window's width (a page's own pins are drawn
+     *  on it, so the page and its board have one set of pins), with its stored width. */
+    pageFrame: (page: string) => {
+      const mine = b.cards.filter((c) => c.f.kind !== 'image' && c.f.src.split(/[?#]/)[0] === page);
+      const c = mine.sort((p, q) => Math.abs((p.s.ow || p.s.w) - innerWidth) - Math.abs((q.s.ow || q.s.w) - innerWidth))[0];
+      return c ? { id: c.f.id, w: c.s.ow || c.s.w } : null;
+    },
     /** A pin opened (a click on it, W, a pick in the list): the camera brings its spot into view, at the same zoom, when it is
      *  off the screen; zoomed out past where a page can be read, it flies in to its spot at READ (Leo, 6 Dec: "zoom in
      *  comments after click in readable zoom %"). A frame is drawn whole now, so a spot far down it is far down the board. */

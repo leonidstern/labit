@@ -171,7 +171,7 @@ const ghost = () => {
   for (const pin of W.pinsById.values()) {
     const a = W.pinData.get(pin)?.c.anchor;
     // (a drawing the board draws itself: not a pin to draw, nor one that keeps the zoom on the pins)
-    if (a?.kind === 'board' && !(gpuInk && W.pinData.get(pin)?.ink) && pin.getClientRects().length) pins.push([pin, a]);
+    if (a && a.kind !== 'page' && !(gpuInk && W.pinData.get(pin)?.ink) && pin.getClientRects().length) pins.push([pin, a]);
   }
   if (pins.length < 40) return false;
   const list = ghostsOf(pins);
@@ -320,7 +320,7 @@ const place = (c: Cam3 | undefined, near: boolean, box?: Box4) => {
     const a = d?.c.anchor;
     // (a drawing the board draws: placed only once it is under the pointer, open or dragged, as nothing of it shows till then)
     if (gpuInk && d?.ink && S.openId !== id && !nearNow.includes(pin) && !pin.classList.contains('dragging')) continue;
-    if (a?.kind === 'board' && !heldPin(pin)) moves.push([id, pin, position(a)]);
+    if (a && a.kind !== 'page' && !heldPin(pin)) moves.push([id, pin, position(a)]); // (the page's own pins too: drawn on its frame, mock/page-board-zoom)
   }
   const [sx, sy] = [scrollX, scrollY];
   const pk = sizePins(c);
@@ -399,7 +399,14 @@ export function bindBoardCam(w: unknown) {
       zb.setAttribute('data-lab-off', '');
       zb.setAttribute('aria-label', 'board');
       zb.innerHTML = '<svg class="out" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="6" height="6" rx="1.5"/><rect x="10" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="10" width="6" height="6" rx="1.5"/><rect x="10" y="10" width="6" height="6" rx="1.5"/></svg><svg class="in" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="2.5" width="13" height="13" rx="2.5"/></svg>';
-      zb.addEventListener('click', (e) => (e.stopPropagation(), theBoard() ? backToPage() : openMine()));
+      // On the board: the page most in view now grows out of its frame and opens (api.openMost); on a page: its board.
+      const page = String(S.page || '').replace(/\.html?$/i, '').replace(/\/index$/, '') || '/';
+      zb.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const B = theBoard() as { openMost?: (p: string, same: () => void) => boolean } | undefined;
+        if (!B) return openMine();
+        if (!B.openMost?.(page, backToPage)) backToPage();
+      });
       r.append(zb);
     }
   }
