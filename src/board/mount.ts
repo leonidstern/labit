@@ -8,6 +8,7 @@
 // Camera: cam = { x, y, z }, box = (world + cam) * z, the box's own px from its top left. What is seen is drawn on one canvas
 // (draw.ts: WebGPU, or 2D where there is none). The world is one element with one transform, a box per frame in it, empty
 // and never painted: what the widget ties a board's pins to (pinhold.ts), so the browser carries them with the camera.
+import { changedOutlines } from './changed.ts';
 import { fitAll, zoomAt } from './camera.ts';
 import type { Ctx, MountOpts } from './state.ts';
 import { pictures } from './pictures.ts';
@@ -35,6 +36,7 @@ const css = `
 #lab-board.grab,#lab-board.grab *{cursor:grab!important}
 #lab-board.grab.grabbing,#lab-board.grab.grabbing *{cursor:grabbing!important}
 #lab-board .f{position:absolute}
+#lab-board .f>.chg{position:absolute;pointer-events:none;outline:calc(2px*var(--iz,1)) solid rgb(47,143,78);outline-offset:calc(2px*var(--iz,1));border-radius:calc(3px*var(--iz,1));background:rgba(47,143,78,.12);z-index:2}
 #lab-board .f.upd::before{content:'';position:absolute;inset:0;pointer-events:none;background:rgba(255,255,255,.1);border-radius:inherit;opacity:0;will-change:opacity;animation:lab-upd 2.4s ease-in-out infinite alternate}
 #lab-board .f.upd-stale::before{animation:none;opacity:1;background:rgba(127,127,127,.12)}
 #lab-board .f.bld{outline:2px dashed rgba(47,143,78,.6);outline-offset:-2px;background:rgba(47,143,78,.06);border-radius:12px}
@@ -165,6 +167,7 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
   const pics = pictures(b);
   const vids = videos(b);
   const live = lives(b);
+  b.changed = changedOutlines(b);
   fill({ release: (c) => (pics.release(c), vids.drop(c), live.drop(c)), pictureOf: pics.pictureOf, videos: vids.pick, tapped: vids.tap, vids: vids.api, live });
   const canvas = painter(b);
   fill({ paintNow: canvas.paintNow });

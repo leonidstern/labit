@@ -13,7 +13,7 @@ import path from 'node:path';
 // picture is made small to fit SIDE (a page 15040 tall: 697 px wide for a frame 1280 wide), and the board drew it blurred at any
 // zoom (Leo, 9 Dec: "why its live page why not webgpu?"). The board draws the strips over it where it is shown big.
 type Tiles = { n: number; sh: number; s: number };
-type Shot = { v: number; w: number; h: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string; uses?: string[] };
+type Shot = { v: number; w: number; h: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string; uses?: string[]; changed?: { v: number; boxes: number[][] | null } };
 type Ask = { src: string; w: number; h: number };
 type Anchor = Record<string, unknown>;
 
@@ -177,6 +177,54 @@ const shrink = async (b64: string, w: number) => {
   for (let i = 0; i < out.length; i += 32768) s += String.fromCharCode(...out.subarray(i, i + 32768));
   return btoa(s);
 };
+// What a save changed on a page's picture, as boxes (fractions: [left, top, right, bottom]). Per 16 px block: 3+ pixels
+// changed strongly, or its average brightness moved over 3/255 (webp noise is neither). null: the size changed.
+// (Plain JS: about 20 ms for a phone screenshot; the GPU's setup cost more code than it saved time.)
+const changedAreas = async (was: string, now: string) => {
+  const px = async (b: string) => {
+    const bm = await createImageBitmap(await (await fetch(`data:image/webp;base64,${b}`)).blob());
+    const x = new OffscreenCanvas(bm.width, bm.height).getContext('2d')!;
+    x.drawImage(bm, 0, 0);
+    return x.getImageData(0, 0, bm.width, bm.height);
+  };
+  const [A, B] = await Promise.all([px(was), px(now)]);
+  const { width: w, height: h } = A;
+  if (w !== B.width || h !== B.height) return null;
+  const [bw, bh] = [Math.ceil(w / 16), Math.ceil(h / 16)];
+  const s = new Float64Array(bw * bh * 2); // per block: pixels changed strongly, brightness moved
+  for (let i = 0; i < w * h * 4; i += 4) {
+    const k = (((i / 4 / w / 16) | 0) * bw + (((i / 4) % w) / 16 | 0)) * 2;
+    const [r, g, b] = [A.data[i] - B.data[i], A.data[i + 1] - B.data[i + 1], A.data[i + 2] - B.data[i + 2]];
+    if (Math.max(Math.abs(r), Math.abs(g), Math.abs(b)) >= 48) s[k]++;
+    s[k + 1] += 0.3 * r + 0.6 * g + 0.1 * b;
+  }
+  // changed blocks, then those within 2 blocks of each other as one box
+  const on = (i: number) => s[i * 2] >= 3 || Math.abs(s[i * 2 + 1]) > 768;
+  const seen = new Set<number>();
+  const boxes: number[][] = [];
+  for (let i = 0; i < bw * bh; i++) {
+    if (seen.has(i) || !on(i)) continue;
+    const r = [bw, bh, 0, 0];
+    const st = [i];
+    seen.add(i);
+    while (st.length) {
+      const k = st.pop()!;
+      const [x, y] = [k % bw, (k / bw) | 0];
+      r.splice(0, 4, Math.min(r[0], x), Math.min(r[1], y), Math.max(r[2], x + 1), Math.max(r[3], y + 1));
+      for (let n = 0; n < 25; n++) {
+        const [nx, ny] = [x + (n % 5) - 2, y + ((n / 5) | 0) - 2];
+        const j = ny * bw + nx;
+        if (nx >= 0 && ny >= 0 && nx < bw && ny < bh && !seen.has(j) && on(j)) {
+          seen.add(j);
+          st.push(j);
+        }
+      }
+    }
+    boxes.push(r.map((v, c) => Math.round(Math.min(1, (v * 16) / (c % 2 ? h : w)) * 1e4) / 1e4));
+  }
+  return boxes.slice(0, 200);
+};
+
 const call = (fn: (...a: never[]) => unknown, ...args: unknown[]) => `(${String(fn)})(${args.map((a) => JSON.stringify(a)).join()})`;
 
 /**
@@ -198,6 +246,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
   let busy = 0;
   const asked = new Set<string>(); // keys waiting to be taken
   const fresh = new Map<string, number>(); // key -> when its shot was taken in this run (a lab started again takes them again)
+  const saved = new Set<string>(); // shots out of date from a save: the next one says what the save changed (changedAreas)
 
   const keyOf = (a: Ask) => createHash('sha1').update(`${a.src} ${a.w} ${a.h}`).digest('hex').slice(0, 16);
   const file = (key: string) => path.join(o.dir, `${key}.webp`);
@@ -339,8 +388,10 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       const build = o.kept?.().build;
       const tiles = tilesFor(a.w, h, scale);
       if (tiles && !(same && was && JSON.stringify(was.tiles) === JSON.stringify(tiles) && tilesThere(key, tiles))) same = false;
+      const fromSave = saved.delete(key);
       if (same && was) {
-        const kept = { ...was, at, build, uses };
+        // A save that changed nothing here: said so (agents: no visible change), no outline.
+        const kept = { ...was, at, build, uses, ...(fromSave && { changed: { v: was.v, boxes: [] } }) };
         fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(kept));
         metas.set(key, kept);
         return false;
@@ -349,6 +400,17 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       fs.mkdirSync(o.dir, { recursive: true });
       await size(h, 1);
       await shootTiles(send, key, a.w, h, tiles);
+      // After a save: what it changed, from the picture before it and this one (Leo, 10 Dec: picked "quiet by default": the
+      // board outlines it once, agents get the boxes). In this tab made blank (the page's own rules can't stop it).
+      let before: Buffer | null = null;
+      try {
+        if (fromSave && was) before = fs.readFileSync(file(key));
+      } catch {}
+      if (before) {
+        await send('Page.navigate', { url: 'about:blank' });
+        const { result } = await send<{ result: { value?: number[][] | null } }>('Runtime.evaluate', { expression: call(changedAreas, before.toString('base64'), data), awaitPromise: true, returnByValue: true }).catch(() => ({ result: { value: undefined } }));
+        if (result.value !== undefined) Object.assign(next, { changed: { v: next.v, boxes: result.value } });
+      }
       fs.writeFileSync(file(key), bytes);
       fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(next));
       metas.set(key, next);
@@ -391,6 +453,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         const src = m?.src || '';
         if (srcs && !srcs(src, m?.uses)) continue;
         fresh.delete(key);
+        saved.add(key);
         if (src) out.add(src);
       }
       return out; // the pages whose pictures are out of date
