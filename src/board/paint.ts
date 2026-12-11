@@ -241,8 +241,10 @@ export function painter(b: Ctx) {
     const coming = !shp && !t && !sharp && !img && Boolean(c.shpBusy) && !c.shpV;
     // (demo) its page's white only under a picture or shapes: a frame whose picture is on its way (zoomed to, or back from
     // far off) is its outline on the board, never a white sheet first (Leo, 11 Dec: "also white boards on zoom in out")
-    if (!img && !coming && (t || sharp || shp)) items.push({ x, y, w, h, fill: C.page });
-    else if (!img && !coming && !pageWait) items.push({ x, y, w, h, fill: C.card });
+    // (not under shapes: they paint their own page, and a white sheet under them showed as a white hairline at their edge
+    // at some zooms, Leo 11 Dec "weird white line on diff zooms")
+    if (!img && !coming && (t || sharp)) items.push({ x, y, w, h, fill: C.page });
+    else if (!img && !coming && !pageWait && !shp) items.push({ x, y, w, h, fill: C.card });
     if (shp && !img) {
       // its animations (pictures.ts shapesAt): the shapes as they are now, and another paint next frame
       if (c.shpAnim && c.shpData && b.gl?.updateShapes) {
