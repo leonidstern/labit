@@ -291,12 +291,18 @@ const sdfCell = (px: Uint8ClampedArray, W: number, x0: number, y0: number, w: nu
     px[o + 3] = Math.max(0, Math.min(255, Math.round(255 * (0.5 - dist / (2 * SPREAD)))));
   }
 };
+// (an icon whose paths are all one colour: a distance field in that colour, as letters; else a picture as before)
+const oneColour = (ic: Icon): string | null => {
+  const cs = new Set(ic.paths.flatMap((q) => [q.fill, q.stroke].filter((v) => v && v !== 'none').map((v) => (v === 'currentColor' ? ic.color : v!))));
+  if (ic.paths.some((q) => q.fill == null && !q.stroke)) cs.add(ic.color);
+  return cs.size === 1 ? [...cs][0] : null;
+};
 const SDF = !/[?&]text=bitmap\b/.test(typeof location === 'undefined' ? '' : location.search);
 export const textsOf = (words: Words[], k = 4, sdf = SDF): { bitmap: ImageBitmap | { data: Uint8Array; width: number; height: number }; items: { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string; sdf?: [number, number, number, number] }[] } | null => {
   if (!words.length) return null;
   const m = new OffscreenCanvas(1, 1).getContext('2d')!;
   const runs = words.map((w) => {
-    if (w.icon) return { w, pw: Math.ceil(w.icon.w * k) + 2 * ICON_PAD, ph: Math.ceil(w.icon.h * k) + 2 * ICON_PAD, asc: 0, pad: 0 };
+    if (w.icon) { const ip = sdf && oneColour(w.icon) ? Math.max(ICON_PAD, SPREAD + 2) : ICON_PAD; return { w, pw: Math.ceil(w.icon.w * k) + 2 * ip, ph: Math.ceil(w.icon.h * k) + 2 * ip, asc: 0, pad: ip }; }
     m.font = `${w.weight} ${w.size * k}px ${w.family}`;
     const t = m.measureText(w.str);
     const [asc, desc] = [t.fontBoundingBoxAscent ?? w.size * k * 0.8, t.fontBoundingBoxDescent ?? w.size * k * 0.2];
@@ -329,18 +335,20 @@ export const textsOf = (words: Words[], k = 4, sdf = SDF): { bitmap: ImageBitmap
       g.rect(at[i].x, at[i].y, r.pw, r.ph); // (stay in its own cell of the picture)
       g.clip();
       g.globalAlpha = w.op;
-      g.translate(at[i].x + ICON_PAD, at[i].y + ICON_PAD);
+      g.translate(at[i].x + r.pad, at[i].y + r.pad);
       g.scale((k * ic.w) / ic.vb[2], (k * ic.h) / ic.vb[3]);
       g.translate(-ic.vb[0], -ic.vb[1]);
+      const one = sdf && oneColour(ic);
       for (const q of ic.paths) {
         const p2 = new Path2D(q.d);
-        const c = (v: string | null) => (v === 'currentColor' ? ic.color : v);
-        g.globalAlpha = w.op * q.op;
+        const c = (v: string | null) => (one ? '#fff' : v === 'currentColor' ? ic.color : v);
+        g.globalAlpha = one ? q.op : w.op * q.op;
         if (q.fill !== 'none' && !(q.fill == null && q.stroke)) ((g.fillStyle = c(q.fill) || ic.color), g.fill(p2, q.rule as CanvasFillRule));
         if (q.stroke && q.stroke !== 'none') ((g.strokeStyle = c(q.stroke)!), (g.lineWidth = q.sw), (g.lineCap = q.cap as CanvasLineCap), (g.lineJoin = q.join as CanvasLineJoin), g.stroke(p2));
       }
       g.restore();
-      return { x: w.x - ICON_PAD / k, y: w.y - ICON_PAD / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: '' };
+      const col = one ? ((c) => [c[0], c[1], c[2], c[3] * w.op] as [number, number, number, number])(rgbaOf(one)) : undefined;
+      return { x: w.x - r.pad / k, y: w.y - r.pad / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: '', ...(col ? { sdf: col } : {}) };
     }
     g.font = `${w.weight} ${w.size * k}px ${w.family}`;
     g.fillStyle = sdf ? '#fff' : w.fill;
@@ -356,7 +364,7 @@ export const textsOf = (words: Words[], k = 4, sdf = SDF): { bitmap: ImageBitmap
   // the letters' cells become distances; the icons' pixels premultiplied (uploaded as they are, not by the browser)
   const img = g.getImageData(0, 0, width, height), px = img.data;
   runs.forEach((r, i) => {
-    if (!r.w.icon) return sdfCell(px, width, at[i].x, at[i].y, r.pw, r.ph);
+    if (!r.w.icon || oneColour(r.w.icon)) return sdfCell(px, width, at[i].x, at[i].y, r.pw, r.ph);
     for (let y = at[i].y; y < at[i].y + r.ph; y++) for (let x = at[i].x; x < at[i].x + r.pw; x++) { const o = (y * width + x) * 4, a = px[o + 3] / 255; px[o] *= a; px[o + 1] *= a; px[o + 2] *= a; }
   });
   return { bitmap: { data: new Uint8Array(px.buffer), width, height }, items };
