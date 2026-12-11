@@ -10,6 +10,8 @@
 // and never painted: what the widget ties a board's pins to (pinhold.ts), so the browser carries them with the camera.
 import { changedOutlines } from './changed.ts';
 import { fitAll, zoomAt } from './camera.ts';
+import type { Box } from './camera.ts';
+import { grid } from './grid.ts';
 import type { Ctx, MountOpts } from './state.ts';
 import { pictures } from './pictures.ts';
 import { painter } from './paint.ts';
@@ -150,13 +152,14 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     root, world, scope, name, opts, signal, on,
     inside: (e, n) => Boolean(n) && e.composedPath().includes(n!),
     hovers: matchMedia('(hover: hover)').matches,
-    gl: null, of: opts.of || '', latest: null, cards: [], rows: null, areas: null, edited: {},
+    gl: null, of: opts.of || '', latest: null, cards: [], laid: 0, rows: null, areas: null, edited: {},
     cam: { x: 0, y: 0, z: 1 }, view: { w: 1, h: 1 }, ox: 0, oy: 0,
     shown: false, moved: false, kept: false, focus: false, whole: false,
     selected: '', picks: new Set(), hover: '', pressed: '', down: null, space: false, last: null, alt: false, ghosts: null, taken: [],
   } as Partial<Ctx> as Ctx;
   // A part's jobs put on the board for the other parts.
   const fill = (part: Partial<Ctx>) => Object.assign(b, part);
+  const boxed: { of: unknown; laid: number; list: Box[] } = { of: null, laid: -1, list: [] };
   fill({
     measure: () => {
       const r = root.getBoundingClientRect();
@@ -173,9 +176,14 @@ export function mountBoard(root: HTMLElement, name: string, opts: MountOpts = {}
     inBox: (x, y) => x >= b.ox && x <= b.ox + b.view.w && y >= b.oy && y <= b.oy + b.view.h,
     cardAt: (sx, sy) => {
       const [x, y] = [(sx - b.ox) / b.cam.z - b.cam.x, (sy - b.oy) / b.cam.z - b.cam.y];
-      return b.cards.findLast((c) => x >= c.f.x && x <= c.f.x + c.f.w && y >= c.f.y && y <= c.f.y + c.f.h);
+      return b.inRect(x, y, x, y).findLast((c) => x >= c.f.x && x <= c.f.x + c.f.w && y >= c.f.y && y <= c.f.y + c.f.h);
     },
-    boxes: () => b.cards.map((c) => c.f),
+    // The same list till the frames change (camera.ts keeps their extent by it); a new one each time while frames are dragged.
+    boxes: () => {
+      if (boxed.of !== b.cards || boxed.laid !== b.laid || b.down?.mode === 'move') Object.assign(boxed, { of: b.cards, laid: b.laid, list: b.cards.map((c) => c.f) });
+      return boxed.list;
+    },
+    ...grid(b),
   });
   const pics = pictures(b);
   const vids = videos(b);

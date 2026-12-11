@@ -2001,6 +2001,22 @@ const previewOf = (file) => {
   }
   return previewing.get(making);
 };
+// A board's pictures' previews made as soon as they are saved, a few at a time behind whatever is asked for, not the
+// first time a board is opened: a board of 30 000 took 3 minutes to open the first time (Leo, 11 Dec: "make board much
+// bigger"). Once a board's version.
+const warmed = new Map();
+const warmPreviews = (b) => {
+  if (!b || warmed.get(b.name) === b.rev) return;
+  warmed.set(b.name, b.rev);
+  const files = b.frames.filter((f) => f.kind === 'image' && f.file && f.state !== 'archived').map((f) => B.imageFile(ROOT, b.name, f.file));
+  let i = 0;
+  const next = () => {
+    if (i >= files.length || warmed.get(b.name) !== b.rev) return;
+    const file = files[i++];
+    previewOf(file).finally(next);
+  };
+  for (let n = 0; n < 4; n++) next();
+};
 // The file a picture's address sends: with ?preview, its preview when there is one (x-lab-preview says it is: share sends only those).
 const previewed = async (url, file) => {
   const small = url.searchParams.has('preview') ? await previewOf(file) : null;
@@ -3014,6 +3030,7 @@ const boardApi = async (req, res, url) => {
     boardList = null;
     watchBoards();
     if (out.board) gather(boardGet(out.board.name));
+    if (out.board) warmPreviews(boardGet(out.board.name));
     if (out.picked) await pickedPin(out.board, out.picked);
     if (out.replaced) void followPins(out.board.name, out.replaced);
     return json(out.error ? 422 : 200, { ...out, home: boardHome(out.board) || undefined });
@@ -3116,6 +3133,7 @@ const imageApi = async (req, res, url) => {
   boardCache.delete(name);
   boardList = null;
   watchBoards();
+  warmPreviews(boardGet(name));
   return json(200, { board: B.place(boardOut(boardGet(name))), frame: out.frame, text: `Added ${out.frame.id} (${act.shown(board, out.frame)})` });
 };
 // A pick reaches the agent as a pin from the person on the board, once (a pick that changes nothing posts nothing).

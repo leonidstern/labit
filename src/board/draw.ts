@@ -55,6 +55,9 @@ export type Renderer = {
   area?: (w: number, h: number) => Tex;
   write?: (t: Tex, src: HTMLCanvasElement, x: number, y: number, w: number, h: number) => void;
   draw: (s: Scene) => void;
+  /** The items drawn into a picture of w × h of their own (into: the one it was, drawn again), on a clear one: a part of the
+   *  board far out, drawn once and then as one picture (tiles.ts). */
+  bake?: (items: Item[], w: number, h: number, into?: Tex, add?: boolean) => Tex; // (add: over what it has, not cleared first)
   /** Drawings' lines, six floats a segment (x0, y0, x1, y1 in 0–1000 of its drawing's area, its width in px, its drawing): WebGPU only. */
   ink?: (segs: Float32Array) => boolean;
   destroy: () => void;
@@ -223,12 +226,18 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
   device.lost.then((info: { reason?: string }) => (info.reason === 'destroyed' ? (gone = true) : fail(info.reason)));
   const module = device.createShaderModule({ code: WGSL });
   const blend = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } };
+  // (its groups' layouts by hand, not 'auto': the screen's pipeline and the tiles' (bake, into rgba8unorm) share every
+  // picture's bind group)
+  const g0 = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: 3, buffer: { type: 'uniform' } }, { binding: 1, visibility: 3, buffer: { type: 'read-only-storage' } }] });
+  const g1 = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: 2, texture: { sampleType: 'float' } }, { binding: 1, visibility: 2, sampler: { type: 'filtering' } }] });
+  const layout = device.createPipelineLayout({ bindGroupLayouts: [g0, g1] });
   const pipeline = device.createRenderPipeline({
-    layout: 'auto',
+    layout,
     vertex: { module, entryPoint: 'vs' },
     fragment: { module, entryPoint: 'fs', targets: [{ format, blend }] },
     primitive: { topology: 'triangle-strip' },
   });
+  let bakePipe: any; // eslint-disable-line @typescript-eslint/no-explicit-any
   // Videos: the same shader with an external texture, imported from the <video> on each draw (never copied).
   const vpipe = device.createRenderPipeline({
     layout: 'auto',
@@ -268,12 +277,70 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     store?.destroy();
     store = device.createBuffer({ size: cap * FLOATS * 4, usage: USAGE.storage | USAGE.copyDst });
     data = new Float32Array(cap * FLOATS);
-    [shared, vshared] = [pipeline, vpipe].map((p) => device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: { buffer: store } }] }));
+    [shared, vshared] = [g0, vpipe.getBindGroupLayout(0)].map((l) => device.createBindGroup({ layout: l, entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: { buffer: store } }] }));
+  };
+  // The items as the GPU reads them, six vec4f each.
+  // (written in place: a new array for each of 800 items a frame was garbage Safari stopped to collect mid-zoom)
+  const fillData = (list: Item[]) => {
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      const dot = (it as { dot?: boolean }).dot;
+      let o = i * FLOATS;
+      data[o++] = it.x;
+      data[o++] = it.y;
+      data[o++] = it.w;
+      data[o++] = it.h;
+      o = put(data, o, it.clip, NO_CLIP);
+      o = put(data, o, it.uv, ALL_UV);
+      o = put(data, o, it.fill, NONE);
+      o = put(data, o, it.line, NONE);
+      data[o++] = it.line && !dot ? it.lw || 1 : 0;
+      data[o++] = dot ? 2 : it.tex || it.vid ? 1 : 0;
+      data[o++] = it.alpha ?? 1;
+      data[o] = 0;
+    }
+  };
+  // Items one after another on the same picture are one draw (a name's letters all read the atlas; far out, a tile's pictures).
+  const drawList = (pass: any, list: Item[], from0 = 0) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    let bound = -1;
+    let from = 0;
+    let n = 0;
+    for (let i = from0; i < list.length; i++) {
+      const it = list[i];
+      if (it.vid) {
+        if (n) pass.draw(4, n, 0, from);
+        n = 0;
+        try {
+          const ext = device.importExternalTexture({ source: it.vid as HTMLVideoElement });
+          pass.setPipeline(vpipe);
+          pass.setBindGroup(0, vshared);
+          pass.setBindGroup(1, device.createBindGroup({ layout: vpipe.getBindGroupLayout(1), entries: [{ binding: 0, resource: ext }, { binding: 1, resource: sampler }] }));
+          pass.draw(4, 1, 0, i);
+        } catch {}
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, shared);
+        bound = -1;
+        continue;
+      }
+      const id = it.tex ? it.tex.id : white.id;
+      if (id === bound && n && from + n === i) {
+        n++;
+        continue;
+      }
+      const h = held.get(id);
+      if (n) pass.draw(4, n, 0, from);
+      n = 0;
+      if (!h) continue; // (a picture dropped meanwhile)
+      if (id !== bound) pass.setBindGroup(1, h.group), (bound = id);
+      from = i;
+      n = 1;
+    }
+    if (n) pass.draw(4, n, 0, from);
   };
   const held = new Map<number, { t: any; group: any }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
   const make = (w: number, h: number, mipLevelCount = 1) => device.createTexture({ size: [w, h], format: 'rgba8unorm', mipLevelCount, usage: USAGE.texBind | USAGE.texCopyDst | USAGE.attach });
   const hold = (t: any, w: number, h: number) => { // eslint-disable-line @typescript-eslint/no-explicit-any
-    const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(1), entries: [{ binding: 0, resource: t.createView() }, { binding: 1, resource: sampler }] });
+    const group = device.createBindGroup({ layout: g1, entries: [{ binding: 0, resource: t.createView() }, { binding: 1, resource: sampler }] });
     const id = ++ids;
     held.set(id, { t, group });
     return { w, h, id };
@@ -395,24 +462,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       }
       const list = s.dots ? [{ x: 0, y: 0, w: s.w, h: s.h, line: s.dots.color, dot: true } as Item & { dot?: boolean }, ...items] : items;
       room(list.length);
-      // (written in place: a new array for each of 800 items a frame was garbage Safari stopped to collect mid-zoom)
-      for (let i = 0; i < list.length; i++) {
-        const it = list[i];
-        const dot = (it as { dot?: boolean }).dot;
-        let o = i * FLOATS;
-        data[o++] = it.x;
-        data[o++] = it.y;
-        data[o++] = it.w;
-        data[o++] = it.h;
-        o = put(data, o, it.clip, NO_CLIP);
-        o = put(data, o, it.uv, ALL_UV);
-        o = put(data, o, it.fill, NONE);
-        o = put(data, o, it.line, NONE);
-        data[o++] = it.line && !dot ? it.lw || 1 : 0;
-        data[o++] = dot ? 2 : it.tex || it.vid ? 1 : 0;
-        data[o++] = it.alpha ?? 1;
-        data[o] = 0;
-      }
+      fillData(list);
       const d = s.dots;
       device.queue.writeBuffer(uniform, 0, new Float32Array([s.w, s.h, s.dpr, d?.z || 1, d?.x || 0, d?.y || 0, d?.grid || 1, 0]));
       device.queue.writeBuffer(store, 0, data, 0, list.length * FLOATS);
@@ -427,37 +477,31 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), clearValue: { r: s.bg[0], g: s.bg[1], b: s.bg[2], a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, shared);
-      let bound = -1;
-      // Items one after another on the same picture are one draw (a name's letters all read the atlas).
-      let [from, n] = [0, 0];
-      const flush = () => n && pass.draw(4, n, 0, from);
-      list.forEach((it, i) => {
-        if (it.vid) {
-          flush();
-          n = 0;
-          try {
-            const ext = device.importExternalTexture({ source: it.vid as HTMLVideoElement });
-            pass.setPipeline(vpipe);
-            pass.setBindGroup(0, vshared);
-            pass.setBindGroup(1, device.createBindGroup({ layout: vpipe.getBindGroupLayout(1), entries: [{ binding: 0, resource: ext }, { binding: 1, resource: sampler }] }));
-            pass.draw(4, 1, 0, i);
-          } catch {}
-          pass.setPipeline(pipeline);
-          pass.setBindGroup(0, shared);
-          return void (bound = -1);
-        }
-        const h = held.get(it.tex ? it.tex.id : white.id);
-        if (!h) return void (flush(), (n = 0)); // (a picture dropped meanwhile)
-        const id = it.tex ? it.tex.id : white.id;
-        if (id === bound && n && from + n === i) return void n++;
-        flush();
-        if (id !== bound) pass.setBindGroup(1, h.group), (bound = id);
-        from = i;
-        n = 1;
-      });
-      flush();
+      drawList(pass, list);
       pass.end();
       device.queue.submit([enc.finish()]);
+    },
+    bake: (items, w, h, into, add) => {
+      const had = into && held.get(into.id);
+      const t = had ? had.t : make(w, h, levels(w, h));
+      const out = had ? into! : hold(t, w, h);
+      if (gone) return out;
+      bakePipe ||= device.createRenderPipeline({ layout, vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm', blend }] }, primitive: { topology: 'triangle-strip' } });
+      const list = expand(items).filter((it) => !it.vid);
+      room(list.length);
+      fillData(list);
+      // (the same buffers as the screen's: each write is queued before the draw that reads it, and the screen's comes after)
+      device.queue.writeBuffer(uniform, 0, new Float32Array([w, h, 1, 1, 0, 0, 1, 0]));
+      device.queue.writeBuffer(store, 0, data, 0, list.length * FLOATS);
+      const enc = device.createCommandEncoder();
+      const pass = enc.beginRenderPass({ colorAttachments: [{ view: t.createView({ baseMipLevel: 0, mipLevelCount: 1 }), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: add && had ? 'load' : 'clear', storeOp: 'store' }] });
+      pass.setPipeline(bakePipe);
+      pass.setBindGroup(0, shared);
+      drawList(pass, list);
+      pass.end();
+      device.queue.submit([enc.finish()]);
+      mips(t, t.mipLevelCount || levels(w, h));
+      return out;
     },
     destroy: () => {
       gone = true;
@@ -523,6 +567,46 @@ function plain(): Renderer {
     if ('close' in src) src.close();
     else Object.assign(src, { width: 0, height: 0 });
   };
+  // The items with the canvas's own calls (the screen's, or a tile's: bake).
+  const paintItems = (x: CanvasRenderingContext2D, items: Item[], dpr: number) => {
+    for (const it of expand(items)) {
+      const src = it.vid || (it.tex && held.get(it.tex.id));
+      if (it.tex && !src) continue;
+      // Cut to its clip only where it reaches past it: a save, a clip and a restore for every item was 6 ms of a frame
+      // with 2000 pictures on the screen (Leo, 11 Dec: "laggy on canvas, on webgpu it's ok"); a picture whole in its
+      // frame needs none.
+      const c = it.clip;
+      const cut = c && (it.x < c[0] || it.y < c[1] || it.x + it.w > c[2] || it.y + it.h > c[3]);
+      if (cut) {
+        x.save();
+        x.beginPath();
+        x.rect(c[0], c[1], c[2] - c[0], c[3] - c[1]);
+        x.clip();
+      }
+      if (it.fill) {
+        x.fillStyle = css(it.fill);
+        x.fillRect(it.x, it.y, it.w, it.h);
+      }
+      if (src) {
+        const uv = it.uv || [0, 0, 1, 1];
+        x.globalAlpha = it.alpha ?? 1;
+        if (it.vid) x.drawImage(it.vid, it.x, it.y, it.w, it.h);
+        else {
+          const k = (it.w * dpr) / ((uv[2] - uv[0]) * src.width);
+          const from = nearest(it.tex!.id, src as ImageBitmap, k);
+          x.drawImage(from, uv[0] * from.width, uv[1] * from.height, (uv[2] - uv[0]) * from.width, (uv[3] - uv[1]) * from.height, it.x, it.y, it.w, it.h);
+        }
+        x.globalAlpha = 1;
+      }
+      if (it.line) {
+        const lw = it.lw || 1;
+        x.strokeStyle = css(it.line);
+        x.lineWidth = lw;
+        x.strokeRect(it.x + lw / 2, it.y + lw / 2, it.w - lw, it.h - lw);
+      }
+      if (cut) x.restore();
+    }
+  };
   return {
     kind: '2d',
     canvas,
@@ -571,43 +655,16 @@ function plain(): Renderer {
         x.fillStyle = pattern || 'transparent';
         x.fillRect(0, 0, s.w, s.h);
       }
-      for (const it of expand(s.items)) {
-        const src = it.vid || (it.tex && held.get(it.tex.id));
-        if (it.tex && !src) continue;
-        // Cut to its clip only where it reaches past it: a save, a clip and a restore for every item was 6 ms of a frame
-        // with 2000 pictures on the screen (Leo, 11 Dec: "laggy on canvas, on webgpu it's ok"); a picture whole in its
-        // frame needs none.
-        const c = it.clip;
-        const cut = c && (it.x < c[0] || it.y < c[1] || it.x + it.w > c[2] || it.y + it.h > c[3]);
-        if (cut) {
-          x.save();
-          x.beginPath();
-          x.rect(c[0], c[1], c[2] - c[0], c[3] - c[1]);
-          x.clip();
-        }
-        if (it.fill) {
-          x.fillStyle = css(it.fill);
-          x.fillRect(it.x, it.y, it.w, it.h);
-        }
-        if (src) {
-          const uv = it.uv || [0, 0, 1, 1];
-          x.globalAlpha = it.alpha ?? 1;
-          if (it.vid) x.drawImage(it.vid, it.x, it.y, it.w, it.h);
-          else {
-            const k = (it.w * s.dpr) / ((uv[2] - uv[0]) * src.width);
-            const from = nearest(it.tex!.id, src as ImageBitmap, k);
-            x.drawImage(from, uv[0] * from.width, uv[1] * from.height, (uv[2] - uv[0]) * from.width, (uv[3] - uv[1]) * from.height, it.x, it.y, it.w, it.h);
-          }
-          x.globalAlpha = 1;
-        }
-        if (it.line) {
-          const lw = it.lw || 1;
-          x.strokeStyle = css(it.line);
-          x.lineWidth = lw;
-          x.strokeRect(it.x + lw / 2, it.y + lw / 2, it.w - lw, it.h - lw);
-        }
-        if (cut) x.restore();
-      }
+      paintItems(x, s.items, s.dpr);
+    },
+    bake: (items, w, h, into, add) => {
+      const had = into && held.get(into.id);
+      const cv = had && !('close' in had) ? had : Object.assign(document.createElement('canvas'), { width: w, height: h });
+      const c = cv.getContext('2d')!;
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      if (!add || !had) c.clearRect(0, 0, w, h);
+      paintItems(c, items.filter((it) => !it.vid), 1);
+      return had ? into! : keep(cv);
     },
     destroy: () => {
       for (const src of held.values()) if ('close' in src) src.close();

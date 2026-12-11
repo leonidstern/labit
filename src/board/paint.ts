@@ -5,6 +5,7 @@ import { renderer } from './draw.ts';
 import { atlas, type Line, type Run } from './glyphs.ts';
 import type { Item, RGBA, Tex } from './draw.ts';
 import { inkScene } from './ink.ts';
+import { tiler } from './tiles.ts';
 import { label } from './state.ts';
 import type { Card, Ctx, Frame, FramePin } from './state.ts';
 
@@ -256,6 +257,35 @@ export function painter(b: Ctx) {
       y += D * 1.4;
     }
   };
+  // A frame at x, y, w × h on the screen (or in a tile: tiles.ts, no words): its white page or title card, its picture, its
+  // outline (outside its edge).
+  const body = (c: Card, x: number, y: number, w: number, h: number, items: Item[], line: RGBA, words = false) => {
+    const f = c.f;
+    const clip = [x, y, x + w, y + h] as const;
+    const img = f.kind === 'image';
+    const t = c.tex;
+    const sharp = c.strips?.some((p) => p.tex);
+    if (!img) items.push({ x, y, w, h, fill: t || sharp ? C.page : C.card });
+    if ((t || c.vok) && img) {
+      // whole and centred in its frame (onPicture, api.ts, reads a point of it so); a video playing in place of its poster (videos.ts)
+      const [tw, th] = c.vok ? [f.iw || 1, f.ih || 1] : [t!.w, t!.h];
+      const k = Math.min(w / tw, h / th);
+      items.push({ x: x + (w - tw * k) / 2, y: y + (h - th * k) / 2, w: tw * k, h: th * k, ...(c.vok ? { vid: b.gl?.kind === '2d' ? c.vcv : c.vid } : { tex: t }), clip });
+    } else if (t || sharp) {
+      if (t) items.push({ x, y, w, h: (w * t.h) / t.w, tex: t, clip }); // a page from its top, as wide as its frame
+      // its sharp strips over it, each where it is in the page (pictures.ts), while it is shown big
+      const s = f.shot;
+      const tl = s?.tiles;
+      const k = s ? w / s.w : 0;
+      if (s && tl) c.strips?.forEach((p, n) => p.tex && items.push({ x, y: y + n * tl.sh * k, w, h: Math.min(tl.sh, s.h - n * tl.sh) * k, tex: p.tex, clip }));
+    } else if (!img && words) {
+      const s = cardSprite(c);
+      if (s) put(items, s, x + 20, y + 20, { clip });
+    }
+    items.push({ x: x - 1, y: y - 1, w: w + 2, h: h + 2, line, lw: 1 });
+  };
+  const tiles = tiler(b, body);
+  const kept: { of: unknown; laid: number; at: Map<string, Frame>; fors: Card[]; has: string } = { of: null, laid: -1, at: new Map(), fors: [], has: '' };
   // Words at x, y: one picture, or its letters from the atlas.
   const put = (to: Item[], s: Sprite, x: number, y: number, extra: Partial<Item> = {}) => (s.run ? letters!.items(s.run, x, y, extra, to) : to.push({ x, y, w: s.w, h: s.h, tex: s.tex, ...extra }));
   const held = (s: Sprite) => !s.gone && ((s.used = paints), true);
@@ -285,7 +315,15 @@ export function painter(b: Ctx) {
     const ring = b.hovers && !b.root.classList.contains('alt') && !b.root.classList.contains('grab') ? b.hover : '';
     spent = 0;
     owed = zooming; // (then painted once more, at rest)
-    const at = new Map(b.cards.map((c) => [c.f.id, c.f]));
+    // (what is the same till the frames change, kept: each was a pass over all of them on every frame)
+    if (kept.of !== b.cards || kept.laid !== b.laid) {
+      kept.of = b.cards;
+      kept.laid = b.laid;
+      kept.at = new Map(b.cards.map((c) => [c.f.id, c.f]));
+      kept.fors = b.cards.filter((c) => c.f.for && !c.f.option);
+      kept.has = ['pick', 'built'].filter((t) => b.cards.some((c) => c.f.status === t)).join(' ');
+    }
+    const at = kept.at;
     const box = (fs: Frame[]) => [Math.min(...fs.map((f) => f.x)), Math.min(...fs.map((f) => f.y)), Math.max(...fs.map((f) => f.x + f.w)), Math.max(...fs.map((f) => f.y + f.h))].map((v, i) => (v + (i % 2 ? cam.y : cam.x)) * z);
     // A board of rows on a computer: a band behind each row, every other one tinted, so the areas read apart from far out
     // (Leo, 10 Dec: big boards). Its name is drawn with the frames' (below).
@@ -301,7 +339,7 @@ export function painter(b: Ctx) {
     });
     // A proposal joined to the screen it changes: a thin line from that screen's right edge to the proposal's left one,
     // stepped where they are not level (Leo, 10 Dec).
-    for (const c of b.cards) {
+    for (const c of kept.fors) {
       const s = c.f.for && !c.f.option ? at.get(c.f.for) : null; // (an option's mock stands in its column: no line)
       if (!s) continue;
       const p = c.f;
@@ -316,35 +354,20 @@ export function painter(b: Ctx) {
       items.push({ x: Math.min(mx, bx), y: by - lw / 2, w: Math.abs(bx - mx), h: lw, fill: col });
     }
     const rowNames = (b.areas || []).map((r) => `${r.name} · `);
-    keyFor(['pick', 'built'].filter((t) => b.cards.some((c) => c.f.status === t)).join(' '));
-    for (const c of b.cards) {
+    keyFor(kept.has);
+    // The frames on the screen (and a little over it: names), found by grid.ts; far out with many, most of them drawn from
+    // tiles (tiles.ts), the rest one by one.
+    const seen = b.inRect(-cam.x, -cam.y, -cam.x + W / z, -cam.y + (H + 24) / z);
+    const live = tiles.draw(items, seen, C.edge);
+    for (const c of seen) {
       const f = c.f;
       const [x, y, w, h] = [(f.x + cam.x) * z, (f.y + cam.y) * z, f.w * z, f.h * z];
       const off = x > W || y - 24 > H || x + w < 0 || y + h < 0;
       if (off) continue;
-      const clip = [x, y, x + w, y + h] as const;
       const img = f.kind === 'image';
-      const t = c.tex;
-      const sharp = c.strips?.some((p) => p.tex);
-      if (!img) items.push({ x, y, w, h, fill: t || sharp ? C.page : C.card });
-      if ((t || c.vok) && img) {
-        // whole and centred in its frame (onPicture, api.ts, reads a point of it so); a video playing in place of its poster (videos.ts)
-        const [tw, th] = c.vok ? [f.iw || 1, f.ih || 1] : [t!.w, t!.h];
-        const k = Math.min(w / tw, h / th);
-        items.push({ x: x + (w - tw * k) / 2, y: y + (h - th * k) / 2, w: tw * k, h: th * k, ...(c.vok ? { vid: gl.kind === '2d' ? c.vcv : c.vid } : { tex: t }), clip });
-      } else if (t || sharp) {
-        if (t) items.push({ x, y, w, h: (w * t.h) / t.w, tex: t, clip }); // a page from its top, as wide as its frame
-        // its sharp strips over it, each where it is in the page (pictures.ts), while it is shown big
-        const s = f.shot;
-        const tl = s?.tiles;
-        const k = s ? w / s.w : 0;
-        if (s && tl) c.strips?.forEach((p, n) => p.tex && items.push({ x, y: y + n * tl.sh * k, w, h: Math.min(tl.sh, s.h - n * tl.sh) * k, tex: p.tex, clip }));
-      }
-      else if (!img) {
-        const s = cardSprite(c);
-        if (s) put(items, s, x + 20, y + 20, { clip });
-      }
-      items.push({ x: x - 1, y: y - 1, w: w + 2, h: h + 2, line: picks.has(f.id) || f.id === ring ? C.ring : C.edge, lw: 1 }); // (outside its edge, as an outline)
+      const line = picks.has(f.id) || f.id === ring ? C.ring : C.edge;
+      if (!live || live.has(c)) body(c, x, y, w, h, items, line, true);
+      else if (line === C.ring) items.push({ x: x - 1, y: y - 1, w: w + 2, h: h + 2, line, lw: 1 }); // (its tile has its plain edge)
       // Every frame's name over it, 12 px on the screen at any zoom (Leo, 8 Dec: "need to show title"), cut with … to the frame's
       // width, and none once the frame is under 40 px. A picture with no label of its own shows its file's name only once
       // pressed or picked (Leo, 23 Nov: "dont show picture names files always"); no size (Leo, 26 Nov).

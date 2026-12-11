@@ -16,7 +16,7 @@ export function changedOutlines(b: Ctx) {
   // frame out taller than the picture: the boxes were down the frame, off what changed).
   const place = (c: Card, d: HTMLElement, [l, t, r, bt]: number[]) => {
     const s = c.f.shot;
-    const sy = s && c.box.offsetHeight ? (s.h / s.w) * (c.box.offsetWidth / c.box.offsetHeight) : 1;
+    const sy = s && c.f.h ? (s.h / s.w) * (c.f.w / c.f.h) : 1; // (its size as laid out, frames.ts lay: its box may be out of the page, move.ts boxesNear)
     Object.assign(d.style, { left: `${l * 100}%`, top: `${t * sy * 100}%`, width: `${(r - l) * 100}%`, height: `${(bt - t) * sy * 100}%` });
     return d;
   };

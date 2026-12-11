@@ -137,7 +137,14 @@ export function boardApi(b: Ctx) {
     key: (k: Key) => b.press(k),
     /** A page's frame opened: its page, in this tab. */
     open: b.open,
-    box: (id: string) => b.find(id)?.box || null, // a frame's box in the world: what the widget ties a board pin to
+    // a frame's box in the world: what the widget ties a board pin to (kept in the page from then on: move.ts boxesNear)
+    box: (id: string) => {
+      const c = b.find(id);
+      if (!c) return null;
+      c.held = true;
+      if (!c.box.isConnected) b.world.append(c.box);
+      return c.box;
+    },
     size: (id: string) => { const c = b.find(id); return c ? { w: c.s.ow || c.s.w, h: c.s.oh || c.s.h, t: c.f.oh || c.f.h } : null; }, // its size in world px, read without laying the page out: h as stored (an area's shares), t as drawn (its whole page)
     /** A screen point is on this board (a page's view is less than the window). Its box read now: read as the view slid
      * in, it was still below the screen on a busy machine, and an ⌥-click on the board went to the page. */

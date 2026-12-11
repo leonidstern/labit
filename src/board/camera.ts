@@ -5,9 +5,22 @@ export type Box = { x: number; y: number; w: number; h: number };
 const MAX_Z = 4;
 const PAD = 96; // room left round everything when it is all fitted into the view
 
+// (kept by the list: a wheel event asks for it three times, and with 30 000 frames each was 1 ms; mount.ts boxes gives the
+// same list till the frames change)
+const extents = new WeakMap<Box[], Box>();
 const extent = (b: Box[]) => {
-  const lo = { x: Math.min(...b.map((f) => f.x)), y: Math.min(...b.map((f) => f.y)) };
-  return { ...lo, w: Math.max(...b.map((f) => f.x + f.w)) - lo.x, h: Math.max(...b.map((f) => f.y + f.h)) - lo.y };
+  const had = extents.get(b);
+  if (had) return had;
+  let [l, t, r, bt] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const f of b) {
+    if (f.x < l) l = f.x;
+    if (f.y < t) t = f.y;
+    if (f.x + f.w > r) r = f.x + f.w;
+    if (f.y + f.h > bt) bt = f.y + f.h;
+  }
+  const e = { x: l, y: t, w: r - l, h: bt - t };
+  extents.set(b, e);
+  return e;
 };
 /** The zoom that fits all of them with room round, never above 100%. A view no wider than the room still gets a zoom (1%), never 0 or less. */
 const fitZ = (b: Box[], v: { w: number; h: number }) => {

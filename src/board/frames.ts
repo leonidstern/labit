@@ -1,5 +1,6 @@
 // The board's frames: read from the lab (GET /_lab/api/board), laid out in the world, picked, opened, and written back
 // (a move, a frame taken off, ⌘Z). One part of a board (state.ts).
+import { BIG } from './move.ts';
 import { fitAll, fitFrame } from './camera.ts';
 import { coarse, label, text } from './state.ts';
 import { phoneRows } from './rows.ts';
@@ -50,6 +51,7 @@ export function frames(b: Ctx) {
       }
       done.push(...band);
     }
+    b.laid++;
     if (fit && !b.moved && !b.kept) b.cam = fitAll(b.boxes(), b.view);
     // (No move here: show() moves the camera once it knows where, the address's camera too. Moved to the fit first, the
     // board asked for the pictures of the whole board fitted, the first turns going to frames the view never showed.)
@@ -123,13 +125,14 @@ export function frames(b: Ctx) {
       c.box.dataset.id = f.id;
       c.box.setAttribute('role', 'img');
       c.box.setAttribute('aria-label', label(f) || '');
-      if (!c.box.isConnected) b.world.append(c.box);
+      if (!c.box.isConnected && next.length <= BIG) b.world.append(c.box); // (a big board: the ones near the view, move.ts boxesNear)
       return c;
     });
     for (const c of old.values()) {
       c.box.remove();
       b.release(c);
     }
+    if (next.length > BIG) b.boxesNear(false);
     for (const c of b.cards) flips(c);
     applyWorking(b);
     // A frame's first picture may make it taller: the board fits again (until the camera is moved). After that the camera
