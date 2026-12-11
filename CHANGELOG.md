@@ -3,6 +3,8 @@
 Versions follow [semver](https://semver.org). Before 1.0, a minor version can change how things work.
 
 ## Unreleased
+
+- **A change people see needs Leo's yes.** CI fails a PR that changes the widget, the board or the lab's pages until Leo adds the `ui-approved` label; a later push that changes those lines again needs a new yes.
 - **2D boards stay clean zoomed out too.** Where WebGPU isn't there, each picture gets its half, quarter and eighth, made off the page's thread, and zooming out and back in no longer decodes pictures again.
 - **Screens stay clean zoomed out.** Pictures on a board get smaller copies made on the GPU (mipmaps), so a zoomed-out screen of small text or thin lines reads as an even grey instead of shimmering dark lines.
 - Zooming out and back in no longer decodes pictures again (Safari: 80 decodes to 10 over four zooms).
