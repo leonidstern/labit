@@ -685,7 +685,7 @@ if (fs.existsSync(STORE)) {
       if (real.length < Object.keys(comments).length) {
         const aside = `${file}.broken-${Date.now()}`;
         fs.copyFileSync(file, aside);
-        console.log(`[lab] comments/${name} held ${Object.keys(comments).length - real.length} that are no comments; left out (the file as it was: ${path.relative(LAB, aside)})`);
+        console.log(`[lab] comments/${name} held ${Object.keys(comments).length - real.length} non-comments, left out (the file as it was: ${path.relative(LAB, aside)})`);
         outdated.push(page);
       }
       saved[page] = Object.fromEntries(real);
@@ -1266,7 +1266,7 @@ function savePages() {
       unsaved.delete(p);
     } catch (e) {
       failed++;
-      if (!saveFailing) console.error(`[lab] could not save comments (${/** @type {Error} */ (e).message}). Kept while the lab runs; saving again every ${SAVE_RETRY_MS / 1000} s.`);
+      if (!saveFailing) console.error(`[lab] could not save comments (${/** @type {Error} */ (e).message}). Kept; retrying every ${SAVE_RETRY_MS / 1000} s.`);
       saveFailing = true;
     }
   }
@@ -1785,7 +1785,7 @@ if (!PROXY) watchTree(ROOT, (event, file) => {
     if (fs.lstatSync(path.join(ROOT, file)).isSymbolicLink()) links = null; // a new link: found again at the next look
   } catch {}
   for (const f of [file, ...linked(path.join(ROOT, file))]) fileSaved(f);
-}, hidden, (n) => console.log(`[lab] ${n} folder(s) not watched (out of file watchers): saves there won't reload. Linux: raise fs.inotify.max_user_watches.`), () => ((version = { ...version, files: version.files + 1, changed: null }), broadcast()));
+}, hidden, (n) => console.log(`[lab] ${n} folder(s) not watched (out of file watchers): no reload on save there. Linux: raise fs.inotify.max_user_watches.`), () => ((version = { ...version, files: version.files + 1, changed: null }), broadcast()));
 
 // The widget's own files: a changed script reloads open pages (they need the new one); lab.css is swapped in place.
 let widgetTimer;
@@ -3225,7 +3225,7 @@ const onMe = async (req, res, _url, _pathname) => {
   if (!NAME_OK(name)) return res.writeHead(400).end('name: 1 to 60 characters');
   const was = myName;
   myName = writeMe(name);
-  if (myName && myName !== was) console.log(`[lab] you are ${myName} here and in your next lab (name in ${SETTINGS.files.personal.replace(os.homedir(), '~')})`);
+  if (myName && myName !== was) console.log(`[lab] you are ${myName} here and in your next lab (${SETTINGS.files.personal.replace(os.homedir(), '~')})`);
   return res.writeHead(204).end();
 };
 const onErrors = async (req, res, _url, _pathname) => {
@@ -4231,7 +4231,7 @@ const handOver = (command, first, more = []) => {
     if (followed) bye('a newer build took over');
     else if (Date.now() - since > Number(process.env.LABIT_FOLLOW_WAIT_MS || 20000)) {
       clearInterval(check);
-      console.log(`[lab] the newer labit didn't start (see ${path.join(LAB, 'lab.log')}): this lab keeps running`);
+      console.log(`[lab] the newer labit didn't start (see ${path.join(LAB, 'lab.log')}); this lab keeps running`);
     }
   }, 100);
 };

@@ -415,7 +415,7 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
       const at = (v: unknown, px = false) => {
         const m = /^\s*(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)\s*$/.exec(String(v));
         const n = m ? [Number(m[1]), Number(m[2])] : [];
-        if (n.length < 2 || (px ? n.some((x) => x % 1) : n.some((x) => x < 0 || x > 1))) return die(`--at takes x,y ${px ? 'in pixels (from the frame\'s top left, or the board\'s origin): --at 40,120' : 'as shares of the element, each 0 to 1: --at 0.5,0.5'}.`);
+        if (n.length < 2 || (px ? n.some((x) => x % 1) : n.some((x) => x < 0 || x > 1))) return die(`--at takes x,y ${px ? 'in pixels (from the frame\'s top left, or the board\'s origin): --at 40,120' : 'as shares of the element, 0 to 1: --at 0.5,0.5'}.`);
         return n;
       };
 
@@ -552,7 +552,7 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
           return pin && { page, id: pin.id };
         })
         .filter(Boolean);
-      if (hits.length > 1) die(`Comment ${ref} is on several pages (${hits.map((h) => h.page).join(', ')}). Add --page <path>.`);
+      if (hits.length > 1) die(`Comment ${ref} is on several pages (${hits.map((h) => h.page).join(', ')}): add --page <path>.`);
       hit = hits[0];
     }
     // Deleted on the page while you worked (kept a day in state.json): nothing to answer, said as such, not an error.

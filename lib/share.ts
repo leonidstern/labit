@@ -223,7 +223,7 @@ export async function unshare(name: string, die: (m: string) => never): Promise<
 // `reopen <id>` or `reply <id> "…"`, answers one as the share's owner.
 export async function pins(name: string, act: string[], die: (m: string) => never): Promise<void> {
   const key = readKey();
-  if (!key) die(`This computer hasn't shared anything on ${HOST} (no key): share from the computer that shared "${name}".`);
+  if (!key) die(`This computer hasn't shared on ${HOST} (no key): use the computer that shared "${name}".`);
   const [what, id, ...words] = act;
   const send = what ? { id, ...(what === 'reply' ? { reply: words.join(' ') } : { action: what }) } : null;
   if (send && (!['resolve', 'reopen', 'reply'].includes(what) || !id || (what === 'reply' && !words.length))) die(`Usage: labit pins ${name} [resolve <id> | reopen <id> | reply <id> "text"]`);
@@ -259,7 +259,7 @@ async function takeIn(root: string, board: string, name: string): Promise<void> 
   }
   if (!done.length) return;
   await fetch(`${BASE}/api/share/${encodeURIComponent(name)}/frames?ids=${done.join(',')}`, { method: 'DELETE', headers: auth }).catch(() => null);
-  console.log(`Took ${done.length} picture${done.length === 1 ? '' : 's'} visitors put on the shared board into "${board}".`);
+  console.log(`Took ${done.length} picture${done.length === 1 ? '' : 's'} visitors added to the shared board into "${board}".`);
 }
 
 export async function share(src: string | undefined, name: string, die: (m: string) => never, board?: { root: string; name: string }): Promise<void> {
