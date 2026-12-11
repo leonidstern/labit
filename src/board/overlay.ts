@@ -174,6 +174,7 @@ export function show(name: string, o: Opts) {
   const home = (key: string, of: string) => {
     const flat = (p: string) => p.replace(/(\.html?|\/)$/i, '');
     if (o.own || key === o.page || flat(new URL(of, location.href).pathname) === flat(location.pathname)) return; // already on it
+    if ((window as unknown as { __labZoomOut?: boolean }).__labZoomOut || zoomedOutHere) return void (zoomedOutHere = true); // mock/page-board-zoom: zoomed out of a page shown on it: it stays over this page
     history.replaceState(history.state, '', `${location.pathname}${location.search}`);
     location.assign(`${of.split('#')[0]}#board=${name}`);
   };
@@ -205,6 +206,7 @@ function teardown() {
   const c = cur;
   if (!c) return;
   cur = null;
+  zoomedOutHere = false;
   c.destroy();
   c.view.remove();
   const host = document.querySelector('[data-lab-comments]');
@@ -247,6 +249,7 @@ const token = (k: string) => {
 // A curve of lab.css (--lab-ease, --lab-ease-in), as the comment widget has them.
 const ease = (k: string, or: string) => getComputedStyle(document.documentElement).getPropertyValue(`--lab-${k}`).trim() || or;
 let closing = false;
+let zoomedOutHere = false; // (home is told again as the board reloads: still this page)
 /** Close the view: it slides down, then back, when it was opened here (the entry it added goes), else the address loses
  * its #board. The browser's own back takes it down at once (its own gesture is the motion). */
 function close() {

@@ -393,6 +393,10 @@ export function bindBoardCam(w: unknown) {
       requestAnimationFrame(tryIt);
     };
     const openMine = () => {
+      // Come here by zooming into a frame of a board: out again goes back to that board, not this page's own.
+      let back: { page?: string; board?: string } | null = null;
+      try { back = JSON.parse(sessionStorage.getItem('lab-zoom-back') || 'null'); } catch {}
+      if (back?.page === here && back.board) return void zoomOut(back.board);
       const has = (S.pageBoards as Listed[])[0];
       if (has) return void zoomOut(has.name);
       void fetch('/_lab/api/board', { method: 'POST', headers: W.headers(), body: JSON.stringify({ action: 'new', of: S.page, beside: true }) })
