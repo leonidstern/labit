@@ -84,6 +84,8 @@ const css = `
 #lab-board .zm button{font:inherit;color:inherit;background:none;border:0;border-radius:var(--_radius,12px);padding:6px 8px;cursor:pointer;opacity:.55}
 #lab-board .zm button:hover,#lab-board .zm.open button{opacity:1;background:rgba(0,0,0,.06)}
 #lab-board .zm .zi{white-space:nowrap}
+#lab-board .zm .zi[aria-pressed=true]{color:rgb(47,143,78)}
+#lab-board .zm .zi{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #lab-board .zm .zo{min-width:3.2em;text-align:right}
 #lab-board .zm:not(.open) .zc{display:none}
 #lab-board .zm .key{display:flex;gap:10px;margin-right:6px;opacity:.6;white-space:nowrap;pointer-events:none}
