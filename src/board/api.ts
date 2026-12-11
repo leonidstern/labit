@@ -125,12 +125,6 @@ export function boardApi(b: Ctx) {
     /** mock/page-board-zoom: into a page's frame and on to the page, at the line at the window's top now (the corner button,
      *  a double click). Its own page: the board goes at the end of the move, the page scrolled to that line; another: it
      *  opens there (the lab's boot script scrolls it before it is drawn, and the two cross-fade). */
-    /** A ⌘ wheel or pinch in over a page's frame that has reached its 1:1: the id of that frame (input.ts lands it). */
-    pageAtOne: (sx: number, sy: number) => {
-      const c = b.inBox(sx, sy) ? b.cardAt(sx, sy) : undefined;
-      if (!c || c.f.kind === 'image' || c.f.video || !c.f.src || c.f.src.startsWith('/_lab/')) return '';
-      return b.cam.z >= one(c).z * 0.999 ? c.f.id : '';
-    },
     zoomInto: (id: string, here: string, leave: (y: number) => void) => {
       b.measure();
       const c = b.find(id);
