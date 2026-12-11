@@ -48,10 +48,10 @@ const situations = (n) => {
     },
   };
 };
-// The skill as an agent has it: whole, or only its core (start, the local lab, own pins), without the parts for
-// boards and for showing a page instead of an Artifact.
+// The skill as an agent has it: whole, or only its core (start, listen, answer, own pins), without the parts for
+// boards, showing a page instead of a hosted one, phones and sharing, and labit builds.
 const SKILL = readFileSync(join(ROOT, 'skills/labit/SKILL.md'), 'utf8');
-const CORE = SKILL.split(/\n(?=## )/).filter((part) => !/^## (Boards|Instead of an Artifact)/.test(part)).join('\n');
+const CORE = SKILL.split(/\n(?=## )/).filter((part) => !/^## (Boards|Show a page|Phones and sharing|A labit build)/.test(part)).join('\n');
 // Drawings (bench/drawings): one drawn pin per run, its text as a wait hands it over (out/<id>.txt, from draw.mjs),
 // done in a fresh copy of the page; the scenario's check reads the edited page. Arms: the coordinates of a mark the
 // page read (`lines`) kept or left out, and the skill whole or only its core.
