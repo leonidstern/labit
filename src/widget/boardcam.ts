@@ -461,8 +461,12 @@ export function bindBoardCam(w: unknown) {
         at = e.timeStamp;
         if ((sum += e.deltaMode ? e.deltaY * 16 : e.deltaY) >= 4) (sum = -1e9), openMine(true); // (once per gesture: the board comes at 1:1 where the page is, and the gesture zooms it on)
       }, { capture: true, passive: false });
+      // (A Mac's trackpad only: on a phone a pinch is the browser's, in and back out, and a zoomed page scrolls as it
+      // should. Leo, 11 Dec: "if page is zoomed on mobile it breaks scroll": pinching a zoomed page back out took it to the
+      // board, the browser's own zoom stopped midway.)
+      const fine = matchMedia('(pointer: fine)');
       addEventListener('gesturechange', (e) => {
-        if (theBoard() || (e as unknown as { scale: number }).scale > 0.9) return;
+        if (!fine.matches || (visualViewport?.scale ?? 1) > 1.01 || theBoard() || (e as unknown as { scale: number }).scale > 0.9) return;
         e.preventDefault();
         openMine(true);
       }, { capture: true, passive: false } as AddEventListenerOptions);
