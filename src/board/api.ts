@@ -70,6 +70,7 @@ export function boardApi(b: Ctx) {
   };
   const pageY = (c: Card) => Math.round(Math.max(0, -b.oy / b.cam.z - b.cam.y - c.f.y) * ky(c.f) * (innerWidth / (c.s.ow || c.s.w))); // the frame's line at the window's top, in the page's px
   const ZOOM_IN = 'lab-zoom-in';
+  const ZOOM_BACK = 'lab-zoom-back'; // the board view a zoom into a frame left, for the zoom out from that frame's page
   return {
     /** mock/page-board-zoom: from the page, scrolled to y, out to the board: the board's camera as it opened is where it ends;
      *  it starts with the page's frame exactly where the page is. False till the frame is on the board. */
@@ -82,10 +83,18 @@ export function boardApi(b: Ctx) {
       // Where it ends (Leo, 11 Dec: "remember where user were, if no a bit out"): the camera this board was left at here
       // (kept as it closed: b.moved says it was put back), else the page drawn back a little, about its middle (three
       // quarters of the window: the frames beside it show).
-      const K = 0.72;
-      const end = b.moved ? { ...b.cam } : null;
-      const s1: [number, number] = end ? [b.ox + (px + end.x) * end.z, b.oy + (py + end.y) * end.z] : [(innerWidth / 2) * (1 - K), (innerHeight / 2) * (1 - K)];
-      glide(px, py, [0, 0], z1, s1, end ? end.z : z1 * K);
+      // Revised (Leo, 11 Dec: "moving camera randomly to places"): it always draws back around the page you are on, its
+      // frame staying where the page is; only the zoom you last had on this board is remembered (else ¾ of the window).
+      // Zoomed in from this board onto this very page, and out again: exactly the view zoomed in from.
+      let back: { page?: string; board?: string; cam?: { x: number; y: number; z: number } } | null = null;
+      try { back = JSON.parse(sessionStorage.getItem(ZOOM_BACK) || 'null'); sessionStorage.removeItem(ZOOM_BACK); } catch {}
+      if (back?.page === page && back.board === b.name && back.cam) {
+        const e = back.cam;
+        return glide(px, py, [0, 0], z1, [b.ox + (px + e.x) * e.z, b.oy + (py + e.y) * e.z], e.z), true;
+      }
+      const zEnd = Math.min(b.moved ? b.cam.z : z1 * 0.72, z1 * 0.9);
+      const k = zEnd / z1;
+      glide(px, py, [0, 0], z1, [(innerWidth / 2) * (1 - k), (innerHeight / 2) * (1 - k)], zEnd);
       return true;
     },
     /** mock/page-board-zoom: into a page's frame and on to the page, at the line at the window's top now (the corner button,
@@ -104,6 +113,7 @@ export function boardApi(b: Ctx) {
       const path = new URL(f.src, location.href).pathname;
       const mine = path.replace(/\.html?$/i, '').replace(/\/index$/, '') === here;
       [b.moved] = [true];
+      try { sessionStorage.setItem(ZOOM_BACK, JSON.stringify({ page: path.replace(/\.html?$/i, '').replace(/\/index$/, '') || '/', board: b.name, cam: { ...b.cam } })); } catch {}
       b.keepCam(); // (back to the board comes back to where it was, not zoomed in…)
       b.moved = false; // (…and not kept again as it closes, zoomed in)
       glide(px, py, s0, z0, [0, 0], z1, () => {

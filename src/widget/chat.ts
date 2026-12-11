@@ -29,6 +29,14 @@ function warmChat(box: HTMLElement) {
 }
 
 /** The open chat's messages (msgs, byId: drawChat's in src/comments.js); opening: it was closed until now. */
+// Sent with a board open: its name, so the agent knows (Leo, 26 Nov), and the frame most in view (mock/page-board-zoom,
+// Leo 11 Dec: does chat know which page it is about), as the corner button picks it.
+const boardInView = () => {
+  const B = (window as unknown as { __labBoard?: { name?: string; mostInView?: () => { id: string; page: string } | null } }).__labBoard;
+  if (!B) return {};
+  const m = B.mostInView?.();
+  return { board: B.name, ...(m && { frame: m.id, page: m.page }) };
+};
 export function drawMsgs(w: unknown, msgs, byId: Map<unknown, any>, opening: boolean) {
   W = w;
   const box = W.$('.msgs', W.chatEl);
@@ -104,7 +112,7 @@ export function drawMsgs(w: unknown, msgs, byId: Map<unknown, any>, opening: boo
         draftKey: `lab-typing:${W.S.page}:chat`,
         attach: true,
         onSubmit: async (name, text, att) => {
-          const { comment } = await W.send({ name, text, ...att, anchor: { kind: 'page', width: innerWidth, height: innerHeight, dpr: devicePixelRatio || 1, board: (window as unknown as { __labBoard?: { name?: string } }).__labBoard?.name } }); // sent with a board open: its name, so the agent knows (Leo, 26 Nov)
+          const { comment } = await W.send({ name, text, ...att, anchor: { kind: 'page', width: innerWidth, height: innerHeight, dpr: devicePixelRatio || 1, ...boardInView() } }); // sent with a board open: its name, so the agent knows (Leo, 26 Nov)
           W.addComment(comment, 1);
           W.S.stayAtEnd(box);
           W.render();

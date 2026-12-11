@@ -104,9 +104,11 @@ export function show(name: string, o: Opts) {
     const typing = Math.abs(vv.scale - 1) < 0.01 && innerHeight - vv.height > 60; // the keyboard is up
     const sr = document.querySelector('[data-lab-comments]')?.shadowRoot;
     // (A sheet on its way out is no sheet: the camera goes back as it slides away, not once it has gone.)
-    const sheet = sr?.host.hasAttribute('data-leaving') ? undefined : sr?.querySelector('.float:not(.out)')?.getBoundingClientRect();
-    const draft = sr?.querySelector<HTMLElement>('.pin.draft');
-    const pin = draft?.style.position === 'fixed' ? draft.getBoundingClientRect() : null; // a new comment on the board (its pin is held to the screen)
+    // mock/page-board-zoom (Leo, 11 Dec: "pinning on mobile underneath… not move camera… seamless everywhere"): any sheet
+    // a pin opened (a new comment's box, a thread), with or without the keyboard, and any pin on the board (the page's too).
+    const sheet = sr?.host.hasAttribute('data-leaving') || !sr?.host.hasAttribute('data-sheet') ? undefined : [...(sr?.querySelectorAll<HTMLElement>('.float:not(.out), .card:not(.out)') || [])].map((n) => n.getBoundingClientRect()).filter((r) => r.height && r.bottom >= innerHeight - 40).sort((a, b) => a.top - b.top)[0];
+    const draft = sr?.querySelector<HTMLElement>('.pin.draft, .pin.open');
+    const pin = draft?.getClientRects().length ? draft.getBoundingClientRect() : null;
     let changed = false;
     if (typing) {
       typed = true;
@@ -130,18 +132,13 @@ export function show(name: string, o: Opts) {
       changed = true;
     }
     // (The pin was read before the view grew; the board holds it there on the screen, and a glide under way moves with the box.)
-    if (typing && pin && sheet && !nudged && sheet.top > 0) {
+    if (pin && sheet && !nudged && sheet.top > 0) {
       const over = pin.bottom + 16 - sheet.top;
       const dy = over > 0 ? -over - 24 : pin.top < 56 ? 56 - pin.top : 0;
       nudged = true; // looked at once per comment: the pin is not chased as the sheet moves
       if (dy) board.api.nudge(dy);
-    } else if ((!typing || !/^(textarea|input)$/.test(sr?.activeElement?.localName || '')) && !sheet && !vv.offsetTop && nudged && !settling) {
-      // The comment's sheet is leaving and nothing holds the keyboard any more (it is on its way down, or gone): the camera
-      // glides back with them, not after them, to where it was.
-      settling = true;
-      board.api.nudgeBack(() => {
-        if (settling) settling = nudged = false; // (not when typing again meanwhile)
-      });
+    } else if (!sheet && nudged) {
+      nudged = settling = false; // the sheet has gone: the camera stays where it brought the pin (nothing jumps back)
     }
     // Only when the view moved or changed its size: drawn again on every frame, the comment's box was made anew and took
     // the cursor again each time, which came back here as a focus and kept this going for as long as the box was open.
@@ -169,6 +166,10 @@ export function show(name: string, o: Opts) {
   };
   vv?.addEventListener('resize', watch);
   vv?.addEventListener('scroll', watch);
+  // A sheet opening (a tap on a pin, a new comment) moves no viewport: watched for here too.
+  const sheetWatch = new MutationObserver(watch);
+  const host0 = document.querySelector('[data-lab-comments]');
+  if (host0) sheetWatch.observe(host0, { attributes: true, attributeFilter: ['data-sheet', 'data-leaving'] });
   // A board that is about another page lives there (one set of pins): opened from this one, it goes over its own page.
   const home = (key: string, of: string) => {
     const flat = (p: string) => p.replace(/(\.html?|\/)$/i, '');
@@ -196,7 +197,7 @@ export function show(name: string, o: Opts) {
   // Open over a page, the widget hides the page's pins all at once (styles.css, .onp), however it was opened (a link,
   // back, forward).
   if (!o.own) document.querySelector('[data-lab-comments]')?.setAttribute('data-board', '');
-  cur = { name, view, destroy: () => (removeEventListener('focusin', focused), vv?.removeEventListener('resize', watch), vv?.removeEventListener('scroll', watch), cancelAnimationFrame(loop), board.destroy()), onClose: o.onClose, restoration, pushed };
+  cur = { name, view, destroy: () => (sheetWatch.disconnect(), removeEventListener('focusin', focused), vv?.removeEventListener('resize', watch), vv?.removeEventListener('scroll', watch), cancelAnimationFrame(loop), board.destroy()), onClose: o.onClose, restoration, pushed };
   moved();
 }
 

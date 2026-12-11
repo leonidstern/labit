@@ -468,7 +468,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
       if (mine !== loads) return true; // the newer load brings the list
-      S.comments = data.comments || [];
+      S.comments = (data.comments || []).map(asPagePin);
       S.rev = res.headers.has('x-lab-rev') ? Number(res.headers.get('x-lab-rev')) : null; // the lab's comments version this list is as of
       S.isAdmin = Boolean(data.admin);
       // A thread you were part-way through writing in opens again: the page may have reloaded under you
@@ -527,6 +527,15 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // One at a time, in the order asked: two answers on the way (wifi) may arrive the other way round, and the older would
   // then overwrite what the newer one brought (a pin resolved, then reopened, shown resolved; a deleted pin back).
   let changesChain = /** @type {Promise<boolean | void>} */ (Promise.resolve());
+  // mock/page-board-zoom: a pin put on a frame of this very page is this page's pin, on the page and on the board (drawn on
+  // the page's frame there, anchoring.ts spotOf): one set of pins. Shown as one; what is stored stays as it was put.
+  const flatPage = (/** @type {string} */ p) => String(p || '').replace(/\.html?$/i, '').replace(/\/index$/, '') || '/';
+  const asPagePin = (/** @type {any} */ c) => {
+    const a = c?.anchor;
+    if (a?.kind !== 'board' || !a.page || !a.selector || a.zw || flatPage(a.page) !== flatPage(S.page)) return c;
+    const { board: _b, frame: _f, fx: _x, fy: _y, bx: _bx, by: _by, lay: _l, page: _p, ...rest } = a;
+    return { ...c, anchor: { ...rest, kind: a.quote?.exact ? 'text' : 'element' } };
+  };
   const loadChanges = (since) => (changesChain = changesChain.then(() => changesSince(since)));
   async function changesSince(since) {
     try {
@@ -536,10 +545,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       const data = res.ok ? await res.json() : { full: true };
       if (data.full || !S.loaded) return load();
       const gone = new Set(data.del);
-      const fresh = new Map(data.set.map((c) => [c.id, c]));
+      const fresh = new Map(data.set.map((c) => [c.id, asPagePin(c)]));
       S.comments = S.comments.filter((c) => !gone.has(c.id)).map((c) => fresh.get(c.id) || c);
       const had = new Set(S.comments.map((c) => c.id));
-      for (const c of data.set) if (!had.has(c.id)) S.comments.push(c);
+      for (const c of data.set) if (!had.has(c.id)) S.comments.push(asPagePin(c));
       S.comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     } catch {
       return load();
