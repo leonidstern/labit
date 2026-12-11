@@ -444,9 +444,24 @@ export function bindBoardCam(w: unknown) {
     // The board's own way back (its ‹ back), so the corner button goes back exactly as it does.
     const backToPage = () => (document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('.bv-close') as HTMLElement | null)?.click();
     if (!pageOnly) addEventListener('keydown', (e) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || (e.key !== '-' && e.code !== 'Minus') || theBoard() || (e.target as Element)?.closest?.('input,textarea,select,[contenteditable=""],[contenteditable=true]')) return;
+      // (In a field too, a comment's or the chat's: ⌘− types nothing, and there it was the browser's zoom: Leo, 11 Dec, "cmd zoom out should exit page too".)
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || (e.key !== '-' && e.code !== 'Minus' && e.code !== 'NumpadSubtract') || theBoard()) return;
       e.preventDefault();
       openMine();
+    }, true);
+    // mock/page-board-zoom (Leo, 11 Dec: "also escape exit from zoomed in"): Esc on a page goes out to its board, as the
+    // corner button does, once nothing is open that Esc would close first (a comment, a menu, the chat, the list, labs),
+    // and never while typing. Read before the widget's own Esc closes anything (capture, first): one Esc does one thing.
+    if (!pageOnly) addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || theBoard() || e.defaultPrevented) return;
+      const path = e.composedPath() as Element[];
+      if (path.some((n) => n?.matches?.('input,textarea,select,[contenteditable=""],[contenteditable=true]'))) return;
+      const r = W.host.shadowRoot as ShadowRoot | null;
+      const menu = r?.querySelector('.more-menu:not([hidden]), .motion-menu:not([hidden])');
+      if (S.draft || S.openId || S.chatOpen || S.pinsOpen || S.labsOpen || S.motionOpen || menu || document.fullscreenElement) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setTimeout(openMine); // (after this Esc has gone by: the board's own Esc, as it opened, closed it again)
     }, true);
     // A small corner button, the same on a phone and a laptop: on a page it opens the page's board, on the board it goes
     // back to the page. Bottom left, level with the bar (bottom right): clear of it and of a phone browser's own bars.

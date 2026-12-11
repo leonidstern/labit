@@ -170,6 +170,21 @@ export function boardApi(b: Ctx) {
       const url = f.kind === 'image' ? `${f.src}${f.v ? `?v=${f.v}` : ''}` : f.shot ? `/_lab/shot/${f.shot.key}?v=${f.shot.v}` : '';
       return url ? { url, name: f.label || f.file || f.id } : null;
     },
+    /** mock/page-board-zoom (Leo, 11 Dec: "make context menu on pages, to zoom in for example"): a page's frame's own rows,
+     *  first in its right-click menu: into the page (the corner button's move), the frame filling the screen, its link. */
+    pageMenu: (sx: number, sy: number): [string, () => void, string?][] => {
+      b.measure();
+      const f = b.inBox(sx, sy) ? b.cardAt(sx, sy)?.f : undefined;
+      if (!f || f.kind === 'image' || f.video || !f.src || f.src.startsWith('/_lab/')) return [];
+      const id = f.id;
+      const into = (window as unknown as { __labBoardZoomInto?: (id: string) => boolean }).__labBoardZoomInto;
+      const link = new URL(f.src, location.href).href;
+      return [
+        ['open page', () => void (into?.(id) || b.open(id)), 'dbl-click'],
+        ['fit to screen', () => b.focusOn(id)],
+        ['copy link', () => void navigator.clipboard?.writeText(link)],
+      ];
+    },
     /** What the right-click menu offers for the frame at a screen point (widget/motion.ts): its status, and its row on a
      *  board of rows. The same as labit board set, from the board (Leo, 10 Dec: tools for people and agents alike). */
     frameMenu: (sx: number, sy: number): [string, () => void][] => {

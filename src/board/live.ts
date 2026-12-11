@@ -175,7 +175,8 @@ export function lives(b: Ctx) {
       if (press && !(t?.closest?.('input,textarea,[contenteditable=""],[contenteditable=true]'))) e.preventDefault(); // (Shift: press is null)
     }, o);
     win.addEventListener('pointermove', (e: PointerEvent) => {
-      if (!press || e.pointerId !== press.id || !(e.buttons & 1)) return;
+      if (press && !(e.buttons & 1)) press = null; // (the lift went elsewhere)
+      if (!press || e.pointerId !== press.id) return;
       const at = out(e);
       const dx = at.clientX - press.x, dy = at.clientY - press.y;
       if (!press.panning && Math.hypot(dx, dy) < 4) return;
@@ -193,6 +194,7 @@ export function lives(b: Ctx) {
       if (was) win!.addEventListener('click', (c) => (c.preventDefault(), c.stopPropagation()), { capture: true, once: true }); // (the drag's end is no click on a link)
     };
     win.addEventListener('pointerup', lift, o);
+    for (const t of ['contextmenu', 'blur']) win.addEventListener(t, () => (press = null), o); // (a menu took the lift)
     win.addEventListener('pointercancel', lift, o);
     // An Esc the page didn't use (a menu of its own closing) gives the pointer back.
     win.addEventListener('keydown', (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && leave());
