@@ -258,7 +258,9 @@ export function painter(b: Ctx) {
       if (wa) owed = true;
       (c.words?.items || []).forEach((r, i) => {
         const [dx, dy, a] = wa ? [wa[i * 3], wa[i * 3 + 1], wa[i * 3 + 2]] : [0, 0, 1];
-        if (a > 0.003) items.push({ x: x + (r.x + dx) * k, y: y + (r.y + dy) * k, w: r.w * k, h: r.h * k, tex: c.words!.tex, uv: r.uv, clip, ...(r.sdf ? { sdf: r.sdf } : {}), ...(a < 1 ? { alpha: a } : {}) });
+        // (a run in a clipped group: cut to that box too, a rect on the screen)
+        const rc = r.cl && clip ? ([Math.max(clip[0], x + r.cl[0] * k), Math.max(clip[1], y + r.cl[1] * k), Math.min(clip[2], x + (r.cl[0] + r.cl[2]) * k), Math.min(clip[3], y + (r.cl[1] + r.cl[3]) * k)] as const) : clip;
+        if (a > 0.003) items.push({ x: x + (r.x + dx) * k, y: y + (r.y + dy) * k, w: r.w * k, h: r.h * k, tex: c.words!.tex, uv: r.uv, clip: rc, ...(r.sdf ? { sdf: r.sdf } : {}), ...(a < 1 ? { alpha: a } : {}) });
       });
       return void items.push({ x: x - 1, y: y - 1, w: w + 2, h: h + 2, line, lw: 1 });
     }

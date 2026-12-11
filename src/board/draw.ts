@@ -162,14 +162,15 @@ const FLOATS = 24; // an item: six vec4f
 // A frame's shapes: an instance a shape, its quad turned with it (a bit bigger, for the soft edge), each pixel its rounded
 // box's distance (soft over one screen px) and its gradient along the box's diagonal, as an SVG objectBoundingBox one.
 // SH floats a shape (five vec4f): x, y, w, h | corner radius, turn (radians), colour 1 rgb… | …colour 2 rgb | stroke rgb, its
-// width (on the edge, half in and half out, as SVG's) | blur (a soft edge that wide: shadows), opacity, -, -.
-export const SH = 20;
+// width (on the edge, half in and half out, as SVG's) | blur (a soft edge that wide: shadows), opacity, -, - | its clip: a
+// rounded box x, y, w (less than 0: none), h | its radius, -, -, -.
+export const SH = 28;
 const SHAPES = `struct U { view: vec2f, dpr: f32, k: f32, org: vec2f, pad: vec2f, clip: vec4f };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> sh: array<vec4f>;
-struct V { @builtin(position) pos: vec4f, @location(0) l: vec2f, @location(5) @interpolate(flat) i: u32, @location(1) @interpolate(flat) hr: vec4f, @location(2) @interpolate(flat) c0: vec3f, @location(3) @interpolate(flat) c1: vec3f, @location(4) t: f32, @location(6) @interpolate(flat) st: vec4f, @location(7) @interpolate(flat) bo: vec4f };
+struct V { @builtin(position) pos: vec4f, @location(0) l: vec2f, @location(5) @interpolate(flat) i: u32, @location(1) @interpolate(flat) hr: vec4f, @location(2) @interpolate(flat) c0: vec3f, @location(3) @interpolate(flat) c1: vec3f, @location(4) t: f32, @location(6) @interpolate(flat) st: vec4f, @location(7) @interpolate(flat) bo: vec4f, @location(8) w: vec2f, @location(9) @interpolate(flat) cb: vec4f, @location(10) @interpolate(flat) cr: f32 };
 @vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> V {
-let a = sh[i * 5u]; let b = sh[i * 5u + 1u]; let c = sh[i * 5u + 2u]; let s = sh[i * 5u + 3u]; let e = sh[i * 5u + 4u];
+let a = sh[i * 7u]; let b = sh[i * 7u + 1u]; let c = sh[i * 7u + 2u]; let s = sh[i * 7u + 3u]; let e = sh[i * 7u + 4u]; let f = sh[i * 7u + 5u]; let g = sh[i * 7u + 6u];
 let half = a.zw * 0.5;
 var o: V;
 // (the quad: the shape, its stroke's outer half, its blur, and a px for the soft edge)
@@ -187,6 +188,7 @@ o.hr = vec4f(half, min(b.x, min(half.x, half.y)), u.k * u.dpr);
 o.c0 = vec3f(b.z, b.w, c.x); o.c1 = c.yzw;
 o.t = (q.x / max(a.z, 1e-3) + q.y / max(a.w, 1e-3)) * 0.5 + 0.5;
 o.st = s; o.bo = e;
+o.w = w; o.cb = f; o.cr = g.x;
 return o;
 }
 @fragment fn fs(v: V) -> @location(0) vec4f {
@@ -202,7 +204,13 @@ let sa = clamp(0.5 - (abs(d) - v.st.w * 0.5) / px, 0.0, 1.0) * v.bo.w; // (bo.w:
 col = v.st.rgb * sa + col * (1.0 - sa);
 al = sa + al * (1.0 - sa);
 }
-let op = v.bo.y;
+var op = v.bo.y;
+if (v.cb.z >= 0.0) { // cut to its clip's rounded box
+let ch = v.cb.zw * 0.5; let cr = min(v.cr, min(ch.x, ch.y));
+let cq = abs(v.w - v.cb.xy - ch) - ch + vec2f(cr);
+let cd = length(max(cq, vec2f(0.0))) + min(max(cq.x, cq.y), 0.0) - cr;
+op = op * clamp(0.5 - cd / px, 0.0, 1.0);
+}
 return vec4f(col * op, al * op);
 }`;
 // A picture's smaller copies (mips), each half the one before, made on the GPU from it: one triangle over the whole of the

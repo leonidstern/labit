@@ -100,7 +100,9 @@ const rgbaOf = (c: string): [number, number, number, number] => {
   const n = r ? r[1].split(',').map(Number) : [0, 0, 0, 1];
   return [n[0] / 255, n[1] / 255, n[2] / 255, n[3] ?? 1];
 };
-export type Words = { x: number; y: number; size: number; weight: string; fill: string; anchor: string; str: string; op: number; family: string; icon?: Icon };
+// (img: a picture, drawn into the words' picture at its box, cut to its clip's rounded box; cl: the clip of the group it is in,
+// frame px x, y, w, h, r: the GPU cuts its run to that box)
+export type Words = { x: number; y: number; size: number; weight: string; fill: string; anchor: string; str: string; op: number; family: string; icon?: Icon; img?: { b?: ImageBitmap; w: number; h: number }; cl?: number[] };
 const ICON_PAD = 6; // (px each side: a stroke may reach past its viewBox)
 // An icon: a nested <svg x y width height viewBox> of paths, drawn into the words' picture (Path2D) as a word is.
 type Icon = { w: number; h: number; vb: number[]; color: string; paths: { d: string; fill: string | null; stroke: string | null; sw: number; rule: string; cap: string; join: string; op: number }[] };
@@ -139,7 +141,15 @@ export const shapesAt = (base: Float32Array, anim: Track[], ms: number) => {
   }
   return d;
 };
-const SHN = 20; // floats a shape: draw.ts SH
+const SHN = 28; // floats a shape: draw.ts SH
+// a path's box (the browser's own: a scratch svg, out of sight)
+let scratch: SVGSVGElement | null = null;
+const boxOf = (d: string): DOMRect | null => {
+  if (!scratch) { scratch = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); scratch.setAttribute('style', 'position:fixed;left:-9999px;top:0;width:1px;height:1px;visibility:hidden'); document.body.append(scratch); }
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', d); scratch.append(p);
+  try { const b = p.getBBox(); return b.width || b.height ? b : null; } catch { return null; } finally { p.remove(); }
+};
 export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shapes | null> => {
   const res = await fetch(src, { signal });
   if (!res.ok) return null;
@@ -155,6 +165,23 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
   }
   const blurs = new Map<string, number>();
   for (const f of svg.querySelectorAll('filter')) blurs.set(f.id, Number(f.querySelector('feGaussianBlur')?.getAttribute('stdDeviation')) || 0);
+  // (a drop shadow: the shape again under it, moved, blurred, in the shadow's colour)
+  const drops = new Map<string, { dx: number; dy: number; blur: number; color: string; op: number }>();
+  for (const f of svg.querySelectorAll('filter')) {
+    const d = f.querySelector('feDropShadow');
+    if (d) drops.set(f.id, { dx: Number(d.getAttribute('dx') ?? 2), dy: Number(d.getAttribute('dy') ?? 2), blur: Number(d.getAttribute('stdDeviation') ?? 2), color: d.getAttribute('flood-color') || '#000', op: Number(d.getAttribute('flood-opacity') ?? 1) });
+  }
+  // (a clip: a group's clip-path, one rect or circle, as a rounded box x, y, w, h, r; its shapes cut to it on the GPU)
+  const clips = new Map<string, number[]>();
+  for (const c of svg.querySelectorAll('clipPath')) {
+    const q = c.firstElementChild;
+    const nn = (k: string) => Number(q?.getAttribute(k)) || 0;
+    if (q?.localName === 'rect') clips.set(c.id, [nn('x'), nn('y'), nn('width'), nn('height'), nn('rx') || nn('ry')]);
+    else if (q?.localName === 'circle') clips.set(c.id, [nn('cx') - nn('r'), nn('cy') - nn('r'), 2 * nn('r'), 2 * nn('r'), nn('r')]);
+  }
+  let CL: number[] | null = null; // (the clip the shapes now read are in)
+  const loads: Promise<unknown>[] = [];
+  const base = new URL(src, location.href);
   const out: number[] = [];
   const words: Words[] = [];
   const anim: Track[] = [];
@@ -174,8 +201,10 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     const fid = /^url\(#([^)]+)\)$/.exec(n.getAttribute('filter') || '');
     // (no fill, a stroke only: the shape's own colour is the stroke's, the fill see-through: drawn as a ring)
     const ring = fill === 'none' && sw > 0;
+    const drop = fid && drops.get(fid[1]);
+    if (drop) { const dc = rgbaOf(drop.color); out.push(x + drop.dx, y + drop.dy, w, h, r, (deg * Math.PI) / 180, ...dc.slice(0, 3), ...dc.slice(0, 3), 0, 0, 0, 0, drop.blur, op * dc[3] * drop.op, 0, 0, ...(CL ?? [0, 0, -1, -1, 0]), 0, 0, 0); }
     const o = out.length;
-    out.push(x, y, w, h, r, (deg * Math.PI) / 180, ...cs, ...sc.slice(0, 3), sw, fid ? blurs.get(fid[1]) || 0 : 0, op, ring ? 1 : 1 - fa * Number(n.getAttribute('fill-opacity') ?? 1), sc[3] * Number(n.getAttribute('stroke-opacity') ?? 1));
+    out.push(x, y, w, h, r, (deg * Math.PI) / 180, ...cs, ...sc.slice(0, 3), sw, fid && !drop ? blurs.get(fid[1]) || 0 : 0, op, ring ? 1 : 1 - fa * Number(n.getAttribute('fill-opacity') ?? 1), sc[3] * Number(n.getAttribute('stroke-opacity') ?? 1), ...(CL ?? [0, 0, -1, -1, 0]), 0, 0, 0);
     // its animations: each attribute as the floats it moves (a circle's centre and radius as its box)
     const circ = n.localName === 'circle';
     for (const m of n.children) {
@@ -204,10 +233,41 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     }
   };
   const turn = (n: Element) => Number(/rotate\(\s*(-?[\d.]+)/.exec(n.getAttribute('transform') || '')?.[1] || 0);
-  for (const n of svg.children) {
+  const walk = (kids: Iterable<Element>): boolean => {
+  for (const n of kids) {
     const k = n.localName;
-    if (k === 'defs' || k === 'title' || k === 'desc') continue;
-    if (n.getAttribute('transform') && !/^\s*rotate\([^)]*\)\s*$/.test(n.getAttribute('transform')!)) return null;
+    if (k === 'defs' || k === 'title' || k === 'desc' || k === 'clipPath' || k === 'filter' || k === 'linearGradient') continue;
+    if (k === 'g') { // a group: its shapes, cut to its clip (inside an outer clip: the inner one)
+      if (n.getAttribute('transform')) return false;
+      const was = CL;
+      const cid = /^url\(#([^)]+)\)$/.exec(n.getAttribute('clip-path') || '');
+      if (cid && clips.get(cid[1])) CL = clips.get(cid[1])!;
+      const ok = walk(n.children);
+      CL = was;
+      if (!ok) return false;
+      continue;
+    }
+    if (k === 'image') { // a picture: loaded, then drawn into the words' picture
+      const href = n.getAttribute('href') || n.getAttribute('xlink:href');
+      if (!href) continue;
+      const iw: Words = { x: num(n, 'x'), y: num(n, 'y'), size: 0, weight: '400', fill: '#000', anchor: 'start', str: '', op: Number(n.getAttribute('opacity') ?? 1), family: '', img: { w: num(n, 'width'), h: num(n, 'height') }, ...(CL ? { cl: CL } : {}) };
+      words.push(iw);
+      wd.push(0, 0, 1);
+      loads.push(fetch(new URL(href, base), { signal }).then((r) => r.blob()).then((bl) => createImageBitmap(bl)).then((b) => (iw.img!.b = b), () => {}));
+      continue;
+    }
+    if (k === 'path' || k === 'polygon') { // a free shape: drawn as an icon is, its box its own
+      const d = k === 'path' ? n.getAttribute('d') || '' : 'M' + (n.getAttribute('points') || '').trim() + 'Z';
+      const sk = n.getAttribute('stroke');
+      const sw = sk && sk !== 'none' ? Number(n.getAttribute('stroke-width') ?? 1) : 0;
+      const bb = boxOf(d);
+      if (!bb) continue;
+      const [bx, by, bw, bh] = [bb.x - sw, bb.y - sw, bb.width + 2 * sw, bb.height + 2 * sw];
+      words.push({ x: bx, y: by, size: bh, weight: '400', fill: '#000', anchor: 'start', str: '', op: Number(n.getAttribute('opacity') ?? 1), family: '', icon: { w: bw, h: bh, vb: [bx, by, bw, bh], color: n.getAttribute('fill') || '#000', paths: [{ d, fill: n.getAttribute('fill') ?? '#000', stroke: sk, sw, rule: n.getAttribute('fill-rule') || 'nonzero', cap: n.getAttribute('stroke-linecap') || 'butt', join: n.getAttribute('stroke-linejoin') || 'miter', op: 1 }] }, ...(CL ? { cl: CL } : {}) });
+      wd.push(0, 0, 1);
+      continue;
+    }
+    if (n.getAttribute('transform') && !/^\s*rotate\([^)]*\)\s*$/.test(n.getAttribute('transform')!)) return false;
     if (k === 'rect') put(n, num(n, 'x'), num(n, 'y'), num(n, 'width'), num(n, 'height'), num(n, 'rx') || num(n, 'ry'), turn(n));
     else if (k === 'circle') put(n, num(n, 'cx') - num(n, 'r'), num(n, 'cy') - num(n, 'r'), num(n, 'r') * 2, num(n, 'r') * 2, num(n, 'r'), 0);
     else if (k === 'ellipse') put(n, num(n, 'cx') - num(n, 'rx'), num(n, 'cy') - num(n, 'ry'), num(n, 'rx') * 2, num(n, 'ry') * 2, Math.min(num(n, 'rx'), num(n, 'ry')), 0);
@@ -243,16 +303,20 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
         wanim.push({ at: how[name][0].map((i) => o + i), vals: raw.map(how[name][1]), times, ease: times.slice(1).map((_, i) => (sp[i]?.length === 4 ? sp[i] : null)), dur: secs(m.getAttribute('dur'), 1), begin: secs(m.getAttribute('begin')), rep: rc === 'indefinite' ? Infinity : Number(rc) || 1, freeze: m.getAttribute('fill') === 'freeze' });
       }
       wd.push(0, 0, 1);
-      words.push({ x: wx, y: wy, size: Number(st('font-size', '16').replace('px', '')), weight: st('font-weight', '400'), fill: st('fill', '#000'), anchor: st('text-anchor', 'start'), str: n.textContent || '', op: fades ? 1 : Number(st('opacity', '1')), family: st('font-family', 'system-ui, -apple-system, sans-serif') });
+      words.push({ x: wx, y: wy, size: Number(st('font-size', '16').replace('px', '')), weight: st('font-weight', '400'), fill: st('fill', '#000'), anchor: st('text-anchor', 'start'), str: n.textContent || '', op: fades ? 1 : Number(st('opacity', '1')), family: st('font-family', 'system-ui, -apple-system, sans-serif'), ...(CL ? { cl: CL } : {}) });
     } else if (k === 'svg') {
       const vb = (n.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
       const [w, h] = [num(n, 'width'), num(n, 'height')];
-      if (vb.length !== 4 || !w || !h) return null;
+      if (vb.length !== 4 || !w || !h) return false;
       const paths = [...n.querySelectorAll('path')].map((q) => ({ d: q.getAttribute('d') || '', fill: q.getAttribute('fill'), stroke: q.getAttribute('stroke'), sw: Number(q.getAttribute('stroke-width') ?? 1), rule: q.getAttribute('fill-rule') || 'nonzero', cap: q.getAttribute('stroke-linecap') || 'butt', join: q.getAttribute('stroke-linejoin') || 'miter', op: Number(q.getAttribute('opacity') ?? 1) }));
       wd.push(0, 0, 1);
-      words.push({ x: num(n, 'x'), y: num(n, 'y'), size: h, weight: '400', fill: '#000', anchor: 'start', str: '', op: Number(n.getAttribute('opacity') ?? 1), family: '', icon: { w, h, vb, paths, color: n.getAttribute('color') || '#fff' } });
-    } else return null;
+      words.push({ x: num(n, 'x'), y: num(n, 'y'), size: h, weight: '400', fill: '#000', anchor: 'start', str: '', op: Number(n.getAttribute('opacity') ?? 1), family: '', icon: { w, h, vb, paths, color: n.getAttribute('color') || '#fff' }, ...(CL ? { cl: CL } : {}) });
+    } else return false;
   }
+  return true;
+  };
+  if (!walk(svg.children)) return null;
+  await Promise.all(loads);
   return { d: new Float32Array(out), words, anim, wd: new Float32Array(wd), wanim };
 };
 // A frame's words, drawn once into a picture at `k` px a frame px (sharp until zoomed past it), each run its own place in it:
@@ -298,10 +362,12 @@ const oneColour = (ic: Icon): string | null => {
   return cs.size === 1 ? [...cs][0] : null;
 };
 const SDF = !/[?&]text=bitmap\b/.test(typeof location === 'undefined' ? '' : location.search);
-export const textsOf = (words: Words[], k = 4, sdf = SDF): { bitmap: ImageBitmap | { data: Uint8Array; width: number; height: number }; items: { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string; sdf?: [number, number, number, number] }[] } | null => {
+export const textsOf = (words: Words[], k = 4, sdf = SDF): { bitmap: ImageBitmap | { data: Uint8Array; width: number; height: number }; items: { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string; sdf?: [number, number, number, number]; cl?: number[] }[] } | null => {
+  words = words.filter((w) => !w.img || w.img.b); // (a picture that did not load: none)
   if (!words.length) return null;
   const m = new OffscreenCanvas(1, 1).getContext('2d')!;
   const runs = words.map((w) => {
+    if (w.img) return { w, pw: Math.max(1, Math.ceil(w.img.w * k)) + 4, ph: Math.max(1, Math.ceil(w.img.h * k)) + 4, asc: 0, pad: 2 }; // (2 px clear round it: no neighbour bleeds in)
     if (w.icon) { const ip = sdf && oneColour(w.icon) ? Math.max(ICON_PAD, SPREAD + 2) : ICON_PAD; return { w, pw: Math.ceil(w.icon.w * k) + 2 * ip, ph: Math.ceil(w.icon.h * k) + 2 * ip, asc: 0, pad: ip }; }
     m.font = `${w.weight} ${w.size * k}px ${w.family}`;
     const t = m.measureText(w.str);
@@ -328,6 +394,21 @@ export const textsOf = (words: Words[], k = 4, sdf = SDF): { bitmap: ImageBitmap
   const g = cv.getContext('2d')!;
   const items = runs.map((r, i) => {
     const { w } = r;
+    const cl = w.cl ? { cl: w.cl } : {};
+    if (w.img) { // a picture, cut to its clip's rounded box (an avatar's circle)
+      g.save();
+      g.beginPath();
+      g.rect(at[i].x, at[i].y, r.pw, r.ph);
+      g.clip();
+      const [ix, iy, iw, ih] = [at[i].x + r.pad, at[i].y + r.pad, r.pw - 2 * r.pad, r.ph - 2 * r.pad];
+      if (w.cl) { g.beginPath(); g.roundRect(ix + (w.cl[0] - w.x) * k, iy + (w.cl[1] - w.y) * k, w.cl[2] * k, w.cl[3] * k, w.cl[4] * k); g.clip(); }
+      g.globalAlpha = w.op;
+      // (as the page's own: covering its box, the middle of the picture kept)
+      const b = w.img.b!, sc = Math.max(iw / b.width, ih / b.height), [sw, sh] = [iw / sc, ih / sc];
+      g.drawImage(b, (b.width - sw) / 2, (b.height - sh) / 2, sw, sh, ix, iy, iw, ih);
+      g.restore();
+      return { x: w.x - r.pad / k, y: w.y - r.pad / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: '', ...cl };
+    }
     if (w.icon) {
       const ic = w.icon;
       g.save();
@@ -348,7 +429,7 @@ export const textsOf = (words: Words[], k = 4, sdf = SDF): { bitmap: ImageBitmap
       }
       g.restore();
       const col = one ? ((c) => [c[0], c[1], c[2], c[3] * w.op] as [number, number, number, number])(rgbaOf(one)) : undefined;
-      return { x: w.x - r.pad / k, y: w.y - r.pad / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: '', ...(col ? { sdf: col } : {}) };
+      return { x: w.x - r.pad / k, y: w.y - r.pad / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: '', ...(col ? { sdf: col } : {}), ...cl };
     }
     g.font = `${w.weight} ${w.size * k}px ${w.family}`;
     g.fillStyle = sdf ? '#fff' : w.fill;
@@ -358,13 +439,13 @@ export const textsOf = (words: Words[], k = 4, sdf = SDF): { bitmap: ImageBitmap
     const tw = (r.pw - 2 * r.pad) / k;
     const fx = w.anchor === 'middle' ? w.x - tw / 2 : w.anchor === 'end' ? w.x - tw : w.x;
     const col = sdf ? ((c) => [c[0], c[1], c[2], c[3] * w.op] as [number, number, number, number])(rgbaOf(w.fill)) : undefined;
-    return { x: fx - r.pad / k, y: w.y - (r.asc + r.pad) / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: w.str, ...(col ? { sdf: col } : {}) };
+    return { x: fx - r.pad / k, y: w.y - (r.asc + r.pad) / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: w.str, ...(col ? { sdf: col } : {}), ...cl };
   });
   if (!sdf) return { bitmap: cv.transferToImageBitmap(), items };
   // the letters' cells become distances; the icons' pixels premultiplied (uploaded as they are, not by the browser)
   const img = g.getImageData(0, 0, width, height), px = img.data;
   runs.forEach((r, i) => {
-    if (!r.w.icon || oneColour(r.w.icon)) return sdfCell(px, width, at[i].x, at[i].y, r.pw, r.ph);
+    if (!r.w.img && (!r.w.icon || oneColour(r.w.icon))) return sdfCell(px, width, at[i].x, at[i].y, r.pw, r.ph);
     for (let y = at[i].y; y < at[i].y + r.ph; y++) for (let x = at[i].x; x < at[i].x + r.pw; x++) { const o = (y * width + x) * 4, a = px[o + 3] / 255; px[o] *= a; px[o + 1] *= a; px[o + 2] *= a; }
   });
   return { bitmap: { data: new Uint8Array(px.buffer), width, height }, items };
