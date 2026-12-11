@@ -83,6 +83,18 @@ try {
       await p.keyboard.press('Shift+Digit1');
       await until(async () => (n = await shown()) >= 5);
       check(eng, `and back out of ${at} the board shows all its pins again`, n === 5, `shown ${n} at ${await p.evaluate(() => location.pathname + location.hash)}`);
+      // A drawing made on /p1's frame, on /p1: its lines, in its box (the frame's px at the page's scale, the frame centred at
+      // the page's width), not a pin in its corner (Leo, 11 Dec: "still no drawings on enter and some stray pins inside").
+      await post({ frame: 'f1', page: '/p1', fx: 100, fy: 400, bx: 1400, by: 400, zw: 0.5, zh: 0.1, pinX: 1, pinY: 1, fw: 1200, fh: 900, docW: 600, docH: 90, ink: { mark: 'scribble', pts: [[0, 0, 500, 500, 1000, 1000]], whole: true } }, 'a drawing');
+      // (a new tab: /p1's list was read before the drawing came, and a page loaded since shows it, though /p1's own
+      // comments didn't change: the lab's kept list of /p1 goes with any change)
+      const p2 = await ctx.newPage();
+      await p2.goto(B + '/p1');
+      let ink = null;
+      await until(async () => (ink = await p2.evaluate(() => { const r = document.querySelector('[data-lab-comments]')?.shadowRoot?.querySelector('svg.ink'); const b = r?.getBoundingClientRect(); return b && b.width ? [Math.round(b.x), Math.round(b.y + scrollY), Math.round(b.width), Math.round(b.height)] : null; })));
+      // The frame as wide as the window: 1:1, the box 600 × 90 frame px from (100, 400).
+      const want = [100, 400, 600, 90];
+      check(eng, '/p1 draws a drawing made on its frame as its lines, in its box', Boolean(ink) && ink.every((v, i) => Math.abs(v - want[i]) <= 20), `${JSON.stringify(ink)} want ~${JSON.stringify(want)}`);
       check(eng, 'no page errors', !errors.length, errors.join(' | '));
       await ctx.close();
     } finally {
