@@ -393,26 +393,26 @@ export function bindBoardCam(w: unknown) {
     const here = String(S.page || '').replace(/\.html?$/i, '').replace(/\/index$/, '') || '/';
     // mock/page-board-zoom: the board opens as the page zooming out of itself: hidden for the frames it waits for its
     // page's frame (at most half a second), then the camera starts exactly where the page is and draws back.
-    const zoomOut = (name: string) => {
+    const zoomOut = (name: string, still = false) => {
       const y = scrollY;
       Object.assign(window, { __labZoomOut: true });
       showBoard(name);
       const view = () => document.querySelector('[data-lab-board-view]') as HTMLElement | null;
       const t0 = performance.now();
       const tryIt = () => {
-        const B = theBoard() as { zoomFrom?: (p: string, y: number) => boolean } | undefined;
-        if (B?.zoomFrom?.(here, y) || performance.now() - t0 > 1500) return void (Object.assign(window, { __labZoomOut: false }), fadeView(view(), 0, 1));
+        const B = theBoard() as { zoomFrom?: (p: string, y: number, still?: boolean) => boolean } | undefined;
+        if (B?.zoomFrom?.(here, y, still) || performance.now() - t0 > 1500) return void (Object.assign(window, { __labZoomOut: false }), still ? view()?.style.removeProperty('--bv-o') : fadeView(view(), 0, 1));
         requestAnimationFrame(tryIt);
       };
       requestAnimationFrame(tryIt);
     };
-    const openMine = () => {
+    const openMine = (still = false) => {
       // Come here by zooming into a frame of a board: out again goes back to that board, not this page's own.
       let back: { page?: string; board?: string } | null = null;
       try { back = JSON.parse(sessionStorage.getItem('lab-zoom-back') || 'null'); } catch {}
-      if (back?.page === here && back.board) return void zoomOut(back.board);
+      if (back?.page === here && back.board) return void zoomOut(back.board, still);
       const has = (S.pageBoards as Listed[])[0];
-      if (has) return void zoomOut(has.name);
+      if (has) return void zoomOut(has.name, still);
       void fetch('/_lab/api/board', { method: 'POST', headers: W.headers(), body: JSON.stringify({ action: 'new', of: S.page, beside: true }) })
         .then((r) => (r.ok ? r.json() : null), () => null)
         .then((made) => (made?.board ? (void loadBoards(), zoomOut(made.board.name)) : W.say("the board couldn't be made")));
@@ -459,12 +459,12 @@ export function bindBoardCam(w: unknown) {
         e.preventDefault(); // (not the browser's zoom out meanwhile)
         if (e.timeStamp - at > 300) sum = 0;
         at = e.timeStamp;
-        if ((sum += e.deltaMode ? e.deltaY * 16 : e.deltaY) >= 12) (sum = -1e9), openMine(); // (once per gesture)
+        if ((sum += e.deltaMode ? e.deltaY * 16 : e.deltaY) >= 4) (sum = -1e9), openMine(true); // (once per gesture: the board comes at 1:1 where the page is, and the gesture zooms it on)
       }, { capture: true, passive: false });
       addEventListener('gesturechange', (e) => {
         if (theBoard() || (e as unknown as { scale: number }).scale > 0.9) return;
         e.preventDefault();
-        openMine();
+        openMine(true);
       }, { capture: true, passive: false } as AddEventListenerOptions);
     }
     // mock/page-board-zoom (Leo, 11 Dec: "also escape exit from zoomed in"): Esc on a page goes out to its board, as the

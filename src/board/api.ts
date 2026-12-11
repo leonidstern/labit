@@ -96,13 +96,15 @@ export function boardApi(b: Ctx) {
   return {
     /** mock/page-board-zoom: from the page, scrolled to y, out to the board: the board's camera as it opened is where it ends;
      *  it starts with the page's frame exactly where the page is. False till the frame is on the board. */
-    zoomFrom: (page: string, y: number) => {
+    zoomFrom: (page: string, y: number, still = false) => {
       b.measure();
       const c = pageCard(page);
       if (!c || !c.tex) return false; // (till its picture is drawn: an empty board at the page's size was a flash of grey)
       const o = one(c);
       const z1 = o.z;
       const [px, py] = [c.f.x, c.f.y + y / o.s / ky(c.f)];
+      // A ⌘ wheel or a pinch (Leo, 11 Dec: "cmd mouse zoom out?"): the board where the page is, 1:1, and the gesture zooms it on.
+      if (still) return b.go({ ...b.cam, z: z1, x: (o.left - b.ox) / z1 - px, y: (0 - b.oy) / z1 - py }, false, false, true), true;
       // Where it ends (Leo, 11 Dec: "remember where user were, if no a bit out"): the camera this board was left at here
       // (kept as it closed: b.moved says it was put back), else the page drawn back a little, about its middle (three
       // quarters of the window: the frames beside it show).
@@ -123,6 +125,12 @@ export function boardApi(b: Ctx) {
     /** mock/page-board-zoom: into a page's frame and on to the page, at the line at the window's top now (the corner button,
      *  a double click). Its own page: the board goes at the end of the move, the page scrolled to that line; another: it
      *  opens there (the lab's boot script scrolls it before it is drawn, and the two cross-fade). */
+    /** A ⌘ wheel or pinch in over a page's frame that has reached its 1:1: the id of that frame (input.ts lands it). */
+    pageAtOne: (sx: number, sy: number) => {
+      const c = b.inBox(sx, sy) ? b.cardAt(sx, sy) : undefined;
+      if (!c || c.f.kind === 'image' || c.f.video || !c.f.src || c.f.src.startsWith('/_lab/')) return '';
+      return b.cam.z >= one(c).z * 0.999 ? c.f.id : '';
+    },
     zoomInto: (id: string, here: string, leave: (y: number) => void) => {
       b.measure();
       const c = b.find(id);

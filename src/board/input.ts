@@ -300,6 +300,16 @@ export function input(b: Ctx) {
   // so e^(-deltaY / 100) is that scale again, as Safari's gesture gives it below (it was four times that: a small pinch
   // shot to the most zoom). ⌘ + wheel is the same per px. One event never does more than a quarter.
   let wheelAt = -1e9;
+  // mock/page-board-zoom (Leo, 11 Dec): a ⌘ wheel or pinch in over a page's frame, once it is 1:1, goes on into the page
+  // (api.zoomInto's last step: from 1:1 there is no move left to make), once per gesture.
+  let landed = 0;
+  const landIn = (x: number, y: number) => {
+    const at = (window as unknown as { __labBoard?: { pageAtOne?: (x: number, y: number) => string } }).__labBoard?.pageAtOne?.(x, y);
+    const into = (window as unknown as { __labBoardZoomInto?: (id: string) => boolean }).__labBoardZoomInto;
+    if (!at || !into || performance.now() - landed < 800) return;
+    landed = performance.now();
+    into(at);
+  };
   const wheel = (e: WheelEvent) => {
     const [x, y] = [e.clientX, e.clientY];
     e.preventDefault();
@@ -314,6 +324,7 @@ export function input(b: Ctx) {
     if (e.ctrlKey || e.metaKey) {
       const dy = Math.max(-24, Math.min(24, e.deltaY * unit));
       b.go(zoomAt(b.cam, x - b.ox, y - b.oy, b.cam.z * Math.exp(-dy * 0.01), b.boxes(), b.view));
+      if (dy < 0) landIn(x, y); // (mock/page-board-zoom: in past a page's 1:1, the page)
     } else {
       boardWidget()?.panned?.();
       b.go(panBy(b.cam, -(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * unit, e.shiftKey && !e.deltaX ? 0 : -e.deltaY * unit), true, true);
@@ -325,7 +336,9 @@ export function input(b: Ctx) {
   const pinch0 = (e: Event) => (e.preventDefault(), b.measure(), (g0 = b.cam.z));
   const pinchTo = (e: Event, x?: number, y?: number) => {
     e.preventDefault();
+    const z0 = b.cam.z;
     b.go(zoomAt(b.cam, x === undefined ? b.view.w / 2 : x - b.ox, y === undefined ? b.view.h / 2 : y - b.oy, g0 * (e as unknown as { scale: number }).scale, b.boxes(), b.view));
+    if (b.cam.z > z0 && x !== undefined && y !== undefined) landIn(x, y);
   };
   // Over anything on the board's screen (a pin, an open comment, the bar), not only its own box: a pinch that began over a
   // pin went to Safari, which zoomed the whole page as a picture, blurred till a reload (Leo, 9 Dec: "sometimes i zoom and
