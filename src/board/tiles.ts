@@ -179,7 +179,8 @@ export function tiler(b: Ctx, body: (c: Card, x: number, y: number, w: number, h
         }
       }
       if (tl.tex) {
-        items.push({ ...at, tex: tl.tex, ...(stood && { alpha: Math.max(0, fade) }) });
+        const alpha = stood ? Math.max(0, fade) : 1;
+        items.push({ ...at, tex: tl.tex, alpha });
         fading ||= stood;
         continue;
       }

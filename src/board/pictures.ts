@@ -99,7 +99,7 @@ const picOf = (f: Frame): Src | null => {
 export function pictures(b: Ctx) {
   // A big board's pictures far out are held THUMB wide (the finest tile draws a frame 72 px wide): 30 000 at their 320 px
   // previews were 9 GB on the GPU; at 128, 1.4 GB (Leo, 11 Dec).
-  const thumbs = () => b.cards.length > BIG;
+  const thumbs = () => (b.cards?.length ?? 0) > BIG;
   const widthFor = (fw: number, p: Src, k = 1) => {
     const need = fw * b.cam.z * devicePixelRatio * k;
     if (p.pw && need <= THUMB && thumbs()) return Math.min(THUMB, p.pw);
