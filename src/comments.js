@@ -464,11 +464,11 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       // colabit's first look: the list came with the page (data-first), as co.vc.cv had it a moment ago.
       const given = globalThis.__LAB_CO__ && !S.loaded && script?.dataset.first;
       if (given) delete script.dataset.first;
-      const res = given ? new Response(given) : await fetch(`${API}?page=${encodeURIComponent(S.page)}`, { headers: headers(), cache: globalThis.__LAB_CO__ ? 'no-cache' : 'no-store' });
+      const res = given ? new Response(given) : await fetch(`${API}?page=${encodeURIComponent(S.page)}${framesAsk()}`, { headers: headers(), cache: globalThis.__LAB_CO__ ? 'no-cache' : 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
       if (mine !== loads) return true; // the newer load brings the list
-      S.comments = (data.comments || []).map(asPagePin);
+      S.comments = (data.comments || []).map(asPagePin).map(homed);
       S.rev = res.headers.has('x-lab-rev') ? Number(res.headers.get('x-lab-rev')) : null; // the lab's comments version this list is as of
       S.isAdmin = Boolean(data.admin);
       // A thread you were part-way through writing in opens again: the page may have reloaded under you
@@ -498,7 +498,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       const bare = !c.anchor?.element; // a pin from a selector alone: the agent's (labit pin), or one it placed (pin move)
       if (quick === true && !bare) continue;
       const edit = store.get(`lab-edit:${c.id}`) || undefined;
-      if ((c.resolved && !bare) || looked.has(c.id + c.anchor?.selector + c.resolved) || !(S.isAdmin || edit) || !c.anchor?.selector || c.anchor.gone || c.anchor.kind === 'board') continue; // (a board pin's element is in its frame's page, not this one)
+      if ((c.resolved && !bare) || looked.has(c.id + c.anchor?.selector + c.resolved) || !(S.isAdmin || edit) || !c.anchor?.selector || c.anchor.gone || c.anchor.kind === 'board' || c.home) continue; // (a board pin's element is in its frame's page, not this one; nor another page's pin: mock/page-board-zoom)
       if (position(c.anchor).wait) continue; // in a closed dialog or on another view: not gone, looked at once it shows (lookAgain)
       looked.add(c.id + c.anchor.selector + c.resolved); // a pin moved to a new selector (pin move) or reopened is looked at again
       const anchor = !c.resolved && foundAt(c.anchor);
@@ -536,6 +536,15 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     const { board: _b, frame: _f, fx: _x, fy: _y, bx: _bx, by: _by, lay: _l, page: _p, ...rest } = a;
     return { ...c, anchor: { ...rest, kind: a.quote?.exact ? 'text' : 'element' } };
   };
+  // mock/page-board-zoom: with the board open over this page, the threads of every page its frames show come too (each on
+  // its page's frame; home: the page that keeps it, where its writes go, lib/comments-api.mjs). Closed, only this page's.
+  const framesAsk = () => {
+    const B = /** @type {any} */ (window).__labBoard;
+    const pages = !globalThis.__LAB_CO__ && B?.pageFrame && B.framePages?.();
+    return pages?.length ? `&frames=${encodeURIComponent(pages.join(','))}` : '';
+  };
+  const homed = (/** @type {any} */ c) => (c.home && c.anchor && c.anchor.kind !== 'board' ? { ...c, anchor: { ...c.anchor, home: c.home } } : c);
+  addEventListener('lab-board-pages', () => void load().then(() => render()));
   const loadChanges = (since) => (changesChain = changesChain.then(() => changesSince(since)));
   async function changesSince(since) {
     try {
@@ -543,7 +552,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       url.search = String(new URLSearchParams({ page: S.page, since: String(since) }));
       const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) }); // a hung ask must not hold the ones behind it
       const data = res.ok ? await res.json() : { full: true };
-      if (data.full || !S.loaded) return load();
+      if (data.full || !S.loaded || S.comments.some((c) => c.home)) return load(); // (other pages' threads: the whole list again)
       const gone = new Set(data.del);
       const fresh = new Map(data.set.map((c) => [c.id, asPagePin(c)]));
       S.comments = S.comments.filter((c) => !gone.has(c.id)).map((c) => fresh.get(c.id) || c);
@@ -730,7 +739,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     if (payload.anchor && !payload.action) payload = { ...payload, anchor: lookedUp(payload.anchor) }; // looks left for now (anchorAt)
     if (!payload.action && !payload.nonce) payload = { ...payload, nonce: Math.random().toString(36).slice(2) + Date.now().toString(36) };
     // The page it was written on, for every try: the app may move to another page while it waits to try again.
-    const body = JSON.stringify({ page: S.page, ...payload });
+    const homeOf = S.comments.find((c) => c.home && (c.id === payload.id || c.id === payload.parent))?.home;
+    const body = JSON.stringify({ page: S.page, ...(homeOf && { home: homeOf }), ...payload });
     let sendTries = 0;
     for (let tries = 0; !res; tries++) {
       sendTries = tries;
@@ -1149,9 +1159,14 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // frame late (Leo, 19 Nov: "when on half board scrolling pins flickering weirdly"). n was just placed by the page's px.
   // A pin the browser holds (pinhold.ts) is tied to its frame's box and left alone.
   const onBoard = (/** @type {HTMLElement} */ n, /** @type {any} */ a) => {
-    n.classList.toggle('onb', a?.kind === 'board' && !heldPin(n)); // hidden while the view slides (styles.css)
-    n.classList.toggle('onp', a?.kind !== 'board'); // the page's own: hidden all at once while a board is over the page (styles.css)
-    if (a?.kind !== 'board' || heldPin(n)) return void (n.style.position && (n.style.position = ''));
+    // mock/page-board-zoom: a page's own pin with its board open is drawn on the page's frame (anchoring.ts spotOf), so it is
+    // held to the screen like a board pin (as one of the page's, scrolled with the page, it sat as far below its spot as the
+    // page was scrolled, and slid off it as the camera zoomed: Leo, 11 Dec, "why pins also follow camera?").
+    const W0 = /** @type {any} */ (window);
+    const held = a?.kind === 'board' || (a && a.kind !== 'page' && W0.__labBoard?.pageFrame && !W0.__labZoomOut);
+    n.classList.toggle('onb', held && !heldPin(n)); // hidden while the view slides (styles.css)
+    n.classList.toggle('onp', !held); // the page's own: hidden all at once while a board is over the page (styles.css)
+    if (!held || heldPin(n)) return void (n.style.position && (n.style.position = ''));
     n.style.position = 'fixed';
     n.style.left = `${parseFloat(n.style.left) - scrollX}px`;
     n.style.top = `${parseFloat(n.style.top) - scrollY}px`;

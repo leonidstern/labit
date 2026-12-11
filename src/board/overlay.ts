@@ -181,6 +181,12 @@ export function show(name: string, o: Opts) {
   };
   const board = mountBoard(root, name, o.own ? { of: o.of, back: o.of ? () => backTo(o.of || '') : undefined, hash: true, view: o.view } : { of: o.of, back: () => close(), home, keep: `lab-board-cam:${o.page}:${name}` });
   Object.assign(window, { __labBoard: board.api });
+  // mock/page-board-zoom: once its frames are in, the widget asks for the threads of the pages they show (comments.js).
+  if (!o.own) {
+    const t0 = performance.now();
+    const ask = () => (window as unknown as { __labBoard?: unknown }).__labBoard === board.api && ((board.api as unknown as { framePages: () => string[] }).framePages().length ? dispatchEvent(new Event('lab-board-pages')) : performance.now() - t0 < 4000 && requestAnimationFrame(ask));
+    requestAnimationFrame(ask);
+  }
   // Reduced motion: it fades in (started once the board is mounted: that blocks the page for a while) (Apple: a crossfade, not a pop of the whole window). Its opacity is !important in :host (all: initial),
   // which an animation or a transition can't beat, so --bv-o is stepped here, one frame at a time.
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -214,6 +220,7 @@ function teardown() {
   host?.removeAttribute('data-board-slide');
   host?.removeAttribute('data-board');
   delete (window as unknown as { __labBoard?: unknown }).__labBoard;
+  dispatchEvent(new Event('lab-board-pages')); // (the other pages' threads go: comments.js)
   const y = keepY;
   keepY = null;
   const hold = () => y !== null && Math.abs(scrollY - y) > 1 && scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });

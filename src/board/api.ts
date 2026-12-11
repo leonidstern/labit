@@ -292,7 +292,7 @@ export function boardApi(b: Ctx) {
     /** The board's videos to labit's motion (widget/motion.ts): hold one on a pin's moment (its sync group too) and letGo;
      *  all now, the one drawn at a screen point or in a frame, a video's frame (videos.ts). */
     ...b.vids,
-    camera: () => ({ ...b.cam }),
+    camera: () => ({ ...b.cam, ox: b.ox, oy: b.oy }),
     /** mock/page-board-zoom: the page frame that takes the most of the screen now (none in sight: the one nearest the middle). */
     mostInView: () => {
       b.measure();
@@ -309,6 +309,7 @@ export function boardApi(b: Ctx) {
     },
     /** mock/page-board-zoom: the frame that shows this page, the one nearest the window's width (a page's own pins are drawn
      *  on it, so the page and its board have one set of pins), with its stored width. */
+    framePages: () => [...new Set(b.cards.filter((c) => c.f.kind !== 'image' && c.f.src && !c.f.src.startsWith('/_lab/')).map((c) => c.f.src.split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') || '/'))],
     pageFrame: (page: string) => {
       const c = pageCard(page.replace(/\.html?$/i, '').replace(/\/index$/, '') || '/');
       return c ? { id: c.f.id, w: c.s.ow || c.s.w } : null;

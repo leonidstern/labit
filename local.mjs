@@ -1883,6 +1883,13 @@ const shotPins = (src) => B.names(ROOT).flatMap((n) => {
   if (!ids.size) return [];
   return [...new Set([boardHome(b), `/_board/${n}`].filter(Boolean))].flatMap((k) => commentsOf(k)).filter((c) => !c.parent && c.anchor?.kind === 'board' && c.anchor.board === n && ids.has(c.anchor.frame) && c.anchor.selector).map((c) => c.anchor);
 });
+// mock/page-board-zoom: a page's own pins, found again in each picture of it too, so a board shows them on its frame
+// where their element is (anchoring.ts onPageFrame, another page's pin: keyed by docX across the frame's width, docY down).
+const pagePinsOf = (src) => {
+  const ws = new Set(B.names(ROOT).flatMap((n) => boardGet(n)?.frames.filter((f) => f.src === src).map((f) => f.ow || f.w) || []));
+  const page = String(src).split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') || '/';
+  return commentsOf(page).filter((c) => !c.parent && c.anchor?.selector && c.anchor.kind !== 'board' && c.anchor.kind !== 'page').flatMap((c) => [...ws].map((w) => ({ ...c.anchor, fx: Math.round((c.anchor.docX || 0) * w), fy: Math.round(c.anchor.docY || 0) })));
+};
 const boardsOf = (src) => B.names(ROOT).filter((n) => boardGet(n)?.frames.some((f) => f.src === src));
 // When a file a page may show was last saved: the served folder (as the watcher sees it) and the boards' own pages. A shot
 // taken after it, by this build, is kept across lab starts. Walked when first asked after a start or a save; a folder
@@ -1917,7 +1924,7 @@ const shots = shooter({
   kept: () => ({ build: `${VERSION} ${version.widget}`, newest: newestOf() }),
   dir: path.join(LAB, 'shots'),
   url: (src) => `http://127.0.0.1:${PORT}${src}`,
-  anchors: shotPins,
+  anchors: (src) => [...shotPins(src), ...pagePinsOf(src)],
   log: (m) => console.log(`[lab] ${m}`),
   done: (src) => {
     const names = boardsOf(src);
