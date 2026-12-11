@@ -137,10 +137,13 @@ const hold = async () => {
   const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   await frames();
   let grew = 0;
-  for (const [n, h] of (window as unknown as Page).__labWas) if (n.offsetHeight > h + 1) (grew++, (n.style.cssText += `;height:${h}px!important;min-height:0!important`));
+  for (const [n, h] of (window as unknown as Page).__labWas)
+    if (n.offsetHeight > h + 1) {
+      grew++;
+      n.style.cssText += `;height:${h}px!important;min-height:0!important`;
+    }
   // Till what grew with the window has settled (a page's own resize handler): the same height two frames running (was 100 ms).
-  // Nothing grew (most pages): the height after the two frames above, the same one frame on, is enough (a fixed 83 ms a page
-  // was 12% of a shot's time).
+  // Nothing grew (most pages): one frame is enough (83 ms a page, 12% of a shot).
   const height = () => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
   for (let t = performance.now(), last = grew ? -1 : height(), calm = 0; calm < (grew ? 2 : 1) && performance.now() - t < 500; ) {
     await new Promise((r) => requestAnimationFrame(r));
@@ -357,7 +360,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
   };
   const tileFile = (key: string, n: number) => path.join(o.dir, `${key}-${n}.webp`);
   // Each strip taken in the page as it is laid out (only its clip drawn bigger: the page itself is the same).
-  // Taken after the pictures (stripsLater below), all of a page's at once: they were 42% of a shot's time (19 lab pages: 5.4 of
+  // Taken after the pictures (catchUp below), all of a page's at once: they were 42% of a shot's time (19 lab pages: 5.4 of
   // 13 s), and held every page's picture back till they were done.
   const shootTiles = async (send: Send, key: string, w: number, h: number, t: Tiles | undefined) => {
     for (let n = 0; n < (t?.n || 0); n++) {
@@ -369,7 +372,7 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
   };
   const tilesThere = (key: string, t: Tiles | undefined) => !t || Array.from({ length: t.n }, (_, n) => fs.existsSync(tileFile(key, n))).every(Boolean);
   const dropTiles = (key: string) => {
-    for (let n = 0; fs.existsSync(tileFile(key, n)); n++) fs.rmSync(tileFile(key, n), { force: true });
+    for (let n = 0; fs.existsSync(tileFile(key, n)); n++) fs.rmSync(tileFile(key, n));
   };
   const striping = new Map<string, Promise<boolean>>(); // key -> its strips being taken
   /** A page's sharp strips, taken now if they aren't there. False: none to take, or they could not be. */
@@ -383,26 +386,23 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
         await size(h, 1);
         await shootTiles(send, key, m.w, Math.min(h, m.h), t);
         return true;
-      }).catch((e) => (o.log?.(`no sharp strips of ${m.src}: ${(e as Error).message}`), false)).finally(() => striping.delete(key));
+      }).catch(() => false).finally(() => striping.delete(key));
       striping.set(key, run);
     }
     return striping.get(key)!;
   };
-  // Pictures first, strips after: a page's strips are taken once no picture is waiting, one page at a time, so a board's
-  // pictures show twice as soon and the strips are there by the time a frame is zoomed into (taken on the first zoom, a
-  // long page stayed blurry 1.5 s longer). A frame shown big before then asks for its own at once (onShot).
+  // Pictures first: strips once no picture waits, a page at a time (pictures twice as soon; strips ready before a zoom).
   const later = new Set<string>();
   let behind = false;
-  const stripsLater = (key: string) => {
-    later.add(key);
-    if (behind || asked.size) return;
-    const next = [...later][0];
-    later.delete(next);
+  const catchUp = async () => {
+    if (behind) return;
     behind = true;
-    void stripsOf(next).finally(() => {
-      behind = false;
-      if (later.size) stripsLater([...later][0]);
-    });
+    for (const k of later) {
+      if (asked.size) break;
+      later.delete(k);
+      await stripsOf(k);
+    }
+    behind = false;
   };
 
   // Where each pin of the page is now: its element found again by the widget in the page (src/widget/frame.ts).
@@ -484,13 +484,13 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
           })
           .finally(() => {
             asked.delete(key);
-            if (meta(key)?.tiles && !tilesThere(key, meta(key)!.tiles)) stripsLater(key);
-            else if (later.size) stripsLater([...later][0]);
+            later.add(key);
+            if (!asked.size) void catchUp();
           });
       }
       return had && fs.existsSync(file(key)) ? { ...had, key } : null;
     },
-    /** A page's sharp strips, taken now if they aren't there (a frame shown big asks for one). */
+    /** A page's strips, now (a frame shown big). */
     strips: stripsOf,
     /** These pages changed (null: any may have; srcs gets each one's page and the files it loaded when last taken): their
      *  shots are taken again the next time they are asked for. */
