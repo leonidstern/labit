@@ -2655,27 +2655,29 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     S.cursorKey = ch;
     ptr.querySelector('.ini').textContent = ch;
     // In a cascade layer, so a page's own pointers (a clickable card) still win over ours.
-    // On the hovered elements only (:hover): the browser takes the pointer from the element under it, and lab-ctl flips on
+    // On the hovered elements only (:hover, first in each rule: the long lists after it are only read for those; Chrome's
+    // selector stats, 11 Dec: the crosshair rule alone was 47 ms of a pin-mode flip on a 12,600-element page). The browser
+    // takes the pointer from the element under it, and lab-ctl flips on
     // <html> each time the mouse crosses a control. Matching every element, each flip restyled the whole page (frames of 25 to 50 ms on
     // a trade page in WebKit, 18 ms with this; Leo, 30 Nov, pin 39: "everything lagging muuuch more").
     const plain = `:not(${INTERACTIVE}, a *, button *, label *, [role="button"] *, [contenteditable], [contenteditable] *, ${OFF}, ${OFF} *, [data-lab-comments])`;
     const top = `dialog, dialog *, [popover], [popover] *, :fullscreen, :fullscreen *`;
     pinCursorStyle.textContent =
-      `@layer lab-pointer { html:has([data-lab-pinning]):not(.lab-shift-cur, .lab-ctl, .lab-use), html:has([data-lab-pinning]):not(.lab-shift-cur, .lab-ctl, .lab-use) body, html:has([data-lab-pinning]):not(.lab-shift-cur, .lab-ctl, .lab-use) body *${plain}:hover { cursor: crosshair; } ` +
+      `@layer lab-pointer { html:has([data-lab-pinning]):not(.lab-shift-cur, .lab-ctl, .lab-use), html:has([data-lab-pinning]):not(.lab-shift-cur, .lab-ctl, .lab-use) body, html:has([data-lab-pinning]):not(.lab-shift-cur, .lab-ctl, .lab-use) body *:hover${plain} { cursor: crosshair; } ` +
       // With the drawn pointer the system one hides over plain parts of the page (not in the top layer, which is above it).
       // html too: under a page shorter than the window there is no body, and the plain arrow showed (Leo, 23 Nov).
-      `html.lab-drawn:has([data-lab-pinning]):not(.lab-shift-cur, .lab-ctl, .lab-use):not(.lab-dragging), html.lab-drawn:has([data-lab-pinning]):not(.lab-shift-cur, .lab-ctl, .lab-use):not(.lab-dragging) body, html.lab-drawn:has([data-lab-pinning]):not(.lab-shift-cur, .lab-ctl, .lab-use):not(.lab-dragging) body *${plain}:not(${top}):hover { cursor: none; } ` +
+      `html.lab-drawn:has([data-lab-pinning]):not(.lab-shift-cur, .lab-ctl, .lab-use):not(.lab-dragging), html.lab-drawn:has([data-lab-pinning]):not(.lab-shift-cur, .lab-ctl, .lab-use):not(.lab-dragging) body, html.lab-drawn:has([data-lab-pinning]):not(.lab-shift-cur, .lab-ctl, .lab-use):not(.lab-dragging) body *:hover${plain}:not(${top}) { cursor: none; } ` +
       // Holding Shift (drag to quote words): the drawn I-beam with a low ink band at its foot (C3, Leo 18 Nov; text where a cursor image isn't drawn) over the page's content, back to the pin when it's let go.
-      `html:has([data-lab-pinning]).lab-shift-cur:not(.lab-dragging) body *${plain}:not(img, svg, video, canvas) { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Crect x='5' y='15.5' width='14' height='5' rx='1.5' fill='%23f0b70a' fill-opacity='.6'/%3E%3Cpath d='M9 4h6M12 4v16M9 20h6' stroke='white' stroke-width='4' stroke-linecap='round' fill='none'/%3E%3Cpath d='M9 4h6M12 4v16M9 20h6' stroke='%23141414' stroke-width='1.5' stroke-linecap='round' fill='none'/%3E%3C/svg%3E") 12 12, text; } ` +
+      `html:has([data-lab-pinning]).lab-shift-cur:not(.lab-dragging) body *:hover${plain}:not(img, svg, video, canvas) { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Crect x='5' y='15.5' width='14' height='5' rx='1.5' fill='%23f0b70a' fill-opacity='.6'/%3E%3Cpath d='M9 4h6M12 4v16M9 20h6' stroke='white' stroke-width='4' stroke-linecap='round' fill='none'/%3E%3Cpath d='M9 4h6M12 4v16M9 20h6' stroke='%23141414' stroke-width='1.5' stroke-linecap='round' fill='none'/%3E%3C/svg%3E") 12 12, text; } ` +
       // The pointer is inherited, so places that aren't commented on name theirs: editable text a text cursor, a part
       // of labit's own (data-lab-off) the plain arrow (a pin pointer there would promise a comment that won't come).
-      `html:has([data-lab-pinning]) body :is([contenteditable], [contenteditable] *) { cursor: text; } html:has([data-lab-pinning]) body :is(${OFF}, ${OFF} *) { cursor: auto; } }` +
+      `html:has([data-lab-pinning]) body :hover:is([contenteditable], [contenteditable] *) { cursor: text; } html:has([data-lab-pinning]) body :hover:is(${OFF}, ${OFF} *) { cursor: auto; } }` +
       // Holding Option (Alt) pins links and controls too: the drawn pin shows over them (the system pointer hides).
-      `:is(html.lab-alt, html:has([data-lab-all][data-lab-pinning])):not(.lab-shift-cur) body, :is(html.lab-alt, html:has([data-lab-all][data-lab-pinning])):not(.lab-shift-cur) body *:not([data-lab-comments], [data-lab-comments] *, ${OFF}, ${OFF} *) { cursor: crosshair !important; }` +
-      `:is(html.lab-alt, html:has([data-lab-all][data-lab-pinning])).lab-drawn:not(.lab-shift-cur) body, :is(html.lab-alt, html:has([data-lab-all][data-lab-pinning])).lab-drawn:not(.lab-shift-cur) body *:not([data-lab-comments], [data-lab-comments] *, ${OFF}, ${OFF} *, ${top}) { cursor: none !important; }` +
+      `:is(html.lab-alt, html:has([data-lab-all][data-lab-pinning])):not(.lab-shift-cur) body, :is(html.lab-alt, html:has([data-lab-all][data-lab-pinning])):not(.lab-shift-cur) body *:hover:not([data-lab-comments], [data-lab-comments] *, ${OFF}, ${OFF} *) { cursor: crosshair !important; }` +
+      `:is(html.lab-alt, html:has([data-lab-all][data-lab-pinning])).lab-drawn:not(.lab-shift-cur) body, :is(html.lab-alt, html:has([data-lab-all][data-lab-pinning])).lab-drawn:not(.lab-shift-cur) body *:hover:not([data-lab-comments], [data-lab-comments] *, ${OFF}, ${OFF} *, ${top}) { cursor: none !important; }` +
       // Holding D (drawing), anywhere on the page, links and controls too, even mid-stroke: the system pointer hides and the drawn
       // one is the pen's tip (Leo, 23 Nov: "need cursor for drawing"). The widget's own parts keep theirs.
-      `html.lab-pen.lab-drawn, html.lab-pen.lab-drawn body, html.lab-pen.lab-drawn body *:not([data-lab-comments], ${top}) { cursor: none !important; } html.lab-pen [data-lab-comments] { cursor: auto !important; }`;
+      `html.lab-pen.lab-drawn, html.lab-pen.lab-drawn body, html.lab-pen.lab-drawn body *:hover:not([data-lab-comments], ${top}) { cursor: none !important; } html.lab-pen [data-lab-comments] { cursor: auto !important; }`;
   }
   // The page's own rules, in one stylesheet.
   pageStyle.textContent =
