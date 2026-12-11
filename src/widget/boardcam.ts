@@ -401,7 +401,7 @@ export function bindBoardCam(w: unknown) {
       const t0 = performance.now();
       const tryIt = () => {
         const B = theBoard() as { zoomFrom?: (p: string, y: number, still?: boolean) => boolean } | undefined;
-        if (B?.zoomFrom?.(here, y, still) || performance.now() - t0 > 1500) return void (Object.assign(window, { __labZoomOut: false }), still ? view()?.style.removeProperty('--bv-o') : fadeView(view(), 0, 1));
+        if (B?.zoomFrom?.(here, y, still) || performance.now() - t0 > 1500) return void (Object.assign(window, { __labZoomOut: false }), view()?.style.removeProperty('--bv-o')); // (no fade: the board starts as the page's own picture, its bar coming with the zoom, api.zoomFrom)
         requestAnimationFrame(tryIt);
       };
       requestAnimationFrame(tryIt);

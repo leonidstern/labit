@@ -96,6 +96,8 @@ export function boardApi(b: Ctx) {
   return {
     /** mock/page-board-zoom: from the page, scrolled to y, out to the board: the board's camera as it opened is where it ends;
      *  it starts with the page's frame exactly where the page is. False till the frame is on the board. */
+    // mock/page-board-zoom (Leo, 11 Dec: "i think fade can be smother more seamless"): no fade of the page and its frame at
+    // the swap (at 1:1 they are the same picture); only the board's own bar comes and goes, with the zoom, over the whole move.
     zoomFrom: (page: string, y: number, still = false) => {
       b.measure();
       const c = pageCard(page);
@@ -104,7 +106,21 @@ export function boardApi(b: Ctx) {
       const z1 = o.z;
       const [px, py] = [c.f.x, c.f.y + y / o.s / ky(c.f)];
       // A ⌘ wheel or a pinch (Leo, 11 Dec: "cmd mouse zoom out?"): the board where the page is, 1:1, and the gesture zooms it on.
-      if (still) return b.go({ ...b.cam, z: z1, x: (o.left - b.ox) / z1 - px, y: (0 - b.oy) / z1 - py }, false, false, true), true;
+      const view = document.querySelector<HTMLElement>('[data-lab-board-view]');
+      const chrome = (k: number) => (k >= 1 ? view?.style.removeProperty('--bv-chrome') : view?.style.setProperty('--bv-chrome', String(Math.max(0, k))));
+      if (still) {
+        // (the bar comes in as the gesture draws back: in full by three quarters of 1:1)
+        chrome(0);
+        const follow = () => {
+          if (b.signal.aborted) return;
+          const k = (z1 - b.cam.z) / (z1 * 0.25);
+          chrome(k);
+          if (k < 1) requestAnimationFrame(follow);
+        };
+        return b.go({ ...b.cam, z: z1, x: (o.left - b.ox) / z1 - px, y: (0 - b.oy) / z1 - py }, false, false, true), requestAnimationFrame(follow), true;
+      }
+      chrome(0);
+      const bar = (t: number) => chrome(1 - (1 - t) ** 4);
       // Where it ends (Leo, 11 Dec: "remember where user were, if no a bit out"): the camera this board was left at here
       // (kept as it closed: b.moved says it was put back), else the page drawn back a little, about its middle (three
       // quarters of the window: the frames beside it show).
@@ -115,11 +131,11 @@ export function boardApi(b: Ctx) {
       try { back = JSON.parse(sessionStorage.getItem(ZOOM_BACK) || 'null'); sessionStorage.removeItem(ZOOM_BACK); } catch {}
       if (back?.page === page && back.board === b.name && back.cam) {
         const e = back.cam;
-        return glide(px, py, [o.left, 0], z1, [b.ox + (px + e.x) * e.z, b.oy + (py + e.y) * e.z], e.z), true;
+        return glide(px, py, [o.left, 0], z1, [b.ox + (px + e.x) * e.z, b.oy + (py + e.y) * e.z], e.z, undefined, bar), true;
       }
       const zEnd = Math.min(b.moved ? b.cam.z : z1 * 0.72, z1 * 0.9);
       const k = zEnd / z1;
-      glide(px, py, [o.left, 0], z1, [innerWidth / 2 + (o.left - innerWidth / 2) * k, (innerHeight / 2) * (1 - k)], zEnd);
+      glide(px, py, [o.left, 0], z1, [innerWidth / 2 + (o.left - innerWidth / 2) * k, (innerHeight / 2) * (1 - k)], zEnd, undefined, bar);
       return true;
     },
     /** mock/page-board-zoom: into a page's frame and on to the page, at the line at the window's top now (the corner button,
@@ -148,13 +164,12 @@ export function boardApi(b: Ctx) {
       // pop of the board's bar and margins and the page's own sticky header).
       const view = mine ? document.querySelector<HTMLElement>('[data-lab-board-view]') : null;
       if (mine) scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });
-      const GIVE = 0.7;
       glide(px, py, s0, z0, [o.left, 0], z1, () => {
         if (mine) return leave(y);
         try { sessionStorage.setItem(ZOOM_IN, JSON.stringify({ p: path, y })); } catch {}
         document.head.append(Object.assign(document.createElement('style'), { textContent: '@view-transition{navigation:auto}' }));
         location.assign(f.src);
-      }, (t) => view && t > GIVE && view.style.setProperty('--bv-o', String(Math.max(0, 1 - (t - GIVE) / (1 - GIVE)))));
+      }, (t) => view && view.style.setProperty('--bv-chrome', String(Math.max(0, 1 - (1 - (1 - t) ** 4) / 0.8)))); // (the bar goes with the zoom, gone a little before the end; then the page in one frame, the same picture)
       return true;
     },
     name: b.name,
