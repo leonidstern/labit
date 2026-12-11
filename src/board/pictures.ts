@@ -2,6 +2,7 @@
 // first. One part of a board (state.ts).
 import { SAFARI, type Tex } from './draw.ts';
 import { previewWidth } from '../../lib/images.mjs';
+import { BIG } from './move.ts';
 import type { Card, Ctx, Frame, Pic } from './state.ts';
 
 // A picture, in a worker (its own source: String(job)): fetched, decoded at the width asked, no more px than most (bigger than
@@ -72,6 +73,7 @@ const job = async ({ data }: MessageEvent) => {
 // of the whole file: zoomed out on a phone, a shared board of 369 screenshots fetched 39 MB of full pictures for frames
 // 30 px wide, and stood as empty outlines over 5G. Shown bigger, the picture itself, the preview drawn till it is there.
 const STEPS = [256, 512, 1024, 1536, 2048, 3072, 4096];
+const THUMB = 128;
 const MOST = 40e6; // the most px of one decoded picture (160 MB): a 16384 px tall one is drawn 2441 wide at most
 // A page's sharp strips (lib/shots.ts tiles): shown bigger than its picture can show it, the strips on the screen and near it
 // are drawn over the picture, each decoded at the size it is shown, as a picture is; the rest let go once the camera rests.
@@ -95,8 +97,12 @@ const picOf = (f: Frame): Src | null => {
 };
 
 export function pictures(b: Ctx) {
+  // A big board's pictures far out are held THUMB wide (the finest tile draws a frame 72 px wide): 30 000 at their 320 px
+  // previews were 9 GB on the GPU; at 128, 1.4 GB (Leo, 11 Dec).
+  const thumbs = () => (b.cards?.length ?? 0) > BIG;
   const widthFor = (fw: number, p: Src, k = 1) => {
     const need = fw * b.cam.z * devicePixelRatio * k;
+    if (p.pw && need <= THUMB && thumbs()) return Math.min(THUMB, p.pw);
     if (need <= p.pw) return p.pw; // (its preview is sharp enough)
     const s = STEPS.find((n) => n >= need) ?? STEPS[STEPS.length - 1];
     const most = p.iw && p.ih ? Math.floor(Math.sqrt((MOST * p.iw) / p.ih)) : s;
@@ -271,7 +277,7 @@ export function pictures(b: Ctx) {
     // Bigger than it is shown: it is drawn from its own smaller copies (draw.ts: WebGPU's mips, the 2D canvas's half, quarter
     // and eighth), as clean as one decoded at that size, so it is kept, not fetched and decoded again each time a zoom out
     // rests (Leo, 10 Dec); only one far bigger than needed (4x and over 1024 px) is made smaller, for memory.
-    else if (settled && (old || rich > have || (have > 1024 && rich * 4 <= have))) paintPicture(c, p, rich);
+    else if (settled && (old || rich > have || (have > 1024 && rich * 4 <= have) || (rich <= THUMB && have > THUMB && thumbs()))) paintPicture(c, p, rich);
   };
   // A page's strips: near the view while its picture is shown bigger than it can show (see strip above).
   const sharpen = (c: Card, settled: boolean, ahead: number) => {
@@ -314,7 +320,7 @@ export function pictures(b: Ctx) {
     const [l, t] = [(f.x + cam.x) * cam.z, (f.y + cam.y) * cam.z];
     const seen = Boolean(view) && l < view.w && t < view.h && l + f.w * cam.z > 0 && t + f.h * cam.z > 0; // (no view: a test's board)
     const want = widthFor(f.w, p);
-    keep(c, c.near, p, want, settled, p.pw || Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(f.w, p, ahead), seen ? widthFor(f.w, p, 2) : want);
+    keep(c, c.near, p, want, settled, (thumbs() && p.pw && Math.min(THUMB, p.pw)) || p.pw || Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(f.w, p, ahead), seen ? widthFor(f.w, p, 2) : want);
     sharpen(c, settled, ahead);
   };
   return { release, pictureOf, stop: () => worker?.terminate() };
