@@ -544,7 +544,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     return pages?.length ? `&frames=${encodeURIComponent(pages.join(','))}` : '';
   };
   const homed = (/** @type {any} */ c) => (c.home && c.anchor && c.anchor.kind !== 'board' ? { ...c, anchor: { ...c.anchor, home: c.home } } : c);
-  addEventListener('lab-board-pages', () => void load().then(() => render()));
+  addEventListener('lab-board-pages', () => (reflow(), requestAnimationFrame(() => requestAnimationFrame(reflow)), void load().then(() => render()))); // (laid out again at once, and once the page's scroll is put back (overlay.ts hold): a board gone left its pins placed for it, a scroll off)
   const loadChanges = (since) => (changesChain = changesChain.then(() => changesSince(since)));
   async function changesSince(since) {
     try {

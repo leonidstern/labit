@@ -52,18 +52,21 @@ export function boardApi(b: Ctx) {
   // to where it ends, the zoom growing evenly, one continuous move; the page and the frame meet pixel for pixel at its
   // end (the frame drawn the window's width, its line at the window's top, as the page is scrolled there).
   let zooming = 0;
-  const glide = (px: number, py: number, s0: [number, number], z0: number, s1: [number, number], z1: number, done?: () => void) => {
+  const glide = (px: number, py: number, s0: [number, number], z0: number, s1: [number, number], z1: number, done?: () => void, tick?: (t: number) => void) => {
     cancelAnimationFrame(zooming);
-    const ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380;
+    const ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 420;
     const t0 = performance.now();
     dispatchEvent(new CustomEvent('lab-board-glide', { detail: true }));
     const step = (now: number) => {
       if (b.signal.aborted) return void dispatchEvent(new CustomEvent('lab-board-glide', { detail: false }));
       const t = ms ? Math.min(1, (now - t0) / ms) : 1;
-      const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2; // in and out: a move from rest to rest
+      // Out only (Leo, 11 Dec: "much smoother"): moving from the first frame, as the click or key asked, and settling softly;
+      // in and out sat still for its first 3 frames and read as a lag, then a rush.
+      const e = 1 - (1 - t) ** 4;
       const z = z0 * (z1 / z0) ** e;
       const [sx, sy] = [s0[0] + (s1[0] - s0[0]) * e, s0[1] + (s1[1] - s0[1]) * e];
       b.go({ ...b.cam, z, x: (sx - b.ox) / z - px, y: (sy - b.oy) / z - py }, false, false, true);
+      tick?.(t);
       if (t < 1) zooming = requestAnimationFrame(step);
       else (dispatchEvent(new CustomEvent('lab-board-glide', { detail: false })), done?.());
     };
@@ -137,12 +140,19 @@ export function boardApi(b: Ctx) {
       try { sessionStorage.setItem(ZOOM_BACK, JSON.stringify({ page: path.replace(/\.html?$/i, '').replace(/\/index$/, '') || '/', board: b.name, cam: { ...b.cam } })); } catch {}
       b.keepCam(); // (back to the board comes back to where it was, not zoomed in…)
       b.moved = false; // (…and not kept again as it closes, zoomed in)
+      // Into this very page: the page waits under the board, scrolled where the frame lands, and the board gives way to it
+      // over the move's last part, where the frame is within a px of the page each frame (out-eased): one motion, no swap
+      // after it (Leo, 11 Dec: "zooming in page still not smooth"; a fade after the stop read as a second settle, a cut as a
+      // pop of the board's bar and margins and the page's own sticky header).
+      const view = mine ? document.querySelector<HTMLElement>('[data-lab-board-view]') : null;
+      if (mine) scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });
+      const GIVE = 0.7;
       glide(px, py, s0, z0, [o.left, 0], z1, () => {
         if (mine) return leave(y);
         try { sessionStorage.setItem(ZOOM_IN, JSON.stringify({ p: path, y })); } catch {}
         document.head.append(Object.assign(document.createElement('style'), { textContent: '@view-transition{navigation:auto}' }));
         location.assign(f.src);
-      });
+      }, (t) => view && t > GIVE && view.style.setProperty('--bv-o', String(Math.max(0, 1 - (t - GIVE) / (1 - GIVE)))));
       return true;
     },
     name: b.name,

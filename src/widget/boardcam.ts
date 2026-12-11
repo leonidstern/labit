@@ -281,6 +281,7 @@ const followCamera = (c?: Cam3, box?: Box4) => {
     // put them back and took them away again, each time a flicker); slid or placed, a short rest is enough.
     const moved = performance.now();
     const rest = () => {
+      if (!theBoard()) return void (unslide(), unghost()); // (the board gone meanwhile: the page's pins are the page's again, not placed for a camera)
       if (ghosting && performance.now() - moved < GHOST_REST) return void (settle = setTimeout(rest, GHOST_REST - (performance.now() - moved)));
       unslide();
       place(c, false, box);
@@ -419,12 +420,12 @@ export function bindBoardCam(w: unknown) {
     // …and into a frame: the camera to the frame, then its page (api.zoomInto); this page's own frame: the board just goes.
     const zoomInto = (id: string) => {
       const B = theBoard() as { zoomInto?: (id: string, here: string, leave: (y: number) => void) => boolean } | undefined;
-      return !!B?.zoomInto?.(id, here, (y) => (scrollTo({ top: y, behavior: 'instant' as ScrollBehavior }), fadeView(document.querySelector('[data-lab-board-view]'), 1, 0, () => dispatchEvent(new Event('lab-board-cut')))));
+      return !!B?.zoomInto?.(id, here, (y) => (scrollTo({ top: y, behavior: 'instant' as ScrollBehavior }), dispatchEvent(new Event('lab-board-cut')))); // (landed 1:1 on the page: the page in its place in the same frame, no fade, which read as a second settle after the move)
     };
     if (!pageOnly) Object.assign(window, { __labBoardZoomInto: zoomInto });
     // A move between the page and its board (api.ts glide): its pins drawn by the board for the move's length, as through
     // a zoom with many pins (no pin's own place written each frame: Leo, 11 Dec, "120 fps").
-    addEventListener('lab-board-glide', (e) => ((e as CustomEvent).detail ? ghost(true) : unghost()));
+    addEventListener('lab-board-glide', (e) => ((e as CustomEvent).detail ? ghost() : unghost()));
     // The board's code fetched while the page is idle, so the first zoom out doesn't wait for it.
     if (!pageOnly) (window.requestIdleCallback || ((f: () => void) => setTimeout(f, 1500)))(() => void W.part('boardview').then((m: { prewarm?: () => void }) => m.prewarm?.(), () => {}));
     // The board's own way back (its ‹ back), so the corner button goes back exactly as it does.
