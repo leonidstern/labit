@@ -324,8 +324,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // A board page (src/board/): a tap selects a frame; 1 (comment mode) pins the board.
   S.board = /^\/_board\/[^/]+$/.test(S.page);
   S.openId = null;
-  S.inkSel = null; // the drawings picked (ids, by a space): a click on one, a box on the board (board/input.ts); Delete takes them away
-  S.inkGone = []; // drawings taken away here, newest last: ⌘Z sends the newest again (draw.ts)
   S.closeFast = false; // the next redraw that closes a comment fades it out quickly instead of sliding it
   S.cardFull = false; // a comment pulled up to full height (the card is drawn anew on each redraw)
   S.draft = null; // { anchor, docX, docY }
@@ -1483,8 +1481,12 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       // second before a pen press drew, 6 Dec). An arrow kept as its shaft only (before 23 Nov) has its head worked out at
       // the size shown, so it is made again each time, as before.
       if (ink && (info.ink !== ink || (ink.mark.startsWith('arrow') && !ink.whole) || !(pin.querySelector(':scope > svg.ink') || (info.ink === ink && inkParked(pin))))) {
-        pin.querySelector(':scope > svg')?.remove();
-        pin.append(inkSvg(ink, { left: 0, top: 0, width: zone.width, height: zone.height }));
+        // (made again while under the pointer: still to be clicked, its see-through line kept in the page)
+        const was = pin.querySelector(':scope > svg');
+        const svg = inkSvg(ink, { left: 0, top: 0, width: zone.width, height: zone.height });
+        if (was?.classList.contains('near')) svg.classList.add('near');
+        was?.remove();
+        pin.append(svg);
       }
       info.ink = ink || null;
       const held = placePin(pin, c, ink && zone, left, top, moved);
@@ -1540,7 +1542,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
           if (pin.dataset.dragged) return;
           if (e.altKey && mayResolve(c)) return toggleResolved(c);
           // A drawing: a click picks it (Delete or Backspace takes it away, ⌘Z brings it back), no card.
-          if (isInk(c)) return void ((S.inkSel = S.inkSel === c.id ? null : c.id), (S.openId = null), render());
+          if (isInk(c)) return void part('draw').then((d) => d.pickInk(W, c.id, e.shiftKey));
           // Phones: opening it goes through goTo, which moves the page so the pin sits above its sheet, not under it.
           // A board's pin too: the board flies in to it when zoomed out past reading (board/mount.ts look).
           if ((coarse || c.anchor?.kind === 'board') && S.openId !== c.id) return goTo(c);
@@ -1984,13 +1986,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     e.stopImmediatePropagation();
   }, true);
   const typing = (e) => e.composedPath().some(field);
-  // A press anywhere but on the picked drawing lets it go.
-  addEventListener('pointerdown', (e) => {
-    if (S.inkSel && !e.composedPath().includes(/** @type {any} */ (pinsById.get(S.inkSel)))) {
-      S.inkSel = null;
-      render();
-    }
-  }, true);
   const onDocKey = (e) => {
     if (e.labOwn) return; // (the Escape goTo sends a page's dialog to close it: not the widget's)
     const inOtherWidget = document.activeElement?.localName.includes('-') && document.activeElement !== host; // e.g. an input in a closed shadow root
@@ -2026,7 +2021,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       e.stopImmediatePropagation();
       return void part('draw').then((d) => d.dropInk(W, e.key));
     }
-    if (S.on && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyZ' && !typing(e) && !inOtherWidget && S.inkGone.at(-1)?.at > (placedAt.get(placed.at(-1)) || 0)
+    if (S.on && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyZ' && !typing(e) && !inOtherWidget && S.inkGone?.at(-1)?.at > (placedAt.get(placed.at(-1)) || 0)
       && !(/** @type {any} */ (window).__labBoard?.undoAt?.() > S.inkGone.at(-1).at)) {
       e.preventDefault();
       return void part('draw').then((d) => d.backInk(W));

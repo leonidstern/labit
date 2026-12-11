@@ -323,6 +323,24 @@ export function inkAnchor({ mark, from, to, box, lines, marks, cut, whole }: Rea
 // them if needed").
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Wd = any;
+// A click on a drawing picks it (with Shift, one more, or one fewer); a press anywhere but on a picked one lets them go.
+// (S.inkSel: the ids picked, by a space; a box on the board picks them too: board/input.ts.)
+let letGo = false;
+export function pickInk(W: Wd, id: string, more: boolean) {
+  const { S } = W;
+  const had: string[] = more && S.inkSel ? S.inkSel.split(' ') : [];
+  S.inkSel = (had.includes(id) ? had.filter((x) => x !== id) : more ? [...had, id] : S.inkSel === id ? [] : [id]).join(' ') || null;
+  S.openId = null;
+  W.render();
+  if (letGo) return;
+  letGo = true;
+  addEventListener('pointerdown', (e) => {
+    if (S.inkSel && !e.shiftKey && !e.composedPath().some((n) => (n as Element).matches?.('.ink.sel'))) {
+      S.inkSel = null;
+      W.render();
+    }
+  }, true);
+}
 export async function dropInk(W: Wd, key: string) {
   const { S } = W;
   const ids: string[] = String(S.inkSel || '').split(' ').filter(Boolean);
@@ -346,7 +364,7 @@ export async function dropInk(W: Wd, key: string) {
     const at = W.placed.indexOf(id);
     if (at >= 0) W.placed.splice(at, 1);
   }
-  if (group.length) S.inkGone.push({ group, at: Date.now() });
+  if (group.length) (S.inkGone ||= []).push({ group, at: Date.now() });
   W.render();
 }
 export async function backInk(W: Wd) {

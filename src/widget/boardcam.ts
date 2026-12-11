@@ -238,6 +238,7 @@ const parked = new Map<HTMLElement, Element>();
 const park = (pin: HTMLElement) => {
   const svg = pin.querySelector(':scope > svg.ink');
   if (pin.classList.contains('dragging') || W.pinData.get(pin)?.c.id === S.openId) return;
+  if (pin.classList.contains('sel')) return void unpark(pin); // (a picked one stays in the page, drawn green: Leo, 11 Dec "but i cant select drawings")
   if (svg) {
     parked.set(pin, svg);
     svg.remove();

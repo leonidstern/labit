@@ -89,6 +89,11 @@ export function input(b: Ctx) {
     // labit's right-click menu open (a video's motion menu): this press only closes it, as on a page. The board's press
     // listener comes before the widget's, and stopped the press, so the menu stayed (Leo, 9 Dec: "its stuck").
     if (boardWidget()?.menuPress?.(e)) return void eat(e);
+    const w = boardWidget(); // (a press on the board lets the picked drawings go: Shift keeps them, for a box to add to)
+    if (w?.S?.inkSel && !e.shiftKey && !e.composedPath().some((n) => (n as Element).matches?.('.ink.sel'))) {
+      w.S.inkSel = null;
+      w.render?.();
+    }
     b.live.leave(); // a press outside the page that had the pointer: the board's again (one in it never comes here)
     if (b.zoomBox.classList.contains('open')) b.zoomBox.classList.remove('open');
     b.measure();
@@ -179,6 +184,18 @@ export function input(b: Ctx) {
   b.root.append(marq);
   // A press that is no pan, gone 4 px: on a frame it moves the picked frames (that frame becomes the pick first, with Shift one
   // more), on the canvas it draws a box and the frames it touches are the pick (Shift: besides those picked already).
+  // Does the line from (x0, y0) to (x1, y1) cross the box l t r b (Liang–Barsky)?
+  const touches = (x0: number, y0: number, x1: number, y1: number, l: number, t: number, r: number, bt: number) => {
+    let [a, z] = [0, 1];
+    const [dx, dy] = [x1 - x0, y1 - y0];
+    for (const [p, q] of [[-dx, x0 - l], [dx, r - x0], [-dy, y0 - t], [dy, bt - y0]]) {
+      if (!p) {
+        if (q < 0) return false;
+      } else if (p < 0) a = Math.max(a, q / p);
+      else z = Math.min(z, q / p);
+    }
+    return a <= z;
+  };
   const drag = (d: Down, e: PointerEvent) => {
     if (!d.mode) {
       d.mode = d.head ? 'move' : 'marq';
@@ -188,6 +205,7 @@ export function input(b: Ctx) {
         d.start = new Map([...b.picks].map((id) => [id, { x: b.find(id)!.f.x, y: b.find(id)!.f.y }]));
       } else {
         d.base = new Set(d.shift ? b.picks : []);
+        d.inks = d.shift ? boardWidget()?.S?.inkSel || '' : '';
         marq.hidden = false;
       }
     }
@@ -210,16 +228,22 @@ export function input(b: Ctx) {
       return d.inside ? fl >= l && fr <= r && ft >= t && fb <= bt : fl <= r && fr >= l && ft <= bt && fb >= t;
     });
     b.pickFrames([...d.base!, ...hit.map((c) => c.f.id)]);
-    // The drawings wholly in the box are picked too (Delete takes them all away, ⌘Z brings them back: widget/draw.ts).
+    // The drawings whose line the box touches are picked too, as in Figma: a long stroke by a small box over a bit of it, not
+    // only once the box holds all of it (Leo, 11 Dec: "selection of these long drawings should be not if i only select
+    // everything"). Delete takes them all away, ⌘Z brings them back (widget/draw.ts).
     const w = boardWidget();
     const spot = (window as unknown as { __labBoard?: { spot?: (a: unknown) => { zone?: { left: number; top: number; width: number; height: number } | null } } }).__labBoard?.spot;
     if (w?.S && spot) {
-      const ids = (w.S.comments || []).filter((c) => {
+      const hits = (w.S.comments || []).filter((c) => {
         const z = !c.parent && c.anchor?.ink ? spot(c.anchor)?.zone : null;
         if (!z) return false;
-        const [zl, zt] = [z.left - scrollX - b.ox, z.top - scrollY - b.oy];
-        return zl >= l && zt >= t && zl + z.width <= r && zt + z.height <= bt;
-      }).map((c) => c.id).join(' ');
+        const [zl, zt, kx, ky] = [z.left - scrollX - b.ox, z.top - scrollY - b.oy, z.width / 1000, z.height / 1000];
+        return (c.anchor!.ink as { pts: number[][] }).pts.some((p) => {
+          for (let i = 0; i < p.length; i += 2) if (touches(zl + p[Math.max(0, i - 2)] * kx, zt + p[Math.max(1, i - 1)] * ky, zl + p[i] * kx, zt + p[i + 1] * ky, l, t, r, bt)) return true;
+        });
+      }).map((c) => c.id);
+      const was = d.inks ? d.inks.split(' ') : [];
+      const ids = [...new Set([...was, ...hits])].join(' ');
       if ((w.S.inkSel || '') !== ids) {
         w.S.inkSel = ids || null;
         w.render?.();
