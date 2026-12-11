@@ -18,10 +18,10 @@ export type Undo = { items: { id: string; x?: number; y?: number }[]; archived: 
 export type FramePin = { frame?: string; fx?: number; fy?: number; selector?: string; zw?: number; gone?: boolean };
 // down.hand: this press pans (Space, the middle button, a finger); else (a mouse or pen, the primary button) it draws a box on the
 // canvas (marq) or, on a frame, moves the picked ones (move), once it has gone 4 px. mid: the middle or a side button (the hand without Space).
-export type Down = { x: number; y: number; id: string; far: boolean; at: number; t: number; held?: boolean; hand?: boolean; mid?: boolean; shift?: boolean; mode?: 'marq' | 'move'; base?: Set<string>; start?: Map<string, { x: number; y: number }> };
+export type Down = { x: number; y: number; id: string; far: boolean; at: number; t: number; held?: boolean; hand?: boolean; mid?: boolean; shift?: boolean; mode?: 'marq' | 'move'; head?: boolean; inside?: boolean; base?: Set<string>; start?: Map<string, { x: number; y: number }> };
 export type Key = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey'> & { repeat?: boolean };
 // The widget's side of the board (comments.js sets it): what a press on the board can be for it.
-export type BoardWidget = { dismiss?: () => boolean; panned?: () => void; menuPress?: (e: Event) => boolean; pinning: () => boolean; drawing?: () => boolean; holding?: () => boolean; hold?: (x: number, y: number, lift?: boolean) => void; place: (x: number, y: number) => void; pointer?: (e: PointerEvent) => void };
+export type BoardWidget = { S?: { inkSel?: string | null; comments?: { id: string; parent?: string; anchor?: { ink?: unknown } }[] }; render?: () => void; dismiss?: () => boolean; panned?: () => void; menuPress?: (e: Event) => boolean; pinning: () => boolean; drawing?: () => boolean; holding?: () => boolean; hold?: (x: number, y: number, lift?: boolean) => void; place: (x: number, y: number) => void; pointer?: (e: PointerEvent) => void };
 
 export type MountOpts = {
   of?: string; // the page this board is about (the API's ?page=, and where back goes on the board page)

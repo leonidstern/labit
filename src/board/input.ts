@@ -10,6 +10,17 @@ export function input(b: Ctx) {
   const ours = (e: Event) => b.inside(e, b.zoomBox) || e.composedPath().some((t) => t instanceof Element && (t.classList.contains('vf') || t.classList.contains('fd'))); // its own clicks (the zoom, a flip, find), not the board's
   // Points are the box's own: the screen's less where the box is.
   const at = (e: { clientX: number; clientY: number }) => b.cardAt(e.clientX, e.clientY)?.f.id || '';
+  // A frame's name over it (paint.ts: 12 px, 4 px above its top, as wide as the frame; none under 40 px): its handle. Frames
+  // move by their name, as in Figma; a drag inside one picks what is in it (Leo, 11 Dec: "make move canvases by its header
+  // like figma, but allow select inside").
+  const headAt = (e: { clientX: number; clientY: number }) => {
+    const { cam } = b;
+    const [x, y] = [e.clientX - b.ox, e.clientY - b.oy];
+    return b.cards.findLast((c) => {
+      const [l, t, w] = [(c.f.x + cam.x) * cam.z, (c.f.y + cam.y) * cam.z, c.f.w * cam.z];
+      return w >= 40 && x >= l && x <= l + w && y >= t - 22 && y < t;
+    })?.f.id || '';
+  };
   const mine = (e: Event) => b.inside(e, b.root) || b.inside(e, handLayer);
   const pts = new Map<number, { x: number; y: number }>();
   let holdTimer = 0;
@@ -65,7 +76,7 @@ export function input(b: Ctx) {
     setAlt(e.altKey);
     b.last = b.inBox(e.clientX, e.clientY) ? { x: e.clientX, y: e.clientY } : null;
     // The frame under a mouse wears the ring (what a click picks), found by the point: the boxes are see-through.
-    const h = b.hovers && e.pointerType === 'mouse' && !pts.size && b.last && mine(e) ? at(e) : '';
+    const h = b.hovers && e.pointerType === 'mouse' && !pts.size && b.last && mine(e) ? at(e) || headAt(e) : ''; // (its name too: what moves it)
     if (h !== b.hover) {
       b.hover = h;
       b.paint();
@@ -100,7 +111,8 @@ export function input(b: Ctx) {
     } else {
       // A mouse or pen's primary button picks and moves (Space or another button: the hand); a finger pans.
       const plain = !coarse && e.pointerType !== 'touch' && e.button === 0 && !b.space;
-      const down: Down = (b.down = { x: e.clientX, y: e.clientY, id: at(e), far: false, at: performance.now(), t: e.timeStamp, hand: !plain, mid: e.pointerType !== 'touch' && [1, 3, 4].includes(e.button), shift: e.shiftKey });
+      const head = plain ? headAt(e) : '';
+      const down: Down = (b.down = { x: e.clientX, y: e.clientY, id: head || at(e), head: Boolean(head), far: false, at: performance.now(), t: e.timeStamp, hand: !plain, mid: e.pointerType !== 'touch' && [1, 3, 4].includes(e.button), shift: e.shiftKey });
       hand();
       clearTimeout(holdTimer);
       if (plain && down.id) {
@@ -169,7 +181,8 @@ export function input(b: Ctx) {
   // more), on the canvas it draws a box and the frames it touches are the pick (Shift: besides those picked already).
   const drag = (d: Down, e: PointerEvent) => {
     if (!d.mode) {
-      d.mode = d.id ? 'move' : 'marq';
+      d.mode = d.head ? 'move' : 'marq';
+      d.inside = Boolean(d.id); // (a box begun in a frame picks what is wholly in it, not the frame it began in)
       if (d.mode === 'move') {
         if (!b.picks.has(d.id)) b.pickFrames(d.shift ? [...b.picks, d.id] : [d.id]);
         d.start = new Map([...b.picks].map((id) => [id, { x: b.find(id)!.f.x, y: b.find(id)!.f.y }]));
@@ -192,8 +205,26 @@ export function input(b: Ctx) {
     }
     const [l, t, r, bt] = [Math.min(d.x, e.clientX) - b.ox, Math.min(d.y, e.clientY) - b.oy, Math.max(d.x, e.clientX) - b.ox, Math.max(d.y, e.clientY) - b.oy];
     Object.assign(marq.style, { left: `${l}px`, top: `${t}px`, width: `${r - l}px`, height: `${bt - t}px` });
-    const hit = b.cards.filter((c) => (c.f.x + cam.x) * cam.z <= r && (c.f.x + c.f.w + cam.x) * cam.z >= l && (c.f.y + cam.y) * cam.z <= bt && (c.f.y + c.f.h + cam.y) * cam.z >= t);
+    const hit = b.cards.filter((c) => {
+      const [fl, ft, fr, fb] = [(c.f.x + cam.x) * cam.z, (c.f.y + cam.y) * cam.z, (c.f.x + c.f.w + cam.x) * cam.z, (c.f.y + c.f.h + cam.y) * cam.z];
+      return d.inside ? fl >= l && fr <= r && ft >= t && fb <= bt : fl <= r && fr >= l && ft <= bt && fb >= t;
+    });
     b.pickFrames([...d.base!, ...hit.map((c) => c.f.id)]);
+    // The drawings wholly in the box are picked too (Delete takes them all away, ⌘Z brings them back: widget/draw.ts).
+    const w = boardWidget();
+    const spot = (window as unknown as { __labBoard?: { spot?: (a: unknown) => { zone?: { left: number; top: number; width: number; height: number } | null } } }).__labBoard?.spot;
+    if (w?.S && spot) {
+      const ids = (w.S.comments || []).filter((c) => {
+        const z = !c.parent && c.anchor?.ink ? spot(c.anchor)?.zone : null;
+        if (!z) return false;
+        const [zl, zt] = [z.left - scrollX - b.ox, z.top - scrollY - b.oy];
+        return zl >= l && zt >= t && zl + z.width <= r && zt + z.height <= bt;
+      }).map((c) => c.id).join(' ');
+      if ((w.S.inkSel || '') !== ids) {
+        w.S.inkSel = ids || null;
+        w.render?.();
+      }
+    }
   };
   // The drag ended: the box goes, moved frames are written (a cancel puts them back).
   const drop = (d: Down, cancel: boolean) => {

@@ -324,7 +324,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // A board page (src/board/): a tap selects a frame; 1 (comment mode) pins the board.
   S.board = /^\/_board\/[^/]+$/.test(S.page);
   S.openId = null;
-  S.inkSel = null; // the drawing picked by a click (no card: Delete takes it away)
+  S.inkSel = null; // the drawings picked (ids, by a space): a click on one, a box on the board (board/input.ts); Delete takes them away
   S.inkGone = []; // drawings taken away here, newest last: ⌘Z sends the newest again (draw.ts)
   S.closeFast = false; // the next redraw that closes a comment fades it out quickly instead of sliding it
   S.cardFull = false; // a comment pulled up to full height (the card is drawn anew on each redraw)
@@ -1478,7 +1478,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       else pin.append(el('span', { class: 'tip', 'aria-hidden': 'true' }, tip));
       if (coarse && !pin.querySelector(':scope > .hit')) pin.append(el('i', { class: 'hit', 'aria-hidden': 'true' })); // a 44 pt place to tap (styles.css)
       pin.classList.toggle('ink', Boolean(ink));
-      pin.classList.toggle('sel', Boolean(ink) && S.inkSel === c.id); // a picked drawing
+      pin.classList.toggle('sel', Boolean(ink && S.inkSel?.includes(c.id))); // a picked drawing
       // Its lines are made again only when the drawing changed: every render made all of them anew (49,900 strokes: half a
       // second before a pen press drew, 6 Dec). An arrow kept as its shaft only (before 23 Nov) has its head worked out at
       // the size shown, so it is made again each time, as before.

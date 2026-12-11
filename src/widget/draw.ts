@@ -325,36 +325,41 @@ export function inkAnchor({ mark, from, to, box, lines, marks, cut, whole }: Rea
 type Wd = any;
 export async function dropInk(W: Wd, key: string) {
   const { S } = W;
-  const id = S.inkSel;
-  const c = S.comments.find((x: { id: string }) => x.id === id);
+  const ids: string[] = String(S.inkSel || '').split(' ').filter(Boolean);
   S.inkSel = null;
-  if (key === 'Escape' || !c) return W.render();
-  const own = W.store.get(`lab-edit:${id}`);
-  if (!S.isAdmin && !own) return (W.render(), W.say("that drawing isn't yours to delete"));
-  try {
-    if (S.isAdmin) await W.dropThread(id);
-    else {
-      await W.send({ action: 'delete', id, edit: own });
-      S.comments = S.comments.filter((x: { id: string; parent?: string }) => x.id !== id && x.parent !== id);
+  const group = [];
+  for (const id of key === 'Escape' ? [] : ids) {
+    const c = S.comments.find((x: { id: string }) => x.id === id);
+    const own = W.store.get(`lab-edit:${id}`);
+    if (!c || (!S.isAdmin && !own)) continue; // (not this computer's, nor one it drew: kept)
+    try {
+      if (S.isAdmin) await W.dropThread(id);
+      else {
+        await W.send({ action: 'delete', id, edit: own });
+        S.comments = S.comments.filter((x: { id: string; parent?: string }) => x.id !== id && x.parent !== id);
+      }
+    } catch {
+      W.say("couldn't delete that drawing");
+      continue;
     }
-  } catch {
-    return W.say("couldn't delete that drawing");
+    group.push({ page: c.home || S.page, name: c.name, text: c.text, anchor: c.anchor });
+    const at = W.placed.indexOf(id);
+    if (at >= 0) W.placed.splice(at, 1);
   }
-  S.inkGone.push({ page: c.home || S.page, name: c.name, text: c.text, anchor: c.anchor, at: Date.now() });
-  const at = W.placed.indexOf(id);
-  if (at >= 0) W.placed.splice(at, 1);
+  if (group.length) S.inkGone.push({ group, at: Date.now() });
   W.render();
 }
 export async function backInk(W: Wd) {
   const { S } = W;
-  const b = S.inkGone.pop();
-  try {
-    const { comment, edit } = await W.send({ page: b.page, name: b.name, text: b.text, anchor: b.anchor });
-    if (edit) W.store.set(`lab-edit:${comment.id}`, edit);
-    if (!S.comments.some((x: { id: string }) => x.id === comment.id)) S.comments.push(b.page === S.page ? comment : { ...comment, home: b.page });
-    W.render();
-  } catch {
-    S.inkGone.push(b);
-    W.say("couldn't bring that drawing back");
+  const g = S.inkGone.pop();
+  for (const b of g.group) {
+    try {
+      const { comment, edit } = await W.send({ page: b.page, name: b.name, text: b.text, anchor: b.anchor });
+      if (edit) W.store.set(`lab-edit:${comment.id}`, edit);
+      if (!S.comments.some((x: { id: string }) => x.id === comment.id)) S.comments.push(b.page === S.page ? comment : { ...comment, home: b.page });
+    } catch {
+      W.say("couldn't bring that drawing back");
+    }
   }
+  W.render();
 }
