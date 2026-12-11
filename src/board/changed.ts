@@ -4,7 +4,6 @@
 // picture taken again with nothing saved (live prices, a clock: that would flash all the time), and once for each save.
 import type { Card, Ctx } from './state.ts';
 import { typing } from './keys.ts';
-import { coarse } from './state.ts';
 
 export function changedOutlines(b: Ctx) {
   const done = new Set<string>(); // frame id + picture version: outlined (or seen when the board opened: not outlined)
@@ -69,7 +68,6 @@ export function changedOutlines(b: Ctx) {
   let tinted = false;
   const tint = (on: boolean) => {
     tinted = on;
-    changed.setAttribute('aria-pressed', String(on));
     for (const d of b.root.querySelectorAll('.chg.tint')) d.remove();
     if (on) for (const c of b.cards) {
       const ch = c.f.shot?.changed;
@@ -83,27 +81,9 @@ export function changedOutlines(b: Ctx) {
   });
   b.on('keyup', (e: KeyboardEvent) => e.code === 'KeyB' && peek(false));
   b.on('blur', () => peek(false));
-  // On a phone, no keys: "before" (held) and "changed" (on, off) beside the zoom, while a frame has a save to show (Leo, 11 Dec:
-  // "iam on mobile add keys buttons pls").
-  const btn = (text: string) => Object.assign(document.createElement('button'), { type: 'button', className: 'zi', textContent: text, hidden: true });
-  const before = btn('before');
-  const changed = btn('changed');
-  if (coarse) {
-    before.addEventListener('pointerdown', (e) => (e.preventDefault(), peek(true)));
-    for (const t of ['pointerup', 'pointercancel', 'pointerleave'] as const) before.addEventListener(t, () => peek(false));
-    before.addEventListener('contextmenu', (e) => e.preventDefault());
-    changed.addEventListener('click', () => tint(!tinted));
-  }
-  const buttons = () => {
-    if (coarse && !before.isConnected) b.zoomBox?.prepend(before, changed); // (the zoom is made after this)
-    before.hidden = !b.cards.some(lastSave);
-    changed.hidden = !b.cards.some((c) => c.f.shot?.changed?.boxes?.length && c.f.shot.changed.v === c.f.shot.v);
-    changed.setAttribute('aria-pressed', String(tinted));
-  };
   /** The board was read (it opened, or the lab said it changed): frames with a new save's changes wait for their picture. */
   return () => {
     if (tinted) tint(true); // (on the frames as they are now)
-    buttons();
     for (const c of b.cards) {
       const ch = c.f.shot?.changed;
       if (!ch?.boxes?.length || ch.v !== c.f.shot!.v) continue;
