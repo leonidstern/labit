@@ -209,10 +209,10 @@ try {
       {
         await p.keyboard.press('Escape');
         const r0 = await rect('e');
-        await p.mouse.move(r0.x + r0.w / 2, r0.y + r0.h / 2);
+        await p.mouse.move(r0.x + r0.w / 2, r0.y - 10); // (by its name: frames move by it)
         await p.mouse.down();
-        await p.mouse.move(r0.x + r0.w / 2 + 20, r0.y + r0.h / 2, { steps: 4 });
-        await p.mouse.move(r0.x + r0.w / 2 + 40, r0.y + r0.h / 2, { steps: 4 });
+        await p.mouse.move(r0.x + r0.w / 2 + 20, r0.y - 10, { steps: 4 });
+        await p.mouse.move(r0.x + r0.w / 2 + 40, r0.y - 10, { steps: 4 });
         await p.mouse.up();
         const movedTo = await until(async () => { const f = (await frames(name)).find((g) => g.id === 'e'); return f && f.x !== back.x ? f : null; });
         await settle(p, 400);

@@ -119,7 +119,7 @@ try {
       await drag(empty.x, empty.y, Bb.x + Bb.w - 20, Bb.y + Bb.h / 2);
       const [dx, dy] = [30, 70];
       const camBefore = await cam();
-      await drag(A.x + 100, A.y + 200, A.x + 100 + dx, A.y + 200 + dy);
+      await drag(A.x + 100, A.y - 10, A.x + 100 + dx, A.y - 10 + dy); // (by its name: frames move by it, Leo, 11 Dec)
       await settle(p, 900);
       const f1 = file('sel').frames;
       const near = (f, ox) => Math.abs(f.x - ox - dx / z) <= 1 && Math.abs(f.y - dy / z) <= 1;
@@ -131,7 +131,7 @@ try {
       await settle(p, 900);
       check(eng, '⌘Z puts the two back where they were, one step', places('sel') === start, places('sel'));
       // the same again, now left to be read back after a reload
-      await drag(Bb.x + 100, Bb.y + 200, Bb.x + 100 + dx, Bb.y + 200 + dy);
+      await drag(Bb.x + 100, Bb.y - 10, Bb.x + 100 + dx, Bb.y - 10 + dy);
       await settle(p, 900);
       const moved = places('sel');
       check(eng, 'moved again, the same places as the first time', moved === JSON.stringify(f1.map((f) => [f.id, f.state, f.x, f.y])), moved);
@@ -141,7 +141,7 @@ try {
       check(eng, 'after a reload the frames are where they were put', shown.length === 3 && shown.every(([id, x, y]) => { const f = file('sel').frames.find((g) => g.id === id); return f.x === x && f.y === y; }) && places('sel') === moved, JSON.stringify(shown));
       // a frame that was not picked: dragging it makes it the pick first, and it goes alone
       const C2 = await rect('c');
-      await drag(C2.x + 100, C2.y + 200, C2.x + 100, C2.y + 200 + 50);
+      await drag(C2.x + 100, C2.y - 10, C2.x + 100, C2.y - 10 + 50);
       await sleep(800);
       const f2 = file('sel').frames;
       check(eng, 'dragging a frame that was not picked moves it alone', f2[2].y !== 0 && f2[0].x === f1[0].x && f2[0].y === f1[0].y && (await picked()) === 'c', JSON.stringify([f2.map((f) => [f.id, f.x, f.y]), await picked()]));
@@ -151,12 +151,12 @@ try {
 
       // ----- Esc in the middle of a drag cancels it: the frame goes back and nothing is written
       const Ae = await rect('a');
-      await p.mouse.move(Ae.x + 100, Ae.y + 200);
+      await p.mouse.move(Ae.x + 100, Ae.y - 10);
       await p.mouse.down();
-      await p.mouse.move(Ae.x + 220, Ae.y + 260, { steps: 8 });
+      await p.mouse.move(Ae.x + 220, Ae.y + 50, { steps: 8 });
       const midway = (await rect('a')).x - Ae.x;
       await p.keyboard.press('Escape');
-      await p.mouse.move(Ae.x + 240, Ae.y + 280, { steps: 2 });
+      await p.mouse.move(Ae.x + 240, Ae.y + 70, { steps: 2 });
       await p.mouse.up();
       await sleep(900);
       check(eng, 'Esc mid-drag puts the frame back and saves no move', midway > 50 && places('sel') === moved && Math.abs((await rect('a')).x - Ae.x) < 1, JSON.stringify([midway, places('sel')]));
@@ -274,7 +274,7 @@ try {
       await p.goto(`${B}/_lab/board/rows`);
       await ready();
       const R = await rect('b');
-      await drag(R.x + 60, R.y + 100, R.x + 60 + 20, R.y + 100 + 30);
+      await drag(R.x + 60, R.y - 10, R.x + 60 + 20, R.y - 10 + 30);
       await sleep(900);
       const rows = (await (await fetch(`${B}/_lab/api/board?name=rows`)).json()).frames.map((f) => [f.id, f.x, f.y]);
       check(eng, 'frames laid out by the lab: the one moved goes, the others stay where they were drawn', rows[0].join() === drawn[0].join() && rows[2].join() === drawn[2].join() && rows[1][1] !== drawn[1][1], JSON.stringify([drawn, rows]));

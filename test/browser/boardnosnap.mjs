@@ -38,9 +38,9 @@ try {
       check(eng, 'the tall page is drawn taller than stored', A.h > 1000, JSON.stringify(A));
       const Bx = await box('b');
       const z = A.sw / 390;
-      await p.mouse.move(Bx.sx + Bx.sw / 2, Bx.sy + 20);
+      await p.mouse.move(Bx.sx + Bx.sw / 2, Bx.sy - 10); // (by its name: frames move by it)
       await p.mouse.down();
-      await p.mouse.move(A.sx + A.sw / 2, A.sy + A.sh + 40 * z + 20, { steps: 12 });
+      await p.mouse.move(A.sx + A.sw / 2, A.sy + A.sh + 40 * z - 10, { steps: 12 });
       const mid = (await box('b')).y;
       await p.mouse.up();
       await sleep(1200);
