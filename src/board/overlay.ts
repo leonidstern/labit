@@ -222,10 +222,28 @@ export function show(name: string, o: Opts) {
   // Open over a page, the widget hides the page's pins all at once (styles.css, .onp), however it was opened (a link,
   // back, forward).
   if (!o.own) document.querySelector('[data-lab-comments]')?.setAttribute('data-board', '');
+  noBar(true);
   cur = { name, view, destroy: () => (sheetWatch.disconnect(), removeEventListener('focusin', focused), vv?.removeEventListener('resize', watch), vv?.removeEventListener('scroll', watch), cancelAnimationFrame(loop), board.destroy()), onClose: o.onClose, restoration, pushed };
   moved();
 }
 
+// The page's scrollbar goes while a board is over it (Leo, 11 Dec: "what is this extra scroll": it showed beside the board,
+// which stopped short of it). Its width is given to <html> as padding meanwhile, so the page is laid out as wide as it
+// was: nothing jumps as it goes and comes back, and the scroll is where it was.
+let barWas: [string, string] | null = null;
+function noBar(on: boolean) {
+  const h = document.documentElement;
+  if (on && !barWas) {
+    const w = innerWidth - h.clientWidth;
+    if (w <= 0) return;
+    barWas = [h.style.scrollbarWidth, h.style.paddingRight];
+    h.style.paddingRight = `${parseFloat(getComputedStyle(h).paddingRight) + w}px`;
+    h.style.scrollbarWidth = 'none';
+  } else if (!on && barWas) {
+    [h.style.scrollbarWidth, h.style.paddingRight] = barWas;
+    barWas = null;
+  }
+}
 function teardown() {
   const c = cur;
   if (!c) return;
@@ -236,6 +254,7 @@ function teardown() {
   const host = document.querySelector('[data-lab-comments]');
   host?.removeAttribute('data-board-slide');
   host?.removeAttribute('data-board');
+  noBar(false);
   delete (window as unknown as { __labBoard?: unknown }).__labBoard;
   dispatchEvent(new Event('lab-board-pages')); // (the other pages' threads go: comments.js)
   const y = keepY;
@@ -283,6 +302,7 @@ function close() {
     closing = true;
     // The page's pins come back as it starts to leave, not once it is gone (Leo, 26 Nov: "appearing with lag now").
     document.querySelector('[data-lab-comments]')?.removeAttribute('data-board');
+    noBar(false);
     dispatchEvent(new Event('lab-board-leaving')); // (the widget lays the page's pins out on the page again, in this frame)
     const was = cur;
     return void setTimeout(() => ((closing = false), cur === was && now()), slide(cur.view)); // (not a board opened meanwhile)

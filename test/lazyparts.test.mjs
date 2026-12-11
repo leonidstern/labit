@@ -31,5 +31,5 @@ test('each part has its own code and its own styles, and is packed beside the pa
     assert.ok(fs.existsSync(path.join(DIR, `${file}.br`)), `${file}.br is built for the npm package`);
   }
   const files = JSON.parse(fs.readFileSync(path.join(DIR, '..', '..', 'package.json'), 'utf8')).files;
-  for (const file of Object.keys(PARTS)) assert.ok(files.includes(`public/_lab/${file}.br`), `package.json "files" has ${file}.br`);
+  for (const file of Object.keys(PARTS)) assert.ok((files.includes(`public/_lab/${file}.br`) || files.includes('public/_lab/*.br')), `package.json "files" has ${file}.br`);
 });

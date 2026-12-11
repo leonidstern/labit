@@ -19,6 +19,7 @@ const mapped = process.argv.includes('--map');
 const co = process.argv.includes('--co');
 
 import { tool } from './npx-tools.mjs';
+import { smallestBrotli } from './brotli.mjs';
 
 const esbuild = tool('esbuild');
 const terser = tool('terser');
@@ -104,7 +105,7 @@ const labCss = async () => {
   await fs.promises.mkdir(path.dirname(outfile), { recursive: true });
   const css = tighten(code.trim()) + '\n';
   await fs.promises.writeFile(path.join(path.dirname(outfile), 'lab.css'), css);
-  await fs.promises.writeFile(path.join(path.dirname(outfile), 'lab.css.br'), zlib.brotliCompressSync(css, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_LGWIN]: 24 } }));
+  await fs.promises.writeFile(path.join(path.dirname(outfile), 'lab.css.br'), smallestBrotli(Buffer.from(css)));
 };
 if (co) {
   await esbuild.build(options);
@@ -148,7 +149,6 @@ if (watch) {
   // build writes identical files.
   for (const o of builds) {
     const plain = fs.readFileSync(o.outfile);
-    const params = { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_LGWIN]: 24, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: plain.length };
-    fs.writeFileSync(`${o.outfile}.br`, zlib.brotliCompressSync(plain, { params }));
+    fs.writeFileSync(`${o.outfile}.br`, smallestBrotli(plain));
   }
 }

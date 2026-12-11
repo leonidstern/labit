@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import zlib from 'node:zlib';
+import { randomBytes as stampBytes } from 'node:crypto';
+import * as commentsApi from './comments-api.mjs';
 import type { IncomingMessage, ServerResponse, OutgoingHttpHeaders } from 'node:http';
 
 /** The in-memory store: keys, each a Map of comments or a counter / string. */
@@ -13,8 +15,8 @@ type Handler = (req: Request) => Promise<Response>;
 // counts beside them). Returns the API module.
 export async function apiOn(db: Db): Promise<any> {
   // The key the lab sends with who wrote a comment (x-lab-stamp), so the API saves it in the same write.
-  process.env.LAB_STAMP_KEY ||= (await import('node:crypto')).randomBytes(16).toString('hex');
-  const api = await import('./comments-api.mjs');
+  process.env.LAB_STAMP_KEY ||= stampBytes(16).toString('hex');
+  const api = commentsApi;
   api.useStore(db);
   return api;
 }

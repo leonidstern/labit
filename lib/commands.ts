@@ -1,5 +1,7 @@
 // The commands that answer and exit: publish, share, gc, list, pages (the labs on this computer), board, update / use,
 // and the agent's wait, reply, resolve, thread, pin, invite.
+import * as shareMod from './share.ts';
+import { gcReport } from './gc.ts';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -97,26 +99,26 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     const file = path.basename(src).replace(/\.html?$/i, '');
     const topic = typeof opts.name === 'string' ? opts.name : file === 'index' ? path.basename(path.dirname(src)) : file; // a folder's index.html: the folder's name
     const board = typeof opts.board === 'string' ? { root: HERE, name: opts.board } : undefined;
-    await (await import('./share.ts')).share(pos[1], dashed(board && typeof opts.name !== 'string' ? board.name : topic).slice(0, 40) || 'page', die, board);
+    await shareMod.share(pos[1], dashed(board && typeof opts.name !== 'string' ? board.name : topic).slice(0, 40) || 'page', die, board);
     process.exit(0);
   }
 
   // `labit pins <name>`: a share's pins as text; resolve, reopen or reply to one (lib/share.ts).
   if (pos[0] === 'pins') {
     if (!pos[1]) die(`Usage: ${CMD} pins <name> [resolve <id> | reopen <id> | reply <id> "text"]`);
-    await (await import('./share.ts')).pins(dashed(pos[1]).slice(0, 40), pos.slice(2), die);
+    await shareMod.pins(dashed(pos[1]).slice(0, 40), pos.slice(2), die);
     process.exit(0);
   }
 
   if (pos[0] === 'unshare') {
     if (!pos[1]) die(`Usage: ${CMD} unshare <name>`);
-    await (await import('./share.ts')).unshare(dashed(pos[1]).slice(0, 40), die);
+    await shareMod.unshare(dashed(pos[1]).slice(0, 40), die);
     process.exit(0);
   }
 
   // `labit gc`: what each lab keeps in its .lab and what could go. Only reports (lib/gc.ts).
   if (pos[0] === 'gc') {
-    console.log((await import('./gc.ts')).gcReport());
+    console.log(gcReport());
     process.exit(0);
   }
 
