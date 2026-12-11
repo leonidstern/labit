@@ -165,7 +165,7 @@ const unghost = () => {
   W.layer.style.opacity = '';
   theBoard()?.ghost?.(null); // (drawn at once: the pins and the board change in one frame)
 };
-const ghost = () => {
+const ghost = (force = false) => {
   if (!theBoard()?.ghost) return false;
   const pins: [HTMLElement, unknown][] = [];
   for (const pin of W.pinsById.values()) {
@@ -173,7 +173,7 @@ const ghost = () => {
     // (a drawing the board draws itself: not a pin to draw, nor one that keeps the zoom on the pins)
     if (a && a.kind !== 'page' && !(gpuInk && W.pinData.get(pin)?.ink) && pin.getClientRects().length) pins.push([pin, a]);
   }
-  if (pins.length < 40) return false;
+  if (!pins.length || (!force && pins.length < 40)) return false;
   const list = ghostsOf(pins);
   if (!list) return false;
   ghosting = true;
@@ -422,6 +422,11 @@ export function bindBoardCam(w: unknown) {
       return !!B?.zoomInto?.(id, here, (y) => (scrollTo({ top: y, behavior: 'instant' as ScrollBehavior }), fadeView(document.querySelector('[data-lab-board-view]'), 1, 0, () => dispatchEvent(new Event('lab-board-cut')))));
     };
     if (!pageOnly) Object.assign(window, { __labBoardZoomInto: zoomInto });
+    // A move between the page and its board (api.ts glide): its pins drawn by the board for the move's length, as through
+    // a zoom with many pins (no pin's own place written each frame: Leo, 11 Dec, "120 fps").
+    addEventListener('lab-board-glide', (e) => ((e as CustomEvent).detail ? ghost(true) : unghost()));
+    // The board's code fetched while the page is idle, so the first zoom out doesn't wait for it.
+    if (!pageOnly) (window.requestIdleCallback || ((f: () => void) => setTimeout(f, 1500)))(() => void W.part('boardview').catch(() => {}));
     // The board's own way back (its ‹ back), so the corner button goes back exactly as it does.
     const backToPage = () => (document.querySelector('[data-lab-board-view]')?.shadowRoot?.querySelector('.bv-close') as HTMLElement | null)?.click();
     if (!pageOnly) addEventListener('keydown', (e) => {

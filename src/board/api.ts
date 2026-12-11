@@ -56,15 +56,16 @@ export function boardApi(b: Ctx) {
     cancelAnimationFrame(zooming);
     const ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380;
     const t0 = performance.now();
+    dispatchEvent(new CustomEvent('lab-board-glide', { detail: true }));
     const step = (now: number) => {
-      if (b.signal.aborted) return;
+      if (b.signal.aborted) return void dispatchEvent(new CustomEvent('lab-board-glide', { detail: false }));
       const t = ms ? Math.min(1, (now - t0) / ms) : 1;
       const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2; // in and out: a move from rest to rest
       const z = z0 * (z1 / z0) ** e;
       const [sx, sy] = [s0[0] + (s1[0] - s0[0]) * e, s0[1] + (s1[1] - s0[1]) * e];
       b.go({ ...b.cam, z, x: (sx - b.ox) / z - px, y: (sy - b.oy) / z - py }, false, false, true);
       if (t < 1) zooming = requestAnimationFrame(step);
-      else done?.();
+      else (dispatchEvent(new CustomEvent('lab-board-glide', { detail: false })), done?.());
     };
     step(t0);
   };
