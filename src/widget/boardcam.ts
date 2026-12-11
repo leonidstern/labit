@@ -46,6 +46,19 @@ const loadBoards = () =>
     const was = JSON.stringify(S.pageBoards);
     S.pageBoards = mine;
     if (JSON.stringify(mine) !== was) W.render();
+    if (mine[0]) void boardPagesOf(mine[0].name);
+  });
+// mock/page-board-zoom (Leo, 11 Dec: "board/page is the same now"): the pages this page's board shows, known with the
+// board closed too, so the page asks for the same threads, counts the same new ones and steps through them (comments.js).
+const flat = (p: string) => p.split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') || '/';
+const boardPagesOf = (name: string) =>
+  fetch(`/_lab/api/board?name=${encodeURIComponent(name)}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null), () => null).then((d) => {
+    if (!Array.isArray(d?.frames)) return;
+    const pages = [...new Set((d.frames as { kind?: string; src?: string }[]).filter((f) => f.kind !== 'image' && f.src && !f.src.startsWith('/_lab/')).map((f) => flat(f.src || '')))].sort();
+    if (JSON.stringify(pages) === JSON.stringify(S.boardPages || [])) return;
+    S.boardPages = pages;
+    try { localStorage.setItem(`lab-board-pages:${S.page}`, pages.join(',')); } catch {}
+    dispatchEvent(new Event('lab-board-pages'));
   });
 /** "+ New board" in the boards list: a board of this page, named after it, and it opens. */
 export const newBoard = async () => {

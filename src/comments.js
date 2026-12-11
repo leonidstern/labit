@@ -469,6 +469,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       const data = await res.json();
       if (mine !== loads) return true; // the newer load brings the list
       S.comments = (data.comments || []).map(asPagePin).map(homed);
+      for (const id of readSeen()) S.seen.add(id); // (threads of other pages: read where they were read)
       S.rev = res.headers.has('x-lab-rev') ? Number(res.headers.get('x-lab-rev')) : null; // the lab's comments version this list is as of
       S.isAdmin = Boolean(data.admin);
       // A thread you were part-way through writing in opens again: the page may have reloaded under you
@@ -538,13 +539,15 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   };
   // mock/page-board-zoom: with the board open over this page, the threads of every page its frames show come too (each on
   // its page's frame; home: the page that keeps it, where its writes go, lib/comments-api.mjs). Closed, only this page's.
+  // (With the board closed too: the pages its board shows, read at startup and kept from the last visit (boardcam.ts).)
   const framesAsk = () => {
+    if (globalThis.__LAB_CO__) return '';
     const B = /** @type {any} */ (window).__labBoard;
-    const pages = !globalThis.__LAB_CO__ && B?.pageFrame && B.framePages?.();
+    const pages = (B?.pageFrame && B.framePages?.()) || S.boardPages;
     return pages?.length ? `&frames=${encodeURIComponent(pages.join(','))}` : '';
   };
   const homed = (/** @type {any} */ c) => (c.home && c.anchor && c.anchor.kind !== 'board' ? { ...c, anchor: { ...c.anchor, home: c.home } } : c);
-  addEventListener('lab-board-pages', () => (reflow(), requestAnimationFrame(() => requestAnimationFrame(reflow)), void load().then(() => render()))); // (laid out again at once, and once the page's scroll is put back (overlay.ts hold): a board gone left its pins placed for it, a scroll off)
+  addEventListener('lab-board-pages', () => ((S.seen = readSeen()), reflow(), requestAnimationFrame(() => requestAnimationFrame(reflow)), void load().then(() => render()))); // (laid out again at once, and once the page's scroll is put back (overlay.ts hold): a board gone left its pins placed for it, a scroll off)
   const loadChanges = (since) => (changesChain = changesChain.then(() => changesSince(since)));
   async function changesSince(since) {
     try {
@@ -1040,8 +1043,13 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   const numberOf = (c) => pinNumber(c, S.comments);
 
   // Unread: comments and replies by someone else that this browser hasn't opened yet (kept per page).
-  const seenKey = () => `lab-seen:${S.page}`;
-  const readSeen = () => new Set(store.get(seenKey()).split(',').filter(Boolean));
+  // mock/page-board-zoom: kept by the page that keeps the thread (its home), and read for every page the board shows, so a
+  // pin read on the board, on its own page or on another page's board is read everywhere (Leo, 11 Dec: "new count … fucked up").
+  const seenKey = (page = S.page) => `lab-seen:${page}`;
+  S.boardPages = (() => { try { return (localStorage.getItem(`lab-board-pages:${S.page}`) || '').split(',').filter(Boolean); } catch { return []; } })();
+  const seenPages = () => [...new Set([S.page, ...(S.boardPages || []), .../** @type {any[]} */ ((S.comments || []).map((c) => c.home).filter(Boolean))])];
+  const readSeen = () => new Set(seenPages().flatMap((p) => store.get(seenKey(p)).split(',').filter(Boolean)));
+  const homeOf = (item) => item.home || S.page;
   S.seen = readSeen();
   // Yours is never new: your name (any case or spacing), or a pin this browser started (it keeps its edit key).
   const plain = (n) => String(n || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -1061,34 +1069,44 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     if (seen) markSeen([comment]);
   };
   const markSeen = (items) => {
-    const fresh = items.filter((item) => !S.seen.has(item.id)).map((item) => item.id);
+    const fresh = items.filter((item) => !S.seen.has(item.id));
     for (const item of items) S.seen.add(item.id);
     pass = null;
-    store.set(seenKey(), [...S.seen].join(','));
-    if (fresh.length) shareReads(fresh);
+    for (const p of new Set([S.page, ...items.map(homeOf)])) {
+      const had = new Set(store.get(seenKey(p)).split(',').filter(Boolean));
+      for (const item of items) if (homeOf(item) === p) had.add(item.id);
+      store.set(seenKey(p), [...had].join(','));
+      const ids = fresh.filter((item) => homeOf(item) === p).map((item) => item.id);
+      if (ids.length) shareReads(ids, p);
+    }
   };
   // On a local lab, what's read is shared by name: your phone and your Mac (the same name) show the same new and read.
   const READS = script?.dataset.live ? script.dataset.live.replace(/live$/, 'api/reads') : '';
-  const shareReads = (ids) => {
+  const shareReads = (ids, page = S.page) => {
     const who = store.get('lab-name').trim();
     if (!READS || !who || !ids.length) return;
-    fetch(READS, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: who, page: S.page, ids }) }).catch(() => {});
+    fetch(READS, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: who, page, ids }) }).catch(() => {});
   };
   async function syncReads() {
     const who = store.get('lab-name').trim();
     if (!READS || !who) return;
     const at = S.page;
     try {
-      const { ids } = await (await fetch(`${READS}?name=${encodeURIComponent(who)}&page=${encodeURIComponent(at)}`, { cache: 'no-store' })).json();
-      if (at !== S.page) return;
-      const theirs = new Set(ids);
-      const mineOnly = [...S.seen].filter((id) => !theirs.has(id));
-      const added = ids.filter((id) => !S.seen.has(id));
-      if (mineOnly.length) shareReads(mineOnly); // read here before: the other devices get it too
-      if (!added.length) return;
-      for (const id of added) S.seen.add(id);
+      let any = false;
+      for (const p of seenPages()) {
+        const { ids } = await (await fetch(`${READS}?name=${encodeURIComponent(who)}&page=${encodeURIComponent(p)}`, { cache: 'no-store' })).json();
+        if (at !== S.page) return;
+        const theirs = new Set(ids);
+        const kept = store.get(seenKey(p)).split(',').filter(Boolean);
+        const mineOnly = kept.filter((id) => !theirs.has(id));
+        if (mineOnly.length) shareReads(mineOnly, p); // read here before: the other devices get it too
+        const added = ids.filter((id) => !kept.includes(id));
+        if (!added.length) continue;
+        store.set(seenKey(p), [...kept, ...added].join(','));
+        for (const id of added) any = S.seen.add(id) && true;
+      }
+      if (!any) return;
       pass = null;
-      store.set(seenKey(), [...S.seen].join(','));
       shownAgain(); // typed text in an open box stays
     } catch {}
   }
