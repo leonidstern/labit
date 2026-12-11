@@ -1,8 +1,8 @@
 // A board of thousands of pictures, zoomed from far out deep into one spot and back, twice, in real browsers: the pictures it
 // holds stay as many after the second zoom as after the first (zooming in once sized every picture the zoom had passed, 40 GB
 // at 30 000 till Chrome crashed: Leo, 11 Dec, "it lags"), within a budget, and the frames keep coming (rAF gaps: Safari's
-// GPU, not the main thread, was what lagged). Not part of `npm test`; CI runs it in the `browser` job.
-// Run: node test/browser/boardbig.mjs (BIG=30000 for Leo's 30k board's size).
+// GPU, not the main thread, was what lagged). Manual only (Leo, 11 Dec): not in `npm test` nor CI (not in
+// ci/browser-tests.json), it is heavy. Run: node test/browser/boardbig.mjs (BIG=30000 for Leo's 30k board's size).
 import fs from 'node:fs';
 import path from 'node:path';
 import { claimPort } from './port.mjs';
