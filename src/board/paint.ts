@@ -258,7 +258,7 @@ export function painter(b: Ctx) {
       if (wa) owed = true;
       (c.words?.items || []).forEach((r, i) => {
         const [dx, dy, a] = wa ? [wa[i * 3], wa[i * 3 + 1], wa[i * 3 + 2]] : [0, 0, 1];
-        if (a > 0.003) items.push({ x: x + (r.x + dx) * k, y: y + (r.y + dy) * k, w: r.w * k, h: r.h * k, tex: c.words!.tex, uv: r.uv, clip, ...(a < 1 ? { alpha: a } : {}) });
+        if (a > 0.003) items.push({ x: x + (r.x + dx) * k, y: y + (r.y + dy) * k, w: r.w * k, h: r.h * k, tex: c.words!.tex, uv: r.uv, clip, ...(r.sdf ? { sdf: r.sdf } : {}), ...(a < 1 ? { alpha: a } : {}) });
       });
       return void items.push({ x: x - 1, y: y - 1, w: w + 2, h: h + 2, line, lw: 1 });
     }

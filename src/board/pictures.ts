@@ -257,15 +257,51 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
 };
 // A frame's words, drawn once into a picture at `k` px a frame px (sharp until zoomed past it), each run its own place in it:
 // where each sits in the frame (x, y, w, h, frame px) and in the picture (u0, v0, u1, v1).
-export const textsOf = (words: Words[], k = 4): { bitmap: ImageBitmap; items: { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string }[] } | null => {
+// (demo) sdf: the words' letters as a distance field (alpha: how far a pixel is from a letter's edge, 0.5 on it), drawn by the
+// GPU sharp at any zoom in their own colour (Item.sdf); the icons as they were, premultiplied. ?text=bitmap: the old way.
+const SPREAD = 8; // (px of the atlas each side of an edge the distance reaches)
+// distance to the nearest set pixel, squared (Felzenszwalb's 1D transform, rows then columns)
+const edt = (g: Float64Array, w: number, h: number) => {
+  const n = Math.max(w, h), f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+  const one = (len: number) => {
+    let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+    for (let q = 1; q < len; q++) {
+      let s2 = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+      while (s2 <= z[k]) { k--; s2 = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+      k++; v[k] = q; z[k] = s2; z[k + 1] = Infinity;
+    }
+    for (let q = 0, j = 0; q < len; q++) { while (z[j + 1] < q) j++; d[q] = (q - v[j]) * (q - v[j]) + f[v[j]]; }
+  };
+  for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = g[y * w + x]; one(h); for (let y = 0; y < h; y++) g[y * w + x] = d[y]; }
+  for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = g[y * w + x]; one(w); for (let x = 0; x < w; x++) g[y * w + x] = d[x]; }
+};
+const sdfCell = (px: Uint8ClampedArray, W: number, x0: number, y0: number, w: number, h: number) => {
+  const N = w * h, outer = new Float64Array(N), inner = new Float64Array(N);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const a = px[((y0 + y) * W + x0 + x) * 4 + 3] / 255, i = y * w + x;
+    // (a part-covered pixel: the edge is inside it, at a fraction of a pixel)
+    outer[i] = a >= 1 ? 0 : a <= 0 ? 1e20 : Math.max(0, 0.5 - a) ** 2;
+    inner[i] = a <= 0 ? 0 : a >= 1 ? 1e20 : Math.max(0, a - 0.5) ** 2;
+  }
+  edt(outer, w, h); edt(inner, w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, o = ((y0 + y) * W + x0 + x) * 4;
+    const dist = Math.sqrt(outer[i]) - Math.sqrt(inner[i]);
+    px[o] = px[o + 1] = px[o + 2] = 255;
+    px[o + 3] = Math.max(0, Math.min(255, Math.round(255 * (0.5 - dist / (2 * SPREAD)))));
+  }
+};
+const SDF = !/[?&]text=bitmap\b/.test(typeof location === 'undefined' ? '' : location.search);
+export const textsOf = (words: Words[], k = 4, sdf = SDF): { bitmap: ImageBitmap | { data: Uint8Array; width: number; height: number }; items: { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string; sdf?: [number, number, number, number] }[] } | null => {
   if (!words.length) return null;
   const m = new OffscreenCanvas(1, 1).getContext('2d')!;
   const runs = words.map((w) => {
-    if (w.icon) return { w, pw: Math.ceil(w.icon.w * k) + 2 * ICON_PAD, ph: Math.ceil(w.icon.h * k) + 2 * ICON_PAD, asc: 0 };
+    if (w.icon) return { w, pw: Math.ceil(w.icon.w * k) + 2 * ICON_PAD, ph: Math.ceil(w.icon.h * k) + 2 * ICON_PAD, asc: 0, pad: 0 };
     m.font = `${w.weight} ${w.size * k}px ${w.family}`;
     const t = m.measureText(w.str);
     const [asc, desc] = [t.fontBoundingBoxAscent ?? w.size * k * 0.8, t.fontBoundingBoxDescent ?? w.size * k * 0.2];
-    return { w, pw: Math.ceil(t.width) + 4, ph: Math.ceil(asc + desc) + 4, asc };
+    const pad = sdf ? SPREAD + 2 : 2;
+    return { w, pw: Math.ceil(t.width) + 2 * pad, ph: Math.ceil(asc + desc) + 2 * pad, asc, pad };
   });
   // As square as it packs (a page of many words in one narrow strip ran past 4096 and lost the rest: Leo, 11 Dec, a trade
   // page's order panel with no words on it)
@@ -280,7 +316,7 @@ export const textsOf = (words: Words[], k = 4): { bitmap: ImageBitmap; items: { 
     return p;
   });
   // Still more than a picture holds: drawn less sharp, never cut
-  if (y + row > 4096 && k > 1) return textsOf(words, Math.max(1, k * Math.sqrt(4096 / (y + row)) * 0.95));
+  if (y + row > 4096 && k > 1) return textsOf(words, Math.max(1, k * Math.sqrt(4096 / (y + row)) * 0.95), sdf);
   const height = Math.min(4096, y + row);
   const cv = new OffscreenCanvas(width, height);
   const g = cv.getContext('2d')!;
@@ -307,15 +343,23 @@ export const textsOf = (words: Words[], k = 4): { bitmap: ImageBitmap; items: { 
       return { x: w.x - ICON_PAD / k, y: w.y - ICON_PAD / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: '' };
     }
     g.font = `${w.weight} ${w.size * k}px ${w.family}`;
-    g.fillStyle = w.fill;
-    g.globalAlpha = w.op;
+    g.fillStyle = sdf ? '#fff' : w.fill;
+    g.globalAlpha = sdf ? 1 : w.op;
     g.textBaseline = 'alphabetic';
-    g.fillText(w.str, at[i].x + 2, at[i].y + 2 + r.asc);
-    const fw = r.pw / k;
-    const fx = w.anchor === 'middle' ? w.x - fw / 2 : w.anchor === 'end' ? w.x - fw : w.x;
-    return { x: fx - 2 / k, y: w.y - (r.asc + 2) / k, w: fw, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: w.str };
+    g.fillText(w.str, at[i].x + r.pad, at[i].y + r.pad + r.asc);
+    const tw = (r.pw - 2 * r.pad) / k;
+    const fx = w.anchor === 'middle' ? w.x - tw / 2 : w.anchor === 'end' ? w.x - tw : w.x;
+    const col = sdf ? ((c) => [c[0], c[1], c[2], c[3] * w.op] as [number, number, number, number])(rgbaOf(w.fill)) : undefined;
+    return { x: fx - r.pad / k, y: w.y - (r.asc + r.pad) / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: w.str, ...(col ? { sdf: col } : {}) };
   });
-  return { bitmap: cv.transferToImageBitmap(), items };
+  if (!sdf) return { bitmap: cv.transferToImageBitmap(), items };
+  // the letters' cells become distances; the icons' pixels premultiplied (uploaded as they are, not by the browser)
+  const img = g.getImageData(0, 0, width, height), px = img.data;
+  runs.forEach((r, i) => {
+    if (!r.w.icon) return sdfCell(px, width, at[i].x, at[i].y, r.pw, r.ph);
+    for (let y = at[i].y; y < at[i].y + r.ph; y++) for (let x = at[i].x; x < at[i].x + r.pw; x++) { const o = (y * width + x) * 4, a = px[o + 3] / 255; px[o] *= a; px[o + 1] *= a; px[o + 2] *= a; }
+  });
+  return { bitmap: { data: new Uint8Array(px.buffer), width, height }, items };
 };
 // ?draw=pictures: every page as a picture, never its shapes (to race the two).
 const NO_SHAPES = /[?&]draw=pictures\b/.test(location.search) || localStorage.getItem("lab-draw") === "pictures";

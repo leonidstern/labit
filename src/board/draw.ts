@@ -39,7 +39,7 @@ function premultiply(d: Uint8Array | Uint8ClampedArray) {
 }
 export type RGBA = readonly [number, number, number, number]; // 0..1, not premultiplied
 /** One rectangle: filled, a picture (uv: the part of it, 0..1), and a line inside its edge, lw px wide; clip: l, t, r, b. */
-export type Item = { x: number; y: number; w: number; h: number; clip?: readonly [number, number, number, number]; fill?: RGBA; tex?: Tex; uv?: readonly [number, number, number, number]; alpha?: number; line?: RGBA; lw?: number; vid?: HTMLVideoElement | HTMLCanvasElement; shp?: Shp; sk?: number }; // (shp: a frame's shapes, drawn at x, y, sk screen px a frame px) // (vid: a video's current frame, in place of tex; in 2D, drawn at its size: videos.ts)
+export type Item = { x: number; y: number; w: number; h: number; clip?: readonly [number, number, number, number]; fill?: RGBA; tex?: Tex; uv?: readonly [number, number, number, number]; alpha?: number; line?: RGBA; lw?: number; vid?: HTMLVideoElement | HTMLCanvasElement; shp?: Shp; sk?: number; sdf?: RGBA }; // (shp: a frame's shapes, drawn at x, y, sk screen px a frame px) // (vid: a video's current frame, in place of tex; in 2D, drawn at its size: videos.ts)
 /** A frame drawn: the box's size and px ratio, its background, the dots (where the board's 0,0 is and its zoom) and the items, back to front. */
 type Scene = { w: number; h: number; dpr: number; bg: RGBA; dots?: { x: number; y: number; z: number; grid: number; color: RGBA }; items: Item[]; ink?: InkScene };
 /** Drawings' lines over everything (board/ink.ts): zones, two vec4f a drawing (its area on the screen, its colour and how
@@ -134,8 +134,13 @@ return o;
 @fragment fn fs(v: V) -> @location(0) vec4f {
 let it = items[v.i];
 let t = textureSample(tex, smp, v.uv); // (its smaller copies when shown small: mips)
+let fw = max(fwidth(t.a), 0.0001); // (how much the distance changes over a screen pixel: the edge's softness, before any discard)
 if (v.p.x < it.clip.x || v.p.y < it.clip.y || v.p.x > it.clip.z || v.p.y > it.clip.w) { discard; }
 var c = vec4f(it.fill.rgb * it.fill.a, it.fill.a);
+if (it.misc.y == 3.0) { // (demo) letters as a distance field: their edge (0.5) one screen pixel soft, at any zoom
+let a = smoothstep(0.5 - fw * 0.7, 0.5 + fw * 0.7, t.a) * it.misc.z * it.fill.a;
+return vec4f(it.fill.rgb * a, a);
+}
 if (it.misc.y == 2.0) {
 let g = round((v.p / u.z - u.cam) / u.grid) * u.grid;
 let d = length(v.p - (g + u.cam) * u.z);
@@ -365,10 +370,10 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       data[o++] = it.h;
       o = put(data, o, it.clip, NO_CLIP);
       o = put(data, o, it.uv, ALL_UV);
-      o = put(data, o, it.fill, NONE);
+      o = put(data, o, it.sdf || it.fill, NONE);
       o = put(data, o, it.line, NONE);
       data[o++] = it.line && !dot ? it.lw || 1 : 0;
-      data[o++] = dot ? 2 : it.tex || it.vid ? 1 : 0;
+      data[o++] = dot ? 2 : it.sdf ? 3 : it.tex || it.vid ? 1 : 0;
       data[o++] = it.alpha ?? 1;
       data[o] = 0;
     }
