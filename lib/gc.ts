@@ -19,7 +19,7 @@ export const gcReport = () =>
       try {
         if (fs.readFileSync(path.join(lab, '.gitignore'), 'utf8') !== '*\n') throw 0;
       } catch {
-        return `${root}  ${fs.existsSync(root) ? 'no labit .lab' : 'not found (moved, deleted or on a drive not plugged in)'}`;
+        return `${root}  ${fs.existsSync(root) ? 'no labit .lab' : 'not found (moved, deleted or on an unplugged drive)'}`;
       }
       const named = new Set<string>();
       let size = 0;
