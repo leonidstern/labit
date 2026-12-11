@@ -144,7 +144,7 @@ function blankPng(w: number, h: number): Buffer {
 }
 
 type Ask = { for?: string; option?: string | number; picked?: string | number[]; query?: string; repo?: string; rows?: string; row?: string; status?: string; branch?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
-type Env = { merged?: (branch: string, repo: string) => boolean | null; root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean; pins?: (b: Board, f: Frame) => number };
+type Env = { merged?: (branch: string, repo: string) => boolean | null; root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean; pins?: (b: Board, f: Frame) => number; looks?: Record<string, number[]> };
 type Done = { text: string; board?: Board; picked?: Frame; error?: string };
 
 const no = (error: string): Done => ({ text: error, error });
@@ -188,6 +188,28 @@ const asMock = (b: Board, f: Frame, a: Ask, e: Env) => {
 };
 const mockSaid = (f: Frame) => (Number.isFinite(f.x) ? `in option ${f.option}'s column beside ${f.for}` : `off the board, shown as that option is hovered`);
 /** One command's work (new, add, move, pick) on the stored board; the answer is what the agent reads, its tips after it. */
+// Two frames whose pictures are the same screen (board tidy; looks: lib/shots.ts lookOf, by frame id): their edges laid
+// out alike (correlation 0.98 or more) and no cell's brightness off by 8% of the brightest. On a board of 305 phone screens
+// these were its 8 pairs, each the same screen by eye (Leo, 11 Dec).
+const alike = (frames: Frame[], looks: Record<string, number[]>) => {
+  const c = frames.flatMap((f) => {
+    const l = looks[f.id];
+    if (l?.length !== 1536) return [];
+    const m = l.slice(0, 768).reduce((x, y) => x + y, 0) / 768;
+    const d = l.slice(0, 768).map((v) => v - m);
+    return [{ f, d, n: Math.sqrt(d.reduce((x, y) => x + y * y, 0)), light: l.slice(768), top: Math.max(...l.slice(768)) || 1 }];
+  });
+  const out: [Frame, Frame, number][] = [];
+  for (let i = 0; i < c.length; i++)
+    for (let j = i + 1; j < c.length; j++) {
+      const [p, q] = [c[i], c[j]];
+      let r = 0;
+      for (let k = 0; k < 768; k++) r += p.d[k] * q.d[k];
+      r = p.n && q.n ? r / (p.n * q.n) : p.n === q.n ? 1 : 0;
+      if (r >= 0.98 && p.light.every((v, k) => Math.abs(v - q.light[k]) < 0.08 * p.top)) out.push([p.f, q.f, r]);
+    }
+  return out;
+};
 export function act(action: string, a: Ask, e: Env): Done {
   tips = [];
   const d = work(action, a, e);
@@ -568,8 +590,10 @@ function work(action: string, a: Ask, e: Env): Done {
       if (open || f.status === 'pick') held.push(`${f.id} (${open ? `${open} open pin${open > 1 ? 's' : ''}` : 'waits for a pick'})`);
       else rows.push(`${f.id}${f.label ? ` "${f.label}"` : ''}: ${w}`);
     }
-    if (!rows.length) return { text: `Nothing on ${b.name} looks ready to go${held.length ? ` (kept, they have open pins or wait for a pick: ${held.join(', ')})` : ''}. Nothing changed.`, board: b };
-    return { text: `Could go from ${b.name} (${rows.length} of ${live.length} frames). Nothing changed:\n${rows.join('\n')}${held.length ? `\nKept whatever they look like, they have open pins or wait for a pick: ${held.join(', ')}` : ''}\nThese are guesses from names and state, not looks: open each before you propose it. Ask the person first (a proposal on the board, or in your reply), archive only what they agree to (labit board archive ${b.name} <frame>…), never all of it on your own. Archived frames keep their files; labit board restore ${b.name} lists them and puts any back.`, board: b };
+    const twins = alike(live, e.looks || {}).filter(([f, g]) => !why.get(f.id)?.includes(g.id) && !why.get(g.id)?.includes(f.id));
+    const pairs = twins.map(([f, g, r]) => `${f.id}${f.label ? ` "${f.label}"` : ''} and ${g.id}${g.label ? ` "${g.label}"` : ''} look the same (layout ${r.toFixed(2)})`);
+    if (!rows.length && !pairs.length) return { text: `Nothing on ${b.name} looks ready to go${held.length ? ` (kept, they have open pins or wait for a pick: ${held.join(', ')})` : ''}. Nothing changed.`, board: b };
+    return { text: `${rows.length ? `Could go from ${b.name} (${rows.length} of ${live.length} frames). Nothing changed:\n${rows.join('\n')}` : `Nothing changed on ${b.name}.`}${held.length ? `\nKept whatever they look like, they have open pins or wait for a pick: ${held.join(', ')}` : ''}${pairs.length ? `\nThe same screen twice (one of each could go; which is the person's call):\n${pairs.join('\n')}` : ''}\nThese are guesses from names, state and a coarse look at the pictures: open each before you propose it. Ask the person first (a proposal on the board, or in your reply), archive only what they agree to (labit board archive ${b.name} <frame>…), never all of it on your own. Archived frames keep their files; labit board restore ${b.name} lists them and puts any back.`, board: b };
   }
   if (action === 'pick') {
     const ids = [...new Set(a.frames || [])];

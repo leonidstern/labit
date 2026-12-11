@@ -19,14 +19,17 @@ const chunk = (type, data) => {
   out.writeUInt32BE(crc(body), out.length - 4);
   return out;
 };
-/** A grey png w × h (a valid file a browser decodes). */
-export const png = (w = 8, h = 6) => {
+/** A grey png w × h (a valid file a browser decodes); fill(x, y): each pixel's grey, else all 0x99. */
+export const png = (w = 8, h = 6, fill = null) => {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(w, 0);
   ihdr.writeUInt32BE(h, 4);
   ihdr[8] = 8; // 8 bits, grey
   const raw = Buffer.alloc((w + 1) * h, 0x99);
-  for (let y = 0; y < h; y++) raw[y * (w + 1)] = 0;
+  for (let y = 0; y < h; y++) {
+    raw[y * (w + 1)] = 0;
+    if (fill) for (let x = 0; x < w; x++) raw[y * (w + 1) + 1 + x] = fill(x, y);
+  }
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 };
 /** A png header only: the size a file claims (the rest is cut off). */
