@@ -1,0 +1,63 @@
+# lay — a real screen as short lines, to make versions of it fast
+
+Three steps:
+1. **Read** a live page: `node dom2lay.mjs <url> --find "<text>" --w 350 --name x [--theme cooking] > x.lay` (about 3 s). Its blocks carry
+   names (`name=order-size`, `name=network-fee`: the page's own test id or label, else its first words), and a row whose
+   last part sits at its edge (a label and its value) gets a `spacer`, not a fixed gap.
+2. **Edit** it by name, one line a change: `node edit.mjs x.lay y.lay 'move execution-quote before order-size; drop 24h-vol'`
+   (move, copy, drop, text, color, set, add: see OPTIONS.md). `node edit.mjs x.lay --outline` lists its blocks and words.
+3. **Draw** it: `node lay.mjs y.lay` writes `y.html` (shapes the GPU board draws) and `y.web.html` (HTML/CSS), in under 1 ms.
+   Save it in `lay/live/` and it is on the board at once.
+
+## The lines
+One line per thing; children indented two spaces under their parent. Laid out like flex.
+`screen "Name" [width]` starts a screen (one frame each).
+
+- `row` (left to right) · `col` (top to bottom) · `box` (a rectangle, or a container)
+  options: `gap= p= px= py= pt= pl= r= bg= line= w= h= align=start|center|end justify=start|center|end at=x,y name=`
+- `text "words" [size] [weight] [colour] [w=]`, e.g. `text "Order size" 12 dim`
+- `spacer`: takes the room left in a row
+- `grid cols=N gap= gapy=`: N equal columns (CSS grid's repeat(N, 1fr)), each row as tall as its tallest
+- sizes: `w=fill` takes the room there is, `w=hug` only its own; a row with `wrap=1` goes onto more lines
+- text: `ellipsis` with `w=` cuts one line with "…"; `wrap w= lines=N` cuts after N lines
+- `def name prop=default …` (top level): a component; its lines use `$prop`, `set prop=value other=…` lines are variants.
+  Used as `name prop=…`, on the board one shape set drawn at every place
+- `var name dark-value light-value` (top level): a colour by name, a CSS custom property, light and dark
+- `each "data.json" [limit=N]`: the lines under it once per item of that list (beside the .lay), each item's keys as `$key`, `$i` its number
+- `cases <component> [prop prop…] [cols=N] ["file.json"]`: the component in every state, a grid, each under its props.
+  With props: every mix of the values its `set` lines give them. None: one per `set` line. A file: one per item (`case` names it)
+- `id=name` names a box; `w=@name`, `h=@name.h`, `at=@name.right+8,@name.top` tie a box to another's size or edges
+  (left right top bottom cx cy w h, then + - * / a number), solved in a few passes: what flex can't say
+
+Not in lay (design-tool only, trimmed): smooth corners, a line's place (a line is inside, as a CSS border), second fills or
+lines, blend modes, masks, tiled pictures, radial and conic gradients (grad=linear only), turned or flipped boxes, inner
+shadows. Using one is an error that says what to use instead.
+- parts (parts/, what a page read writes): `icon <name> [size] [colour]` (the theme's icon pack, else lay's few line icons), `chart candles w= h= n=`,
+  `spark`, `art "<key>" w= h=` (an SVG copied from the page)
+
+Colours by name (Cooking's): fg dim faint green red yellow purple blue bg card raise input quiet line.
+
+No ready-made pieces (buttons, tabs, tables…): a screen comes from a real page, and a new piece is a few row/box/text lines.
+An unknown line kind is an error that says what there is.
+
+## Themes, fonts and the check
+- A project lives in its theme, not in lay: `themes/<name>.lay` holds its `font`, `var` colours and `icons "<pack>.json"`
+  (themes/cooking-icons.json is Cooking's). A file whose screens use another theme takes a pack with `icons <theme>`.
+- `theme=<name>` on a screen reads `themes/<name>.lay`: a `font "…"` line and `var` lines, as a file's own (labit's when none).
+- `node measure.mjs` measures each theme's font in Chromium (each character at 10–48 px, 400–700) into `fonts/`; lay sizes
+  text from that, not a guess. Run it again after changing a theme's font.
+- `node check.mjs <file.lay>…` lays the page's HTML out in Chromium and compares every box with the one lay placed for the
+  board's shapes; it lists each box more than 2 px off, the box of another size first (its parents only follow it).
+
+## Tokens from formulas
+- type: `text "…" t2` = a step of the theme's type scale (`type 14 1.2`: 14 × 1.2²); t0 the body, t-1 smaller
+- space: `gap=s3`, `p=s4`… = n × the theme's step (`space 4`)
+- `ramp name #rrggbb` (top level): name-1…name-9, name, name-hover, name-press, name-tint and on-name (white or near
+  black by contrast), each in OKLCH at an even lightness, light and dark
+- `alpha name [#dark #light]` (top level): name-1…name-9, greys as opacity (white on dark, black on light) that work over
+  any background
+- `ratio=16:9` (1:1, 4:5, 21:9…): a box as tall as its width makes it, CSS aspect-ratio: pictures keep their shape
+- `r=auto`: the parent's radius less its padding (concentric corners)
+- `lift=1…5`: a shadow from a height
+- `grid cols=2:1` or `cols=golden`: columns in that ratio
+- fluid: `gap=12..24`, `p=16..32`, `text "…" 14..20`: the first on a phone (375), the second on a desktop (1280), CSS clamp()

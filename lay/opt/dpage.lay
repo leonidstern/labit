@@ -1,0 +1,12 @@
+screen "dpage" 380 theme=cooking p=0 gap=0 bg=card
+  col name=panel gap=14 pt=20 align=center w=380 h=163
+    row gap=12 w=340
+      box w=48 h=48 r=50 src=/lay/img/063b4f0f89.jpg
+      col align=start w=98
+        col align=start
+          text "Profile name" 15 600 w=90
+        text "Available to trade" 12 #888888 w=98
+    col name=card-with-a bg=#2c2c2e r=16 shadow=0,10,28,#000000cc clip=1 align=start w=340
+      box h=30 bg=#34c759
+      col pt=8.5 align=start pl=12 h=31
+        text "Card with a band at the top" 12 #888888 w=154

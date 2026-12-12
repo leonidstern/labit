@@ -1,0 +1,50 @@
+[
+ {
+  "case": "default",
+  "sym": "BTC",
+  "name": "Bitcoin",
+  "price": "$97,120",
+  "move": "+2.1%",
+  "up": "green"
+ },
+ {
+  "case": "long name",
+  "sym": "DOGE",
+  "name": "Dogecoin, a very long token name",
+  "price": "$0.41",
+  "move": "+1.2%",
+  "up": "green"
+ },
+ {
+  "case": "tiny price, big move",
+  "sym": "PEPE",
+  "name": "Pepe",
+  "price": "$0.0000214",
+  "move": "+128.4%",
+  "up": "green"
+ },
+ {
+  "case": "down to zero",
+  "sym": "LUNA",
+  "name": "Terra",
+  "price": "$0.00",
+  "move": "-99.9%",
+  "up": "red"
+ },
+ {
+  "case": "loading",
+  "sym": "?",
+  "name": "Loading…",
+  "price": "—",
+  "move": "—",
+  "up": "dim"
+ },
+ {
+  "case": "empty",
+  "sym": "X",
+  "name": "",
+  "price": "",
+  "move": "",
+  "up": "dim"
+ }
+]

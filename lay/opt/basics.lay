@@ -1,0 +1,72 @@
+// Components, variables and layout, the web's way (Leo 11 Dec: "do those")
+var accent #0a84ff #0066d6
+
+def button label="Buy" size=md state=default bg=accent c=white h=40 px=18 t=15
+  set size=sm h=30 px=12 t=13
+  set state=hover bg=blue
+  set state=quiet bg=quiet c=fg
+  box h=$h px=$px r=10 bg=$bg justify=center
+    text "$label" $t 600 $c
+
+def token sym="BTC" name="Bitcoin" price="$97,120" move="+2.1%" up=green
+  box w=fill p=12 r=12 bg=card line=edge shadow=0,2,8,#00000040
+    row gap=10
+      box w=32 h=32 r=16 bg=raise justify=center
+        text "$sym" 10 700 fg
+      col gap=2 w=fill
+        text "$name" 14 600 fg w=96 ellipsis
+        text "$sym" 12 dim
+      col gap=2 align=end
+        text "$price" 14 600 fg end
+        text "$move" 12 $up end
+
+screen "Basics" 760
+  text "1 components: one def, many uses, variants by props" 12 c=dim
+  row gap=8
+    button
+    button label="Sell" state=quiet
+    button label="Hover" state=hover
+    button label="Small" size=sm
+    button label="Small quiet" size=sm state=quiet
+  row gap=10
+    col gap=10 w=fill
+      token
+      token sym="ETH" name="Ethereum" price="$3,412" move="-0.8%" up=red
+      token sym="SOL" name="Solana" price="$212" move="+5.4%"
+    col gap=10 w=fill
+      token sym="DOGE" name="Dogecoin, the very long name" price="$0.41" move="+1.2%"
+      token sym="ADA" name="Cardano" price="$1.02" move="-2.3%" up=red
+      token sym="AVAX" name="Avalanche" price="$44.10" move="+0.4%"
+    col gap=10 w=fill
+      token sym="LINK" name="Chainlink" price="$24.80" move="+3.0%"
+      token sym="DOT" name="Polkadot" price="$8.12" move="-1.1%" up=red
+      token sym="XRP" name="Ripple" price="$2.31" move="+0.9%"
+  text "2 variables: colours by name, light and dark (switch the system's mode)" 12 c=dim
+  row gap=8
+    box w=48 h=24 r=6 bg=accent
+    box w=48 h=24 r=6 bg=card line=edge
+    box w=48 h=24 r=6 bg=green
+    box w=48 h=24 r=6 bg=red
+    text "the same names on the page and on the GPU" 13 fg
+  text "3 layout: hug or fill, wrap, ellipsis, line clamp" 12 c=dim
+  row gap=8 w=440 wrap=1
+    box h=26 px=10 r=13 bg=raise justify=center
+      text "Spot" 12 fg
+    box h=26 px=10 r=13 bg=raise justify=center
+      text "Perps" 12 fg
+    box h=26 px=10 r=13 bg=raise justify=center
+      text "Funded accounts" 12 fg
+    box h=26 px=10 r=13 bg=raise justify=center
+      text "Prediction markets" 12 fg
+    box h=26 px=10 r=13 bg=raise justify=center
+      text "Copy trading" 12 fg
+    box h=26 px=10 r=13 bg=raise justify=center
+      text "Earn" 12 fg
+    box h=26 px=10 r=13 bg=raise justify=center
+      text "Rewards and points" 12 fg
+  row gap=12
+    box p=10 r=10 bg=card w=hug
+      text "hug" 13 fg
+    box p=10 r=10 bg=card w=fill
+      text "fill" 13 fg
+  text "A long note that wraps onto lines and is cut after two of them, so a real piece of data never spills out of its box however long it gets." 13 fg wrap w=420 lines=2

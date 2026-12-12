@@ -1,0 +1,29 @@
+// cooking: its colours by name, dark then light, as any file's own var lines (theme=cooking reads them)
+icons "cooking-icons.json"
+font "'SF Pro Display', -apple-system, system-ui, sans-serif"
+var bg #000000 #ffffff
+var card #131313 #f5f5f5
+var raise #1e1e1e #ebebeb
+var input #282828 #e0e0e0
+var fg #ffffff #000000
+var white #ffffff #ffffff
+var ink #000000 #000000
+var dim "rgba(255,255,255,0.5)" "rgba(0,0,0,0.5)"
+var faint "rgba(255,255,255,0.3)" "rgba(0,0,0,0.3)"
+var line #1e1e1e #e5e5e5
+var edge #1e1e1e #e5e5e5
+var quiet "rgba(255,255,255,0.05)" "rgba(0,0,0,0.05)"
+var green #16dc55 #0fae44
+var red #fb3e25 #e0331c
+var yellow #ffe669 #c9a400
+var purple #c99cff #9a5be6
+var violet #a65ffb #8a43e0
+var blue #2a7de1 #0a6cdc
+var pink #e0457b #d63370
+var amber #f2c343 #c99a1a
+var purple-tint #2a1d3a #f1e8fa
+var green-tint #13271a #e3f5e8
+var red-tint #391d19 #fbe6e4
+var yellow-tint #2f2c1d #faf3d6
+type 14 1.2
+space 4

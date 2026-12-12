@@ -1,0 +1,313 @@
+screen "layout-b" 390 theme=cooking p=0 gap=0 bg=bg
+  col gap=8 p=8 align=start w=390
+    row bg=card r=12 line=raise gap=10 px=12 w=374 h=60
+      row bg=raise r=18 line=input w=36 h=36
+        box w=34 h=34 bg=raise
+      col gap=4 align=start w=96 h=46
+        row gap=4 align=start h=22
+          box at=-1,-1 w=1 h=1
+          text "TA" 16 500 w=18
+          col pt=2.5
+            art "trade-page-a1" w=14 h=14
+        row gap=8
+          col gap=-18 align=start w=34
+            art "trade-page-a2" w=18 h=18
+            row pl=16
+              art "trade-page-a3" w=18 h=18
+          text "33m" 14 #fdbf00 w=28
+          art "trade-page-a4" w=18 h=18
+      spacer
+      col gap=2 align=end
+        row bg=rgba(255,230,71,0.239) r=4 justify=center w=91 h=22
+          text "$0.0₃40666" 16 500 w=85
+        row w=66 h=18
+          text "▲" 14 #00dd3e w=11
+          box w=2.5
+          text "18732" 14 #00dd3e w=42
+          text "%" 14 #00dd3e w=12
+      row bg=raise r=6 justify=center w=34 h=34
+        icon time 14 fg
+    col bg=card r=12 line=raise align=start w=374
+      row gap=8 pl=8 w=372 h=42
+        row r=6 justify=center w=40 h=30
+          col pt=0.5 align=center w=28
+            text "5m" 14 dim w=20
+        box w=1 h=24
+        row r=6 justify=center w=30 h=30
+          icon candles-fill 18
+        box w=1 h=24
+        row r=6 gap=4 justify=center w=90 h=30
+          icon func 18
+          text "Indicators" 14 dim w=57
+        box w=1 h=24
+        row justify=center w=88
+          text "Price" 14 #00dd3e w=29
+          row justify=end w=47 h=30
+            text "MCap" 14 w=36
+      col px=8 pb=8 w=372
+        chart candles w=356 h=240 n=40 seed=7
+    col bg=card r=12 line=raise align=center py=12 w=374
+      row w=342
+        col align=center w=78
+          text "Dev Hold" 14 dim w=53
+          row gap=4 w=41 h=26
+            icon dev-holdings 14 fg
+            text "0%" 16 500 w=23
+        box w=1 h=40
+        col align=center w=78
+          text "Top 10" 14 dim w=41
+          row gap=4 w=50 h=26
+            icon top10-holders 14 fg
+            text "20%" 16 500 w=33
+        box w=1 h=40
+        col align=center w=78
+          text "Holders" 14 dim w=45
+          row gap=4 w=60 h=26
+            icon dev-solo 14 fg
+            col align=center w=42
+              row r=4 justify=center w=48 h=22
+                text "2.22K" 16 500 w=42
+        box w=1 h=40
+        col align=center w=78
+          text "Avg. Hold" 14 dim w=55
+          row gap=4 w=40 h=26
+            art "trade-page-a25" w=14 h=14
+            text "3m" 16 500 w=23
+    col bg=card r=12 line=raise gap=16 py=16 align=center w=374
+      row gap=8 w=342
+        row bg=purple-tint r=4 justify=center w=109 h=26
+          text "Market" 14 500 purple w=42
+        row bg=quiet r=4 justify=center w=109 h=26
+          text "Limit" 14 500 dim w=29
+        row bg=quiet r=4 gap=6 pl=21.5 w=108 h=26
+          text "Other" 14 500 dim w=34
+          icon chevron-down 18
+      col gap=16 align=start w=342
+        row bg=raise r=9 gap=2 justify=center h=34
+          box r=6 bg=#00dd3e at=0,2 w=168 h=30
+          row r=6 justify=center w=168 h=30
+            text "Buy" 14 500 bg w=23
+          row r=6 justify=center w=168 h=30
+            text "Sell" 14 500 dim w=22
+        col gap=2 align=start
+          row gap=233
+            text "Available to trade" 14 dim w=98
+            text "—" 14 w=12
+          row gap=223
+            text "Current holding" 14 dim w=89
+            row gap=4 w=31
+              text "—" 14 w=12
+              text "TA" 14 dim w=16
+        col gap=16 align=start
+          col gap=8 align=start
+            col gap=4 align=start
+              col align=start
+                box at=-1,-1 w=1 h=1
+                row bg=input r=9 gap=8 pl=10 h=48
+                  col pt=2 align=start w=248
+                    col align=start
+                      text "Order size" 12 dim w=51
+                    col pt=1 align=start
+                      row h=22
+                        text "$0.00" 16 500 dim w=43
+                  row w=62
+                    row bg=rgba(255,255,255,0.247) at=-923,-288 w=1 h=1
+                      text "SOL" 16 w=30
+                    row bg=card r=4 gap=4 pl=12 w=68 h=32
+                      text "SOL" 14 500 w=26
+                      icon chevron-down 18 fg
+              col pt=0.5 align=start
+                text "≈ — SOL" 14 dim w=51
+            row gap=8
+              row bg=quiet r=6 justify=center w=79 h=34
+                text "25%" 14 500 dim w=29
+              row bg=quiet r=6 justify=center w=79 h=34
+                text "50%" 14 500 dim w=29
+              row bg=quiet r=6 justify=center w=79 h=34
+                text "75%" 14 500 dim w=29
+              row bg=quiet r=6 justify=center w=79 h=34
+                text "100%" 14 500 dim w=38
+          col gap=4 align=start
+            row gap=279
+              text "Est. price" 14 dim w=52
+              text "—" 14 dim w=12
+            row gap=265
+              text "You receive" 14 dim w=66
+              text "—" 14 dim w=12
+      col gap=8 align=start w=342
+        row bg=purple r=9 justify=center h=40
+          text "Sign in" 14 500 bg w=40
+        row gap=16 align=start h=18
+          col pt=3
+            row gap=4 w=142
+              text "Network fee" 14 dim w=69
+              text "--" 14 w=12
+          col pt=1.5 align=start w=158 h=24
+            row r=4 gap=8
+              row gap=4 w=82
+                icon gas-fill 14
+                text "0.008 SOL" 14 dim w=65
+              row gap=4 w=46
+                icon risk 14
+                row w=28 h=18
+                  text "10" 14 w=17
+                  text "%" 14 w=12
+              icon chevron-right 14
+      col pt=8 align=start w=342
+        col align=start h=58
+          col gap=8 align=start
+            row
+              col gap=2 align=start w=77 h=40
+                row w=45 h=18
+                  text "24h" 14 dim w=25
+                  text "Vol" 14 dim w=21
+                row w=48
+                  row r=4 justify=center w=54 h=18
+                    text "$1.37M" 14 w=48
+              col gap=2 align=center w=82 h=40
+                row gap=2 w=67
+                  text "Buys" 14 dim w=29
+                  col align=center w=36
+                    row r=4 justify=center w=42 h=18
+                      text "16.1K" 14 w=37
+                row w=61
+                  row r=4 justify=center w=67 h=18
+                    text "$693.06K" 14 #00dd3e w=62
+              col gap=2 align=center w=82 h=40
+                row gap=2 w=65
+                  text "Sells" 14 dim w=28
+                  col align=center w=36
+                    row r=4 justify=center w=42 h=18
+                      text "14.8K" 14 w=37
+                row w=61
+                  row r=4 justify=center w=67 h=18
+                    text "$672.78K" 14 #ff2703 w=62
+              col gap=2 align=start w=76 h=40
+                row pl=35
+                  text "Net Vol" 14 dim w=42
+                row pl=15
+                  row w=61
+                    row r=4 justify=center w=67 h=18
+                      text "+$20.29K" 14 #00dd3e w=62
+            row gap=4
+              box w=171 h=3 bg=#00dd3e
+              box w=167 h=3 bg=#ff2703
+    col bg=card r=12 line=raise gap=8 pt=8 pb=8 align=center w=374
+      row align=start pt=5 w=342 h=34
+        box bg=#ffe548 at=0,31 w=342 h=2
+        row justify=center align=start pt=1.5 w=342 h=28
+          text "Trades" 16 500 #ffe548 w=45
+        box h=1 bg=input
+      col align=start w=342
+        row gap=16 justify=center h=30
+          row w=73
+            text "Time" 12 dim w=25
+          row justify=center w=150
+            text "Total" 12 dim w=24
+          row justify=end w=80
+            text "Direction" 12 dim w=45
+        col gap=2 align=start
+          row gap=8 justify=center w=342 h=18
+            row w=80
+              text "5s" 12 dim w=13
+            row justify=center w=160
+              text "$16.73" 12 #00dd3e w=39
+            row justify=end w=80
+              row bg=green-tint r=8 justify=center w=31 h=15
+                text "Buy" 12 #00dd3e w=20
+          row gap=8 justify=center w=342 h=18
+            row w=80
+              text "5s" 12 dim w=13
+            row justify=center w=160
+              text "$5.63" 12 #00dd3e w=32
+            row justify=end w=80
+              row bg=green-tint r=8 justify=center w=31 h=15
+                text "Buy" 12 #00dd3e w=20
+          row gap=8 justify=center w=342 h=18
+            row w=80
+              text "5s" 12 dim w=13
+            row justify=center w=160
+              text "$0.82" 12 #00dd3e w=32
+            row justify=end w=80
+              row bg=green-tint r=8 justify=center w=31 h=15
+                text "Buy" 12 #00dd3e w=20
+          row gap=8 justify=center w=342 h=18
+            row w=80
+              text "5s" 12 dim w=13
+            row justify=center w=160
+              text "$19.72" 12 #00dd3e w=39
+            row justify=end w=80
+              row bg=green-tint r=8 justify=center w=31 h=15
+                text "Buy" 12 #00dd3e w=20
+          row gap=8 justify=center w=342 h=18
+            row w=80
+              text "5s" 12 dim w=13
+            row justify=center w=160
+              text "$14.99" 12 #00dd3e w=39
+            row justify=end w=80
+              row bg=green-tint r=8 justify=center w=31 h=15
+                text "Buy" 12 #00dd3e w=20
+          row gap=8 justify=center w=342 h=18
+            row w=80
+              text "5s" 12 dim w=13
+            row justify=center w=160
+              text "$102.30" 12 #00dd3e w=47
+            row justify=end w=80
+              row bg=green-tint r=8 justify=center w=31 h=15
+                text "Buy" 12 #00dd3e w=20
+          row gap=8 justify=center w=342 h=18
+            row w=80
+              text "5s" 12 dim w=13
+            row justify=center w=160
+              text "$40.61" 12 #00dd3e w=39
+            row justify=end w=80
+              row bg=green-tint r=8 justify=center w=31 h=15
+                text "Buy" 12 #00dd3e w=20
+          row gap=8 justify=center w=342 h=18
+            row w=80
+              text "5s" 12 dim w=13
+            row justify=center w=160
+              text "$26.69" 12 #00dd3e w=39
+            row justify=end w=80
+              row bg=green-tint r=8 justify=center w=31 h=15
+                text "Buy" 12 #00dd3e w=20
+          row gap=8 justify=center w=342 h=18
+            row w=80
+              text "5s" 12 dim w=13
+            row justify=center w=160
+              text "$79.25" 12 #00dd3e w=39
+            row justify=end w=80
+              row bg=green-tint r=8 justify=center w=31 h=15
+                text "Buy" 12 #00dd3e w=20
+          row gap=8 justify=center w=342 h=18
+            row w=80
+              text "5s" 12 dim w=13
+            row justify=center w=160
+              text "$10.07" 12 #ff2703 w=39
+            row justify=end w=80
+              row bg=red-tint r=8 justify=center w=30 h=15
+                text "Sell" 12 #ff2703 w=19
+          row gap=8 justify=center w=342 h=18
+            row w=80
+              text "5s" 12 dim w=13
+            row justify=center w=160
+              text "$11.27" 12 #00dd3e w=39
+            row justify=end w=80
+              row bg=green-tint r=8 justify=center w=31 h=15
+                text "Buy" 12 #00dd3e w=20
+          row gap=8 justify=center w=342 h=18
+            row w=80
+              text "5s" 12 dim w=13
+            row justify=center w=160
+              text "$0.50" 12 #ff2703 w=32
+            row justify=end w=80
+              row bg=red-tint r=8 justify=center w=30 h=15
+                text "Sell" 12 #ff2703 w=19
+          row gap=8 justify=center w=342 h=18
+            row w=80
+              text "5s" 12 dim w=13
+            row justify=center w=160
+              text "$1.67" 12 #00dd3e w=32
+            row justify=end w=80
+              row bg=green-tint r=8 justify=center w=31 h=15
+                text "Buy" 12 #00dd3e w=20

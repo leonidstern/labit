@@ -1,0 +1,11 @@
+screen "features" w=360 bg=bg p=20 gap=14
+  row gap=12
+    box w=48 h=48 r=24 src=/lay/img/avatar.png
+    col gap=2
+      text "Avatar in a circle" 15 600
+      text "picture, cut round" 12 c=dim
+  col w=320 h=90 r=16 bg=raise shadow=0,10,28,#000000cc clip=1 align=start
+    box w=320 h=30 bg=green
+    text "Card: shadow moved down; the band cut by its corners" 12 c=dim pl=12 pt=8
+  path "M10 80 C 80 0, 160 0, 226 56 M226 56 l-16 -1 M226 56 l-3 -15" w=320 h=90 stroke=green sw=3
+  path "M20 10 q 40 0 40 30 t 40 30 t 40 -30 t 40 -30 t 40 30" w=320 h=80 stroke=red sw=2

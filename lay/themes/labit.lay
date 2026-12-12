@@ -1,0 +1,29 @@
+// labit: its colours by name, dark then light, as any file's own var lines (theme=labit reads them)
+font "system-ui, -apple-system, sans-serif"
+var bg #141414 #ffffff
+var card #1c1c1e #f2f2f7
+var fg #f4f4f5 #1c1c1e
+var white #ffffff #ffffff
+var ink #141414 #141414
+var dim "rgba(244,244,245,0.5)" "rgba(0,0,0,0.5)"
+var faint "rgba(244,244,245,0.3)" "rgba(0,0,0,0.3)"
+var line "rgba(255,255,255,0.08)" "rgba(0,0,0,0.08)"
+var edge "rgba(255,255,255,0.12)" "rgba(0,0,0,0.12)"
+var quiet "rgba(255,255,255,0.1)" "rgba(0,0,0,0.05)"
+var green #34c759 #28a745
+var green-4 #24a046 #1f8a3a
+var amber #f0a040 #d9822b
+var blue #2a7de1 #0a6cdc
+var pink #e0457b #d63370
+var violet #8a5cf6 #7a4ce0
+var red #ff453a #e5352b
+var raise #2c2c2e #e5e5ea
+var input #2c2c2e #e5e5ea
+var yellow #ffd60a #c9a400
+var purple #bf5af2 #a24ad6
+var purple-tint #2c2236 #f1e8fa
+var green-tint #16301e #e3f5e8
+var red-tint #3a1c1a #fbe6e4
+var yellow-tint #332d12 #faf3d6
+type 14 1.2
+space 4

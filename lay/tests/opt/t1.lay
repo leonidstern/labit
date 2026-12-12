@@ -1,0 +1,151 @@
+screen "t1" 348 theme=cooking p=0 gap=0 bg=card
+  col gap=16 pt=16 align=center w=348 h=571
+    row name=dev-hold w=316
+      col align=center w=78
+        text "Dev Hold" 14 dim w=53
+        row gap=4 w=41 h=26
+          icon dev-holdings 14 fg
+          text "0%" 16 500 w=23
+      box w=1 h=40
+      col align=center w=78
+        text "Top 10" 14 dim w=41
+        row gap=4 w=25 h=26
+          icon top10-holders 14 fg
+          text "-" 16 500 w=7
+      box w=1 h=40
+      col align=center w=78
+        text "Holders" 14 dim w=45
+        row gap=4 w=60 h=26
+          icon dev-solo 14 fg
+          col align=center w=42
+            row r=4 justify=center w=48 h=22
+              text "93.7K" 16 500 w=42
+      box w=1 h=40
+      col align=center w=78
+        text "Avg. Hold" 14 dim w=55
+        row gap=4 w=25 h=26
+          art "perps-panel-2-a3" w=14 h=14
+          text "-" 16 500 w=7
+    row name=market gap=8 w=316
+      row bg=purple-tint r=4 justify=center w=101 h=26
+        text "Market" 14 500 purple w=42
+      row bg=quiet r=4 justify=center w=101 h=26
+        text "Limit" 14 500 dim w=29
+      row bg=quiet r=4 gap=6 pl=21.5 w=97 h=26
+        text "Other" 14 500 dim w=34
+        icon chevron-down 18
+    col name=buy gap=16 align=start w=316
+      row bg=raise r=9 gap=2 justify=center h=34
+        box r=6 bg=#00dd3e at=0,2 w=155 h=30
+        row r=6 justify=center w=155 h=30
+          text "Buy" 14 500 bg w=23
+        row r=6 justify=center w=155 h=30
+          text "Sell" 14 500 dim w=22
+      col name=available-to-trade gap=2 align=start
+        row
+          text "Available to trade" 14 dim w=98
+          spacer
+          text "—" 14 w=12
+        row name=current-holding
+          text "Current holding" 14 dim w=89
+          spacer
+          row gap=4 w=63
+            text "—" 14 w=12
+            text "OPENAI" 14 dim w=48
+      col name=execution-quote gap=4 align=start
+        row
+          text "Est. price" 14 dim w=52
+          spacer
+          text "—" 14 dim w=12
+        row name=you-receive
+          text "You receive" 14 dim w=66
+          spacer
+          text "—" 14 dim w=12
+      col name=order-size gap=16 align=start
+        col gap=8 align=start
+          col gap=4 align=start
+            row bg=input r=9 gap=8 pl=10 h=48
+              col pt=2 align=start w=222
+                col align=start
+                  text "Order size" 12 dim w=51
+                col pt=1 align=start
+                  row h=22
+                    text "$0.00" 16 500 dim w=43
+              row w=62
+                row bg=card r=4 gap=4 pl=12 w=68 h=32
+                  text "SOL" 14 500 w=26
+                  icon chevron-down 18 fg
+            col pt=0.5 align=start
+              text "≈ — SOL" 14 dim w=51
+          row gap=8
+            row bg=quiet r=6 justify=center w=73 h=34
+              text "25%" 14 500 dim w=29
+            row bg=quiet r=6 justify=center w=73 h=34
+              text "50%" 14 500 dim w=29
+            row bg=quiet r=6 justify=center w=73 h=34
+              text "75%" 14 500 dim w=29
+            row bg=quiet r=6 justify=center w=73 h=34
+              text "Max" 14 500 yellow
+      row gap=8
+        check "TP/SL"
+        spacer
+        check "Reduce only"
+    col name=sign-in gap=8 align=start w=316
+      row bg=green r=9 justify=center h=40
+        text "Buy SPCX" 14 500 bg
+      row name=network-fee align=start h=18
+        col pt=3
+          row gap=4 w=142
+            text "Network fee" 14 dim w=69
+            text "--" 14 w=12
+        spacer
+        col pt=1.5 align=start w=158 h=24
+          row name=fee-settings r=4 gap=8
+            row gap=4 w=82
+              icon gas-fill 14
+              text "0.008 SOL" 14 dim w=65
+            row gap=4 w=46
+              icon risk 14
+              row w=28 h=18
+                text "10" 14 w=17
+                text "%" 14 w=12
+            icon chevron-right 14
+    col pt=8 align=start w=316
+      col align=start h=58
+        col gap=8 align=start
+          row name=24h-vol
+            col gap=2 align=start w=77 h=40
+              row w=45 h=18
+                text "24h" 14 dim w=25
+                text "Vol" 14 dim w=21
+              row w=48
+                row r=4 justify=center w=54 h=18
+                  text "$1.72M" 14 w=48
+            col gap=2 align=center w=82 h=40
+              row gap=2 w=67
+                text "Buys" 14 dim w=29
+                col align=center w=36
+                  row r=4 justify=center w=42 h=18
+                    text "28.1K" 14 w=37
+              row w=61
+                row r=4 justify=center w=67 h=18
+                  text "$892.62K" 14 #00dd3e w=62
+            col gap=2 align=center w=82 h=40
+              row gap=2 w=65
+                text "Sells" 14 dim w=28
+                col align=center w=36
+                  row r=4 justify=center w=42 h=18
+                    text "25.4K" 14 w=37
+              row w=61
+                row r=4 justify=center w=67 h=18
+                  text "$823.05K" 14 #ff2703 w=62
+            col gap=2 align=start w=76 h=40
+              row pl=35
+                text "Net Vol" 14 dim w=42
+              row pl=15
+                row w=61
+                  row r=4 justify=center w=67 h=18
+                    text "+$69.57K" 14 #00dd3e w=62
+          row gap=4
+            box w=162 h=3 bg=#00dd3e
+            box w=150 h=3 bg=#ff2703

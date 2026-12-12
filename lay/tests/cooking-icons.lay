@@ -1,0 +1,495 @@
+screen "Cooking icons" 640 theme=cooking bg=card p=16 gap=10
+  text "Cooking's icon pack (src/shared/ui/icons), drawn on the GPU at 18 px" 14 500
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon active 18 fg
+      text "active" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon adjust 18 fg
+      text "adjust" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon ai 18 fg
+      text "ai" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon alert 18 fg
+      text "alert" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon archive-fill 18 fg
+      text "archive-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon area-chart-fill 18 fg
+      text "area-chart-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon arrow-left 18 fg
+      text "arrow-left" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon arrow-right-down 18 fg
+      text "arrow-right-down" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon arrow-right-top 18 fg
+      text "arrow-right-top" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon bars 18 fg
+      text "bars" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon bnb-mono 18 fg
+      text "bnb-mono" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon brush-fill 18 fg
+      text "brush-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon brush 18 fg
+      text "brush" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon candles-fill 18 fg
+      text "candles-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon cashback 18 fg
+      text "cashback" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon change 18 fg
+      text "change" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon check-fill 18 fg
+      text "check-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon check 18 fg
+      text "check" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon chef-hat-fill 18 fg
+      text "chef-hat-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon chevron-down 18 fg
+      text "chevron-down" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon chevron-right 18 fg
+      text "chevron-right" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon chevrons-left 18 fg
+      text "chevrons-left" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon close 18 fg
+      text "close" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon close-small 18 fg
+      text "close-small" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon copy 18 fg
+      text "copy" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon cross 18 fg
+      text "cross" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon cup-fill 18 fg
+      text "cup-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon cup 18 fg
+      text "cup" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon cursor-fill 18 fg
+      text "cursor-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon cursor 18 fg
+      text "cursor" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon custom-order 18 fg
+      text "custom-order" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon dca 18 fg
+      text "dca" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon deposit-fill 18 fg
+      text "deposit-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon detective 18 fg
+      text "detective" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon dev-holdings 18 fg
+      text "dev-holdings" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon dev-solo 18 fg
+      text "dev-solo" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon diamond 18 fg
+      text "diamond" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon doc-fill 18 fg
+      text "doc-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon eth-mono 18 fg
+      text "eth-mono" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon export 18 fg
+      text "export" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon extended-line 18 fg
+      text "extended-line" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon eye-fill 18 fg
+      text "eye-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon eye-hide-fill 18 fg
+      text "eye-hide-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon eye-hide 18 fg
+      text "eye-hide" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon eye 18 fg
+      text "eye" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon failed-fill 18 fg
+      text "failed-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon failed 18 fg
+      text "failed" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon fav-fill 18 fg
+      text "fav-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon fav-stroke 18 fg
+      text "fav-stroke" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon fee 18 fg
+      text "fee" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon fibonacci-retracement 18 fg
+      text "fibonacci-retracement" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon fire-fill 18 fg
+      text "fire-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon folder 18 fg
+      text "folder" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon func 18 fg
+      text "func" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon gas-fill 18 fg
+      text "gas-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon greater-than-or-equal 18 fg
+      text "greater-than-or-equal" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon hide 18 fg
+      text "hide" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon holding-fill 18 fg
+      text "holding-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon holding 18 fg
+      text "holding" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon hollow-candles 18 fg
+      text "hollow-candles" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon horizontal-line-fill 18 fg
+      text "horizontal-line-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon horizontal-line 18 fg
+      text "horizontal-line" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon horizontal-ray-fill 18 fg
+      text "horizontal-ray-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon horizontal-ray 18 fg
+      text "horizontal-ray" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon horizontal-segment 18 fg
+      text "horizontal-segment" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon import 18 fg
+      text "import" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon info-fill 18 fg
+      text "info-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon info 18 fg
+      text "info" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon key 18 fg
+      text "key" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon less-than-or-equal 18 fg
+      text "less-than-or-equal" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon lightning-fill 18 fg
+      text "lightning-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon limit-fill 18 fg
+      text "limit-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon line-chart 18 fg
+      text "line-chart" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon list 18 fg
+      text "list" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon lock-closed 18 fg
+      text "lock-closed" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon lock-fill 18 fg
+      text "lock-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon lock 18 fg
+      text "lock" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon log-out-fill 18 fg
+      text "log-out-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon magnet-fill 18 fg
+      text "magnet-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon magnet 18 fg
+      text "magnet" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon market-fill 18 fg
+      text "market-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon migrating 18 fg
+      text "migrating" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon more 18 fg
+      text "more" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon no-data 18 fg
+      text "no-data" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon notification 18 fg
+      text "notification" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon one-time 18 fg
+      text "one-time" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon order 18 fg
+      text "order" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon parallel-channel-fill 18 fg
+      text "parallel-channel-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon parallel-channel 18 fg
+      text "parallel-channel" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon pause-fill 18 fg
+      text "pause-fill" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon pencil-fill 18 fg
+      text "pencil-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon percent 18 fg
+      text "percent" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon pie-fill 18 fg
+      text "pie-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon pill 18 fg
+      text "pill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon play-fill 18 fg
+      text "play-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon plus-fill 18 fg
+      text "plus-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon plus 18 fg
+      text "plus" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon pnl 18 fg
+      text "pnl" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon point-system 18 fg
+      text "point-system" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon polygon 18 fg
+      text "polygon" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon positions-fill 18 fg
+      text "positions-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon positions 18 fg
+      text "positions" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon price-channel-fill 18 fg
+      text "price-channel-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon price-channel 18 fg
+      text "price-channel" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon price-label-fill 18 fg
+      text "price-label-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon price-label 18 fg
+      text "price-label" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon price-line-fill 18 fg
+      text "price-line-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon price-line 18 fg
+      text "price-line" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon quest-status-fill 18 fg
+      text "quest-status-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon quest-status 18 fg
+      text "quest-status" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon radio-checked 18 fg
+      text "radio-checked" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon radio 18 fg
+      text "radio" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon ray-fill 18 fg
+      text "ray-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon ray 18 fg
+      text "ray" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon reset 18 fg
+      text "reset" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon risk 18 fg
+      text "risk" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon scale 18 fg
+      text "scale" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon search 18 fg
+      text "search" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon settings-fill 18 fg
+      text "settings-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon shape 18 fg
+      text "shape" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon shield 18 fg
+      text "shield" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon snipers 18 fg
+      text "snipers" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon solana-mono 18 fg
+      text "solana-mono" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon sort 18 fg
+      text "sort" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon sort-orders-all 18 fg
+      text "sort-orders-all" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon sort-orders-green 18 fg
+      text "sort-orders-green" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon sort-orders-red 18 fg
+      text "sort-orders-red" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon stop-limit 18 fg
+      text "stop-limit" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon stop-market 18 fg
+      text "stop-market" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon strategies 18 fg
+      text "strategies" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon swap-fill 18 fg
+      text "swap-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon take-limit 18 fg
+      text "take-limit" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon take-profit 18 fg
+      text "take-profit" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon telegram 18 fg
+      text "telegram" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon time-fill 18 fg
+      text "time-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon time 18 fg
+      text "time" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon top10-holders 18 fg
+      text "top10-holders" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon trade 18 fg
+      text "trade" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon transfer-fill 18 fg
+      text "transfer-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon trash-fill 18 fg
+      text "trash-fill" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon trash 18 fg
+      text "trash" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon trash-solid 18 fg
+      text "trash-solid" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon trend-line-fill 18 fg
+      text "trend-line-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon trend-line 18 fg
+      text "trend-line" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon twap 18 fg
+      text "twap" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon twitter 18 fg
+      text "twitter" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon usd-fill 18 fg
+      text "usd-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon usd 18 fg
+      text "usd" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon vertical-line-fill 18 fg
+      text "vertical-line-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon vertical-line 18 fg
+      text "vertical-line" 8 dim center
+  row gap=0
+    col gap=4 align=center grow=1 w=60
+      icon vertical-ray-fill 18 fg
+      text "vertical-ray-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon vertical-ray 18 fg
+      text "vertical-ray" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon vertical-segment-fill 18 fg
+      text "vertical-segment-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon vertical-segment 18 fg
+      text "vertical-segment" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon vwap 18 fg
+      text "vwap" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon wallet-fill 18 fg
+      text "wallet-fill" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon wallets 18 fg
+      text "wallets" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon web 18 fg
+      text "web" 8 dim center
+    col gap=4 align=center grow=1 w=60
+      icon withdraw-fill 18 fg
+      text "withdraw-fill" 8 dim center

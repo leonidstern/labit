@@ -1,0 +1,127 @@
+// Tokens from formulas (Leo, 12 Dec: "1,2,3,4,5,7,8"): no hand-picked sizes, gaps, colours, corners or shadows
+ramp brand #0a84ff
+ramp mint #30d158
+alpha grey
+
+screen "Math" 900
+  text "1 type scale: t-1 … t5 = 14 × 1.2^step" t-1 c=dim
+  row gap=s4 align=end
+    text "t-1" t-1 fg
+    text "t0" t0 fg
+    text "t1" t1 fg
+    text "t2" t2 fg
+    text "t3" t3 600 fg
+    text "t4" t4 600 fg
+    text "t5" t5 700 fg
+  text "2 space scale: gap=s1 … s8 = 4 × n" t-1 c=dim
+  row gap=s6 align=start
+    col gap=s1
+      box w=56 h=10 bg=brand-5 r=3
+      box w=56 h=10 bg=brand-5 r=3
+      text "s1" t-1 dim
+    col gap=s2
+      box w=56 h=10 bg=brand-5 r=3
+      box w=56 h=10 bg=brand-5 r=3
+      text "s2" t-1 dim
+    col gap=s3
+      box w=56 h=10 bg=brand-5 r=3
+      box w=56 h=10 bg=brand-5 r=3
+      text "s3" t-1 dim
+    col gap=s4
+      box w=56 h=10 bg=brand-5 r=3
+      box w=56 h=10 bg=brand-5 r=3
+      text "s4" t-1 dim
+    col gap=s6
+      box w=56 h=10 bg=brand-5 r=3
+      box w=56 h=10 bg=brand-5 r=3
+      text "s6" t-1 dim
+    col gap=s8
+      box w=56 h=10 bg=brand-5 r=3
+      box w=56 h=10 bg=brand-5 r=3
+      text "s8" t-1 dim
+  text "3 OKLCH ramps from one colour each: ramp brand #0a84ff · steps 1–9, hover, press, tint, and on-brand by contrast" t-1 c=dim
+  grid cols=9 gap=s1
+    box h=36 r=8 bg=brand-1
+    box h=36 r=8 bg=brand-2
+    box h=36 r=8 bg=brand-3
+    box h=36 r=8 bg=brand-4
+    box h=36 r=8 bg=brand-5
+    box h=36 r=8 bg=brand-6
+    box h=36 r=8 bg=brand-7
+    box h=36 r=8 bg=brand-8
+    box h=36 r=8 bg=brand-9
+    box h=36 r=8 bg=mint-1
+    box h=36 r=8 bg=mint-2
+    box h=36 r=8 bg=mint-3
+    box h=36 r=8 bg=mint-4
+    box h=36 r=8 bg=mint-5
+    box h=36 r=8 bg=mint-6
+    box h=36 r=8 bg=mint-7
+    box h=36 r=8 bg=mint-8
+    box h=36 r=8 bg=mint-9
+  text "greys as opacity: alpha grey · grey-1 … grey-9, white on dark and black on light, the same over any colour" t-1 c=dim
+  grid cols=9 gap=s1
+    box h=36 r=8 bg=grey-1 justify=center
+      text "1" t-1 600 fg
+    box h=36 r=8 bg=grey-2 justify=center
+      text "2" t-1 600 fg
+    box h=36 r=8 bg=grey-3 justify=center
+      text "3" t-1 600 fg
+    box h=36 r=8 bg=grey-4 justify=center
+      text "4" t-1 600 fg
+    box h=36 r=8 bg=grey-5 justify=center
+      text "5" t-1 600 fg
+    box h=36 r=8 bg=grey-6 justify=center
+      text "6" t-1 600 fg
+    box h=36 r=8 bg=grey-7 justify=center
+      text "7" t-1 600 fg
+    box h=36 r=8 bg=grey-8 justify=center
+      text "8" t-1 600 fg
+    box h=36 r=8 bg=grey-9 justify=center
+      text "9" t-1 600 fg
+  grid cols=9 gap=s1 p=s2 r=12 bg=brand
+    box h=36 r=8 bg=grey-1
+    box h=36 r=8 bg=grey-2
+    box h=36 r=8 bg=grey-3
+    box h=36 r=8 bg=grey-4
+    box h=36 r=8 bg=grey-5
+    box h=36 r=8 bg=grey-6
+    box h=36 r=8 bg=grey-7
+    box h=36 r=8 bg=grey-8
+    box h=36 r=8 bg=grey-9
+  row gap=s2
+    box h=40 px=s5 r=10 bg=brand justify=center
+      text "brand" t0 600 on-brand
+    box h=40 px=s5 r=10 bg=brand-hover justify=center
+      text "hover" t0 600 on-brand
+    box h=40 px=s5 r=10 bg=brand-press justify=center
+      text "press" t0 600 on-brand
+    box h=40 px=s5 r=10 bg=brand-tint justify=center
+      text "tint" t0 600 brand
+    box h=40 px=s5 r=10 bg=mint justify=center
+      text "mint" t0 600 on-mint
+  text "5 concentric corners and 7 lift: r=auto is the outer radius less the padding; lift=1…5 a shadow from a height" t-1 c=dim
+  grid cols=5 gap=s5
+    box p=s2 r=20 bg=card lift=1
+      box w=fill h=48 r=auto bg=brand-tint
+    box p=s3 r=20 bg=card lift=2
+      box w=fill h=48 r=auto bg=brand-tint
+    box p=s4 r=24 bg=card lift=3
+      box w=fill h=48 r=auto bg=brand-tint
+    box p=s2 r=28 bg=card lift=4
+      box w=fill p=s2 r=auto bg=brand-tint
+        box w=fill h=32 r=auto bg=brand
+    box p=s3 r=32 bg=card lift=5
+      box w=fill p=s2 r=auto bg=brand-tint
+        box w=fill h=32 r=auto bg=brand
+  text "8 ratio grids: cols=2:1, cols=golden · 4 fluid: this gap and text are 12..24 / 13..17, by the screen's width" t-1 c=dim
+  grid cols=2:1 gap=12..24
+    box h=56 r=12 bg=card line=edge p=s3
+      text "2 : 1" 13..17 600 fg
+    box h=56 r=12 bg=card line=edge p=s3
+      text "1" 13..17 600 fg
+  grid cols=golden gap=12..24
+    box h=56 r=12 bg=card line=edge p=s3
+      text "1.618" 13..17 600 fg
+    box h=56 r=12 bg=card line=edge p=s3
+      text "1" 13..17 600 fg

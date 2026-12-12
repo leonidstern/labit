@@ -1,0 +1,23 @@
+// Pictures by shape (Leo, 12 Dec: "5 only pictures"): ratio=16:9 makes a box as tall as its width makes it, as CSS
+// aspect-ratio, so a picture keeps its shape at any width (the colours here stand in for photos)
+def card title="Title" sub="Subtitle" a=#5e5ce6 b=#0a84ff shape=16:9
+  col gap=s2 w=fill
+    box w=fill ratio=$shape r=12 grad=linear,135,$a,$b
+    text "$title" t0 600 fg
+    text "$sub" t-1 dim
+
+screen "Pictures" 900
+  text "ratio=16:9 in a 3-column grid: every picture the same shape, whatever the column width" t-1 c=dim
+  grid cols=3 gap=s4
+    card title="Mountains" sub="16:9" a=#ff9f0a b=#ff375f
+    card title="Ocean" sub="16:9" a=#0a84ff b=#30d158
+    card title="City" sub="16:9" a=#5e5ce6 b=#bf5af2
+  text "the same card at other shapes: 1:1 for avatars and covers, 4:5 for portraits, 21:9 for banners" t-1 c=dim
+  row gap=s4 align=start
+    card title="Album" sub="1:1" shape=1:1 a=#ff375f b=#5e5ce6
+    card title="Portrait" sub="4:5" shape=4:5 a=#30d158 b=#0a84ff
+    card title="Banner" sub="21:9" shape=21:9 a=#ff9f0a b=#bf5af2
+  text "cols=2:1 with ratio: the wide one and the narrow one keep their shapes at their own widths" t-1 c=dim
+  grid cols=2:1 gap=s4
+    card title="Feature" sub="16:9 in the wide column" a=#0a84ff b=#5e5ce6
+    card title="Side" sub="1:1 in the narrow one" shape=1:1 a=#ff9f0a b=#30d158

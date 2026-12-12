@@ -1,0 +1,24 @@
+screen "sketch14" w=760 bg=bg p=24 gap=20
+  row gap=16
+    col gap=6
+      text "1 corners" 12 c=dim
+      box w=110 h=70 r=28,4,28,4 bg=#5e5ce6
+    col gap=6
+      text "2 line, dashed" 12 c=dim
+      row gap=14
+        box w=56 h=56 r=10 bg=#5e5ce6 line=#ff9f0a lw=6
+        box w=110 h=56 r=12 line=#8e8e93 lw=2 dash=6,4
+    col gap=6
+      text "3 shadow" 12 c=dim
+      box w=110 h=60 r=12 bg=#2c2c2e shadow=0,6,16,#00000088
+  row gap=16
+    col gap=6
+      text "4 gradient" 12 c=dim
+      box w=200 h=60 r=10 grad=linear,90,#ff9f0a,#ff375f,#5e5ce6
+    col gap=6
+      text "5 wraps" 12 c=dim
+      text "A paragraph that wraps onto several lines, **with mixed styles** and {green|colours} in one text." 13 wrap w=200 lh=18
+    col gap=6
+      text "6 frosted" 12 c=dim
+      box w=200 h=90 r=12 grad=linear,90,#ff375f,#0a84ff,#34c759 align=center justify=center
+        box w=130 h=50 r=12 bg=#1e1e1e88 backdrop=10

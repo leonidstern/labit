@@ -1,0 +1,41 @@
+// Ties (Leo, 12 Dec: "1,4"): CAD's constraints. id= names a box; w=, h= and at= tie to another box's size or edges.
+var accent #0a84ff #0066d6
+
+screen "Ties" 900
+  text "1 as wide as another, elsewhere: the bar below is w=@chart, so it ends where the chart does, not at the edge" 12 c=dim
+  col gap=8
+    row gap=16
+      box id=chart w=fill h=100 r=12 bg=card line=edge p=12
+        text "Chart" 13 600 fg
+      box w=240 h=100 r=12 bg=card line=edge p=12
+        text "Order book" 13 600 fg
+    box w=@chart h=36 r=10 bg=raise px=12
+      text "Volume, w=@chart" 12 dim
+  text "2 on another's corner: a badge at=@buy.right-14,@buy.top-8" 12 c=dim
+  row gap=12 h=64 align=center
+    box id=buy h=44 px=24 r=10 bg=accent justify=center
+      text "Buy BTC" 15 600 white
+    box h=44 px=24 r=10 bg=quiet justify=center
+      text "Sell" 15 600 fg
+    box at=@buy.right-14,@buy.top-8 h=20 px=7 r=10 bg=red justify=center
+      text "3" 11 700 white
+  text "3 the same width down a list: each button w=@longest" 12 c=dim
+  col gap=8
+    row gap=12
+      text "Deposit funds into your account" 14 fg w=260
+      box id=longest h=32 px=14 r=8 bg=raise justify=center
+        text "Connect wallet" 13 600 fg
+    row gap=12
+      text "Withdraw" 14 fg w=260
+      box w=@longest h=32 px=14 r=8 bg=raise justify=center
+        text "Go" 13 600 fg
+    row gap=12
+      text "Swap" 14 fg w=260
+      box w=@longest h=32 px=14 r=8 bg=raise justify=center
+        text "Open" 13 600 fg
+  text "4 under another: a hint at=@field.left,@field.bottom+6, half its width (w=@field.w/2)" 12 c=dim
+  col h=110
+    box id=field w=420 h=40 r=10 bg=input px=12
+      text "Amount" 14 dim
+    box at=@field.left,@field.bottom+6 w=@field.w/2 r=8 bg=card line=edge p=10
+      text "Minimum 10 USDC" 12 fg
