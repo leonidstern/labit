@@ -105,6 +105,7 @@ in `:host`, so `--bv-o` is stepped per frame). The half / full toggle is one ste
 Durations were about 25 different values between 0.12 s and 0.9 s. Quick and base are as the owner asked; slow is
 **300 ms** (was 360, Leo 18 Nov): Material 3 keeps whole panels at 300–400 ms and iOS defaults to about 250 ms, so the
 biggest movements sit at the short end of that range; the old 340–380 ms sheets get a little quicker.
+<!-- source: https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/CoreAnimation_guide/AnimatableProperties/AnimatableProperties.html -->
 
 | Where | Old | New |
 | --- | --- | --- |

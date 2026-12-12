@@ -4,6 +4,7 @@
 //   collect <out.json>                                 measure the current tree
 //   compare <current.json> <reference.json>            exit 1 if the gate fails
 //   types                                              list TypeScript errors (npm run typecheck)
+//   claims [files]                                     speed and comparison claims without proof (npm run claims)
 //
 // Fails closed: if a tool can't run, that's an error, never "0 problems".
 
@@ -54,6 +55,10 @@ const METRICS = {
     kind: "ratchet", dir: "down", ideal: 0,
     hint: "README size claims no longer match. Shrink back, or update the README.",
   },
+  unprovenClaims: {
+    kind: "ratchet", dir: "down", ideal: 0,
+    hint: "A speed or comparison claim in README.md or docs/ (\"N ms\", \"N× faster\", \"N% less\") needs proof in its paragraph: <!-- measured: <command> --> (rerun here; one of the numbers it prints must be within 10% of the claim, or <!-- measured: <command> ±30% -->), or <!-- source: <url> --> for a number that isn't ours. Or take the claim out.",
+  },
 };
 
 const read = (f) => JSON.parse(readFileSync(f, "utf8"));
@@ -86,6 +91,44 @@ function checkReadme(m) {
     .filter((c) => Math.abs(c.claimed - c.measured) > c.measured * c.tolerance)
     .map((c) => `"${c.claim}" in README.md, measured ${Math.round(c.measured * 10) / 10} ${c.unit}`);
 }
+
+// Speed and comparison claims in what people read (README.md, docs/), each with its proof in the same paragraph:
+// <!-- measured: <command> [±N%] --> is rerun from the tree's root and one number it prints must be within N% (10) of
+// the claim; <!-- source: <url> --> stands for a number that isn't ours. A claim with neither is unproven.
+// (CHANGELOG and test reports say what one run measured, on a named machine: not claims.)
+const TIMED = /\b(?:in|under|within|about|takes?|took)\s+(\d+(?:\.\d+)?)\s*(?:ms|s)\b/gi;
+function claimsIn(text) {
+  const out = [];
+  for (const para of text.replace(/```[\s\S]*?```/g, "").split(/\n\s*\n/)) {
+    const nums = [];
+    for (const m of para.matchAll(/(\d+(?:\.\d+)?)\s*(?:(?:×|x|times)|%)\s+(?:faster|slower|smaller|bigger|larger|quicker|less|more|fewer)\b/gi)) nums.push([m[0], +m[1]]);
+    for (const m of para.matchAll(TIMED)) nums.push([m[0], +m[1]]);
+    if (!nums.length) continue;
+    const proofs = [...para.matchAll(/<!--\s*(measured|source):\s*(.+?)\s*-->/g)].map((m) => ({ kind: m[1], arg: m[2] }));
+    out.push({ claims: nums, proofs });
+  }
+  return out;
+}
+export function checkClaims(files, runCmd = run) {
+  const problems = [];
+  for (const f of files) {
+    for (const { claims, proofs } of claimsIn(readFileSync(f, "utf8"))) {
+      if (proofs.some((p) => p.kind === "source" && /^https?:\/\//.test(p.arg))) continue;
+      const measured = proofs.filter((p) => p.kind === "measured");
+      if (!measured.length) { for (const [c] of claims) problems.push(`"${c}" in ${f}: no <!-- measured: … --> or <!-- source: … --> in its paragraph`); continue; }
+      const got = [];
+      for (const p of measured) {
+        const [, cmd, tol] = p.arg.match(/^(.*?)(?:\s+±(\d+(?:\.\d+)?)%)?$/);
+        const r = runCmd(cmd);
+        if (r.status !== 0) { problems.push(`"${cmd}" (proof in ${f}) failed: ${(r.err || r.out).trim().split("\n").pop()}`); continue; }
+        for (const [n] of r.out.matchAll(/-?\d+(?:\.\d+)?/g)) got.push({ n: +n, tol: (tol ? +tol : 10) / 100 });
+      }
+      for (const [c, n] of claims) if (!got.some((g) => Math.abs(g.n - n) <= Math.abs(g.n) * g.tol)) problems.push(`"${c}" in ${f}: its proof printed ${got.map((g) => g.n).join(", ") || "no number"}`);
+    }
+  }
+  return problems;
+}
+const claimFiles = () => ["README.md", ...(existsSync("docs") ? readdirSync("docs").filter((f) => f.endsWith(".md")).map((f) => join("docs", f)) : [])].filter((f) => existsSync(f));
 
 function collect() {
   const m = {};
@@ -153,6 +196,8 @@ function collect() {
 
   m.readmeClaims = checkReadme(m);
   m.readmeClaimsWrong = m.readmeClaims.length;
+  m.unprovenClaimList = checkClaims(claimFiles());
+  m.unprovenClaims = m.unprovenClaimList.length;
   return m;
 }
 
@@ -206,15 +251,21 @@ function compare(curFile, refFile) {
     console.log("\nREADME claims that don't match:");
     for (const line of cur.readmeClaims) console.log(`- ${line}`);
   }
+  if (cur.unprovenClaimList?.length) {
+    console.log("\nClaims without proof:");
+    for (const line of cur.unprovenClaimList) console.log(`- ${line}`);
+  }
   if (process.env.ALLOW_GROWTH === "1") console.log("\nPer-PR growth budgets lifted by the size-approved label. Hard caps still apply.");
   process.exit(ok ? 0 : 1);
 }
 
-const [cmd, ...args] = process.argv.slice(2);
+const [cmd, ...args] = import.meta.filename === process.argv[1] ? process.argv.slice(2) : ["(imported)"];
 
 switch (cmd) {
   case "collect": write(args[0] ?? fail("usage: collect <out.json>"), collect()); break;
   case "compare": compare(args[0], args[1]); break;
   case "types": { const out = typeCheck(); process.stdout.write(out || "No type errors.\n"); process.exit(/error TS\d+/.test(out) ? 1 : 0); }
-  default: fail("commands: collect | compare | types");
+  case "(imported)": break;
+  case "claims": { const p = checkClaims(args.length ? args : claimFiles()); for (const l of p) console.log(`- ${l}`); console.log(p.length ? `${p.length} claims without proof.` : "Every claim has its proof."); process.exit(p.length ? 1 : 0); }
+  default: fail("commands: collect | compare | types | claims");
 }
