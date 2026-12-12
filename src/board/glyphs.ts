@@ -3,7 +3,7 @@
 // "and 2"). Before, each name was a picture of its own: a canvas, its text, a texture, and in Safari a read back of its
 // pixels (in a worker, as it stalled the page up to 25 ms); a zoom that cut 400 names anew made 400 of them. Now a new name
 // costs its letters' places, measured once, and a letter not drawn yet. The 2D canvas keeps a picture a name (paint.ts).
-import type { Item, Renderer, Tex } from '../gpu/draw.ts';
+import type { Item, Renderer, Tex } from './draw.ts';
 
 export type Line = { t: string; font: string; lh: number; gap?: number };
 /** Words as letters: each one's place (css px, from the words' top left), size, and part of the atlas (uv). */
