@@ -276,7 +276,10 @@ const park = (pin: HTMLElement) => {
     parked.set(pin, svg);
     svg.remove();
   }
-  if (parked.has(pin)) (pin.style.display = 'none'), parkedInk.set(pin, W.pinData.get(pin)?.ink), parkedAs.set(pin, pin.className);
+  if (!parked.has(pin)) return;
+  pin.style.display = 'none';
+  parkedInk.set(pin, W.pinData.get(pin)?.ink);
+  parkedAs.set(pin, pin.className);
 };
 const unpark = (pin: HTMLElement) => {
   const svg = parked.get(pin);

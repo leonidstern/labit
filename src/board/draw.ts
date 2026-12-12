@@ -516,9 +516,12 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       for (let i = 2; i < lines.length; i += 3) {
         const d = lines[i] >>> 8;
         const g = at + (i - 2) / 3;
-        while (lo.length <= d) lo.push(0), hi.push(0);
-        if (hi[d] === g) hi[d] = g + 1;
-        else lo[d] = g, hi[d] = g + 1;
+        while (lo.length <= d) {
+          lo.push(0);
+          hi.push(0);
+        }
+        if (hi[d] !== g) lo[d] = g;
+        hi[d] = g + 1;
       }
       segN = at + lines.length / 3;
       return true;
