@@ -72,6 +72,10 @@ An unknown line kind is an error that says what there is.
 - `node check.mjs <file.lay>…` lays the page's HTML out in Chromium and compares every box with the one lay placed for the
   board's shapes; it lists each box more than 2 px off, the box of another size first (its parents only follow it).
 
+`node support.mjs [page.html]` (from the project's folder): every line and option lay reads, each as a small screen, its
+picture, the HTML it becomes and whether board and browser agree on every box; known gaps and what is left out on
+purpose. Fails if a row drifts, so it runs as a test. Internal, not in the package.
+
 ## Tokens from formulas
 - type: `text "…" t2` = a step of the theme's type scale (`type 14 1.2`: 14 × 1.2²); t0 the body, t-1 smaller
 - space: `gap=s3`, `p=s4`… = n × the theme's step (`space 4`)

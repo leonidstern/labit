@@ -574,7 +574,7 @@ const place = (n, x, y, w, h, out) => {
     for (let i = 0; i < ks.length; i += cols) {
       const line = ks.slice(i, i + cols);
       const rh = Math.max(...line.map((k, j) => natural(k, cws[j]).h));
-      line.forEach((k, j) => { const s = natural(k, cws[j]); place(k, ix + cxs[j], cy, k.kind === 'text' ? s.w : cws[j], k.kind === 'text' ? s.h : rh, out); });
+      line.forEach((k, j) => { const s = natural(k, cws[j]), own = (v) => typeof v === 'number'; place(k, ix + cxs[j], cy, k.kind === 'text' || own(k.opt?.w) ? s.w : cws[j], k.kind === 'text' || own(k.opt?.h) ? s.h : rh, out); }); // (a cell stretches to its row and column, as CSS grid's, unless it has its own w= or h=)
       cy += rh + gy;
     }
   } else if (n.kind === 'row' && o.wrap) { // (wrap: each line left to right, the next under it)
@@ -684,7 +684,7 @@ const shapeSvg = (q, ox, oy) => {
   return '';
 };
 const drawSvg = (n, x, y) => (n.shapes || []).map((q) => shapeSvg(q, x, y)).join('');
-const TRIMMED = [['enter', 'no motion in lay: a mockup is still (springs later, with states)'], ['smooth', 'corners are r= (one, or four)'], ['lpos', 'a line is inside its box, as a CSS border'], ['bg2', 'one fill: bg= or grad='], ['line2', 'one line: line= lw= dash='], ['lw2', 'one line: line= lw= dash='], ['blend', 'no blend modes'], ['mask', 'clip=1 cuts to the box\'s corners; a shape is a path'], ['rot', 'nothing turns: a shape at an angle is a path'], ['flip', 'nothing turns: a shape at an angle is a path'], ['inset', 'one shadow: shadow=, and a line'], ['depth', 'a bar behind a row is a box with at='], ['depthc', 'a bar behind a row is a box with at=']];
+export const TRIMMED = [['enter', 'no motion in lay: a mockup is still (springs later, with states)'], ['smooth', 'corners are r= (one, or four)'], ['lpos', 'a line is inside its box, as a CSS border'], ['bg2', 'one fill: bg= or grad='], ['line2', 'one line: line= lw= dash='], ['lw2', 'one line: line= lw= dash='], ['blend', 'no blend modes'], ['mask', 'clip=1 cuts to the box\'s corners; a shape is a path'], ['rot', 'nothing turns: a shape at an angle is a path'], ['flip', 'nothing turns: a shape at an angle is a path'], ['inset', 'one shadow: shadow=, and a line'], ['depth', 'a bar behind a row is a box with at='], ['depthc', 'a bar behind a row is a box with at=']];
 let ids = 0;
 // (a component's shapes written once, as a <symbol> from its own corner; each place it is put a <use>, its words as they are)
 let SHIFT = [0, 0];
