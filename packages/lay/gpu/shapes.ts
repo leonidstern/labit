@@ -62,7 +62,7 @@ export const varMode = () => (typeof matchMedia === 'function' && matchMedia('(p
 export const paletteOf = (v: Vars, mode = varMode()) => new Float32Array(Math.max(1, v.names.length) * 4).map((_, i) => rgbaOf(valueOf(v, v.names[i >> 2], mode) || '#000')[i & 3]);
 const valueOf = (v: Vars, name: string | undefined, mode: string): string | undefined => (name ? v.modes[mode]?.[name] ?? v.modes.dark?.[name] ?? Object.values(v.modes)[0]?.[name] : undefined);
 // a colour string with var(--x) in it, as its mode has it
-export const resolveVars = (c: string, v: Vars | undefined, mode = varMode()) => (v && c.includes('var(') ? c.replace(/var\(--([\w-]+)\)/g, (m, n) => valueOf(v, n, mode) || '#000') : c); // (wd: each word's move and opacity, 3 floats: dx, dy, opacity; wanim: their animations)
+export const resolveVars = (c: string, v: Vars | undefined, mode = varMode()) => (v && c.includes('var(') ? c.replace(/var\(--([\w-]+)\)/g, (m, n) => valueOf(v, n, mode) || '#000') : c); // (wd: each word's move, opacity and scale, 4 floats: dx, dy, opacity, scale; wanim: their animations)
 const secs = (v: string | null, d = 0) => (!v ? d : /ms$/.test(v) ? parseFloat(v) / 1000 : /min$/.test(v) ? parseFloat(v) * 60 : parseFloat(v) || d);
 // a cubic-bezier easing (keySplines), x in 0..1 → y
 const bezier = ([x1, y1, x2, y2]: number[], x: number) => {
