@@ -38,9 +38,23 @@ const bye = (id) => fetch(`${B}/_lab/bye`, { method: 'POST', headers: { 'content
 const waitCli = () => {
   const t0 = Date.now();
   let done = null;
-  const p = new Promise((resolve) => execFile(process.execPath, [LAB, 'wait', '--bg', '--timeout', '60'], { cwd: DIR }, (err, stdout) => resolve((done = { out: stdout, ms: Date.now() - t0 }))));
-  return { p, done: () => done };
+  let child;
+  const p = new Promise((resolve) => (child = execFile(process.execPath, [LAB, 'wait', '--bg', '--timeout', '60'], { cwd: DIR }, (err, stdout) => resolve((done = { out: stdout, ms: Date.now() - t0 })))));
+  return { p, done: () => done, c: child };
 };
+
+test('a wait begun after the last tab closed listens (an agent may listen before the person opens the page)', async () => {
+  await up(B + '/');
+  await openTab();
+  await bye('t1');
+  tab.destroy();
+  await sleep(3000); // past the 2 s grace, with no wait open
+  const w = waitCli();
+  await sleep(4000);
+  assert.equal(w.done(), null, 'the wait still listens');
+  await openTab(); // (the person opens the page: the next test starts from here)
+  w.c?.kill?.();
+});
 
 test('a reload (bye, and the tab back at once) keeps the wait; the last tab closed ends it in seconds', async () => {
   await up(B + '/');
