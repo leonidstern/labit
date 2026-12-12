@@ -7,7 +7,7 @@ import type { BoardWidget, Ctx, Down } from './state.ts';
 export function input(b: Ctx) {
   const { on } = b;
   const focused = () => (b.scope instanceof ShadowRoot ? b.scope.activeElement : document.activeElement) as HTMLElement | null;
-  const ours = (e: Event) => b.inside(e, b.zoomBox) || e.composedPath().some((t) => t instanceof Element && (t.classList.contains('vf') || t.classList.contains('fd'))); // its own clicks (the zoom, a flip, find), not the board's
+  const ours = (e: Event) => b.inside(e, b.zoomBox) || e.composedPath().some((t) => t instanceof Element && t.classList.contains('fd')); // its own clicks (the zoom, find), not the board's
   // Points are the box's own: the screen's less where the box is.
   const at = (e: { clientX: number; clientY: number }) => b.cardAt(e.clientX, e.clientY)?.f.id || '';
   // A frame's name over it (paint.ts: 12 px, 4 px above its top, as wide as the frame; none under 40 px): its handle. Frames

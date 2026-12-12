@@ -56,16 +56,10 @@ try {
       await sleep(1900);
       check(eng, 'and the outline goes', (await outlines()) === 0);
 
-      // The picture from before the save is kept (Leo, 11 Dec: "2", "1 but … just show changed no outline", "6").
+      // No picture from before the save is kept, and no ‹ › on the frame (taken out at Leo's word, 12 Dec; parked on park/section-versions).
       const root = 'document.querySelector("[data-lab-board-view]").shadowRoot';
-      check(eng, 'the picture before the save is kept', after?.past?.length === 1 && after.past[0].v === first.v, JSON.stringify(after?.past));
-      check(eng, '… and served', (await fetch(`${B}/_lab/shot/${after.key}~${first.v}`)).status === 200);
-      await p.waitForFunction(`${root}.querySelector('.f .vf')`, null, { timeout: 5000 }).catch(() => {});
-      check(eng, 'the frame has ‹ › under it', await p.evaluate(`Boolean(${root}.querySelector('.f .vf'))`));
-      await p.evaluate(`${root}.querySelector('.f .vf .vm').click()`);
-      check(eng, 'its toggle shows the picture before', await p.evaluate(`${root}.querySelector('.f .vo')?.getAttribute('src')`) === `/_lab/shot/${after.key}~${first.v}`);
-      await p.evaluate(`${root}.querySelector('.f .vf .vm').click()`);
-      check(eng, '… and back to now', await p.evaluate(`!${root}.querySelector('.f .vo')`));
+      check(eng, 'no picture before the save is kept', !after?.past, JSON.stringify(after?.past));
+      check(eng, 'no ‹ › on the frame', await p.evaluate(`!${root}.querySelector('.f .vf')`));
       fs.writeFileSync(path.join(dir, 'card.css'), '#x{background:rgb(220,60,40)}\n/* a comment: nothing on the page changes */\n');
       const same = await until((s) => s?.changed && s.at !== after.at, 20000);
       check(eng, 'a save that changes nothing: no boxes', Array.isArray(same?.changed?.boxes) && same.changed.boxes.length === 0, JSON.stringify(same?.changed));

@@ -34,7 +34,6 @@ import { findDevServer, tilde, othersNote } from './lib/devserver.ts';
 import * as B from './lib/board.ts';
 import { putAside as moveAside, writeAtomic as writeWhole } from './lib/files.ts';
 import * as act from './lib/boardact.ts';
-import * as SEC from './lib/sections.ts';
 import { headTags, pageHas } from './lib/page-head.mjs';
 import { shooter } from './lib/shots.ts';
 import { sameOf } from './lib/same.ts';
@@ -1785,7 +1784,6 @@ const fileSaved = (file) => {
     }
     // A burst too big to list (a branch switch, a build), in either list: no list, so every page reloads, as it always did.
     const savedNow = new Set([...hotSaved.keys(), ...otherSaved]);
-    if (!bigBurst) sectionsSaved([...savedNow].filter((f) => /\.html?$/i.test(f)).slice(0, 50)); // (a section rewritten keeps what it said: lib/sections.ts)
     shotsSaved(bigBurst || hotSaved.size > 50 || otherSaved.size > 50 ? null : savedNow); // (a board asks for them again: below)
     refreshText(pages().filter((p) => {
       const file = fileFor(p);
@@ -3725,44 +3723,6 @@ const onAgentText = async (req, res, url, pathname) => {
   const said = await agentText(pathname.slice('/_lab/agent'.length), url.searchParams.get('thread') || '', true); // ?thread=<id>: that thread whole, resolved too
   return res.end(boardRuleOnce(isLoopback(req) || isAgent(req) ? said : forGuestText(said)));
 };
-// A page's sections as the lab last read them (file -> id -> markup), from when the page asked for its versions: a save
-// compares against these, and a section that changed keeps its old markup (lib/sections.ts). Nothing for a page the lab
-// never read before the save.
-const sectionsSeen = new Map();
-const readSections = (file) => {
-  try {
-    return SEC.sectionsOf(fs.readFileSync(path.join(ROOT, file), 'utf8'));
-  } catch {
-    return null;
-  }
-};
-const sectionsSaved = (files) => {
-  for (const f of files) {
-    const file = f.replace(/^\//, '').split('/').join(path.sep);
-    const was = sectionsSeen.get(file);
-    if (!was) continue;
-    const now = readSections(file);
-    if (!now) continue;
-    try {
-      SEC.keepChanged(ROOT, file, was, now);
-    } catch {}
-    sectionsSeen.set(file, now);
-  }
-};
-// GET ?page=: the ids of the page's sections with earlier versions, and when each was; with &id=&n=, that version's markup.
-const onVersions = async (req, res, url, _pathname) => {
-  const page = url.searchParams.get('page') || '';
-  const file = page.startsWith('/_') ? null : fileFor(page);
-  if (!file || !/\.html?$/i.test(file)) return answer(res, { sections: {} });
-  if (!sectionsSeen.has(file)) {
-    const s = readSections(file);
-    if (s) sectionsSeen.set(file, s);
-  }
-  const kept = SEC.versionsOf(ROOT, file);
-  const id = url.searchParams.get('id');
-  if (id !== null) return answer(res, { html: kept[id]?.[Number(url.searchParams.get('n'))]?.html ?? null });
-  return answer(res, { sections: Object.fromEntries(Object.entries(kept).map(([k, v]) => [k, v.map((x) => x.at)])) });
-};
 const onChanges = async (req, res, url, _pathname) => {
   const out = commentChangesSince(url.searchParams.get('page') || '', Number(url.searchParams.get('since')));
   if (out && !isLoopback(req)) out.set = out.set.map(forGuests);
@@ -3997,7 +3957,6 @@ const ROUTES = [
   { method: ['GET', 'HEAD'], start: '/_lab/attachments/', run: onAttachment },
   { start: '/_lab/agent/', run: onAgentText },
   { method: 'GET', path: '/_lab/api/changes', run: onChanges },
-  { method: 'GET', path: '/_lab/api/versions', run: onVersions },
   { path: '/_lab/api/reads', run: onReads },
   { path: '/_lab/api/comments', run: onComments },
 ];
