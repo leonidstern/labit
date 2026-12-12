@@ -208,9 +208,6 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     const d = f.querySelector('feDropShadow');
     if (d) drops.set(f.id, { dx: Number(d.getAttribute('dx') ?? 2), dy: Number(d.getAttribute('dy') ?? 2), blur: Number(d.getAttribute('stdDeviation') ?? 2), color: d.getAttribute('flood-color') || '#000', op: Number(d.getAttribute('flood-opacity') ?? 1) });
   }
-  // (an inner shadow: data-inset="dx dy blur colour" on its filter, the SVG filter itself for the page)
-  const insets = new Map<string, number[]>();
-  for (const f of svg.querySelectorAll('filter[data-inset]')) { const [dx, dy, bl, c] = f.getAttribute('data-inset')!.split(/\s+/); insets.set(f.id, [+dx || 0, +dy || 0, +bl || 0, ...rgbaOf(c || '#000')]); }
   // (a clip: a group's clip-path, one rect or circle, as a rounded box x, y, w, h, r; its shapes cut to it on the GPU)
   const clips = new Map<string, number[]>();
   for (const c of svg.querySelectorAll('clipPath')) {
@@ -247,7 +244,6 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     // (no fill, a stroke only: the shape's own colour is the stroke's, the fill see-through: drawn as a ring)
     const ring = fill === 'none' && sw > 0;
     const drop = fid && drops.get(fid[1]);
-    const inset = fid && insets.get(fid[1]);
     // (its corners: data-r="top-left top-right bottom-right bottom-left"; its dashes)
     const rr = (n.getAttribute('data-r') || '').split(/[\s,]+/).filter(Boolean).map(Number);
     if (rr.length === 4) r = rr[0];
@@ -257,8 +253,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     const tail = (k: number, dash = [0, 0]) => [...(CL ?? [0, 0, -1, -1, 0]), 0, ...dash, ...corners, k];
     if (drop) { const dc = rgbaOf(drop.color); emit(x + drop.dx, y + drop.dy, w, h, r, (deg * Math.PI) / 180, ...dc.slice(0, 3), ...dc.slice(0, 3), 0, 0, 0, 0, drop.blur, op * dc[3] * drop.op, 0, 0, ...tail(kind)); }
     const o = out.length;
-    emit(x, y, w, h, r, (deg * Math.PI) / 180, ...cs, ...sc.slice(0, 3), sw, fid && !drop && !inset ? blurs.get(fid[1]) || 0 : 0, op, ring ? 1 : 1 - fa * Number(n.getAttribute('fill-opacity') ?? 1), sc[3] * Number(n.getAttribute('stroke-opacity') ?? 1), ...tail(kind, da.length ? [da[0], da[1] ?? da[0]] : [0, 0]));
-    if (inset) emit(x, y, w, h, r, (deg * Math.PI) / 180, ...inset.slice(3, 6), inset[0], inset[1], 0, 0, 0, 0, 0, Math.max(inset[2], 0.01), op * inset[6], 0, 0, ...tail(kind | 2));
+    emit(x, y, w, h, r, (deg * Math.PI) / 180, ...cs, ...sc.slice(0, 3), sw, fid && !drop ? blurs.get(fid[1]) || 0 : 0, op, ring ? 1 : 1 - fa * Number(n.getAttribute('fill-opacity') ?? 1), sc[3] * Number(n.getAttribute('stroke-opacity') ?? 1), ...tail(kind, da.length ? [da[0], da[1] ?? da[0]] : [0, 0]));
     // its animations: each attribute as the floats it moves (a circle's centre and radius as its box)
     const circ = n.localName === 'circle';
     for (const m of n.children) {
@@ -319,14 +314,6 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     const k = Math.min(K, 2048 / Math.max(bw, bh, 1));
     const cv = new OffscreenCanvas(Math.max(1, Math.ceil(bw * k)), Math.max(1, Math.ceil(bh * k)));
     const g = cv.getContext('2d')!;
-    if (how === 'conic') { // (an angular gradient: data-conic="degrees colour colour…", data-r its corners)
-      const [deg, ...cols] = (n.getAttribute('data-conic') || '0 #000 #fff').split(/\s+/);
-      const gr = g.createConicGradient(((+deg - 90) * Math.PI) / 180, cv.width / 2, cv.height / 2);
-      cols.forEach((c, i) => gr.addColorStop(i / Math.max(1, cols.length - 1), resolveVars(c, vars)));
-      g.fillStyle = gr;
-      g.beginPath(); g.roundRect(0, 0, cv.width, cv.height, (Number(n.getAttribute('data-r')) || 0) * k); g.fill();
-      return cv.transferToImageBitmap();
-    }
     const root = document.createElementNS(NS, 'svg');
     root.setAttribute('xmlns', NS);
     root.setAttribute('width', String(cv.width)); root.setAttribute('height', String(cv.height));
@@ -368,7 +355,6 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     const k = n.localName;
     const url = (a: string) => /^url\(#([^)]+)\)$/.exec(n.getAttribute(a) || '')?.[1];
     if (n.hasAttribute('data-backdrop')) return 'backdrop';
-    if (k === 'foreignObject' && n.hasAttribute('data-conic')) return 'conic';
     if (k === 'g' && n.getAttribute('transform')) return 'self';
     if (n.hasAttribute('mask')) return 'self';
     const cp = url('clip-path');

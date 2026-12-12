@@ -183,9 +183,8 @@ let rq = rf[ii]; let i = rq.x; let mv = pl[rq.y];
 var a = sh[i * 8u]; let b = sh[i * 8u + 1u]; let c = sh[i * 8u + 2u]; var s = sh[i * 8u + 3u]; var e = sh[i * 8u + 4u]; var f = sh[i * 8u + 5u]; let g = sh[i * 8u + 6u]; let h = sh[i * 8u + 7u];
 a = vec4f(a.xy + mv, a.zw);
 if (f.z >= 0.0) { f = vec4f(f.xy + mv, f.zw); }
-let kd0 = u32(max(h.w, 0.0));
 let k0 = pc(vec3f(b.z, b.w, c.x));
-let k1 = select(pc(c.yzw), vec4f(c.yzw, 1.0), (kd0 & 2u) == 2u); // (an inner shadow's colour 2: its move, not a colour)
+let k1 = pc(c.yzw);
 let ks = pc(s.rgb);
 s = vec4f(ks.rgb, s.w);
 e = vec4f(e.x, e.y, 1.0 - (1.0 - e.z) * k0.a, e.w * ks.a); // (a variable's alpha: the fill's and the stroke's)
@@ -223,14 +222,6 @@ return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r;
 let d = rbox(v.l, v.hr.xy, v.rs); // frame px outside the shape (less than 0: in it)
 let px = 1.0 / v.hr.w; // a screen px, in frame px
 let soft = max(v.bo.x, px); // blur: the edge spread over that many frame px
-if ((v.kd & 2u) == 2u) {
-// an inner shadow: inside the shape, where the shape moved by (dx, dy) does not reach, soft over the blur
-let ins = clamp(0.5 - d / px, 0.0, 1.0);
-let d2 = rbox(v.l - v.c1.xy, v.hr.xy, v.rs);
-let cov = clamp(0.5 - d2 / soft, 0.0, 1.0);
-let a = ins * (1.0 - cov) * (1.0 - v.bo.z) * v.bo.y;
-return vec4f(v.c0 * a, a);
-}
 let fill = clamp(0.5 - d / soft, 0.0, 1.0) * (1.0 - v.bo.z); // (bo.z: how see-through the fill is; 1: none, a ring)
 var col = mix(v.c0, v.c1, clamp(v.t, 0.0, 1.0)) * fill;
 var al = fill;
