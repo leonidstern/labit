@@ -20,6 +20,8 @@ export const themesDir = (from = BASE || process.cwd()) => {
   }
   return THEMEDIRS.get(from);
 };
+// the project: the folder that holds themes/, else the .lay file's own (its art/ is the art a page read copied)
+export const projectDir = () => { const t = themesDir(); return t ? path.dirname(t) : path.resolve(BASE || process.cwd()); };
 const NONE = { name: '', icons: null, type: [], space: undefined, vars: {}, font: 'system-ui, -apple-system, sans-serif' };
 // style name 14 dim / .name = h=28 r=full …: a text style, a bundle of any options; a theme's, then a file's own over them
 const namedOf = (nodes, kind) => Object.fromEntries(nodes.filter((q) => q.kind === kind).map((q) => [q.name, q]));
@@ -301,6 +303,35 @@ const casesOf = (n) => {
       { kind: name, args: [], opt: Object.fromEntries(Object.entries({ ...fixed, ...r, case: undefined }).filter(([, v]) => v !== undefined).map(([k, v]) => [k, isNaN(+v) || v === '' ? v : +v])), kids: [] },
     ] })) };
 };
+// (inside a component, if and match read its props: if on (set and not 0, false, no, off), if !on, if size=lg; match size
+// with an arm a value, _ any other. The same words as a screen's states, which read its state)
+const truthy = (v) => v !== undefined && v !== null && !['', '0', 'false', 'no', 'off'].includes(String(v));
+const byProps = (nodes, props, name) => {
+  const out = [];
+  let last = null;
+  const test = (q) => {
+    const [ek, ev] = Object.entries(q.opt || {})[0] ?? [];
+    if (ek !== undefined) { if (!(ek in props)) throw new Error(`if ${ek}=${ev} in ${name}: no prop ${ek} (its props: ${Object.keys(props).join(', ')})`); return String(props[ek]) === String(ev); }
+    const w = String(words(q)[0] ?? ''), k = w.replace(/^!/, '');
+    if (!k) throw new Error(`if in ${name}: a prop to test (if on, if !on, if size=lg)`);
+    if (!(k in props)) throw new Error(`if ${w} in ${name}: no prop ${k} (its props: ${Object.keys(props).join(', ')})`);
+    return w.startsWith('!') ? !truthy(props[k]) : truthy(props[k]);
+  };
+  for (const q of nodes) {
+    if (q.kind === 'if') { last = test(q); if (last) out.push(...byProps(q.kids, props, name)); continue; }
+    if (q.kind === 'else') { if (last === null) throw new Error(`else in ${name}: after an if`); if (!last) out.push(...byProps(q.kids, props, name)); last = null; continue; }
+    last = null;
+    if (q.kind === 'match') {
+      const k = String(words(q)[0] ?? '');
+      if (!(k in props)) throw new Error(`match ${k} in ${name}: no prop ${k} (its props: ${Object.keys(props).join(', ')})`);
+      const arm = q.kids.find((a) => a.kind === String(props[k])) || q.kids.find((a) => a.kind === '_');
+      if (arm) out.push(...byProps(arm.kids, props, name));
+      continue;
+    }
+    out.push({ ...q, kids: byProps(q.kids || [], props, name) });
+  }
+  return out;
+};
 const instance = (n, def) => {
   const props = { ...def.opt };
   for (const [k, v] of Object.entries(n.opt)) if (k in def.opt) props[k] = v;
@@ -310,7 +341,7 @@ const instance = (n, def) => {
   }
   for (const [k, v] of Object.entries(n.opt)) if (k in def.opt) props[k] = v; // (what the line says wins over a variant's)
   const copy = (q) => copyWith(q, props);
-  const body = def.kids.filter((k) => k.kind !== 'set').map(copy);
+  const body = byProps(def.kids.filter((k) => k.kind !== 'set'), props, def.name).map(copy);
   const root = body.length === 1 ? body[0] : { kind: 'col', args: [], opt: {}, kids: body };
   for (const k of Object.keys(n.opt)) if (k in def.opt) delete n.opt[k]; // (the rest: as on any box, grow= w=…)
   root.comp = def.name;
@@ -318,7 +349,7 @@ const instance = (n, def) => {
 };
 // parts from lay/parts/*.mjs: each file exports default { <word>: (n, ctx) => node }, ctx = the helpers below
 const PARTS = {};
-const ctx = () => ({ N, text, col, T, S, has, strs, nums, words, colourOf, expand, CW, FONT, widthOf, icons: S.icons });
+const ctx = () => ({ N, text, col, T, S, has, strs, nums, words, colourOf, expand, CW, FONT, widthOf, icons: S.icons, dir: projectDir() });
 const partsDir = path.join(path.dirname(new URL(import.meta.url).pathname), 'parts');
 if (fs.existsSync(partsDir)) for (const f of fs.readdirSync(partsDir).filter((f) => f.endsWith('.mjs')).sort()) Object.assign(PARTS, (await import(path.join(partsDir, f) + `?t=${fs.statSync(path.join(partsDir, f)).mtimeMs}`)).default);
 const expand = (n) => {
@@ -382,8 +413,52 @@ const sugar = (n) => {
   }
   return n;
 };
+// ── the schema: every option lay knows, and what its value is (lay's own, the same in any project; a component's props are
+// its def line's). An option lay doesn't know is an error that says the nearest one, as is a number that isn't one.
+const NUM = 'number', SZ = 'size', COLOUR = 'colour', WORD = 'word', ANY = 'any';
+// as=: what a box is, for screen readers and keys (Base UI's roles): the HTML twin says it, the layout is the same
+export const ROLES = { button: 'role="button" tabindex="0"', link: 'role="link" tabindex="0"', input: 'role="textbox" tabindex="0"', checkbox: 'role="checkbox" tabindex="0"', switch: 'role="switch" tabindex="0"', tab: 'role="tab" tabindex="0"', tabs: 'role="tablist"', dialog: 'role="dialog" aria-modal="true"', menu: 'role="menu"', item: 'role="menuitem" tabindex="0"', list: 'role="list"', row: 'role="listitem"' };
+// is=: the state a box is shown in, by Base UI's names (its data-* attributes): is=checked, is=pressed,disabled. The HTML
+// twin writes data-checked …; how it looks is still the box's own options
+export const STATES = ['open', 'closed', 'pressed', 'checked', 'unchecked', 'indeterminate', 'disabled', 'readonly', 'required', 'highlighted', 'selected', 'active', 'valid', 'invalid', 'filled', 'focused', 'placeholder', 'popup-open'];
+export const SCHEMA = {
+  kinds: ['screen', 'row', 'col', 'grid', 'box', 'text', 'spacer', 'line', 'circle', 'dot', 'path'],
+  options: {
+    as: WORD, is: ANY,
+    w: SZ, h: SZ, grow: NUM, hug: NUM, fill: ANY, ratio: ANY, at: ANY, z: NUM,
+    gap: NUM, gapy: NUM, p: NUM, px: NUM, py: NUM, pt: NUM, pb: NUM, pl: NUM, pr: NUM,
+    align: WORD, justify: WORD, cols: ANY, wrap: ANY, // (cols=3, or its widths: cols=2:1)
+    bg: COLOUR, grad: ANY, c: COLOUR, line: COLOUR, lw: NUM, dash: ANY, r: ANY, shadow: ANY, lift: ANY, backdrop: ANY, clip: ANY, op: NUM,
+    lh: NUM, lines: NUM, limit: NUM, src: ANY,
+    stroke: COLOUR, sw: NUM, rule: WORD,
+    n: NUM, seed: NUM, up: ANY, down: ANY,
+    name: WORD, id: ANY, theme: WORD, states: ANY, on: ANY, widths: ANY, replay: ANY, depth: ANY, state: ANY, case: ANY,
+  },
+};
+const isNum = (v) => typeof v === "number" || (typeof v === "string" && /^(-?[\d.]+|s-?\d+)$/.test(v)); // (one number, no list: p=6,10 is px= py=. s3: a step of the theme's space scale)
+const dist = (a, b) => { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; };
+// (CSS's names, and other tools', for the nearest: an agent that writes padding= is told p=)
+const ALIAS = { padding: 'p', background: 'bg', color: 'c', radius: 'r', 'border-radius': 'r', width: 'w', height: 'h', border: 'line', opacity: 'op', 'z-index': 'z', 'line-height': 'lh', 'flex-grow': 'grow', 'justify-content': 'justify', 'align-items': 'align', 'box-shadow': 'shadow', margin: 'gap (on the parent) or at', mt: 'gap (on the parent) or at', mb: 'gap (on the parent) or at', ml: 'gap (on the parent) or at', mr: 'gap (on the parent) or at', 'font-size': 'a text\'s number (text "Hi" 14)' };
+const nearest = (k, names) => names.map((q) => [q, dist(k, q)]).sort((x, y) => x[1] - y[1]).find(([, d]) => d <= 2)?.[0];
+const checkOpts = (n) => {
+  if (n.made || !n.opt) return;
+  const def = DEFS[n.kind], own = def ? Object.keys(def.opt) : [];
+  if (!def && !SCHEMA.kinds.includes(n.kind) && !PARTS[n.kind] && n.kind !== 'cases') return; // (an include, a slot, a hoisted line: their own)
+  if (n.kind === 'text' && strs(n)[0] === undefined) throw new Error(`text: its words in quotes (text "Hi" 14${n.args.some((x) => typeof x === 'string' && x.startsWith('$')) ? `, text "${n.args.find((x) => typeof x === 'string' && x.startsWith('$'))}"` : ''})`);
+  for (const [k, v] of Object.entries(n.opt)) {
+    if (own.includes(k) || TRIMMED.some(([t]) => t === k)) continue;
+    const type = SCHEMA.options[k];
+    if (!type) { if (PARTS[n.kind]) continue; const al = nearest(k, Object.keys(ALIAS)), near = ALIAS[k] ?? (al && ALIAS[al]) ?? nearest(k, [...Object.keys(SCHEMA.options), ...own]); throw new Error(`no ${k}= ${def ? `on ${n.kind} (its props: ${own.join(', ') || 'none'}; or any box's)` : 'in lay'}${near ? `: did you mean ${/ /.test(near) ? near : near + '='}?` : ''}`); }
+    if (typeof v === 'string' && /^\$\w/.test(v)) throw new Error(`${k}=${v}: no prop ${v.slice(1)} (a component's props are its def line's: def name ${v.slice(1)}=…)`);
+    if (k === 'is') for (const x of String(v).split(',')) if (!STATES.includes(x)) throw new Error(`is=${x}: one of ${STATES.join(', ')} (Base UI's state names)`);
+    if (k === 'as' && !ROLES[v]) throw new Error(`as=${v}: one of ${Object.keys(ROLES).join(', ')}`);
+    if (type === NUM && !isNum(v)) throw new Error(`${k}=${v}: a number${String(v) === 'NaN' ? ' (it came out NaN: a prop with no value?)' : ''}`);
+    if (type === SZ && !isNum(v) && !/^(fill|hug|\d+%|.*@.*)$/.test(String(v))) throw new Error(`${k}=${v}: a number, fill or hug`);
+  }
+};
 const build = (n) => {
   n = sugar(n);
+  checkOpts(n);
   let e = expand(n);
   while (e !== n && DEFS[e.kind] && !e.made) e = expand(e); // (a component made of a component)
   if (e.comp) { const kids = e.kids; e = expand({ ...e }); e.comp ??= n.comp; e.kids = e.kids || kids; }
@@ -825,7 +900,7 @@ const htmlOne = (n, parent) => {
   if (o.shadow) { const [dx, dy, bl, ...cc] = String(o.shadow).split(','), c = cc.join(','); shs.push(`${+dx || 0}px ${+dy || 0}px ${+bl || 0}px ${col(c || '#00000066')}`); }
   if (shs.length) st.push(`box-shadow:${shs.join(',')}`);
   if (n.kind === 'dot') st.push(`width:${o.w}px`, `height:${o.h}px`, 'border-radius:50%', `background:${col(o.bg)}`);
-  return `<div style="${[...new Set(st)].join(';')}">${n.kids.map((k, i) => { const k1 = htmlOf(k, dir === 'row' ? 'row' : 'col'); return o.gap < 0 && i ? k1.replace('style="', `style="margin-${dir === 'row' ? 'left' : 'top'}:${o.gap}px;`) : k1; }).join('')}</div>`;
+  return `<div${o.as && ROLES[o.as] ? ' ' + ROLES[o.as] : ''}${o.is ? String(o.is).split(',').map((x) => ` data-${x}`).join('') : ''} style="${[...new Set(st)].join(';')}">${n.kids.map((k, i) => { const k1 = htmlOf(k, dir === 'row' ? 'row' : 'col'); return o.gap < 0 && i ? k1.replace('style="', `style="margin-${dir === 'row' ? 'left' : 'top'}:${o.gap}px;`) : k1; }).join('')}</div>`;
 };
 
 
@@ -911,7 +986,9 @@ export const compile = (src, base, { mark } = {}) => {
   ICONS_OWN = ip ? themeOf(String(words(ip)[0] ?? strs(ip)[0])).icons : null;
   if (ip && !ICONS_OWN) throw new Error(`icons ${words(ip)[0] ?? strs(ip)[0]}: that theme has no icons line`);
   for (const q of all.filter((q) => q.kind === 'alpha')) { const [k, d, l] = q.args.map((x) => String(x?.s ?? x)); Object.assign(OWN, alphaOf(k, d, l)); }
+  const pl = all.find((q) => q.kind === 'props'); // (a part opened on its own: its props line's values, as an include with none)
   return all.filter((q) => !HOIST.includes(q.kind) && q.kind !== 'props').map((raw, i) => {
+    if (pl) raw = copyWith(raw, pl.opt);
     SW = raw.opt.w ?? nums(raw)[0] ?? 480;
     VARS = { dark: {}, light: {} }; SYMS = new Map(); SYMDEFS = '';
     useTheme(raw.opt.theme);
@@ -942,7 +1019,15 @@ export const compile = (src, base, { mark } = {}) => {
   });
 };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// node lay.mjs --schema: lay's words as JSON Schema (kinds, options, each option's value), for an agent or an editor
+export const jsonSchema = () => ({
+  $schema: 'https://json-schema.org/draft/2020-12/schema', title: 'lay', description: 'lay options: an option not here is an error; a component also takes its def line\'s props',
+  kinds: [...SCHEMA.kinds, ...Object.keys(PARTS)].sort(),
+  properties: Object.fromEntries(Object.entries(SCHEMA.options).map(([k, t]) => [k, k === 'as' ? { enum: Object.keys(ROLES) } : k === 'is' ? { type: 'string', pattern: `^(${STATES.join('|')})(,(${STATES.join('|')}))*$` } : t === 'number' ? { oneOf: [{ type: 'number' }, { type: 'string', pattern: '^(-?[\\d.]+|s-?\\d+)$' }] } : t === 'size' ? { oneOf: [{ type: 'number' }, { enum: ['fill', 'hug'] }, { type: 'string', pattern: '^\\d+%$' }] } : t === 'colour' ? { type: 'string', description: 'a theme colour name, #hex, rgba(), or name/NN for NN% alpha' } : t === 'word' ? { type: 'string', pattern: '^[\\w-]+$' } : {}])),
+  additionalProperties: false,
+});
+if (import.meta.url === `file://${process.argv[1]}` && process.argv[2] === '--schema') process.stdout.write(JSON.stringify(jsonSchema(), null, 1) + '\n');
+else if (import.meta.url === `file://${process.argv[1]}`) {
   const [file, outDir = path.dirname(file)] = process.argv.slice(2);
   const base = path.basename(file).replace(/\.lay$/, '');
   BASE = path.dirname(path.resolve(file));

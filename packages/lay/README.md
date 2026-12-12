@@ -51,16 +51,27 @@ New things (each checked board against browser, as the rest):
   parts in a folder of their own (watch.mjs draws each .lay in its folder; a saved part redraws the files that include it)
 - states: `if loading` (`if !loading`, `else`) and `match state` with an arm per state (`loading > …`, `_` any other). A screen
   with them is one frame per state, "Name · loading" (its `states=a,b` say which; else default and each one named)
+- in a component, `if` and `match` read its props: `if on` (set and not 0, false, no, off), `if !on`, `if size=lg`, `else`;
+  `match size` with an arm a value (`lg > …`) and `_` any other. A prop its def line doesn't have is an error.
+- `as=button` (link, input, checkbox, switch, tab, tabs, dialog, menu, item, list, row): what a box is, for screen readers
+  and keys, as Base UI's roles. The HTML twin says it (role=, tabindex=); the layout is the same.
+- `is=checked` (pressed, open, closed, disabled, active, selected, highlighted, invalid…; several: `is=pressed,disabled`):
+  the state a box is shown in, by Base UI's names. The HTML twin writes data-checked …; how it looks is still its own
+  options. An agent rebuilding the screen reads the state instead of guessing it from colours.
 - `for t in tokens`: the lines under it once per item of tokens.json, `$t.name` an item's name (as `each`): smooth corners, a line's place (a line is inside, as a CSS border), second fills or
 lines, blend modes, masks, tiled pictures, radial and conic gradients (grad=linear only), turned or flipped boxes, inner
 shadows. Using one is an error that says what to use instead.
 - parts (parts/, what a page read writes): `icon <name> [size] [colour]` (the theme's icon pack, else lay's few line icons), `chart candles w= h= n=`,
   `spark`, `art "<key>" w= h=` (an SVG copied from the page)
 
-Colours by name (Cooking's): fg dim faint green red yellow purple blue bg card raise input quiet line.
+Colours by name: the theme's `var` lines (a project's themes/, see measure.mjs), or a file's own. lay has none of its own.
 
 No ready-made pieces (buttons, tabs, tables…): a screen comes from a real page, and a new piece is a few row/box/text lines.
 An unknown line kind is an error that says what there is.
+An unknown option is an error too, with the nearest name (`pading=` → p=, CSS's `padding=` → p=, `mt=` → gap on the
+parent or at=); so is a number that isn't one (`gap=wide`, a NaN) and a `$prop` no props line or def line gives. A
+component takes its def line's props and any box's options. `node lay.mjs --schema` writes every kind and option, with
+what each value is, as JSON Schema (`SCHEMA` in lay.mjs is the list): the same for every project.
 
 ## Themes, fonts and the check
 - lay has no theme, font file or icon pack of its own: they are the project's. A project keeps them in a `themes/` folder
