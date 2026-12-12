@@ -46,6 +46,13 @@ Shorter ways to say the same (each turns into the lines above, so the shapes and
 
 New things (each checked board against browser, as the rest):
 - `z=2`: drawn over its siblings (CSS z-index; its parent isolates, so it is over them only)
+- `scroll=x` / `scroll=y`: the box scrolls instead of shrinking or growing (a row of chips, a list in a set height); the
+  board shows the part in view, the HTML twin is `overflow-x:auto` / `overflow-y:auto`
+- `p=6,10`: padding as CSS reads 1 to 4 values (top right bottom left); `px= py= pt=…` on the same line win
+- a component's lines can hold a `slot` line: what is indented under the component goes there (`card t="Hi"` then its
+  lines under it). Lines under a component with no `slot` are an error, not dropped
+- a phone screen: `screen "Phone" 390x844 safe=59,34 keyboard=336`: `safe=` is the room kept clear at the top and bottom
+  (status bar, home bar), `keyboard=` the keyboard's height, drawn edge to edge at the bottom with the content above it
 - `include parts/card.lay title="Tokens"`: that file's lines here. Its `props title="Card"` line gives defaults, `$title` in it;
   what is indented under the include fills its `slot` line. Its var, style, def and `.bundle` lines are the file's too. Keep
   parts in a folder of their own (watch.mjs draws each .lay in its folder; a saved part redraws the files that include it)

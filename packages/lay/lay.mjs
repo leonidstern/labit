@@ -25,7 +25,7 @@ export const projectDir = () => { const t = themesDir(); return t ? path.dirname
 const NONE = { name: '', icons: null, type: [], space: undefined, vars: {}, font: 'system-ui, -apple-system, sans-serif' };
 // style name 14 dim / .name = h=28 r=full …: a text style, a bundle of any options; a theme's, then a file's own over them
 const namedOf = (nodes, kind) => Object.fromEntries(nodes.filter((q) => q.kind === kind).map((q) => [q.name, q]));
-const varsOf = (nodes) => Object.fromEntries(nodes.filter((q) => q.kind === 'var').map((v) => { const [k, a, b] = v.args.map((x) => String(x?.s ?? x)); return [k, [a, b ?? a]]; }));
+const varsOf = (nodes) => Object.fromEntries(nodes.filter((q) => q.kind === 'var').map((v) => { const [k, a, b, ...more] = v.args.map((x) => String(x?.s ?? x)); if (more.length) throw new Error(`var ${k}: a dark and a light value, no more (${more.join(' ')} left over): another look is another theme file`); return [k, [a, b ?? a]]; }));
 const THEMES = {};
 const themeOf = (name) => {
   const dir = themesDir();
@@ -314,8 +314,14 @@ const instance = (n, def) => {
   for (const [k, v] of Object.entries(n.opt)) if (k in def.opt) props[k] = v; // (what the line says wins over a variant's)
   const copy = (q) => copyWith(q, props);
   const body = byProps(def.kids.filter((k) => k.kind !== 'set'), props, def.name).map(copy);
-  const root = body.length === 1 ? body[0] : { kind: 'col', args: [], opt: {}, kids: body };
+  let filled = false;
+  const fill = (q) => ({ ...q, kids: (q.kids || []).flatMap((k) => (k.kind === 'slot' ? ((filled = true), n.kids) : [fill(k)])) });
+  const body1 = n.kids?.length ? fill({ kids: body }).kids : body.map((q) => fill(q)).map((q) => ({ ...q, kids: q.kids.filter((k) => k.kind !== 'slot') }));
+  if (n.kids?.length && !filled) throw new Error(`${def.name}: the lines under it have nowhere to go (its def has no slot line: put "slot" where they go)`);
+  const root = body1.length === 1 ? body1[0] : { kind: 'col', args: [], opt: {}, kids: body1 };
   for (const k of Object.keys(n.opt)) if (k in def.opt) delete n.opt[k]; // (the rest: as on any box, grow= w=…)
+  for (const k of Object.keys(n.opt)) if (TEXT_ONLY.includes(k) && BOXES.includes(root.kind)) throw new Error(`${def.name} ${k}=: not one of its props (${Object.keys(def.opt).join(', ') || 'none'}), and its root is a ${root.kind}, where ${k}= does nothing`);
+  n.kids = [];
   root.comp = def.name;
   return root;
 };
@@ -401,12 +407,13 @@ export const SCHEMA = {
     gap: NUM, gapy: NUM, p: NUM, px: NUM, py: NUM, pt: NUM, pb: NUM, pl: NUM, pr: NUM,
     align: WORD, justify: WORD, cols: ANY, wrap: ANY, // (cols=3, or its widths: cols=2:1)
     bg: COLOUR, grad: ANY, c: COLOUR, line: COLOUR, lw: NUM, dash: ANY, r: ANY, shadow: ANY, lift: ANY, backdrop: ANY, clip: ANY, op: NUM,
-    lh: NUM, lines: NUM, limit: NUM, src: ANY,
+    lh: NUM, lines: NUM, limit: NUM, src: ANY, scroll: WORD, safe: ANY, keyboard: NUM,
     stroke: COLOUR, sw: NUM, rule: WORD,
     n: NUM, seed: NUM, up: ANY, down: ANY,
     name: WORD, id: ANY, theme: WORD, states: ANY, on: ANY, widths: ANY, replay: ANY, depth: ANY, state: ANY, case: ANY,
   },
 };
+const TEXT_ONLY = ['c', 'lh', 'lines'], BOXES = ['row', 'col', 'box', 'grid', 'screen'];
 const isNum = (v) => typeof v === "number" || (typeof v === "string" && /^(-?[\d.]+|s-?\d+)$/.test(v)); // (one number, no list: p=6,10 is read as CSS padding before this. s3: a step of the theme's space scale)
 const dist = (a, b) => { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; };
 // (CSS's names, and other tools', for the nearest: an agent that writes padding= is told p=)
@@ -423,6 +430,9 @@ const checkOpts = (n) => {
     if (!type) { if (PARTS[n.kind]) continue; const al = nearest(k, Object.keys(ALIAS)), near = ALIAS[k] ?? (al && ALIAS[al]) ?? nearest(k, [...Object.keys(SCHEMA.options), ...own]); throw new Error(`no ${k}= ${def ? `on ${n.kind} (its props: ${own.join(', ') || 'none'}; or any box's)` : 'in lay'}${near ? `: did you mean ${/ /.test(near) ? near : near + '='}?` : ''}`); }
     if (typeof v === 'string' && /^\$\w/.test(v)) throw new Error(`${k}=${v}: no prop ${v.slice(1)} (a component's props are its def line's: def name ${v.slice(1)}=…)`);
     if (k === 'is') for (const x of String(v).split(',')) if (!STATES.includes(x)) throw new Error(`is=${x}: one of ${STATES.join(', ')} (Base UI's state names)`);
+    if (TEXT_ONLY.includes(k) && BOXES.includes(n.kind)) throw new Error(`${k}= is a text's, on a ${n.kind} it does nothing: put it on the text inside`);
+    if (k === 'scroll' && !['x', 'y'].includes(String(v))) throw new Error(`scroll=${v}: x (a row that scrolls sideways) or y (a column that scrolls down)`);
+    if ((k === 'safe' || k === 'keyboard') && n.kind !== 'screen') throw new Error(`${k}= is a screen's (screen "Phone" 390x844 safe=59,34 keyboard=336)`);
     if (k === 'as' && !ROLES[v]) throw new Error(`as=${v}: one of ${Object.keys(ROLES).join(', ')}`);
     if (type === NUM && !isNum(v)) throw new Error(`${k}=${v}: a number${String(v) === 'NaN' ? ' (it came out NaN: a prop with no value?)' : ''}`);
     if (type === SZ && !isNum(v) && !/^(fill|hug|\d+%|.*@.*)$/.test(String(v))) throw new Error(`${k}=${v}: a number, fill or hug`);
@@ -440,6 +450,18 @@ const padShort = (n) => {
   opt.pt ??= opt.py ?? t; opt.pb ??= opt.py ?? b; opt.pl ??= opt.px ?? l; opt.pr ??= opt.px ?? r;
   return { ...n, opt };
 };
+// a phone's screen: safe=59,34 (status bar and home bar, top and bottom) is room the content keeps clear; keyboard=336 is
+// the keyboard up at the bottom, edge to edge (its own box), the content above it. The screen's padding goes inside these
+const phone = (e) => {
+  const { safe, keyboard, ...o0 } = e.opt, o = { gap: 12, p: 24, ...o0 };
+  const [st = 0, sb = st] = String(safe ?? 0).split(',').map(Number), kb = +keyboard || 0, p = pad(o);
+  const H = o.h ?? nums(e)[1];
+  if (kb && H == null) throw new Error('keyboard=: the screen needs its height (screen "Phone" 390x844 keyboard=336)');
+  const inner = { kind: 'col', args: [], opt: { gap: o.gap, ...(o.align ? { align: o.align } : {}), pt: p.t + st, pb: p.b + (kb ? 0 : sb), pl: p.l, pr: p.r }, kids: e.kids, line: e.line };
+  const keep = Object.fromEntries(Object.entries(o).filter(([k]) => !['gap', 'align', ...SPACE_KEYS].includes(k)));
+  e.opt = { ...keep, gap: 0, p: 0, ...(H != null ? { h: H } : {}) };
+  e.kids = [inner, ...(kb ? [{ kind: 'spacer', args: [], opt: {}, kids: [] }, { kind: 'box', args: [], opt: { h: kb, bg: 'raise', name: 'keyboard' }, kids: [] }] : [])];
+};
 const build = (n) => {
   n = padShort(sugar(n));
   checkOpts(n);
@@ -456,6 +478,7 @@ const build = (n) => {
   if (e.opt?.h === 'fill') { delete e.opt.h; e.opt.fill = 1; }
   if (e.opt?.h === 'hug') delete e.opt.h;
   tune(e);
+  if (e.kind === 'screen' && (e.opt.safe != null || e.opt.keyboard != null)) phone(e);
   e.kids = spread(e.kids || []).map(build);
   if (e.kind === 'screen') e.opt = { gap: 12, p: 24, bg: 'bg', ...e.opt };
   return e;
@@ -603,7 +626,7 @@ const shrinks = (k) => SHRINKS.includes(k.kind) && !k.opt?.ratio && !k.opt?.grow
 const minW = (k) => {
   if (k.kind === 'text' || !SHRINKS.includes(k.kind) || k.opt?.ratio) return natural(k).w;
   const o = k.opt || {};
-  if (o.clip || o.src) return 0;
+  if (o.clip || o.src || o.scroll) return 0;
   const p = pad(o), ks = k.kids.filter((q) => !q.opt?.at && q.kind !== 'spacer');
   const row = k.kind === 'row' || (k.kind === 'box' && k.kids.length);
   const m = ks.map((q) => (typeof q.opt?.w === 'number' ? q.opt.w : minW(q))); // (a box with its own w= holds that much inside another, as CSS's min-content does)
@@ -611,14 +634,14 @@ const minW = (k) => {
 };
 // a row's widths as CSS flex resolves them: growers share the room left, the rest shrink when it's too full, each
 // weighed by its width, and none under its least (a grower's least too: flex:1 1 0 still holds its insides)
-const flexRow = (ks, iw, gap) => {
+const flexRow = (ks, iw, gap, scroll) => {
   const g = ks.map(({ k }) => (k.kind === 'spacer' || k.opt?.grow ? (k.opt?.grow > 0 ? +k.opt.grow : 1) : 0));
   const base = ks.map(({ s }, i) => (g[i] ? 0 : s.w));
   const lo = ks.map(({ k, s }, i) => (g[i] ? (SHRINKS.includes(k.kind) || k.kind === 'text' ? Math.min(minW(k), typeof k.opt?.w === 'number' ? k.opt.w : Infinity) : 0) : shrinks(k) ? Math.min(s.w, minW(k)) : s.w));
   const w = base.map((b, i) => Math.max(b, lo[i]));
   const room = iw - gap * Math.max(0, ks.length - 1), sum = w.reduce((a, b) => a + b, 0);
   const grow = sum <= room + 0.01;
-  const live = ks.map((_, i) => (grow ? g[i] > 0 : !g[i] && base[i] > lo[i]));
+  const live = ks.map((_, i) => (grow ? g[i] > 0 : !scroll && !g[i] && base[i] > lo[i])); // (scroll=x: too full, it scrolls instead)
   for (let pass = 0; pass <= ks.length && live.some(Boolean); pass++) {
     const free = room - w.reduce((a, x, i) => a + (live[i] ? base[i] : x), 0);
     const wt = (i) => (grow ? g[i] : base[i]), tot = ks.reduce((a, _, i) => a + (live[i] ? wt(i) : 0), 0);
@@ -678,7 +701,7 @@ const place = (n, x, y, w, h, out) => {
     }
   } else if (n.kind === 'row' || (n.kind === 'box' && n.kids.length)) {
     const ks = n.kids.filter((k) => !k.opt?.at).map((k) => ({ k, s: natural(k, iw) }));
-    const ws = flexRow(ks, iw, gap), grows = ks.some(({ k }) => k.kind === 'spacer' || k.opt?.grow);
+    const ws = flexRow(ks, iw, gap, o.scroll === 'x'), grows = ks.some(({ k }) => k.kind === 'spacer' || k.opt?.grow);
     const extra = Math.max(0, iw - ws.reduce((a, b) => a + b, 0) - gap * Math.max(0, ks.length - 1));
     let cx = grows ? ix : o.justify === 'center' ? ix + extra / 2 : o.justify === 'end' ? ix + extra : ix;
     for (const [i, { k, s }] of ks.entries()) {
@@ -817,7 +840,7 @@ const svgOf = (n) => {
     s += `<circle cx="${at.cx}" cy="${at.cy}" r="${at.r}" fill="${col(o.bg)}"/>`;
   } else if (o.bg || o.line || o.shadow || o.grad || o.src) s += boxSvg(o, x, y, w, h);
   // (src=: a picture filling the box, cut to its corners; clip=1: its children cut to its rounded box)
-  const cut = o.src || o.clip ? `c${ids++}` : '';
+  const cut = o.src || o.clip || o.scroll ? `c${ids++}` : '';
   if (cut) s += `<clipPath id="${cut}"><rect x="${n2(x)}" y="${n2(y)}" width="${n2(w)}" height="${n2(h)}"${o.r ? ` rx="${n2(radii(o, w, h)[0])}"` : ''}/></clipPath><g clip-path="url(#${cut})">`;
   if (o.src && cut) s += `<image href="${o.src}" x="${n2(x)}" y="${n2(y)}" width="${n2(w)}" height="${n2(h)}" preserveAspectRatio="xMidYMid slice"/>`;
   return s + byZ(n.kids).map((k) => svgOf(k)).join('') + (cut ? '</g>' : '');
@@ -890,7 +913,7 @@ const htmlOne = (n, parent) => {
   const p = pad(o);
   const dir = n.kind === 'col' || n.kind === 'screen' ? 'column' : 'row';
   if (n.kind === 'screen') st.push(`width:${w}px`, `min-height:${h}px`);
-  const keep = parent !== 'row' || !shrinks(n); // (in a row a box gives up room as lay's do; the rest keep their size)
+  const keep = parent !== 'row' || !shrinks(n) || n.inScroll; // (in a row a box gives up room as lay's do; the rest keep their size)
   if (o.w) st.push(`width:${o.w}px`);
   if (o.h) st.push(`height:${o.h}px`);
   if ((o.w || o.h) && keep) st.push('flex-shrink:0');
@@ -910,7 +933,8 @@ const htmlOne = (n, parent) => {
   // (a line is drawn inside the box and takes no room, as in the shapes: an outline pulled in, not a border)
   if (o.line) { const lw = +o.lw || 1; st.push(`outline:${lw}px ${o.dash ? 'dashed' : 'solid'} ${col(o.line)}`, `outline-offset:-${lw}px`); }
   if (o.r) st.push(`border-radius:${String(o.r).split(',').map((v) => v + 'px').join(' ')}`);
-  if (o.clip || o.src) st.push('overflow:hidden');
+  if (o.scroll) { st.push(`overflow-${o.scroll}:auto`, `overflow-${o.scroll === 'x' ? 'y' : 'x'}:hidden`); for (const k of n.kids) k.inScroll = o.scroll === 'x'; }
+  else if (o.clip || o.src) st.push('overflow:hidden');
   if (o.src) st.push(`background:url(${o.src}) center/cover`);
   if (o.grad) { const [, deg, ...cs] = String(o.grad).split(','); st.push(`background:linear-gradient(${+deg || 0}deg,${cs.map(col).join(',')})`); }
   const shs = [];
