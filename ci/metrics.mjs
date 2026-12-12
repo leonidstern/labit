@@ -28,7 +28,7 @@ const METRICS = {
     hint: "Shrink src/comments.js without changing behaviour: remove dead code and duplication, then npm run build. No new dependencies.",
   },
   npmPackBytes: {
-    kind: "budget", dir: "down", perPr: 4096, max: 250_000, // (Leo, 11 Dec: 240 → 245 KB for speed fixes, then 250 KB for the board tools)
+    kind: "budget", dir: "down", perPr: 4096, max: 255_000, // (Leo, 11 Dec: 240 → 245 KB for speed fixes, then 250 KB for the board tools; 12 Dec: 255 KB for the drawing speed-ups)
     hint: "Shrink the published package (npm pack): remove dead code from the shipped files.",
   },
   oxlintProblems: {
