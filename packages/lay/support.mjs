@@ -7,7 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { compile, themesDir, TRIMMED as trimmed } from './lay.mjs';
 import { CSS, HTML } from './status.mjs';
-const WEB = JSON.parse(fs.readFileSync(new URL('./webref.json', import.meta.url))); // (all the specs define: webref.cjs makes it) // (trimmed: left out on purpose, and what to use instead)
+const WEBREF = new URL('./webref.json', import.meta.url);
+if (!fs.existsSync(WEBREF)) throw new Error('no webref.json beside support.mjs (kept local, not in the repo): make it with node webref.cjs webref.json, in a folder with @webref/css, @webref/elements and @webref/events installed');
+const WEB = JSON.parse(fs.readFileSync(WEBREF)); // (all the specs define: webref.cjs makes it) // (trimmed: left out on purpose, and what to use instead)
 const { chromium } = await import('playwright-core').catch(() => import('playwright')).catch(() => { throw new Error('lay: needs playwright-core or playwright (npm i -D playwright-core)'); });
 const TOL = 2;
 
