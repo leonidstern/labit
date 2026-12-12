@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { compile } from './lay.mjs';
+import { compile, DEPS } from './lay.mjs';
 // (a frame already on the board is sent to the lab, which draws it at once; a file written is the way when that fails)
 const dir = path.resolve(process.argv[2] || 'live');
 const LAB = path.resolve(process.env.LAB || '..');
@@ -31,6 +31,7 @@ const save = (file) => {
   seen.set(file, src);
   let screens;
   try { screens = compile(src, path.dirname(path.resolve(file))); } catch (e) { return console.log(`${base}: ${e.message}`); }
+  for (const d of DEPS) watchDep(d, file); // (an included part or a for's .json: its save is this file's save too)
   const mapFile = path.join(dir, '.out', `${base}.json`);
   const map = fs.existsSync(mapFile) ? JSON.parse(fs.readFileSync(mapFile, 'utf8')) : null;
   let board = map?.board;
@@ -68,6 +69,17 @@ const watchFile = (f) => {
     save(f);
   });
   files.set(f, w);
+};
+// (a file another includes: watched for them, not drawn itself unless it is in the folder)
+const deps = new Map(); // dep -> the files that read it
+const watchDep = (d, by) => {
+  if (!deps.has(d)) {
+    deps.set(d, new Set());
+    if (!fs.existsSync(d)) return;
+    const again = () => { for (const f of deps.get(d)) { seen.delete(f); save(f); } };
+    const w = fs.watch(d, (ev) => { if (ev === 'rename') { w.close(); deps.delete(d); setTimeout(again, 1); return; } again(); });
+  }
+  deps.get(d).add(by);
 };
 for (const f of fs.readdirSync(dir)) if (f.endsWith('.lay')) { save(path.join(dir, f)); watchFile(path.join(dir, f)); }
 fs.watch(dir, (ev, f) => { if (!f?.endsWith('.lay')) return; const p = path.join(dir, f); if (fs.existsSync(p)) { watchFile(p); save(p); } });

@@ -23,7 +23,7 @@ for (const file of process.argv.slice(2)) {
       const m = sc.marks[k];
       const d = Math.max(Math.abs(m.x - x), Math.abs(m.y - y), Math.abs(m.w - w), Math.abs(m.h - h));
       const size = Math.max(Math.abs(m.w - w), Math.abs(m.h - h)); // (a box of another size moves the boxes after it: those first)
-      if (d > TOL) off.push({ d, size, k, m, x, y, w, h });
+      if (!(d <= TOL)) off.push({ d, size, k, m, x, y, w, h });
     }
     off.sort((a, b) => (b.size > TOL) - (a.size > TOL) || (a.size > TOL ? a.k - b.k : b.d - a.d)); // (the innermost box of another size first: its parents only follow it)
     bad += off.length;

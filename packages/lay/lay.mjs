@@ -21,6 +21,8 @@ export const themesDir = (from = BASE || process.cwd()) => {
   return THEMEDIRS.get(from);
 };
 const NONE = { name: '', icons: null, type: [], space: undefined, vars: {}, font: 'system-ui, -apple-system, sans-serif' };
+// style name 14 dim / .name = h=28 r=full …: a text style, a bundle of any options; a theme's, then a file's own over them
+const namedOf = (nodes, kind) => Object.fromEntries(nodes.filter((q) => q.kind === kind).map((q) => [q.name, q]));
 const varsOf = (nodes) => Object.fromEntries(nodes.filter((q) => q.kind === 'var').map((v) => { const [k, a, b] = v.args.map((x) => String(x?.s ?? x)); return [k, [a, b ?? a]]; }));
 const THEMES = {};
 const themeOf = (name) => {
@@ -33,7 +35,7 @@ const themeOf = (name) => {
   const all = parse(fs.readFileSync(f, 'utf8'));
   const nn = (k) => nums(all.find((q) => q.kind === k) || { args: [] });
   const ic = strs(all.find((q) => q.kind === 'icons') || { args: [] })[0];
-  return (THEMES[key] = { name, dir, icons: ic ? JSON.parse(fs.readFileSync(path.join(dir, ic), 'utf8')) : null, type: nn('type'), space: nn('space')[0], vars: varsOf(all), font: strs(all.find((q) => q.kind === 'font') || { args: [] })[0] || 'system-ui, -apple-system, sans-serif' });
+  return (THEMES[key] = { name, dir, icons: ic ? JSON.parse(fs.readFileSync(path.join(dir, ic), 'utf8')) : null, type: nn('type'), space: nn('space')[0], vars: varsOf(all), styles: namedOf(all, 'style'), bundles: namedOf(all, 'bundle'), font: strs(all.find((q) => q.kind === 'font') || { args: [] })[0] || 'system-ui, -apple-system, sans-serif' });
 };
 let T = {};
 let VARS = { dark: {}, light: {} }; // (the colours a screen used, by name, in each mode: written as :root custom properties)
@@ -41,14 +43,35 @@ let OWN = {}; // (var lines: a file's own names, [dark, light])
 let FONT = '';
 let S = {};
 let ICONS_OWN = null; // (a file's `icons <theme>` line: that theme's pack, whatever theme its screens use)
-const useTheme = (name) => { S = { ...themeOf(name) }; const all = { ...S.vars, ...OWN }; T = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v[0]])); S.L = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v[1]])); FONT = S.font; S.icons = ICONS_OWN || S.icons; };
+let OWN_STYLES = {}, OWN_BUNDLES = {};
+const useTheme = (name) => { S = { ...themeOf(name) }; S.styles = { ...S.styles, ...OWN_STYLES }; S.bundles = { ...S.bundles, ...OWN_BUNDLES }; const all = { ...S.vars, ...OWN }; T = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v[0]])); S.L = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v[1]])); FONT = S.font; S.icons = ICONS_OWN || S.icons; };
 // a colour by name: var(--name), its two values kept for the page's :root (the board reads them from data-vars)
 const col = (v) => {
+  const a = typeof v === 'string' && /^(.+)\/(\d{1,3})$/.exec(v);
+  if (a) return seeThrough(a[1], +a[2]);
   if (v == null || T[v] == null) return v;
   VARS.dark[v] = T[v];
   VARS.light[v] = S.L?.[v] ?? T[v];
   return `var(--${v})`;
 };
+// bg=mint/15: mint at 15%. A hex gets its alpha (#3ddc84/15 is #3ddc8426, as written by hand); a name a colour of its own,
+// mint-a15, in each mode (so it still follows dark and light, and the board reads it as any other)
+const withAlpha = (c, pct) => {
+  let m;
+  if ((m = /^#([0-9a-f]{3})$/i.exec(c))) c = '#' + [...m[1]].map((x) => x + x).join('');
+  if ((m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(c))) return `#${m[1]}${Math.round(((m[2] ? parseInt(m[2], 16) : 255) * pct) / 100).toString(16).padStart(2, '0')}`;
+  if ((m = /^rgba?\(([^,]+),([^,]+),([^,)]+)(?:,([^)]+))?\)$/.exec(c.replace(/\s/g, '')))) return `rgba(${m[1]},${m[2]},${m[3]},${+((m[4] == null ? 1 : +m[4]) * pct / 100).toFixed(4)})`;
+  throw new Error(`"${c}/${pct}": see-through is for #hex, rgb() and named colours`);
+};
+const seeThrough = (c, pct) => {
+  if (pct > 100) throw new Error(`"${c}/${pct}": a percent, 0 to 100`);
+  if (T[c] == null) return withAlpha(c, pct);
+  const k = `${c}-a${pct}`;
+  VARS.dark[k] = withAlpha(T[c], pct);
+  VARS.light[k] = withAlpha(S.L?.[c] ?? T[c], pct);
+  return `var(--${k})`;
+};
+const isColour = (w) => typeof w === 'string' && (T[w] != null || /^#|^rgb/.test(w) || (/^(.+)\/(\d{1,3})$/.test(w) && (T[w.split('/')[0]] != null || /^#/.test(w))));
 // ── tokens from formulas (Leo, 12 Dec: "what else can be driven by math"): sizes from a type scale, gaps from a space
 // scale, colour ramps in OKLCH, corners from their parent, shadows from a height, sizes that grow with the screen
 // type: text "…" t2 = base × ratio² (a theme's "type 14 1.2"); t0 the body, t-1 smaller
@@ -125,10 +148,43 @@ const alphaOf = (name, dark = '#ffffff', light = '#000000') => {
 const cssVars = () => `:root{${[...Object.entries(VARS.dark).map(([k, v]) => `--${k}:${v}`)].join(';')}}@media (prefers-color-scheme: light){:root{${Object.entries(VARS.light).map(([k, v]) => `--${k}:${v}`).join(';')}}}`;
 
 // ── parse: "kind arg arg key=value", children by indent
+// "box … > icon search 20": what follows " > " is the line's one child (and so on, a > b > c), outside quotes and braces
+const chain = (raw) => {
+  const t = raw.trim();
+  if (!t || t.startsWith('//') || t.startsWith('- ')) return [raw];
+  const ind = raw.length - raw.trimStart().length, parts = [];
+  let q = false, br = 0, from = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (c === '"') q = !q;
+    else if (!q && c === '{') br++;
+    else if (!q && c === '}') br = Math.max(0, br - 1);
+    else if (!q && !br && c === '>' && t[i - 1] === ' ' && t[i + 1] === ' ') { parts.push(t.slice(from, i).trim()); from = i + 1; }
+  }
+  parts.push(t.slice(from).trim());
+  return parts.map((p, i) => ' '.repeat(ind + 2 * i) + p);
+};
+// a token onto a node: "quoted" an argument, k=v an option, WxH its size (a screen's two numbers), else a word
+const SIZE = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/;
+const addTok = (n, t) => {
+  let m;
+  if (typeof t === 'object') n.args.push(t);
+  else if (/^[\w-]+=/.test(t)) {
+    const [k, ...vv] = t.split('='), v = vv.join('=');
+    n.opt[k] = isNaN(+v) || v === "" ? v : +v;
+  } else if ((m = SIZE.exec(t)) && n.kind !== 'text') {
+    if (n.kind === 'screen') n.args.push(+m[1], +m[2]);
+    else { n.opt.w ??= +m[1]; n.opt.h ??= +m[2]; }
+  } else n.args.push(isNaN(+t) || t === "" ? t : +t);
+};
+const toksOf = (line) => [...line.matchAll(/([\w-]+="[^"]*")|"([^"]*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1].replace('="', '=').slice(0, -1) : m[2] !== undefined ? { s: m[2] } : m[3])); // (k="a b": a value with spaces)
 const parse = (src) => {
   const root = { kind: 'root', kids: [], args: [], opt: {} };
   const stack = [{ n: root, ind: -1 }];
-  for (const raw of src.split('\n')) {
+  for (let raw of src.split('\n').flatMap(chain)) {
+    if (/^\s*"/.test(raw)) raw = raw.replace(/^(\s*)/, '$1text '); // ("Tokens" title: a text line)
+    const bm = /^(\s*)\.([\w-]+)\s*=\s*(.*)$/.exec(raw); // (.chip = h=28 …: a bundle of options)
+    if (bm) { root.kids.push({ kind: 'bundle', name: bm[2], toks: toksOf(bm[3]), args: [], opt: {}, kids: [] }); continue; }
     if (!raw.trim() || raw.trim().startsWith('//')) continue;
     const ind = raw.length - raw.trimStart().length;
     const line = raw.trim();
@@ -140,15 +196,10 @@ const parse = (src) => {
       stack.push({ n, ind });
       continue;
     }
-    const toks = [...line.matchAll(/([\w-]+="[^"]*")|"([^"]*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1].replace('="', '=').slice(0, -1) : m[2] !== undefined ? { s: m[2] } : m[3])); // (k="a b": a value with spaces)
+    const toks = toksOf(line);
     const n = { kind: toks.shift(), args: [], opt: {}, kids: [], rest: line.replace(/^\S+\s*/, '') };
-    for (const t of toks) {
-      if (typeof t === 'object') n.args.push(t);
-      else if (/^[\w-]+=/.test(t)) {
-        const [k, ...vv] = t.split('='), v = vv.join('=');
-        n.opt[k] = isNaN(+v) || v === "" ? v : +v;
-      } else n.args.push(isNaN(+t) || t === "" ? t : +t);
-    }
+    if (n.kind === 'style') { n.name = String(toks.shift() ?? ''); n.toks = toks; } // (style label 14 dim: a text's look by name)
+    for (const t of toks) addTok(n, t);
     while (stack.at(-1).ind >= ind) stack.pop();
     stack.at(-1).n.kids.push(n);
     stack.push({ n, ind });
@@ -159,7 +210,7 @@ const strs = (n) => n.args.filter((a) => typeof a === 'object').map((a) => a.s);
 const nums = (n) => n.args.filter((a) => typeof a === 'number');
 const words = (n) => n.args.filter((a) => typeof a === 'string');
 const has = (n, w) => words(n).includes(w);
-const colourOf = (n, d) => col(words(n).find((w) => T[w] || /^#|^rgb/.test(w)) ?? n.opt.c ?? d);
+const colourOf = (n, d) => col(words(n).find(isColour) ?? n.opt.c ?? d);
 
 // ── parts: a word that stands for a few nodes
 const N = (kind, opt = {}, kids = [], extra = {}) => ({ kind, args: [], opt, kids, made: true, ...extra }); // (made: already a part's own, not a line to read)
@@ -212,12 +263,21 @@ const eachOf = (n) => {
   if (n.opt.limit) list = list.slice(0, +n.opt.limit);
   return list.flatMap((item, i) => n.kids.map((k) => copyWith(k, { i: i + 1, ...(typeof item === 'object' && item ? item : { value: item }) })));
 };
-const spread = (kids) => kids.flatMap((k) => (k.kind === 'each' ? spread(eachOf(k)) : [k]));
+// for t in tokens [limit=N]: each over tokens.json, $t.name in it is the item's name ($t alone: the item)
+const forOf = (n) => {
+  const [v, , file] = words(n).length >= 3 ? words(n) : [words(n)[0], 'in', strs(n)[0]];
+  if (!v || !file) throw new Error('for: "for t in tokens" (tokens.json beside the .lay)');
+  const ren = (x) => (typeof x === 'string' ? x.replace(new RegExp(`\\$${v}\\.`, 'g'), '$').replace(new RegExp(`\\$${v}\\b`, 'g'), '$value') : x);
+  const deep = (q) => ({ ...q, args: q.args.map((a) => (typeof a === 'object' ? { s: ren(a.s) } : ren(a))), opt: Object.fromEntries(Object.entries(q.opt).map(([k, x]) => [k, ren(x)])), kids: (q.kids || []).map(deep) });
+  return eachOf({ ...n, args: [{ s: /\.json$/.test(file) ? file : `${file}.json` }], kids: n.kids.map(deep) });
+};
+const spread = (kids) => kids.flatMap((k) => (k.kind === 'each' ? spread(eachOf(k)) : k.kind === 'for' ? spread(forOf(k)) : [k]));
 // cases <component> [prop prop…] [cols=N] ["file.json"]: the component in every state, a grid of them, each under its props
 // (CAD's configuration table: one part, a row of values each). By props: every mix of the values its set lines name;
 // none: one for each set line; a JSON file: one for each item, its keys as props
 const listOf = (file) => {
   let list;
+  DEPS.add(path.resolve(BASE, file));
   try { list = JSON.parse(fs.readFileSync(path.resolve(BASE, file), 'utf8')); } catch (e) { throw new Error(`"${file}": ${e.code === 'ENOENT' ? 'no such file beside the .lay' : 'not JSON'}`); }
   return Array.isArray(list) ? list : Object.values(list).find(Array.isArray) || [];
 };
@@ -284,7 +344,7 @@ const expand = (n) => {
   if (k === 'text') {
     const tw = words(n).find((w) => /^t-?\d+$/.test(w)), fw = /^(-?[\d.]+)\.\.(-?[\d.]+)$/.exec(words(n).find((w) => /\.\./.test(w)) || '');
     const size = tw ? typeOf(+tw.slice(1)) : fw ? fluid(+fw[1], +fw[2]) : nums(n)[0] ?? 15; // (t2: a step of the type scale; 14..20: fluid)
-    const t = text(s[0], size, (tw || fw ? nums(n)[0] : nums(n)[1]) ?? 400, n.opt.c || words(n).find((w) => T[w] || /^#/.test(w)) || 'fg', has(n, 'end') ? 'end' : has(n, 'center') ? 'center' : undefined);
+    const t = text(s[0], size, (tw || fw ? nums(n)[0] : nums(n)[1]) ?? 400, n.opt.c || words(n).find(isColour) || 'fg', has(n, 'end') ? 'end' : has(n, 'center') ? 'center' : undefined);
     if (fw) t.fl = [+fw[1], +fw[2]];
     if (n.opt.w) t.w = +n.opt.w; // (a measured width, from a real page: no guess)
     if (has(n, 'wrap')) { t.wrap = +n.opt.w || 280; t.lh = +n.opt.lh || Math.round(t.size * 1.4); } // (wrap: lines of that width; **bold**, {colour|words})
@@ -294,7 +354,36 @@ const expand = (n) => {
   }
   return n;
 };
+// a node's words that stand for more, before it is built: .chip (a bundle: its options, the line's own win), a text's style
+// name (style label 14 dim), center (a box or row: in the middle both ways; a column: across), between (a row: its children
+// pushed apart, a spacer between each, as flex's space-between)
+const unbundle = (n, table, pick) => {
+  for (let depth = 0; depth < 8; depth++) {
+    const i = n.args.findIndex((a) => typeof a === 'string' && pick(a) && table[pick(a)]);
+    if (i < 0) return;
+    const b = table[pick(n.args[i])], m = { kind: n.kind, args: [], opt: {}, kids: [] };
+    for (const t of b.toks) addTok(m, t);
+    n.args.splice(i, 1, ...m.args);
+    n.opt = { ...m.opt, ...n.opt };
+  }
+  throw new Error(`${n.kind}: a bundle or style that names itself`);
+};
+const sugar = (n) => {
+  if (n.made || !n.args) return n;
+  n = { ...n, args: [...n.args], opt: { ...n.opt } }; // (its own copy: a screen drawn in each state builds the same lines again)
+  if (S.bundles && Object.keys(S.bundles).length) unbundle(n, S.bundles, (a) => (a.startsWith('.') ? a.slice(1) : null));
+  if (n.kind === 'text' && S.styles && Object.keys(S.styles).length) unbundle(n, S.styles, (a) => a);
+  if (['box', 'row', 'col'].includes(n.kind)) {
+    if (has(n, 'center')) { if (n.kind === 'col') n.opt.align ??= 'center'; else n.opt.justify ??= 'center'; }
+    if (n.kind !== 'col' && has(n, 'between')) {
+      const ks = spread(n.kids || []);
+      n.kids = ks.flatMap((k, i) => (i && !k.opt?.at && ks.slice(0, i).some((q) => !q.opt?.at) ? [{ kind: 'spacer', args: [], opt: {}, kids: [] }, k] : [k]));
+    }
+  }
+  return n;
+};
 const build = (n) => {
+  n = sugar(n);
   let e = expand(n);
   while (e !== n && DEFS[e.kind] && !e.made) e = expand(e); // (a component made of a component)
   if (e.comp) { const kids = e.kids; e = expand({ ...e }); e.comp ??= n.comp; e.kids = e.kids || kids; }
@@ -528,6 +617,8 @@ const tie = (v, ids, dflt) => {
   const a = EDGE[edge](b), k = +num;
   return op === '+' ? a + k : op === '-' ? a - k : op === '*' ? a * k : op === '/' ? a / k : a;
 };
+// r=full: round ends, half the box's shorter side once it is placed (r=22 on a 44 × 44, r=27 on a 54 high bar)
+const fullR = (n) => { if (n.opt?.r === 'full' && n.box) n.opt.r = n2(Math.min(n.box.w, n.box.h) / 2); for (const k of n.kids || []) fullR(k); };
 const solve = (tree, W, H) => {
   concentric(tree, null);
   const ties = [], named = [];
@@ -551,13 +642,14 @@ const solve = (tree, W, H) => {
     place(tree, 0, 0, W, H, []);
     for (const n of named) ids[n.opt.id] = n.box;
     const now = JSON.stringify(named.map((n) => n.box));
-    if (!ties.length || now === last) return;
+    if (!ties.length || now === last) return fullR(tree);
     last = now;
   }
 };
 
 // ── write: shapes (painter's order: a box before what is in it) and HTML
 const n2 = (v) => +v.toFixed(2);
+const byZ = (ks) => (ks.some((k) => k.opt?.z) ? [...ks].sort((a, b) => (+a.opt?.z || 0) - (+b.opt?.z || 0)) : ks); // (z=2: drawn after its siblings, as CSS z-index)
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 // ── draw: a fixed w × h area of free shapes (charts, icons): N('draw', { w, h }, [], { shapes: [...] }), each shape
@@ -599,7 +691,7 @@ let SHIFT = [0, 0];
 let PART = 'all'; // ('shapes': no words; 'words': only them)
 let SYMS = new Map();
 let SYMDEFS = '';
-const FANCY = ['clip', 'grad', 'src', 'backdrop'];
+const FANCY = ['clip', 'grad', 'src', 'backdrop', 'z'];
 const plain = (n) => !FANCY.some((k) => n.opt?.[k]) && n.kind !== 'draw' && !(n.kind === 'text' && n.wrap) && (n.kids || []).every(plain);
 const svgOf = (n) => {
   const o = n.opt || {};
@@ -621,7 +713,7 @@ const svgOf = (n) => {
   x -= SHIFT[0]; y -= SHIFT[1];
   let s = '';
   if (n.kind === 'draw') return PART === 'words' ? '' : drawSvg(n, x, y);
-  if (PART === 'words' && n.kind !== 'text') return n.kids.map((k) => svgOf(k)).join('');
+  if (PART === 'words' && n.kind !== 'text') return byZ(n.kids).map((k) => svgOf(k)).join('');
   if (PART === 'shapes' && n.kind === 'text') return '';
   if (n.kind === 'text' && n.wrap) { // (lines the board works out itself: data-text; the page's own div wraps them)
     const rich = esc(n.s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\{([^|}]+)\|([^}]*)\}/g, (m, c, t) => `<span style="color:${col(c)}">${t}</span>`);
@@ -639,7 +731,7 @@ const svgOf = (n) => {
   const cut = o.src || o.clip ? `c${ids++}` : '';
   if (cut) s += `<clipPath id="${cut}"><rect x="${n2(x)}" y="${n2(y)}" width="${n2(w)}" height="${n2(h)}"${o.r ? ` rx="${n2(radii(o, w, h)[0])}"` : ''}/></clipPath><g clip-path="url(#${cut})">`;
   if (o.src && cut) s += `<image href="${o.src}" x="${n2(x)}" y="${n2(y)}" width="${n2(w)}" height="${n2(h)}" preserveAspectRatio="xMidYMid slice"/>`;
-  return s + n.kids.map((k) => svgOf(k)).join('') + (cut ? '</g>' : '');
+  return s + byZ(n.kids).map((k) => svgOf(k)).join('') + (cut ? '</g>' : '');
 };
 // ── a box's own paint, as CSS has it: corners (r=a,b,c,d each), a fill (bg= or grad=), its line inside it (line=, lw=,
 // dash=a,b), shadow=, backdrop=
@@ -689,7 +781,9 @@ const htmlOne = (n, parent) => {
   const o = n.opt || {};
   const st = [];
   const { w, h } = n.box;
-  if (o.at) { const [ax, ay] = String(o.at).split(',').map(Number); st.push('position:absolute', `left:${ax}px`, `top:${ay}px`, 'z-index:0'); }
+  if (o.at) { const [ax, ay] = String(o.at).split(',').map(Number); st.push('position:absolute', `left:${ax}px`, `top:${ay}px`, `z-index:${+o.z || 0}`); }
+  else if (o.z) st.push(`z-index:${+o.z}`);
+  if (n.kids?.some((k) => k.opt?.z)) st.push('isolation:isolate'); // (its children's z among themselves only, as on the board)
   if (n.kind === 'text') {
     st.push(`font:${n.weight} ${n.fl ? clampCss(n.fl) : n.size + 'px'}/${n.wrap ? n.lh : Math.round(n.size * 1.25)}px var(--font)`, `color:${n.c}`);
     if (n.ell) st.push(`width:${n.w}px`, 'flex:none', 'overflow:hidden', 'text-overflow:ellipsis');
@@ -735,13 +829,72 @@ const htmlOne = (n, parent) => {
 };
 
 
+// ── include part.lay k=v…: another file's lines in its place. Its "props k=v" line gives defaults, each prop is $k in it;
+// what is indented under the include fills its "slot" line (or ends it). Its var, style, def and .bundle lines are the
+// file's too. A part's path is from the file that includes it.
+const HOIST = ['def', 'var', 'ramp', 'alpha', 'icons', 'style', 'bundle'];
+export let DEPS = new Set(); // (the files the last compile read: a save of one of them is a save of this one)
+const includeAll = (nodes, dir, hoisted, seen = []) => nodes.flatMap((n) => {
+  if (n.kind !== 'include') return [{ ...n, kids: includeAll(n.kids || [], dir, hoisted, seen) }];
+  const name = strs(n)[0] || words(n)[0];
+  if (!name) throw new Error('include: include card.lay (a file beside this one)');
+  const f = path.resolve(dir, /\.lay$/.test(name) ? name : `${name}.lay`);
+  if (seen.includes(f)) throw new Error(`include ${name}: it includes itself (${[...seen, f].map((q) => path.basename(q)).join(' → ')})`);
+  if (!fs.existsSync(f)) throw new Error(`include ${name}: no such file (${path.relative(BASE, f)})`);
+  DEPS.add(f);
+  const all = parse(fs.readFileSync(f, 'utf8'));
+  hoisted.push(...all.filter((q) => HOIST.includes(q.kind)));
+  const pl = all.find((q) => q.kind === 'props');
+  const props = { ...(pl?.opt || {}), ...(pl ? Object.fromEntries(Object.entries(n.opt).filter(([k]) => k in pl.opt)) : n.opt) };
+  const own = pl ? Object.fromEntries(Object.entries(n.opt).filter(([k]) => !(k in pl.opt))) : {}; // (the rest: as on any box, grow= w=…)
+  let body = all.filter((q) => !HOIST.includes(q.kind) && q.kind !== 'props').map((q) => copyWith(q, props));
+  body = includeAll(body, path.dirname(f), hoisted, [...seen, f]);
+  let filled = false;
+  const fill = (q) => ({ ...q, kids: (q.kids || []).flatMap((k) => (k.kind === 'slot' ? ((filled = true), includeAll(n.kids, dir, hoisted, seen)) : [fill(k)])) });
+  body = body.map(fill);
+  const root = body.length === 1 ? body[0] : { kind: 'col', args: [], opt: {}, kids: body };
+  if (!filled && n.kids.length) root.kids = [...root.kids, ...includeAll(n.kids, dir, hoisted, seen)];
+  root.opt = { ...root.opt, ...own };
+  return [root];
+});
+// ── states: "if loading" (else), "match state" with an arm a state ("_": any other): a screen with them is drawn once a
+// state, each its own frame (and page): its states= (states=full,loading,empty), else "default" and each state named
+const statesOf = (n) => {
+  if (n.opt?.states) return String(n.opt.states).split(',');
+  const got = new Set();
+  const walk = (q) => {
+    if (q.kind === 'if') got.add(String(words(q)[0] ?? '').replace(/^!/, ''));
+    if (q.kind === 'match') for (const a of q.kids) if (a.kind !== '_') got.add(a.kind);
+    (q.kids || []).forEach(walk);
+  };
+  walk(n);
+  return got.size ? ['default', ...got] : null;
+};
+const inState = (nodes, st) => {
+  const out = [];
+  let last = null; // (the if before an else: whether it was shown)
+  for (const q of nodes) {
+    if (q.kind === 'if') { const w = String(words(q)[0] ?? ''), yes = w.startsWith('!') ? w.slice(1) !== st : w === st; last = yes; if (yes) out.push(...inState(q.kids, st)); continue; }
+    if (q.kind === 'else') { if (last === null) throw new Error('else: after an if'); if (!last) out.push(...inState(q.kids, st)); last = null; continue; }
+    last = null;
+    if (q.kind === 'match') { const arm = q.kids.find((a) => a.kind === st) || q.kids.find((a) => a.kind === '_'); if (arm) out.push(...inState(arm.kids, st)); continue; }
+    out.push({ ...q, args: [...(q.args || [])], opt: { ...q.opt }, kids: inState(q.kids || [], st) });
+  }
+  return out;
+};
 // ── compile: every screen in a file, its shapes and its HTML
 // (the page on its own, opened as it is: SVG has no text-overflow, so its data-max texts are cut here as the board cuts them)
 const CUT = `<script>for(const t of document.querySelectorAll('text[data-max]')){const m=+t.dataset.max;if(t.getComputedTextLength()<=m)continue;let s=t.textContent;while(s&&(t.textContent=s+'…',t.getComputedTextLength()>m))s=s.slice(0,-1);t.textContent=s.trimEnd()+'…'}</script>`;
 export const compile = (src, base, { mark } = {}) => {
   if (base) BASE = base;
-  const all = parse(src);
+  DEPS = new Set();
+  const hoisted = [];
+  let all = includeAll(parse(src), BASE, hoisted);
+  all = [...hoisted, ...all];
+  // screens with states: one a state
+  all = all.flatMap((q) => { const sts = !HOIST.includes(q.kind) && q.kind !== 'props' && statesOf(q); return sts ? sts.map((st) => ({ ...inState([q], st)[0], state: st })) : [q]; });
   DEFS = {}; OWN = {};
+  OWN_STYLES = namedOf(all, 'style'); OWN_BUNDLES = namedOf(all, 'bundle');
   for (const d of all.filter((q) => q.kind === 'def')) DEFS[words(d)[0]] = { name: words(d)[0], opt: d.opt, kids: d.kids };
   // var name dark [light]: a colour by name of the file's own, its value in each mode
   OWN = varsOf(all);
@@ -751,7 +904,7 @@ export const compile = (src, base, { mark } = {}) => {
   ICONS_OWN = ip ? themeOf(String(words(ip)[0] ?? strs(ip)[0])).icons : null;
   if (ip && !ICONS_OWN) throw new Error(`icons ${words(ip)[0] ?? strs(ip)[0]}: that theme has no icons line`);
   for (const q of all.filter((q) => q.kind === 'alpha')) { const [k, d, l] = q.args.map((x) => String(x?.s ?? x)); Object.assign(OWN, alphaOf(k, d, l)); }
-  return all.filter((q) => !['def', 'var', 'ramp', 'alpha', 'icons'].includes(q.kind)).map((raw, i) => {
+  return all.filter((q) => !HOIST.includes(q.kind) && q.kind !== 'props').map((raw, i) => {
     SW = raw.opt.w ?? nums(raw)[0] ?? 480;
     VARS = { dark: {}, light: {} }; SYMS = new Map(); SYMDEFS = '';
     useTheme(raw.opt.theme);
@@ -770,7 +923,7 @@ export const compile = (src, base, { mark } = {}) => {
     const pg = (pageBg ? `html{background:${pageBg}}` : '') + cssVars();
     const dv = JSON.stringify(VARS).replace(/'/g, '&#39;');
     return {
-      name: strs(raw)[0] || `Screen ${i + 1}`,
+      name: (strs(raw)[0] || `Screen ${i + 1}`) + (raw.state && raw.state !== 'default' ? ` · ${raw.state}` : ''),
       marks,
       w: W,
       h: H,

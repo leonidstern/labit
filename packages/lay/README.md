@@ -29,7 +29,26 @@ One line per thing; children indented two spaces under their parent. Laid out li
 - `id=name` names a box; `w=@name`, `h=@name.h`, `at=@name.right+8,@name.top` tie a box to another's size or edges
   (left right top bottom cx cy w h, then + - * / a number), solved in a few passes: what flex can't say
 
-Not in lay (design-tool only, trimmed): smooth corners, a line's place (a line is inside, as a CSS border), second fills or
+
+Shorter ways to say the same (each turns into the lines above, so the shapes and the HTML come out as if written long):
+- `box 44x44`: `w=44 h=44` (`screen "Name" 393x852`: its width and height)
+- `r=full`: round ends, half the box's shorter side once placed (`r=22` on a 44 × 44)
+- `center` on a box or row: `justify=center` (in the middle both ways); on a col: `align=center`
+- `row between`: its children pushed apart, a `spacer` between each
+- `style label 14 dim` (top level, or in a theme): then `text "Order size" label`. The style's words first, a line's own after
+- `.chip = h=28 px=12 r=full bg=tile center` (anywhere at top level, or in a theme): then `box .chip`; the line's own options win
+- `box … > icon search 20`: what follows ` > ` is the line's one child (`a > b > c` nests)
+- `"Tokens" title`: a line starting with a quote is a `text` line
+- `bg=mint/15`: a colour at 15% (`#3ddc84/15` is `#3ddc8426`; a name stays a name, light and dark)
+
+New things (each checked board against browser, as the rest):
+- `z=2`: drawn over its siblings (CSS z-index; its parent isolates, so it is over them only)
+- `include parts/card.lay title="Tokens"`: that file's lines here. Its `props title="Card"` line gives defaults, `$title` in it;
+  what is indented under the include fills its `slot` line. Its var, style, def and `.bundle` lines are the file's too. Keep
+  parts in a folder of their own (watch.mjs draws each .lay in its folder; a saved part redraws the files that include it)
+- states: `if loading` (`if !loading`, `else`) and `match state` with an arm per state (`loading > …`, `_` any other). A screen
+  with them is one frame per state, "Name · loading" (its `states=a,b` say which; else default and each one named)
+- `for t in tokens`: the lines under it once per item of tokens.json, `$t.name` an item's name (as `each`): smooth corners, a line's place (a line is inside, as a CSS border), second fills or
 lines, blend modes, masks, tiled pictures, radial and conic gradients (grad=linear only), turned or flipped boxes, inner
 shadows. Using one is an error that says what to use instead.
 - parts (parts/, what a page read writes): `icon <name> [size] [colour]` (the theme's icon pack, else lay's few line icons), `chart candles w= h= n=`,
@@ -62,12 +81,3 @@ An unknown line kind is an error that says what there is.
 - `lift=1…5`: a shadow from a height
 - `grid cols=2:1` or `cols=golden`: columns in that ratio
 - fluid: `gap=12..24`, `p=16..32`, `text "…" 14..20`: the first on a phone (375), the second on a desktop (1280), CSS clamp()
-
-## The GPU drawer (gpu/)
-
-`gpu/shapes.ts` reads a page of shapes (lay's SVG) into a flat list, a colour table for light and dark, and its words.
-`gpu/draw.ts` draws them on WebGPU: every frame's shapes in one set of buffers, each shape worked out per pixel (rounded
-box, stroke, gradient, soft shadow), the words as a distance field that stays sharp at any zoom. A save writes only the
-shapes and the word cells that changed. labit's board (`src/board/draw.ts`) adds its own parts on top through the
-drawer's hooks (dots, drawings, videos, big pictures, the 2D fallback) and bundles it into its board script, so labit's
-npm package carries no copy of this folder.
