@@ -1,7 +1,7 @@
 // A page's sections get a board frame's signals, in real browsers (WebKit and Chrome's engine). Not part of `npm test`; CI
 // runs it in the `browser` job. Run: node test/browser/pagesections.mjs (needs playwright).
 //
-// Leo, 10 Dec ("what from boards can be on pages as well"): a section with a pin Claude is on glows faintly; a section the lab saw rewritten keeps what it said, ‹ › to look at it in place, the page's own untouched.
+// Leo, 10 Dec ("what from boards can be on pages as well"): a section with a pin Claude is on glows faintly. (Its earlier versions, ‹ ›, taken out 12 Dec: none is drawn.)
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -39,19 +39,8 @@ for (const [n, eng] of engines().entries()) {
     const live = await until(() => p.evaluate(() => document.getElementById('pa')?.textContent === 'twelve a month'), 6000);
     check(eng, 'the page shows the rewrite live, with no dot', Boolean(live) && !(await marks()).includes('dot'), await marks());
 
-    // Earlier versions: both kept by the lab, ‹ shows the old words in place, › puts the page's own back, nodes untouched.
-    const kept = await fetch(`${B}/_lab/api/versions?page=/index`).then((r) => r.json());
-    check(eng, 'the lab kept what each section said before', kept.sections?.a?.length === 1 && kept.sections?.b?.length === 1, JSON.stringify(kept));
-    await p.evaluate(() => document.getElementById('a').scrollIntoView());
-    await until(async () => (await marks()).includes('ver:‹1 earlier›'));
-    const own = await p.evaluate(() => (window.__own = document.getElementById('pa')) && 1);
-    const chip = (i) => p.evaluate((i) => [...document.querySelector('[data-lab-comments]')?.shadowRoot?.querySelector('[data-lab-sections]').shadowRoot.querySelectorAll('.ver')].find((v) => v.getBoundingClientRect().top < innerHeight / 2).querySelectorAll('button')[i].click(), i);
-    const shown = () => p.evaluate(() => [...document.querySelectorAll('section')].filter((s) => getComputedStyle(s).display !== 'none' && s.getBoundingClientRect().top < innerHeight / 2).map((s) => s.textContent.replace(/\s+/g, ' ').trim()).join('|'));
-    await chip(0);
-    check(eng, '‹ shows the earlier words in its place', Boolean(await until(async () => (await shown()).includes('ten a month'), 3000)), await shown());
-    check(eng, 'the chip says which', (await marks()).includes('earlier 1 of 1'), await marks());
-    await chip(1);
-    check(eng, '› puts the page\'s own back, the same nodes', Boolean(await until(async () => (await shown()).includes('twelve a month'), 3000)) && own && (await p.evaluate(() => document.getElementById('pa') === window.__own)), await shown());
+    check(eng, 'no earlier-versions chip (taken out, 12 Dec)', !(await marks()).includes('ver'), await marks());
+    check(eng, 'the lab keeps no versions: /_lab/api/versions is gone', (await fetch(`${B}/_lab/api/versions?page=/index`)).status === 404);
 
     // Claude on a pin in section b: it glows; once answered, it doesn't. A question doesn't glow.
     const post = (text, sel) => fetch(B + '/_lab/api/comments', { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ page: '/index', name: 'Leo', text, anchor: { selector: sel, x: 0.2, y: 0.5, docX: 0.1, docY: 20, width: 1000, element: `<p id="${sel.slice(1)}">` } }) }).then((r) => r.json()).then((j) => j.comment.id);

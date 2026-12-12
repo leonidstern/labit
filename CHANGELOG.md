@@ -4,6 +4,7 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **Pages keep no earlier versions.** The ‹ 1 earlier › chip over a rewritten section is gone, with `/_lab/api/versions` and `.lab/versions/`; a section Claude is on still glows.
 - **Boards have no rows.** The grey bands and row names behind a board's frames are gone, with `--rows`, `--row` and the right-click "move to" rows. A board of an app's screens is `board new "<app>" --screens`; a proposal still stands beside its screen, the board held where it is drawn. Rows stored in older boards are dropped as they are read. A phone still shows a board line by line.
 - **A shorter skill for every agent.** The agent skill is half its size (30 KB to 15 KB) and names no one agent's tools: start or reuse a lab, listen, answer and edit come first, boards, sharing and builds after; what `wait` already prints is said once.
 - **`board tidy` names the same screen twice.** Frames whose pictures look the same (layout and brightness, read in the lab's browser) are listed in pairs; it still changes nothing, and which one goes is the person's call.
