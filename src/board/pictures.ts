@@ -124,7 +124,10 @@ export type Words = { x: number; y: number; size: number; weight: string; fill: 
 // (z: a picture drawn by the browser in among the shapes, after the first z of them: the shapes after it go over it)
 const ICON_PAD = 6; // (px each side: a stroke may reach past its viewBox)
 // An icon: a nested <svg x y width height viewBox> of paths, drawn into the words' picture (Path2D) as a word is.
-type Icon = { w: number; h: number; vb: number[]; color: string; paths: { d: string; fill: string | null; stroke: string | null; sw: number; rule: string; cap: string; join: string; op: number }[] };
+type Icon = { w: number; h: number; vb: number[]; color: string; paths: { d: string; fill: string | null; stroke: string | null; sw: number; rule: string; cap: string; join: string; op: number; grad?: Lin }[] };
+// A free shape's straight gradient, any angle, any stops (each its colour with its own see-through), from x1,y1 to x2,y2 in
+// the shape's own px: drawn into the words' picture with it (Leo, 12 Dec: a chart's fill fading to nothing).
+type Lin = { x1: number; y1: number; x2: number; y2: number; stops: [number, string][] };
 // A shape's animation (an SVG <animate> or <animateTransform> in it, Leo 11 Dec: "drawing mockups and animations with gpu"):
 // which of its floats it moves, their values at each key time, the easing between them, its timing.
 export type Track = { at: number[]; vals: number[][]; times: number[]; ease: (number[] | null)[]; dur: number; begin: number; rep: number; freeze: boolean };
@@ -199,6 +202,17 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     if (st.length < 1) continue;
     if (st.length > 2 || g.getAttribute('gradientTransform') || ['x1', 'y1', 'x2', 'y2'].some((a) => g.hasAttribute(a))) { fancy.add(g.id); continue; }
     grads.set(g.id, [...rgbaOf(st[0].getAttribute('stop-color') || '#000').slice(0, 3), ...rgbaOf(st.at(-1)!.getAttribute('stop-color') || '#000').slice(0, 3)]);
+  }
+  // (any straight gradient in the shape's own box, without a turn: a free shape (path, polygon) draws it itself, below)
+  const lins = new Map<string, { at: number[]; stops: [number, string][] }>();
+  for (const g of svg.querySelectorAll('linearGradient')) {
+    if (g.getAttribute('gradientTransform') || g.getAttribute('gradientUnits') === 'userSpaceOnUse' || g.hasAttribute('href') || g.hasAttribute('xlink:href')) continue;
+    const fr = (a: string, d: number) => { const v = g.getAttribute(a); return v == null ? d : /%$/.test(v) ? parseFloat(v) / 100 : Number(v) || 0; };
+    const stops = [...g.querySelectorAll('stop')].map((st): [number, string] => {
+      const o = st.getAttribute('offset') || '0', c = rgbaOf(st.getAttribute('stop-color') || '#000'), so = Number(st.getAttribute('stop-opacity') ?? 1);
+      return [Math.min(1, Math.max(0, /%$/.test(o) ? parseFloat(o) / 100 : Number(o) || 0)), `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${c[3] * so})`];
+    });
+    if (stops.length) lins.set(g.id, { at: [fr('x1', 0), fr('y1', 0), fr('x2', 1), fr('y2', 0)], stops });
   }
   const blurs = new Map<string, number>();
   for (const f of svg.querySelectorAll('filter')) blurs.set(f.id, Number(f.querySelector('feGaussianBlur')?.getAttribute('stdDeviation')) || 0);
@@ -359,6 +373,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     if (n.hasAttribute('mask')) return 'self';
     const cp = url('clip-path');
     if (cp && !clips.has(cp)) return 'self';
+    if ((k === 'path' || k === 'polygon') && !url('stroke') && lins.has(url('fill') || '')) return null; // (it draws its own: below)
     if ([url('fill'), url('stroke')].some((id) => id && fancy.has(id))) return 'self';
     if (k !== 'g' && n.getAttribute('transform') && !/^\s*rotate\([^)]*\)\s*$/.test(n.getAttribute('transform')!)) return 'self';
     return null;
@@ -483,7 +498,9 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
       const bb = boxOf(d);
       if (!bb) continue;
       const [bx, by, bw, bh] = [bb.x - sw, bb.y - sw, bb.width + 2 * sw, bb.height + 2 * sw];
-      words.push({ x: bx, y: by, size: bh, weight: '400', fill: '#000', anchor: 'start', str: '', op: Number(n.getAttribute('opacity') ?? 1), family: '', icon: { w: bw, h: bh, vb: [bx, by, bw, bh], color: n.getAttribute('fill') || '#000', paths: [{ d, fill: n.getAttribute('fill') ?? '#000', stroke: sk, sw, rule: n.getAttribute('fill-rule') || 'nonzero', cap: n.getAttribute('stroke-linecap') || 'butt', join: n.getAttribute('stroke-linejoin') || 'miter', op: 1 }] }, ...(CL ? { cl: CL } : {}) });
+      const gl = lins.get(/^url\(#([^)]+)\)$/.exec(n.getAttribute('fill') || '')?.[1] || '');
+      const grad: Lin | undefined = gl && { x1: bb.x + gl.at[0] * bb.width, y1: bb.y + gl.at[1] * bb.height, x2: bb.x + gl.at[2] * bb.width, y2: bb.y + gl.at[3] * bb.height, stops: gl.stops };
+      words.push({ x: bx, y: by, size: bh, weight: '400', fill: '#000', anchor: 'start', str: '', op: Number(n.getAttribute('opacity') ?? 1), family: '', icon: { w: bw, h: bh, vb: [bx, by, bw, bh], color: n.getAttribute('fill') || '#000', paths: [{ d, fill: n.getAttribute('fill') ?? '#000', stroke: sk, sw, rule: n.getAttribute('fill-rule') || 'nonzero', cap: n.getAttribute('stroke-linecap') || 'butt', join: n.getAttribute('stroke-linejoin') || 'miter', op: 1, ...(grad ? { grad } : {}) }] }, ...(CL ? { cl: CL } : {}) });
       wd.push(0, 0, 1);
       continue;
     }
@@ -608,6 +625,7 @@ const fieldOf = (px: Uint8ClampedArray, W: number, cells: number[][]): Promise<U
 };
 // (an icon whose paths are all one colour: a distance field in that colour, as letters; else a picture as before)
 const oneColour = (ic: Icon): string | null => {
+  if (ic.paths.some((q) => q.grad)) return null;
   const cs = new Set(ic.paths.flatMap((q) => [q.fill, q.stroke].filter((v) => v && v !== 'none').map((v) => (v === 'currentColor' ? ic.color : v!))));
   if (ic.paths.some((q) => q.fill == null && !q.stroke)) cs.add(ic.color);
   return cs.size === 1 ? [...cs][0] : null;
@@ -681,7 +699,8 @@ export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitma
         const p2 = new Path2D(q.d);
         const c = (v: string | null) => (one ? '#fff' : v === 'currentColor' ? ic.color : v);
         g.globalAlpha = one ? q.op : w.op * q.op;
-        if (q.fill !== 'none' && !(q.fill == null && q.stroke)) ((g.fillStyle = c(q.fill) || ic.color), g.fill(p2, q.rule as CanvasFillRule));
+        if (q.grad) { const lg = g.createLinearGradient(q.grad.x1, q.grad.y1, q.grad.x2, q.grad.y2); for (const [o, sc] of q.grad.stops) lg.addColorStop(o, sc); g.fillStyle = lg; g.fill(p2, q.rule as CanvasFillRule); }
+        else if (q.fill !== 'none' && !(q.fill == null && q.stroke)) ((g.fillStyle = c(q.fill) || ic.color), g.fill(p2, q.rule as CanvasFillRule));
         if (q.stroke && q.stroke !== 'none') ((g.strokeStyle = c(q.stroke)!), (g.lineWidth = q.sw), (g.lineCap = q.cap as CanvasLineCap), (g.lineJoin = q.join as CanvasLineJoin), g.stroke(p2));
       }
       g.restore();
