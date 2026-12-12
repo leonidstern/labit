@@ -178,18 +178,17 @@ const INK = `struct U { view: vec2f, dpr: f32 };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> segs: array<u32>;
 @group(0) @binding(2) var<storage, read> zones: array<vec4f>;
-struct V { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @interpolate(flat) a: vec2f, @location(2) @interpolate(flat) b: vec2f, @location(3) @interpolate(flat) r: f32, @location(4) @interpolate(flat) c: vec4f };
+struct V { @builtin(position) pos: vec4f, @location(0) t: vec2f, @location(1) @interpolate(flat) s: vec2f, @location(2) @interpolate(flat) k: u32 };
 @vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> V {
 let o = i * 3u;
 let w = segs[o + 2u];
 let k = (w >> 8u) * 2u;
 let z = zones[k];
 var out: V;
-out.c = zones[k + 1u];
 // Off the screen (or hidden): its area, a quarter more each side (a curve's handles pass its edges) and the widest pen
 // past that. Left before its pieces are read.
 let m = z.zw * 0.25 + 34.0;
-if (out.c.a <= 0.0 || z.x + z.z + m.x < 0.0 || z.y + z.w + m.y < 0.0 || z.x - m.x > u.view.x || z.y - m.y > u.view.y) {
+if (zones[k + 1u].a <= 0.0 || z.x + z.z + m.x < 0.0 || z.y + z.w + m.y < 0.0 || z.x - m.x > u.view.x || z.y - m.y > u.view.y) {
 out.pos = vec4f(2.0, 2.0, 0.0, 1.0);
 return out;
 }
@@ -200,21 +199,19 @@ let r = f32(w & 0xffu) * 0.125;
 let l = length(b - a);
 let d = select(vec2f(1.0, 0.0), (b - a) / l, l > 0.0001);
 let e = r + 0.6 / u.dpr;
-let p = select(a - d * e, b + d * e, (v & 1u) == 1u) + vec2f(-d.y, d.x) * e * (f32(v >> 1u) * 2.0 - 1.0);
+let t = vec2f(select(-e, l + e, (v & 1u) == 1u), (f32(v >> 1u) * 2.0 - 1.0) * e);
+let p = a + d * t.x + vec2f(-d.y, d.x) * t.y;
 out.pos = vec4f(p / u.view * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
-out.p = p;
-out.a = a;
-out.b = b;
-out.r = r;
+out.t = t;
+out.s = vec2f(l, r);
+out.k = k;
 return out;
 }
 @fragment fn fs(v: V) -> @location(0) vec4f {
-let pa = v.p - v.a;
-let ba = v.b - v.a;
-let h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.000001), 0.0, 1.0);
-let k = clamp((v.r - length(pa - ba * h)) * u.dpr + 0.5, 0.0, 1.0);
+let k = clamp((v.s.y - length(vec2f(v.t.x - clamp(v.t.x, 0.0, v.s.x), v.t.y))) * u.dpr + 0.5, 0.0, 1.0);
 if (k <= 0.0) { discard; }
-return vec4f(v.c.rgb * k, k) * v.c.a;
+let c = zones[v.k + 1u];
+return vec4f(c.rgb * k, k) * c.a;
 }`;
 
 const GAP = 1024; // (pieces: two runs of drawings no further apart are drawn as one, a draw call costing about as much)

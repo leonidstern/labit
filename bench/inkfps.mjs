@@ -218,6 +218,7 @@ try {
       const calls = {};
       let bytes = 0;
       let spyInst = 0;
+      let rest = 0;
       let nf = 0;
       for (let rep = 0; rep < REPS; rep++) {
         await p.evaluate(PROBE);
@@ -237,12 +238,15 @@ try {
         bytes += spy.bytes;
         spyInst += spy.inst;
         for (const [k, v] of Object.entries(spy.calls)) calls[k] = (calls[k] || 0) + v;
-        await sleep(700);
+        const r0 = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
+        await sleep(700); // (rested: a 2D canvas draws the strokes again once the camera stops)
+        const r1 = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
+        rest += (r1.TaskDuration - r0.TaskDuration) * 1000;
       }
       const sorted = [...work].sort((a, b) => a - b);
       const gs = [...gpu].sort((a, b) => a - b);
       const per = (k) => (calls[k] || 0) / (nf || 1);
-      rows.push({ count, scenario, frames: nf, mean: mean(work), p50: pct(sorted, 0.5), p95: pct(sorted, 0.95), max: sorted.at(-1), script: sum.script / (nf || 1), task: sum.task / (nf || 1), gpuMean: mean(gpu), inkP50: pct([...inkPass].sort((a, b) => a - b), 0.5), inkP95: pct([...inkPass].sort((a, b) => a - b), 0.95), passP50: pct([...framePass].sort((a, b) => a - b), 0.5), gpuP50: pct(gs, 0.5), gpuP95: pct(gs, 0.95), kb: bytes / 1024 / (nf || 1), wb: per('writeBuffer'), bg: per('createBindGroup'), buf: per('createBuffer'), tex: per('createTexture'), draws: per('draw'), ink: per('inkdraw'), inst: spyInst / (nf || 1), submits: per('submit') });
+      rows.push({ rest: rest / REPS, count, scenario, frames: nf, mean: mean(work), p50: pct(sorted, 0.5), p95: pct(sorted, 0.95), max: sorted.at(-1), script: sum.script / (nf || 1), task: sum.task / (nf || 1), gpuMean: mean(gpu), inkP50: pct([...inkPass].sort((a, b) => a - b), 0.5), inkP95: pct([...inkPass].sort((a, b) => a - b), 0.95), passP50: pct([...framePass].sort((a, b) => a - b), 0.5), gpuP50: pct(gs, 0.5), gpuP95: pct(gs, 0.95), kb: bytes / 1024 / (nf || 1), wb: per('writeBuffer'), bg: per('createBindGroup'), buf: per('createBuffer'), tex: per('createTexture'), draws: per('draw'), ink: per('inkdraw'), inst: spyInst / (nf || 1), submits: per('submit') });
       console.log(`${count} ${scenario}: ${nf} frames, work p50 ${f1(pct(sorted, 0.5))} p95 ${f1(pct(sorted, 0.95))} ms, gpu p50 ${f1(pct(gs, 0.5))} p95 ${f1(pct(gs, 0.95))} ms`);
     }
     // One stroke added to the board while it is open: what the page writes to the GPU, and how long its main thread takes.
@@ -268,7 +272,7 @@ try {
   await browser?.close();
 }
 
-const cols = [['strokes', (r) => String(r.count), 7], ['move', (r) => r.scenario, 5], ['frames', (r) => String(r.frames), 6], ['work p50', (r) => f2(r.p50), 8], ['p95', (r) => f2(r.p95), 6], ['max', (r) => f1(r.max), 6], ['script', (r) => f2(r.script), 6], ['task', (r) => f2(r.task), 6], ['ink pass p50', (r) => f2(r.inkP50), 12], ['ink p95', (r) => f2(r.inkP95), 7], ['passes p50', (r) => f2(r.passP50), 10], ['gpu p50', (r) => f2(r.gpuP50), 7], ['gpu p95', (r) => f2(r.gpuP95), 7], ['gpu mean', (r) => f2(r.gpuMean), 8], ['KB/frame', (r) => f1(r.kb), 8], ['writes', (r) => f1(r.wb), 6], ['bindgrp', (r) => f2(r.bg), 7], ['draws', (r) => f1(r.draws), 6], ['ink draws', (r) => f1(r.ink), 9], ['instances', (r) => String(Math.round(r.inst)), 9]];
+const cols = [['strokes', (r) => String(r.count), 7], ['move', (r) => r.scenario, 5], ['frames', (r) => String(r.frames), 6], ['work p50', (r) => f2(r.p50), 8], ['p95', (r) => f2(r.p95), 6], ['max', (r) => f1(r.max), 6], ['script', (r) => f2(r.script), 6], ['task', (r) => f2(r.task), 6], ['ink pass p50', (r) => f2(r.inkP50), 12], ['ink p95', (r) => f2(r.inkP95), 7], ['passes p50', (r) => f2(r.passP50), 10], ['rest ms', (r) => f1(r.rest), 7], ['gpu p50', (r) => f2(r.gpuP50), 7], ['gpu p95', (r) => f2(r.gpuP95), 7], ['gpu mean', (r) => f2(r.gpuMean), 8], ['KB/frame', (r) => f1(r.kb), 8], ['writes', (r) => f1(r.wb), 6], ['bindgrp', (r) => f2(r.bg), 7], ['draws', (r) => f1(r.draws), 6], ['ink draws', (r) => f1(r.ink), 9], ['instances', (r) => String(Math.round(r.inst)), 9]];
 const table = [cols.map(([h, , w]) => h.padEnd(w)).join('  '), ...rows.map((r) => cols.map(([, get, w]) => get(r).padEnd(w)).join('  '))].map((l) => l.trimEnd()).join('\n');
 const addTable = ['strokes  main task ms  script ms  KB written  writes  new buffers  big write ms  longest task ms', ...adds.map((a) => `${String(a.count).padEnd(7)}  ${f1(a.task).padEnd(12)}  ${f1(a.script).padEnd(9)}  ${f1(a.kb).padEnd(10)}  ${String(a.wb).padEnd(6)}  ${String(a.buf).padEnd(11)}  ${f2(a.bigMs).padEnd(12)}  ${f1(a.lt)}`)].join('\n');
 let commit = '';
