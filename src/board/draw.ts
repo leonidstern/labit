@@ -186,15 +186,22 @@ let k = (w >> 8u) * 2u;
 let z = zones[k];
 var out: V;
 out.c = zones[k + 1u];
+// Off the screen (or hidden): its area, a quarter more each side (a curve's handles pass its edges) and the widest pen
+// past that. Left before its pieces are read.
+let m = z.zw * 0.25 + 34.0;
+if (out.c.a <= 0.0 || z.x + z.z + m.x < 0.0 || z.y + z.w + m.y < 0.0 || z.x - m.x > u.view.x || z.y - m.y > u.view.y) {
+out.pos = vec4f(2.0, 2.0, 0.0, 1.0);
+return out;
+}
 let q = 1500.0 / 65535.0;
 let a = z.xy + (vec2f(f32(segs[o] & 0xffffu), f32(segs[o] >> 16u)) * q - 250.0) * 0.001 * z.zw;
 let b = z.xy + (vec2f(f32(segs[o + 1u] & 0xffffu), f32(segs[o + 1u] >> 16u)) * q - 250.0) * 0.001 * z.zw;
 let r = f32(w & 0xffu) * 0.125;
 let l = length(b - a);
 let d = select(vec2f(1.0, 0.0), (b - a) / l, l > 0.0001);
-let e = r + 1.0;
+let e = r + 0.6 / u.dpr;
 let p = select(a - d * e, b + d * e, (v & 1u) == 1u) + vec2f(-d.y, d.x) * e * (f32(v >> 1u) * 2.0 - 1.0);
-out.pos = select(vec4f(2.0, 2.0, 0.0, 1.0), vec4f(p / u.view * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), out.c.a > 0.0);
+out.pos = vec4f(p / u.view * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
 out.p = p;
 out.a = a;
 out.b = b;
