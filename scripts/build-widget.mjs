@@ -47,14 +47,16 @@ const minifiedCss = {
 // stay off, so the page script's gzip barely moves. inline 1: only simple functions are written in where called,
 // not ones with arguments or variables (14 B less of the page script gzipped, 27 Nov). pure_getters off: a property read
 // is never taken for free, so a read that only makes the browser lay out (el.offsetHeight) stays. ecma 2020: the source
-// already uses newer syntax, so what terser writes is no newer than what it is given.
+// already uses newer syntax, so what terser writes is no newer than what it is given. The other parts (boardview.js and
+// the rest) are only sent brotli'd, so they take two passes with everything folded: 66 B less of the package (12 Dec).
 const shortNames = {
   name: 'short-names',
   setup(build) {
     const { format } = build.initialOptions;
     build.onEnd(async (result) => {
       for (const file of result.outputFiles || []) {
-        const { code } = await terser.minify(file.text, { ecma: 2020, compress: { passes: 1, pure_getters: false, evaluate: false, sequences: false, join_vars: false, inline: 1 }, mangle: true, module: format === 'esm', format: { comments: /^!/, ascii_only: true } });
+        const page = /comments\.js$/.test(file.path); // (the other parts: two full passes, as the command line; brotli only)
+        const { code } = await terser.minify(file.text, { ecma: 2020, compress: page ? { passes: 1, pure_getters: false, evaluate: false, sequences: false, join_vars: false, inline: 1 } : { passes: 2, pure_getters: false, inline: 1 }, mangle: true, module: format === 'esm', format: { comments: /^!/, ascii_only: true } });
         await fs.promises.mkdir(path.dirname(file.path), { recursive: true });
         await fs.promises.writeFile(file.path, code + '\n');
       }
