@@ -304,7 +304,10 @@ const place = (c: Cam3 | undefined, near: boolean, box?: Box4) => {
     // drag ended is a drawing's pin spot too, which put it beside what was circled, by its own size, after a zoom (21 Nov, Mac test).
     const ink = at.zone && pin.classList.contains('ink');
     const [x, y] = [(ink ? at.zone.left : at.left) - sx, (ink ? at.zone.top : at.top) - sy]; // held to the screen (onBoard)
-    if (S.openId === id && S.openCard?.isConnected) (by(S.openCard, x - parseFloat(pin.style.left), y - parseFloat(pin.style.top)), glue(S.openCard, x, y));
+    if (S.openId === id && S.openCard?.isConnected) {
+      by(S.openCard, x - parseFloat(pin.style.left), y - parseFloat(pin.style.top));
+      glue(S.openCard, x, y);
+    }
     pin.style.left = `${x}px`;
     pin.style.top = `${y}px`;
     // A drawing is as big as the area it covers: its lines go with the zoom (Leo, 21 Nov: "zooming board and drawings doesnt work").
