@@ -1,9 +1,9 @@
 // The pen's line as it is drawn (hold D and drag): what each pointer move adds to the stroke. drag.ts hands every move
 // here and keeps what comes back; the lines are drawn by ink.ts. Pure maths, so bench/drawings/pen-bench.mjs can run
 // made-up hand movements through it in node.
-export type Pt = { x: number; y: number; w?: number };
-export type Sample = { x: number; y: number; t: number; pen: boolean; p: number }; // page px, ms, a pen, its pressure
-export type Pen = { at: { x: number; y: number } | null; t: number }; // the pointer's last place before smoothing, and its time
+type Pt = { x: number; y: number; w?: number };
+type Sample = { x: number; y: number; t: number; pen: boolean; p: number }; // page px, ms, a pen, its pressure
+type Pen = { at: { x: number; y: number } | null; t: number }; // the pointer's last place before smoothing, and its time
 
 // A browser sends one move a frame (60 a second), and the places the pen went through between two frames with it
 // (getCoalescedEvents: a pen reports 240 a second, a good mouse 125): a quick circle drawn from one place a frame has

@@ -16,6 +16,7 @@
     "pinghost.ts": "a board's pins drawn as pictures while it zooms: each pin's look (shape, fill, shadow, letter or mark, dot) drawn once into a canvas that the board draws on its GPU canvas (boardcam.ts, board/mount.ts ghost)",
     "pinhold.ts": "pins the browser holds on their element with CSS anchor positioning (flag native): no script on scroll",
     "ink.ts": "drawing pins (hold D and drag): the lines as they are drawn and over a saved drawing",
+    "pen.ts": "the pen's moves turned into a drawing's points as it is drawn: each coalesced move smoothed in its own time, the ones on a straight stretch dropped, and its widths",
     "drag.ts": "dragging to mark an area (or, holding D, a drawing) with a mouse or pen, the ink at the end of a drag, and the words selected with Shift + drag offered as a comment",
     "draw.ts": "what a drawing's lines read as (circled, arrow, underlined…), and the drawing as an area comment; its own file (public/_lab/draw.js), loaded when D is first pressed",
     "keys.ts": "the Shift and Alt keys: Shift (drag to quote words) with its cursor and Alt (Option) with its crosshair",
