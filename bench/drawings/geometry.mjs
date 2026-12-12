@@ -157,7 +157,7 @@ function strayOf(d) {
     const m = p.length >> 1;
     if (m < 2) return;
     const seg = [];
-    pieces({ pts: [p], w: d.ink.w ? [d.ink.w[s]] : undefined }, (x0, y0, x1, y1) => seg.push(x0, y0, x1, y1));
+    pieces({ pts: [p], w: d.ink.w ? [d.ink.w[s]] : undefined }, (x0, y0, x1, y1) => seg.push(x0, y0, x1, y1), Math.max(d.W, d.H) / 1000);
     const P = (k) => Math.max(0, Math.min(m - 1, k)) * 2;
     // Where along the line each piece starts (its length so far): a sample of the curve is matched to the pieces near the
     // same length along, so a loop's crossing is not taken for the place it belongs to.
@@ -222,12 +222,13 @@ function truthHit(d, x, y, l, t, r) {
 
 // ---- the run ----------------------------------------------------------------------------------------------------------
 const copy = () => drawings.map((d) => ({ pts: d.ink.pts, ...(d.ink.w ? { w: d.ink.w } : {}) })); // new objects: no held packs
+const px = (d) => Math.max(d.W, d.H) / 1000; // (the area's px a unit, at 100 %)
 let packMs = Infinity, words = 0;
 for (let rep = 0; rep < 5; rep++) {
   const inks = copy();
   const t0 = performance.now();
   words = 0;
-  for (const ink of inks) words += packOf(ink).length;
+  for (let k = 0; k < inks.length; k++) words += packOf(inks[k], px(drawings[k])).length;
   packMs = Math.min(packMs, performance.now() - t0);
 }
 const pieceN = words / 3;
@@ -242,7 +243,7 @@ for (const d of drawings) {
   const k = (byKind[d.kind] ||= { drawings: 0, strokes: 0, pieces: 0, maxPx: 0 });
   k.drawings++;
   k.strokes += d.ink.pts.length;
-  k.pieces += packOf(d.ink).length / 3;
+  k.pieces += packOf(d.ink, px(d)).length / 3;
   k.maxPx = Math.max(k.maxPx, s.maxPx);
 }
 // hit tests: points in and round each drawing's area (16 px, as the board asks), the area at 100 %

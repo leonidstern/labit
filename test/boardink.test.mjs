@@ -1,13 +1,14 @@
 // The board's drawing pieces (src/board/ink.ts): every point of the curve the page draws (Catmull-Rom → Bezier, as
-// src/widget/ink.ts) stays within half a unit (of 1000) of a piece, a straight line is one piece, a dot is a dot, pieces of
-// a pen keep its widths, and a hit test answers as the curve does.
+// src/widget/ink.ts) stays within a quarter px of a piece on the board at 100 % (a quarter unit of 1000 on a 1000 px area,
+// more on a smaller one), a straight line is one piece, a dot is a dot, a pen keeps its widths, and a hit test answers as
+// the curve does.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { inkPieces, inkPack, inkHit } = await import('../src/board/ink.ts');
-const all = (ink) => {
+const all = (ink, px) => {
   const out = [];
-  inkPieces(ink, (x0, y0, x1, y1, lw) => out.push([x0, y0, x1, y1, lw]));
+  inkPieces(ink, (x0, y0, x1, y1, lw) => out.push([x0, y0, x1, y1, lw]), px);
   return out;
 };
 // The page's curve from point i to i + 1, at t.
@@ -25,7 +26,7 @@ const near = (segs, [x, y]) => Math.min(...segs.map(([x0, y0, x1, y1]) => {
   return Math.hypot(x - x0 - dx * h, y - y0 - dy * h);
 }));
 
-test('board ink: the pieces stay within half a unit of the page curve, tight loops too', () => {
+test('board ink: the pieces stay within a quarter px of the page curve, tight loops too', () => {
   // A fast loopy stroke (few points, sharp turns: the old cut by length strayed tens of units here) and a slow wavy one.
   const fast = [];
   for (let i = 0; i < 40; i++) fast.push(500 + 300 * Math.sin(i * 0.9) + i * 3, 500 + 200 * Math.cos(i * 1.7));
@@ -35,12 +36,17 @@ test('board ink: the pieces stay within half a unit of the page curve, tight loo
     const segs = all({ pts: [p] });
     let worst = 0;
     for (let i = 0; i < p.length / 2 - 1; i++) for (let k = 0; k <= 20; k++) worst = Math.max(worst, near(segs, curveAt(p, i, k / 20)));
-    assert.ok(worst <= 0.45, `strays ${worst}`);
+    assert.ok(worst <= 0.25, `strays ${worst}`);
     // the pieces run end to end from the first point to the last
     assert.deepEqual(segs[0].slice(0, 2), p.slice(0, 2));
     assert.deepEqual(segs.at(-1).slice(2, 4), p.slice(-2));
     for (let j = 1; j < segs.length; j++) assert.deepEqual(segs[j].slice(0, 2), segs[j - 1].slice(2, 4));
   }
+  // On an area of 200 px (a unit a fifth of a px): within 1.25 units, in fewer pieces.
+  const small = all({ pts: [fast] }, 0.2);
+  let worst = 0;
+  for (let i = 0; i < fast.length / 2 - 1; i++) for (let k = 0; k <= 20; k++) worst = Math.max(worst, near(small, curveAt(fast, i, k / 20)));
+  assert.ok(worst <= 1.25 && small.length < all({ pts: [fast] }).length * 0.6, `${worst}, ${small.length}`);
   // The slow one is mostly gentle: far fewer pieces than points.
   assert.ok(all({ pts: [slow] }).length < slow.length / 4);
 });
