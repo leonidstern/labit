@@ -159,6 +159,11 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
   const base = new URL(src, location.href);
   const out: number[] = [];
   const words: Words[] = [];
+  // (each word's place among the shapes: how many were drawn before it, so one drawn later over it, a sheet or a dim layer,
+  // covers it: Leo 12 Dec, a drawer's keypad words showed through the sheet)
+  const wAt: number[] = [];
+  const wPush = words.push.bind(words);
+  words.push = (...a: Words[]) => { for (let i = 0; i < a.length; i++) wAt.push(refs.length / 2); return wPush(...a); };
   const anim: Track[] = [];
   const wd: number[] = [];
   const wanim: Track[] = [];
@@ -481,6 +486,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
   try { ok = walk(svg.children); } finally { VARS = null; }
   (liveSvg as Element | null)?.parentElement?.remove();
   if (!ok) return null;
+  coverOf(words, wAt, out, refs, places);
   if (vars) setWordVars(words, vars);
   await Promise.all(loads);
   return { d: new Float32Array(out), words, anim, wd: new Float32Array(wd), wanim, refs: new Uint32Array(refs), places: new Float32Array(places), vars };
@@ -578,7 +584,7 @@ const SDF = !/[?&]text=bitmap\b/.test(typeof location === 'undefined' ? '' : loc
 type Run = { w: Words; pw: number; ph: number; asc: number; pad: number; ls?: number };
 const itemOf = (r: Run, at: { x: number; y: number }, width: number, height: number, k: number, sdf: boolean): WordItem => {
   const { w } = r;
-  const cl = w.cl ? { cl: w.cl } : {};
+  const cl = { ...(w.cl ? { cl: w.cl } : {}), ...(w.z != null ? { z: w.z } : {}) };
   const uv = [at.x / width, at.y / height, (at.x + r.pw) / width, (at.y + r.ph) / height] as const;
   if (w.img) return { x: w.x - r.pad / k, y: w.y - r.pad / k, w: r.pw / k, h: r.ph / k, uv, str: '', ...cl, ...(w.z != null ? { z: w.z } : {}) };
   if (w.icon) {
@@ -761,4 +767,26 @@ export const textsOf = async (words: Words[], k = 4, sdf = SDF, prev?: WordsLayo
   });
   for (const [key, c] of FIELDS) { if (fieldBytes <= FIELD_CAP) break; FIELDS.delete(key); fieldBytes -= c.length; } // (the longest unused go first)
   return { bitmap: { data: new Uint8Array(px.buffer), width, height }, items, layout: layoutOf() };
+};
+
+// A word stays over all the shapes (one draw for them) unless a shape drawn after it, with a fill, overlaps it: then it is
+// drawn in among them, after the shapes before it (paint.ts: the shapes, it, then the rest over it).
+const coverOf = (words: Words[], at: number[], d: number[], refs: number[], places: number[]) => {
+  const n = refs.length / 2;
+  words.forEach((w, i) => {
+    if (w.z != null || at[i] >= n) return;
+    let bx: number, by: number, bw: number, bh: number;
+    if (w.img) [bx, by, bw, bh] = [w.x, w.y, w.img.w, w.img.h];
+    else if (w.icon) [bx, by, bw, bh] = [w.x, w.y, w.icon.w, w.icon.h];
+    else {
+      bw = w.str.length * w.size * 0.6; bh = w.size * 1.3; by = w.y - w.size;
+      bx = w.anchor === 'middle' ? w.x - bw / 2 : w.anchor === 'end' ? w.x - bw : w.x;
+    }
+    for (let j = at[i]; j < n; j++) {
+      const si = refs[j * 2], pl = refs[j * 2 + 1], o = si * SHN;
+      if (d[o + 17] <= 0 || d[o + 18] >= 1) continue; // (no fill to cover with)
+      const x = d[o] + places[pl * 2], y = d[o + 1] + places[pl * 2 + 1];
+      if (x < bx + bw && x + d[o + 2] > bx && y < by + bh && y + d[o + 3] > by) { w.z = at[i]; break; }
+    }
+  });
 };
