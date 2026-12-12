@@ -688,7 +688,6 @@ export const textsOf = async (words: Words[], k = 4, sdf = SDF, prev?: WordsLayo
   const g = cv.getContext('2d')!;
   const items = runs.map((r, i) => {
     const { w } = r;
-    const cl = w.cl ? { cl: w.cl } : {};
     if (w.img) { // a picture, cut to its clip's rounded box (an avatar's circle)
       g.save();
       g.beginPath();

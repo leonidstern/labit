@@ -6,9 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { compile, themesDir, TRIMMED as trimmed } from './lay.mjs';
-import { CSS, HTML, EVENTS } from './status.mjs';
+import { CSS, HTML } from './status.mjs';
 const WEB = JSON.parse(fs.readFileSync(new URL('./webref.json', import.meta.url))); // (all the specs define: webref.cjs makes it) // (trimmed: left out on purpose, and what to use instead)
-const here = path.dirname(new URL(import.meta.url).pathname);
 const { chromium } = await import('playwright-core').catch(() => import('playwright')).catch(() => { throw new Error('lay: needs playwright-core or playwright (npm i -D playwright-core)'); });
 const TOL = 2;
 
