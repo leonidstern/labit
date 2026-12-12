@@ -159,7 +159,7 @@ const rgb = (c: string) => {
 /** What the renderer holds of the drawings (paint.ts): the drawings (their lines), how many pieces, each one's area on
  *  the board (in the board's px, with its colour and opacity) and the camera they were last drawn at; the drawings' pins
  *  being dragged (a live list) and each pin's place in the list. */
-export type InkHeld = { inks: unknown[]; n?: number; board?: Float32Array; cam?: string; drag?: HTMLCollectionOf<Element>; dragOf?: Node; at?: WeakMap<Element, number>; seen?: Float32Array; seenAt?: string };
+export type InkHeld = { inks: unknown[]; n?: number; board?: Float32Array; cam?: string; drag?: HTMLCollectionOf<Element>; dragOf?: Node; at?: WeakMap<Element, number>; seen?: Float32Array; seenAt?: string; seenOf?: Float32Array };
 
 // A drawing's area on the board (board px, as the camera's 0,0 and zoom 1), its colour and opacity, at o in board.
 function areaOf(b: Ctx, g: InkPin, board: Float32Array, o: number) {
@@ -232,10 +232,9 @@ export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefi
   // Where each is on the screen, for a hit test (api.ts inkNear): worked out when asked, once a camera.
   b.inkZones = () => {
     const key = `${at},${scene.on},${scene.skip}`;
-    if (held.seen?.length === board.length && held.seenAt === key && held.board === board) return held.seen;
+    if (held.seen?.length === board.length && held.seenAt === key && held.seenOf === board) return held.seen; // (worked out from these areas, at this camera)
     const seen = held.seen?.length === board.length ? held.seen : new Float32Array(board.length);
-    held.seenAt = key;
-    held.seen = seen;
+    [held.seenAt, held.seenOf, held.seen] = [key, board, seen];
     inkOnScreen(scene, seen);
     return seen;
   };
