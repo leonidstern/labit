@@ -1182,6 +1182,11 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // card, a new comment's box. The page scrolling under a half view then moves none of them, and nothing is put back a
   // frame late (Leo, 19 Nov: "when on half board scrolling pins flickering weirdly"). n was just placed by the page's px.
   // A pin the browser holds (pinhold.ts) is tied to its frame's box and left alone.
+  // The page's scroll, read once a turn: read for each pin after the last one's classes were set, it worked the styles of
+  // every pin out again, once a pin (10,000 drawings on a board: a second each time a stroke was added).
+  /** @type {number[] | null} */
+  let scrolled = null;
+  const scrollNow = () => scrolled || (queueMicrotask(() => (scrolled = null)), (scrolled = [scrollX, scrollY]));
   const onBoard = (/** @type {HTMLElement} */ n, /** @type {any} */ a) => {
     // mock/page-board-zoom: a page's own pin with its board open is drawn on the page's frame (anchoring.ts spotOf), so it is
     // held to the screen like a board pin (as one of the page's, scrolled with the page, it sat as far below its spot as the
@@ -1192,9 +1197,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     n.classList.toggle('onp', !held); // the page's own: hidden all at once while a board is over the page (styles.css)
     n.classList.toggle('offb', held && Boolean(heldPin(n)) && a?.kind !== 'board'); // a page pin the browser holds (a sticky bar's): not on the frame, so hidden under the board
     if (!held || heldPin(n)) return void (n.style.position && (n.style.position = ''));
+    const [sx, sy] = scrollNow();
     n.style.position = 'fixed';
-    n.style.left = `${parseFloat(n.style.left) - scrollX}px`;
-    n.style.top = `${parseFloat(n.style.top) - scrollY}px`;
+    n.style.left = `${parseFloat(n.style.left) - sx}px`;
+    n.style.top = `${parseFloat(n.style.top) - sy}px`;
   };
   // Phones: the page behind an open sheet doesn't scroll (the rule is with the page's other styles, below).
   const holdPage = (/** @type {boolean} */ on) => {
