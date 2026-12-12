@@ -373,9 +373,9 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
           }
       }, 2000).unref();
       let status = await listen();
-      // The lab stopped: one started again within BACK s (the person restarting it, an update) is listened to again;
+      // The lab stopped: one started again within BACK s (30, Leo 12 Dec) (the person restarting it, an update) is listened to again;
       // none, and the wait ends (it held on 2 minutes before, and stray listeners stayed: Leo, 12 Dec).
-      const BACK = Number(process.env.LABIT_WAIT_BACK_S ?? 10) * 1000;
+      const BACK = Number(process.env.LABIT_WAIT_BACK_S ?? 30) * 1000;
       while (status === 503) {
         const was = server.pid;
         const end = Date.now() + BACK;
