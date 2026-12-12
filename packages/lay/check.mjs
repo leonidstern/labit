@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { compile } from './lay.mjs';
 const here = path.dirname(new URL(import.meta.url).pathname);
-const { chromium } = await import('playwright').catch(() => import(path.join(here, '../../labit-race-nopics/node_modules/playwright/index.mjs')));
+const { chromium } = await import('playwright-core').catch(() => import('playwright')).catch(() => { throw new Error('lay: needs playwright-core or playwright (npm i -D playwright-core)'); });
 const TOL = 2;
 const b = await chromium.launch();
 const pg = await b.newPage();

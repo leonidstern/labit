@@ -217,34 +217,6 @@ const colourOf = (n, d) => col(words(n).find(isColour) ?? n.opt.c ?? d);
 // ── parts: a word that stands for a few nodes
 const N = (kind, opt = {}, kids = [], extra = {}) => ({ kind, args: [], opt, kids, made: true, ...extra }); // (made: already a part's own, not a line to read)
 const text = (s, size = 15, weight = 400, c = 'fg', align) => N('text', {}, [], { s, size, weight, c: col(c), align });
-// a value with pieces in braces: "BTC-USDC {pill green "Long"} 20x", "{dim "Est:"} 0%", "{logo "B"} BTC", "{flash yellow "$142"}"
-const rich = (v, size = 14, weight = 400, c = 'fg', align) => {
-  if (!/\{[^}]*["'][^}]*\}|\{logo\b/.test(v || '')) return text(v || '', size, weight, c, align);
-  const bits = [];
-  for (const m of (v || '').matchAll(/\{([^}]*)\}|([^{]+)/g)) {
-    if (m[2]) { if (m[2].trim()) bits.push(text(m[2].trim(), size, weight, c)); continue; }
-    const ws = m[1].match(/"[^"]*"|'[^']*'|\S+/g) || [];
-    const label = (ws.find((w) => /^["']/.test(w)) || '""').slice(1, -1);
-    const cc = ws.find((w) => T[w]);
-    if (ws[0] === 'logo') bits.push(N('box', { w: size + 4, h: size + 4, r: (size + 4) / 2, bg: col(cc || 'raise'), justify: 'center' }, [text(label.slice(0, 1), Math.round(size * 0.6), 600, 'white')]));
-    else if (ws.includes('pill')) bits.push(N('box', { h: 16, r: 4, px: 6, bg: col(cc ? cc + '-tint' : 'quiet'), justify: 'center' }, [text(label, 11, 400, cc || 'fg')]));
-    else if (ws.includes('flash')) bits.push(N('box', { h: size + 6, r: 4, px: 4, bg: col(cc ? cc + '-tint' : 'quiet'), justify: 'center' }, [text(label, size, weight, cc || c)]));
-    else bits.push(text(label, size, weight, cc || c));
-  }
-  return N('row', { gap: 6, justify: align === 'end' ? 'end' : align === 'center' ? 'center' : undefined }, bits);
-};
-const CYCLE = ['blue', 'pink', 'violet', 'amber', 'green', 'red'];
-// one data row: "name | detail | value | colour"; a value "on" / "off" is a toggle, "›" ends with a chevron
-const dashRow = (c, thumbs, i) => {
-  const [name, detail, value, colour] = c;
-  const v = value === 'on' || value === 'off' ? expand({ kind: 'toggle', args: [value], opt: {}, kids: [] }) : value ? text(value, 15, 500, value.endsWith('›') ? 'dim' : 'fg', 'end') : null;
-  return N('row', { h: thumbs ? 64 : detail ? 56 : 48, gap: 12, align: 'center' }, [
-    ...(thumbs ? [N('box', { w: 48, h: 48, r: 10, bg: col(colour || CYCLE[i % CYCLE.length]) })] : []),
-    N('col', { gap: 4 }, [text(name, 15, 500), ...(detail ? [text(detail, 12, 400, 'dim')] : [])]),
-    N('spacer'),
-    ...(v ? [v] : []),
-  ]);
-};
 // ── components (Leo 11 Dec: "do those"): def name prop=default…, its look by its props ($prop), variants by "set prop=value
 // what=…" lines; then a line of its name, props as options: "card title="BTC" state=hover". As a web component with props.
 // On the board a component's shapes are kept once and drawn at each place it is put (an SVG <symbol> and <use>s).
@@ -435,7 +407,7 @@ export const SCHEMA = {
     name: WORD, id: ANY, theme: WORD, states: ANY, on: ANY, widths: ANY, replay: ANY, depth: ANY, state: ANY, case: ANY,
   },
 };
-const isNum = (v) => typeof v === "number" || (typeof v === "string" && /^(-?[\d.]+|s-?\d+)$/.test(v)); // (one number, no list: p=6,10 is px= py=. s3: a step of the theme's space scale)
+const isNum = (v) => typeof v === "number" || (typeof v === "string" && /^(-?[\d.]+|s-?\d+)$/.test(v)); // (one number, no list: p=6,10 is read as CSS padding before this. s3: a step of the theme's space scale)
 const dist = (a, b) => { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; };
 // (CSS's names, and other tools', for the nearest: an agent that writes padding= is told p=)
 const ALIAS = { padding: 'p', background: 'bg', color: 'c', radius: 'r', 'border-radius': 'r', width: 'w', height: 'h', border: 'line', opacity: 'op', 'z-index': 'z', 'line-height': 'lh', 'flex-grow': 'grow', 'justify-content': 'justify', 'align-items': 'align', 'box-shadow': 'shadow', margin: 'gap (on the parent) or at', mt: 'gap (on the parent) or at', mb: 'gap (on the parent) or at', ml: 'gap (on the parent) or at', mr: 'gap (on the parent) or at', 'font-size': 'a text\'s number (text "Hi" 14)' };
@@ -456,8 +428,20 @@ const checkOpts = (n) => {
     if (type === SZ && !isNum(v) && !/^(fill|hug|\d+%|.*@.*)$/.test(String(v))) throw new Error(`${k}=${v}: a number, fill or hug`);
   }
 };
+// p=6,10 (or 1 to 4 values): as CSS's padding shorthand reads them, top right bottom left; pt= px=… on the line still win
+const padShort = (n) => {
+  const v = n.opt?.p;
+  if (typeof v !== 'string' || !v.includes(',')) return n;
+  const q = v.split(',');
+  if (q.length > 4 || q.some((x) => !isNum(x))) throw new Error(`p=${v}: 1 to 4 numbers, as CSS padding (p=6,10 is 6 top and bottom, 10 left and right)`);
+  const [t, r = t, b = t, l = r] = q;
+  const opt = { ...n.opt };
+  delete opt.p;
+  opt.pt ??= opt.py ?? t; opt.pb ??= opt.py ?? b; opt.pl ??= opt.px ?? l; opt.pr ??= opt.px ?? r;
+  return { ...n, opt };
+};
 const build = (n) => {
-  n = sugar(n);
+  n = padShort(sugar(n));
   checkOpts(n);
   let e = expand(n);
   while (e !== n && DEFS[e.kind] && !e.made) e = expand(e); // (a component made of a component)
@@ -501,7 +485,6 @@ const metricsOf = (name) => {
 // (the nearest measured size and weight's table, found once a size; and each string's width kept: a screen says the
 // same words many times, and natural asks each many times)
 const TABLES = new Map(), WIDTHS = new Map();
-const near = (vs, v) => vs.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
 // (a size or weight between two measured ones: each advance on the line between theirs, as the font's own shapes change
 // gradually; the nearest one was 2–3 px off on a word at 17 px. Outside the measured range: the nearest)
 const lerpTables = (a, b, f) => {
@@ -613,6 +596,39 @@ const natural0 = (n, aw) => {
   }
   return { w: o.w ?? 0, h: o.h ?? 0 };
 };
+// ── a too-full row: its boxes give up room, each as its width shares the overflow (flex-shrink 1), none under the least
+// its insides need (CSS's min-content: words never wrap in lay, so a text gives up nothing; clip= or src= can go to 0)
+const SHRINKS = ['box', 'row', 'col'];
+const shrinks = (k) => SHRINKS.includes(k.kind) && !k.opt?.ratio && !k.opt?.grow && !k.opt?.fill;
+const minW = (k) => {
+  if (k.kind === 'text' || !SHRINKS.includes(k.kind) || k.opt?.ratio) return natural(k).w;
+  const o = k.opt || {};
+  if (o.clip || o.src) return 0;
+  const p = pad(o), ks = k.kids.filter((q) => !q.opt?.at && q.kind !== 'spacer');
+  const row = k.kind === 'row' || (k.kind === 'box' && k.kids.length);
+  const m = ks.map((q) => (typeof q.opt?.w === 'number' ? q.opt.w : minW(q))); // (a box with its own w= holds that much inside another, as CSS's min-content does)
+  return p.l + p.r + (row ? m.reduce((a, b) => a + b, 0) + (o.gap ?? 0) * Math.max(0, ks.length - 1) : Math.max(0, ...m));
+};
+// a row's widths as CSS flex resolves them: growers share the room left, the rest shrink when it's too full, each
+// weighed by its width, and none under its least (a grower's least too: flex:1 1 0 still holds its insides)
+const flexRow = (ks, iw, gap) => {
+  const g = ks.map(({ k }) => (k.kind === 'spacer' || k.opt?.grow ? (k.opt?.grow > 0 ? +k.opt.grow : 1) : 0));
+  const base = ks.map(({ s }, i) => (g[i] ? 0 : s.w));
+  const lo = ks.map(({ k, s }, i) => (g[i] ? (SHRINKS.includes(k.kind) || k.kind === 'text' ? Math.min(minW(k), typeof k.opt?.w === 'number' ? k.opt.w : Infinity) : 0) : shrinks(k) ? Math.min(s.w, minW(k)) : s.w));
+  const w = base.map((b, i) => Math.max(b, lo[i]));
+  const room = iw - gap * Math.max(0, ks.length - 1), sum = w.reduce((a, b) => a + b, 0);
+  const grow = sum <= room + 0.01;
+  const live = ks.map((_, i) => (grow ? g[i] > 0 : !g[i] && base[i] > lo[i]));
+  for (let pass = 0; pass <= ks.length && live.some(Boolean); pass++) {
+    const free = room - w.reduce((a, x, i) => a + (live[i] ? base[i] : x), 0);
+    const wt = (i) => (grow ? g[i] : base[i]), tot = ks.reduce((a, _, i) => a + (live[i] ? wt(i) : 0), 0);
+    if (!tot) break;
+    let bad = false;
+    ks.forEach((_, i) => { if (!live[i]) return; const t = base[i] + (free * wt(i)) / tot; if (t < lo[i] - 0.001) { w[i] = lo[i]; live[i] = false; bad = true; } else w[i] = t; });
+    if (!bad) break;
+  }
+  return w;
+};
 const place = (n, x, y, w, h, out) => {
   n.box = { x, y, w, h };
   const o = n.opt || {};
@@ -662,13 +678,11 @@ const place = (n, x, y, w, h, out) => {
     }
   } else if (n.kind === 'row' || (n.kind === 'box' && n.kids.length)) {
     const ks = n.kids.filter((k) => !k.opt?.at).map((k) => ({ k, s: natural(k, iw) }));
-    const grow = ks.filter(({ k }) => k.kind === 'spacer' || k.opt?.grow);
-    const used = ks.reduce((a, { k, s }) => a + (k.kind === 'spacer' || k.opt?.grow ? 0 : s.w), 0) + gap * Math.max(0, ks.length - 1);
-    const extra = Math.max(0, iw - used);
-    let cx = grow.length ? ix : o.justify === 'center' ? ix + extra / 2 : o.justify === 'end' ? ix + extra : ix;
-    for (const { k, s } of ks) {
-      const wsum = grow.reduce((a, { k }) => a + (k.opt?.grow > 0 ? +k.opt.grow : 1), 0);
-      const kw = k.kind === 'spacer' || k.opt?.grow ? (extra * (k.opt?.grow > 0 ? +k.opt.grow : 1)) / wsum : s.w;
+    const ws = flexRow(ks, iw, gap), grows = ks.some(({ k }) => k.kind === 'spacer' || k.opt?.grow);
+    const extra = Math.max(0, iw - ws.reduce((a, b) => a + b, 0) - gap * Math.max(0, ks.length - 1));
+    let cx = grows ? ix : o.justify === 'center' ? ix + extra / 2 : o.justify === 'end' ? ix + extra : ix;
+    for (const [i, { k, s }] of ks.entries()) {
+      const kw = ws[i];
       const kh = k.opt?.ratio && k.opt.h == null ? kw / ratioOf(k.opt.ratio) : k.opt?.fill || k.kind === 'col' ? (k.opt?.h ?? (o.align === 'center' ? s.h : ih)) : s.h;
       const ky = o.align === 'start' ? iy : o.align === 'end' ? iy + ih - kh : iy + (ih - kh) / 2; // (rows centre by default; end: on one line at the bottom, as type on a baseline)
       place(k, cx, ky, kw, kh, out);
@@ -858,7 +872,8 @@ const htmlOne = (n, parent) => {
   const { w, h } = n.box;
   if (o.at) { const [ax, ay] = String(o.at).split(',').map(Number); st.push('position:absolute', `left:${ax}px`, `top:${ay}px`, `z-index:${+o.z || 0}`); }
   else if (o.z) st.push(`z-index:${+o.z}`);
-  if (n.kids?.some((k) => k.opt?.z)) st.push('isolation:isolate'); // (its children's z among themselves only, as on the board)
+  if (n.kids?.some((k) => k.opt?.z)) st.push('isolation:isolate');
+  if (!o.at && (n.kids?.some((k) => k.opt?.at) || o.z)) st.push('position:relative'); // (what at= is from, and z= needs) // (its children's z among themselves only, as on the board)
   if (n.kind === 'text') {
     st.push(`font:${n.weight} ${n.fl ? clampCss(n.fl) : n.size + 'px'}/${n.wrap ? n.lh : Math.round(n.size * 1.25)}px var(--font)`, `color:${n.c}`);
     if (n.ell) st.push(`width:${n.w}px`, 'flex:none', 'overflow:hidden', 'text-overflow:ellipsis');
@@ -867,6 +882,7 @@ const htmlOne = (n, parent) => {
     if (n.wrap) { st.push(`width:${n.wrap}px`, 'white-space:normal', 'flex:none'); return `<span style="${st.join(';')}">${esc(n.s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\{([^|}]+)\|([^}]*)\}/g, (m, c, t) => `<span style="color:${col(c)}">${t}</span>`)}</span>`; }
     if (parent === 'row' && n.align === 'end') st.push('text-align:right');
     if (parent === 'col' && n.align) st.push(`align-self:${n.align === 'end' ? 'flex-end' : 'center'}`);
+    st.push('white-space:nowrap'); // (lay's words stay on one line unless wrap= says)
     return `<span style="${st.join(';')}">${esc(n.s) || '&#8203;'}</span>`; // (empty, it keeps its line, as in the shapes)
   }
   if (n.kind === 'spacer') return '<i style="flex:1"></i>';
@@ -874,9 +890,11 @@ const htmlOne = (n, parent) => {
   const p = pad(o);
   const dir = n.kind === 'col' || n.kind === 'screen' ? 'column' : 'row';
   if (n.kind === 'screen') st.push(`width:${w}px`, `min-height:${h}px`);
-  if (o.w) st.push(`width:${o.w}px`, 'flex-shrink:0'); // (its own width, kept: lay does not shrink a box)
-  if (o.h) st.push(`height:${o.h}px`, 'flex-shrink:0');
-  else if (o.ratio) st.push(`aspect-ratio:${String(o.ratio).replace(':', '/')}`, 'flex-shrink:0');
+  const keep = parent !== 'row' || !shrinks(n); // (in a row a box gives up room as lay's do; the rest keep their size)
+  if (o.w) st.push(`width:${o.w}px`);
+  if (o.h) st.push(`height:${o.h}px`);
+  if ((o.w || o.h) && keep) st.push('flex-shrink:0');
+  if (!o.h && o.ratio) st.push(`aspect-ratio:${String(o.ratio).replace(':', '/')}`, 'flex-shrink:0');
   if (parent === 'row' && (o.grow || o.fill)) st.push(`flex:${o.grow > 0 ? o.grow : 1} 1 0`);
   if (parent === 'row' && n.kind === 'col' && !o.h) st.push('align-self:stretch'); // (a column in a row is as tall as the row, as in the shapes)
   if (n.kind === 'grid') { const [, gx, gy, fr] = gridOf(o); if (parent === 'row' && !o.w) st.push('flex:1 1 auto'); st.push('display:grid', `grid-template-columns:${fr.map((f) => `minmax(0,${+(f * 100).toFixed(4)}fr)`).join(' ')}`, `gap:${gy}px ${gx}px`); } // (cells stretch to their row, as the shapes do)
@@ -884,7 +902,7 @@ const htmlOne = (n, parent) => {
   if (o.gap > 0 && n.kind !== 'grid') st.push(`gap:${n.fl?.gap ? clampCss(n.fl.gap) : o.gap + 'px'}`);
   if (o.wrap && n.kind === 'row') st.push('flex-wrap:wrap');
   if (o.hug && parent === 'col') st.push('align-self:flex-start'); // (a gap under 0, kids that overlap: CSS has no such gap, so a margin on each after the first)
-  if (p.t || p.l || p.r || p.b) st.push(`padding:${n.fl?.p && !['px', 'py', 'pt', 'pb', 'pl', 'pr'].some((k) => o[k] != null) ? clampCss(n.fl.p) : `${p.t}px ${p.r}px ${p.b}px ${p.l}px`}`);
+  if (p.t || p.l || p.r || p.b) st.push('box-sizing:border-box', `padding:${n.fl?.p && !['px', 'py', 'pt', 'pb', 'pl', 'pr'].some((k) => o[k] != null) ? clampCss(n.fl.p) : `${p.t}px ${p.r}px ${p.b}px ${p.l}px`}`);
   if (o.align) st.push(`align-items:${o.align === 'center' ? 'center' : dir !== 'row' && o.align === 'start' ? 'stretch' : 'flex-' + o.align}`); // (a column's children fill it, as in the shapes)
   else if (dir === 'row' && n.kind !== 'grid') st.push('align-items:center');
   if (o.justify) st.push(`justify-content:safe ${o.justify === 'center' ? 'center' : 'flex-' + o.justify}`); // (safe: too full, it starts at the left, as lay places it)
@@ -1014,7 +1032,7 @@ export const compile = (src, base, { mark } = {}) => {
       w: W,
       h: H,
       svg: `<!doctype html><meta charset="utf-8"><style>body{margin:0}${pg}</style><svg width="${W}" height="${H}" style="display:block" data-vars='${dv}'><defs>${SYMDEFS}</defs>${shapes}</svg>${/data-max=/.test(shapes) ? CUT : ''}`,
-      html: `<!doctype html>\n<meta charset="utf-8">\n<style>\n:root{--font:${FONT}}\nbody{margin:0;-webkit-font-smoothing:antialiased}${pg}\n*{box-sizing:border-box;white-space:nowrap}\nbody *{position:relative}\n</style>\n${body}\n`,
+      html: `<!doctype html>\n<meta charset="utf-8">\n<style>\n:root{--font:${FONT}}\nbody{margin:0;-webkit-font-smoothing:antialiased}${pg}\n</style>\n${body}\n`,
     };
   });
 };

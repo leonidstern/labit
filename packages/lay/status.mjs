@@ -10,7 +10,7 @@ export const CSS = [
     ['display', 'row col box grid, lines=N', 'part', 'flex, grid, -webkit-box only: no block, inline, none, contents', css('css-display', 'display', 3), wpt('css-display')],
     ['flex-direction', 'row, col', 'part', 'no row-reverse, column-reverse', css('css-flexbox', 'flex-direction'), wpt('css-flexbox')],
     ['flex', 'w=fill, spacer, a grid in a row', 'part', 'grow only: 1, none, 1 1 0, 1 1 auto', css('css-flexbox', 'flex'), wpt('css-flexbox')],
-    ['flex-shrink', 'every sized box', 'part', 'always 0: a too-full row spills over, CSS would shrink it', css('css-flexbox', 'flex-shrink'), wpt('css-flexbox')],
+    ['flex-shrink', 'every sized box', 'full', 'a too-full row shrinks its boxes as flex does, none under its insides; ratio= and parts keep their size', css('css-flexbox', 'flex-shrink'), wpt('css-flexbox')],
     ['flex-wrap', 'row wrap=1', 'part', 'wrap only: no wrap-reverse', css('css-flexbox', 'flex-wrap'), wpt('css-flexbox')],
     ['align-items', 'align=start|center|end, a row\'s centre', 'part', 'no baseline', css('css-align', 'align-items', 3), wpt('css-align')],
     ['align-self', 'w=fill in a col, align= on a child', 'part', 'no baseline', css('css-align', 'align-self', 3), wpt('css-align')],
@@ -24,7 +24,7 @@ export const CSS = [
     ['height', 'h=, WxH', 'part', 'px only: no %, max-height', css('css-sizing', 'height', 3), wpt('css-sizing')],
     ['min-height', 'a screen\'s height', 'part', 'the screen only', css('css-sizing', 'min-height', 3), wpt('css-sizing')],
     ['aspect-ratio', 'ratio=', 'full', '', css('css-sizing', 'aspect-ratio', 4), wpt('css-sizing/aspect-ratio')],
-    ['padding', 'p= px= py= pt= pl=', 'full', 'CSS has all four sides; lay\'s p= takes one number (p=6,10 breaks)', css('css-box', 'padding', 4), wpt('css-box')],
+    ['padding', 'p= px= py= pt= pl=', 'full', 'p=6,10 or up to 4 values as CSS reads them; or px= py= pt= pr= pb= pl=', css('css-box', 'padding', 4), wpt('css-box')],
     ['margin-top, margin-left', 'gap= under 0 (kids that overlap)', 'part', 'only for a gap under 0: CSS gap can\'t be negative', css('css-box', 'margin-top', 4), wpt('css-box')],
   ]],
   ['Place', [
