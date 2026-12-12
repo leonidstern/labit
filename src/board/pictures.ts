@@ -455,8 +455,15 @@ export function pictures(b: Ctx) {
             if (b.gl !== gl) return;
             c.shpV = url;
             if (!d) return void b.paint(); // (not shapes: its picture, on the next paint)
-            gl.dropShapes?.(c.shp);
-            c.shp = gl.shapes!(d.d, d.refs, d.places, d.vars ? paletteOf(d.vars) : undefined);
+            // The same frame saved again: only the shapes that changed written into the buffers it has (Core Animation's
+            // commit of the changed layers); new buffers only when it has more shapes than they hold.
+            const pal = d.vars ? paletteOf(d.vars) : undefined;
+            const wrote = c.shp && gl.reshape ? gl.reshape(c.shp, d.d, d.refs, d.places, pal) : -1;
+            if (wrote < 0) {
+              gl.dropShapes?.(c.shp);
+              c.shp = gl.shapes!(d.d, d.refs, d.places, pal);
+            }
+            (window as unknown as { __shapesWrote?: number }).__shapesWrote = wrote;
             c.shpVars = d.vars;
             c.shpWords = d.words;
             c.shpData = d.d;
@@ -468,6 +475,7 @@ export function pictures(b: Ctx) {
               if (b.gl !== gl || c.shpV !== url) return;
               gl.drop(c.words?.tex);
               c.words = t ? { tex: gl.texture(t.bitmap), items: t.items } : undefined;
+              ((window as unknown as { __wordsAt?: Record<string, number> }).__wordsAt ||= {})[c.f.id] = performance.now();
               b.paint();
             });
             (window as unknown as { __shapesAt?: Record<string, number> }).__shapesAt ||= {};

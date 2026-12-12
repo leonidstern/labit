@@ -31,6 +31,7 @@ export type Renderer = {
   drop: (t: Tex | undefined) => void;
   /** WebGPU: a frame's shapes, SH floats a shape (gpu/draw.ts). */
   shapes?: Drawer['shapes'];
+  reshape?: Drawer['reshape'];
   setPalette?: Drawer['setPalette'];
   dropShapes?: Drawer['dropShapes'];
   updateShapes?: Drawer['updateShapes'];
@@ -238,6 +239,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     canvas: g.canvas,
     max,
     shapes: g.shapes,
+    reshape: g.reshape,
     setPalette: g.setPalette,
     dropShapes: g.dropShapes,
     updateShapes: g.updateShapes,

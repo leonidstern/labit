@@ -211,6 +211,9 @@ export type Drawer = {
   /** A frame's shapes, SH floats a shape (above SHAPES); refs: two u32 a drawn shape, its shape and its place; pal: the
    *  variables' colours. */
   shapes: (d: Float32Array, refs?: Uint32Array, places?: Float32Array, pal?: Float32Array) => Shp;
+  /** The same frame's shapes again: only the floats that differ from what the GPU has are written (the floats written;
+   *  -1: more than its buffers hold, make new ones with shapes). */
+  reshape: (s: Shp, d: Float32Array, refs: Uint32Array, places: Float32Array, pal?: Float32Array) => number;
   setPalette: (s: Shp, pal: Float32Array) => void;
   dropShapes: (s: Shp | undefined) => void;
   updateShapes: (s: Shp, d: Float32Array) => void;
@@ -272,7 +275,7 @@ export async function gpu(o: Opts): Promise<Drawer | null> {
   });
   const shModule = device.createShaderModule({ code: SHAPES });
   const shPipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: shModule, entryPoint: 'vs' }, fragment: { module: shModule, entryPoint: 'fs', targets: [{ format, blend: BLEND }] }, primitive: { topology: 'triangle-strip' } });
-  const shHeld = new Map<number, { buf: any; uni: any; group: any; n: number; more?: any[] }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const shHeld = new Map<number, { buf: any; uni: any; group: any; n: number; more?: any[]; was?: [Float32Array, Uint32Array, Float32Array] }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
   // (a picture shown smaller than it is reads its smaller copies, when it has them, blended between two)
   const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
   const uniform = device.createBuffer({ size: 32, usage: USAGE.uniform | USAGE.copyDst });
@@ -405,22 +408,53 @@ export async function gpu(o: Opts): Promise<Drawer | null> {
     return part(src, x, y, Math.min(max, w ?? Math.max(1, src.width)), Math.min(max, h ?? Math.max(1, src.height)));
   };
   const white = texture(null); // (an item with no picture samples this)
-  const storeBuf = (d: ArrayBufferView, min: number) => {
-    const b = device.createBuffer({ size: Math.max(min, Math.ceil(d.byteLength / 16) * 16), usage: USAGE.storage | USAGE.copyDst });
+  // (room: a quarter more than it has, so a save that adds a few shapes writes into the same buffers: reshape)
+  const storeBuf = (d: ArrayBufferView, min: number, room = 1) => {
+    const b = device.createBuffer({ size: Math.max(min, Math.ceil((d.byteLength * room) / 16) * 16), usage: USAGE.storage | USAGE.copyDst });
     if (d.byteLength) device.queue.writeBuffer(b, 0, d);
     return b;
   };
   const shapes = (d: Float32Array, refs?: Uint32Array, places?: Float32Array, pal?: Float32Array) => {
-    const buf = storeBuf(d, SH * 4);
+    const buf = storeBuf(d, SH * 4, 1.25);
     const rf = refs || new Uint32Array(d.length / SH * 2).map((_, i) => (i & 1 ? 0 : i >> 1));
-    const rbuf = storeBuf(rf, 8);
-    const pbuf = storeBuf(places || new Float32Array(2), 8);
+    const rbuf = storeBuf(rf, 8, 1.25);
+    const pbuf = storeBuf(places || new Float32Array(2), 8, 1.25);
     const cbuf = storeBuf(pal || new Float32Array(4), 16);
     const uni = device.createBuffer({ size: 48, usage: USAGE.uniform | USAGE.copyDst });
     const group = device.createBindGroup({ layout: shPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uni } }, { binding: 1, resource: { buffer: buf } }, { binding: 2, resource: { buffer: rbuf } }, { binding: 3, resource: { buffer: pbuf } }, { binding: 4, resource: { buffer: cbuf } }] });
     const id = newId();
-    shHeld.set(id, { buf, uni, group, n: rf.length / 2, more: [rbuf, pbuf, cbuf] });
+    shHeld.set(id, { buf, uni, group, n: rf.length / 2, more: [rbuf, pbuf, cbuf], was: [d.slice(), rf.slice(), (places || new Float32Array(2)).slice()] });
     return { id, n: rf.length / 2 };
+  };
+  // Only what changed written (as Core Animation commits only the layers that changed): each array compared with what the
+  // GPU has, in runs of `step` floats, and each run that differs written at its place. False: it doesn't fit in the
+  // buffers it has (more shapes than room): the caller makes new ones.
+  const changed = (buf: any, was: Float32Array | Uint32Array, now: Float32Array | Uint32Array, step: number) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    let from = -1;
+    let n = 0;
+    const flush = (to: number) => {
+      if (from < 0) return;
+      device.queue.writeBuffer(buf, from * 4, now, from, to - from);
+      n += to - from;
+      from = -1;
+    };
+    for (let i = 0; i < now.length; i += step) {
+      let same = i + step <= was.length;
+      for (let k = i; same && k < i + step && k < now.length; k++) same = was[k] === now[k];
+      if (!same) from < 0 && (from = i);
+      else flush(i);
+    }
+    flush(now.length);
+    return n;
+  };
+  const reshape = (x: Shp, d: Float32Array, refs: Uint32Array, places: Float32Array, pal?: Float32Array) => {
+    const h = shHeld.get(x.id);
+    if (!h?.was || !h.more || d.byteLength > h.buf.size || refs.byteLength > h.more[0].size || places.byteLength > h.more[1].size || (pal && pal.byteLength > h.more[2].size)) return -1;
+    const n = changed(h.buf, h.was[0], d, SH) + changed(h.more[0], h.was[1], refs, 2) + changed(h.more[1], h.was[2], places, 2);
+    if (pal) device.queue.writeBuffer(h.more[2], 0, pal);
+    h.was = [d.slice(), refs.slice(), places.slice()];
+    h.n = x.n = refs.length / 2;
+    return n;
   };
   room(1);
   return {
@@ -429,6 +463,7 @@ export async function gpu(o: Opts): Promise<Drawer | null> {
     max,
     texture,
     shapes,
+    reshape,
     // a mode's switch: the variables' colours written again, nothing else (the shapes keep pointing at the table)
     setPalette: (x, pal) => {
       const h = shHeld.get(x.id);
