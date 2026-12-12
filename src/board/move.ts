@@ -70,7 +70,6 @@ export function mover(b: Ctx) {
       // it rests. Leo, 11 Dec: "text weirdly resizing on pinch", "in sync with text on left")
       else {
         b.world.classList.add('scaling');
-        for (const v of b.world.querySelectorAll<HTMLElement>('.vf')) v.style.setProperty('--vz', String(1 / cam.z));
       }
       // Mid-move a picture is only made sharper (pictures.ts pictureOf): zooming out, none is; zooming in, only once the zoom
       // passes the first one's size (sharpAt). Only a frame near the view has one to size (wake's list). Going over 30 000
@@ -122,7 +121,6 @@ export function mover(b: Ctx) {
     layered = false;
     sizeGhost();
     b.world.classList.remove('scaling');
-    for (const v of b.world.querySelectorAll<HTMLElement>('.vf')) v.style.removeProperty('--vz'); // (--iz again)
     wake();
     keepCam();
     if (!b.opts.hash) return;

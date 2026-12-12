@@ -332,7 +332,7 @@ export function painter(b: Ctx) {
       if (w >= 40 && (!img || f.label || picks.has(f.id) || f.id === b.pressed)) {
         const had = named.get(c);
         const full = b.renamed?.get(f.id) ?? (label(c.s) || '');
-        const room = w - (nx - x) - (c.small ? 0 : Math.min(c.vfw || 0, w * 0.7)); // (less its ‹ ›, frames.ts flips)
+        const room = w - (nx - x);
         const s = zooming && had && !had.gone ? null : title(full, `12px ${FONT}`, room);
         const was = s || (owed ? had : undefined); // (not made yet: the one it had, no wider than the frame)
         if (s) named.set(c, s);
