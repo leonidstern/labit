@@ -1,7 +1,7 @@
 // A click outside closes what is open on a board, as it does on a page (Leo, 19 Nov: "clicking outside comment should
 // work here same as on page", "same with chat"): an open thread, a new comment's box and the chat close on a click on
 // the empty canvas or on a frame (a board is always in comment mode, like a page); that click only closes (it starts no
-// comment); a pan or a drag is no click and closes nothing.
+// comment); a pan or a drag is no click and closes nothing (an open thread rides along with its pin).
 // On the board page and in a page's board view. Not part of `npm test`.
 // Run: node test/browser/boardclose.mjs (needs playwright; NODE_PATH can point at a node_modules that has it).
 import fs from 'node:fs';
@@ -76,17 +76,33 @@ try {
           await sleep(400);
           s = await look();
           check(eng, `${where}, ${m}: a click on a frame closes it too, selecting nothing and starting no comment`, !s.card && !s.draft && s.sel === s0.sel, JSON.stringify(s));
-          // ----- a pan is no click: two fingers on the trackpad (the wheel) move the board. An open thread with nothing typed
-          // closes instead of riding along (Leo, 10 Dec: "dont grab window with text with pan pls"); nothing else closes
+          // ----- a pan is no click: two fingers on the trackpad (the wheel) move the board. An open thread stays open, carried
+          // along beside its pin (Leo, 12 Dec: "panning on board closing comment dialog"); nothing else opens or closes
           await open();
           const c0 = (await look()).cam;
+          const gap = () => p.evaluate(() => { const r = [...document.querySelectorAll('*')].find((n) => n.shadowRoot?.querySelector('.scrim'))?.shadowRoot; const c = r?.querySelector('.card:not(.out)')?.getBoundingClientRect(), q = r?.querySelector('.pin.open, .pin[aria-expanded="true"]')?.getBoundingClientRect(); return c && q ? [Math.round(c.x - q.x), Math.round(c.y - q.y)] : null; });
+          const g0 = await gap();
           await p.mouse.move(empty.x, empty.y);
           await p.mouse.wheel(40, 30);
-          await sleep(300);
+          await sleep(500);
           s = await look();
-          const ok = !s.card && !s.draft && (s.cam.x !== c0.x || s.cam.y !== c0.y);
-          check(eng, `${where}, ${m}: a pan moves the board and closes the empty thread, starting nothing`, ok, JSON.stringify([c0, s]));
-          // (no Escape: nothing is open, and Escape with nothing open leaves the board)
+          const g1 = await gap();
+          const ok = s.card && !s.draft && (s.cam.x !== c0.x || s.cam.y !== c0.y);
+          check(eng, `${where}, ${m}: a pan moves the board and keeps the open thread open, starting nothing`, ok, JSON.stringify([c0, s]));
+          check(eng, `${where}, ${m}: … the thread moved with its pin`, !g0 || (g1 && Math.abs(g1[0] - g0[0]) <= 2 && Math.abs(g1[1] - g0[1]) <= 2), JSON.stringify([g0, g1]));
+          // ----- a zoom (⌃ wheel, a pinch) with it open: it stays with its pin, as it zooms and once it rests
+          const z0 = (await look()).cam.z;
+          const during = [];
+          for (let k = 0; k < 4; k++) { await p.keyboard.down('Control'); await p.mouse.wheel(0, 60); await p.keyboard.up('Control'); await sleep(30); during.push(await gap()); }
+          await sleep(700);
+          const g2 = await gap();
+          s = await look();
+          check(eng, `${where}, ${m}: a zoom out keeps the thread open`, s.card && s.cam.z < z0, JSON.stringify([z0, s.cam.z, s.card]));
+          check(eng, `${where}, ${m}: … beside its pin as it zooms`, during.every((d) => d && Math.abs(d[0] - g0[0]) <= 3 && Math.abs(d[1] - g0[1]) <= 3), JSON.stringify([g0, during]));
+          check(eng, `${where}, ${m}: … and once it rests`, g2 && Math.abs(g2[0] - g0[0]) <= 2 && Math.abs(g2[1] - g0[1]) <= 2, JSON.stringify([g0, g2]));
+          await p.keyboard.press('Escape');
+          await sleep(350);
+          // (one Escape: closes the thread; with nothing open it would leave the board)
           await p.keyboard.press('Shift+Digit1');
           await sleep(350);
           // ----- the chat

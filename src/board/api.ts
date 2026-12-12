@@ -134,13 +134,16 @@ export function boardApi(b: Ctx) {
       // Revised (Leo, 11 Dec: "moving camera randomly to places"): it always draws back around the page you are on, its
       // frame staying where the page is; only the zoom you last had on this board is remembered (else ¾ of the window).
       // Zoomed in from this board onto this very page, and out again: exactly the view zoomed in from.
-      let back: { page?: string; board?: string; cam?: { x: number; y: number; z: number } } | null = null;
+      let back: { page?: string; board?: string; y?: number; cam?: { x: number; y: number; z: number } } | null = null;
       try { back = JSON.parse(sessionStorage.getItem(ZOOM_BACK) || 'null'); sessionStorage.removeItem(ZOOM_BACK); } catch {}
-      if (back?.page === page && back.board === b.name && back.cam) {
-        const e = back.cam;
+      const fromHere = back?.page === page && back.board === b.name && back.cam;
+      // (Not scrolled since it landed: exactly that view. Scrolled: about where the page is now, at that view's zoom, so
+      // zooming straight back in lands where you were, not where you came in: it was 45 to 810 px off.)
+      if (fromHere && (back!.y === undefined || Math.abs(back!.y - y) < 2)) {
+        const e = back!.cam!;
         return glide(px, py, [o.left, 0], z1, [b.ox + (px + e.x) * e.z, b.oy + (py + e.y) * e.z], e.z, undefined, bar), true;
       }
-      const zEnd = Math.min(b.moved ? b.cam.z : z1 * 0.72, z1 * 0.9);
+      const zEnd = Math.min(fromHere ? back!.cam!.z : b.moved ? b.cam.z : z1 * 0.72, z1 * 0.9);
       const k = zEnd / z1;
       glide(px, py, [o.left, 0], z1, [innerWidth / 2 + (o.left - innerWidth / 2) * k, (innerHeight / 2) * (1 - k)], zEnd, undefined, bar);
       return true;
@@ -162,7 +165,7 @@ export function boardApi(b: Ctx) {
       const path = new URL(f.src, location.href).pathname;
       const mine = path.replace(/\.html?$/i, '').replace(/\/index$/, '') === here;
       [b.moved] = [true];
-      try { sessionStorage.setItem(ZOOM_BACK, JSON.stringify({ page: path.replace(/\.html?$/i, '').replace(/\/index$/, '') || '/', board: b.name, cam: { ...b.cam } })); } catch {}
+      try { sessionStorage.setItem(ZOOM_BACK, JSON.stringify({ page: path.replace(/\.html?$/i, '').replace(/\/index$/, '') || '/', board: b.name, y, cam: { ...b.cam } })); } catch {}
       b.keepCam(); // (back to the board comes back to where it was, not zoomed in…)
       b.moved = false; // (…and not kept again as it closes, zoomed in)
       // Into this very page: the page waits under the board, scrolled where the frame lands, and the board gives way to it
@@ -174,7 +177,13 @@ export function boardApi(b: Ctx) {
       glide(px, py, s0, z0, [o.left, 0], z1, () => {
         if (mine) return leave(y);
         try { sessionStorage.setItem(ZOOM_IN, JSON.stringify({ p: path, y })); } catch {}
-        document.head.append(Object.assign(document.createElement('style'), { textContent: '@view-transition{navigation:auto}' }));
+        // Safari runs it. Chromium aborts it, its opt-in check on the new page failing though the rule is there before the
+        // page shows, and says so as an uncaught error on every zoom in (monkey test, 12 Dec): not asked for there.
+        if (!/Chrome\//.test(navigator.userAgent)) {
+          const vt = Object.assign(document.createElement('style'), { textContent: '@view-transition{navigation:auto}' });
+          document.head.append(vt);
+          addEventListener('pageshow', () => vt.remove(), { once: true }); // (back to this page from the cache: not for the next way out)
+        }
         location.assign(f.src);
       }, (t) => view && view.style.setProperty('--bv-chrome', String(Math.max(0, 1 - (1 - (1 - t) ** 4) / 0.8)))); // (the bar goes with the zoom, gone a little before the end; then the page in one frame, the same picture)
       return true;
@@ -330,7 +339,9 @@ export function boardApi(b: Ctx) {
     ...b.vids,
     camera: () => ({ ...b.cam, ox: b.ox, oy: b.oy }),
     /** mock/page-board-zoom: the page frame that takes the most of the screen now (none in sight: the one nearest the middle). */
-    mostInView: () => {
+    // prefer: the frame of the page under the board (zoomed out of): it, when about as much of it is in view as of the most
+    // (zoomed far out every frame is whole in view: the corner button took you to the first one, not back where you were).
+    mostInView: (prefer?: string) => {
       b.measure();
       const { cam, view } = b;
       const pages = b.cards.filter((c) => c.f.kind !== 'image' && !c.f.building && !c.f.video && c.f.src.startsWith('/'));
@@ -340,7 +351,9 @@ export function boardApi(b: Ctx) {
         return Math.max(0, Math.min(x1, view.w) - Math.max(x0, 0)) * Math.max(0, Math.min(y1, view.h) - Math.max(y0, 0));
       };
       const mid = (c: Card) => Math.hypot((c.f.x + c.f.w / 2 + cam.x) * cam.z - view.w / 2, (c.f.y + c.f.h / 2 + cam.y) * cam.z - view.h / 2);
-      const best = [...pages].sort((p, q) => seen(q) - seen(p) || mid(p) - mid(q))[0];
+      let best = [...pages].sort((p, q) => seen(q) - seen(p) || mid(p) - mid(q))[0];
+      const pref = prefer ? pages.find((c) => c.f.id === prefer) : undefined;
+      if (pref && best && seen(pref) > 0 && seen(pref) >= 0.9 * seen(best)) best = pref;
       return best ? { id: best.f.id, page: best.f.src.split(/[?#]/)[0] } : null;
     },
     /** mock/page-board-zoom: the frame that shows this page, the one nearest the window's width (a page's own pins are drawn

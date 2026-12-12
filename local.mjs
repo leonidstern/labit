@@ -2771,7 +2771,7 @@ const widget = (page, admin, me = '', framed = false, req = null) => {
   if (!framed) markOpened(page); // a page loaded into a board's frame is not somebody opening it
   if (req && !framed && isNavigation(req.headers)) setErrors(page, deviceOf(req), []);
   // mock/page-board-zoom: a reload on #board=… shows the board at once, never the page a moment before it (Leo, 11 Dec)
-  const boot = framed ? '' : `<style>html.lab-boot body>:not([data-lab-board-view]):not([data-lab-comments]){visibility:hidden!important}</style><script data-lab>/^#board=/.test(location.hash)&&self===top&&(document.documentElement.classList.add('lab-boot'),setTimeout(()=>document.documentElement.classList.remove('lab-boot'),4000))</script><script data-lab>try{const z=JSON.parse(sessionStorage.getItem('lab-zoom-in')||'null');if(z&&z.p===location.pathname&&self===top){sessionStorage.removeItem('lab-zoom-in');history.scrollRestoration='manual';document.head.append(Object.assign(document.createElement('style'),{textContent:'@view-transition{navigation:auto}'}));const go=()=>scrollTo(0,z.y);document.readyState==='loading'?addEventListener('DOMContentLoaded',go,{once:true}):go();addEventListener('load',go,{once:true})}}catch{}</script>`;
+  const boot = framed ? '' : `<style>html.lab-boot body>:not([data-lab-board-view]):not([data-lab-comments]){visibility:hidden!important}</style><script data-lab>/^#board=/.test(location.hash)&&self===top&&(document.documentElement.classList.add('lab-boot'),setTimeout(()=>document.documentElement.classList.remove('lab-boot'),4000))</script><script data-lab>try{const z=JSON.parse(sessionStorage.getItem('lab-zoom-in')||'null');if(z&&z.p===location.pathname&&self===top){sessionStorage.removeItem('lab-zoom-in');history.scrollRestoration='manual';const v=Object.assign(document.createElement('style'),{textContent:/Chrome\\//.test(navigator.userAgent)?'':'@view-transition{navigation:auto}'});document.documentElement.append(v);const go=()=>scrollTo(0,z.y);document.readyState==='loading'?addEventListener('DOMContentLoaded',go,{once:true}):go();addEventListener('load',()=>{go();setTimeout(()=>v.remove(),1000)},{once:true})}}catch{}</script>`;
   return boot + `<script src="/_lab/comments.js" data-live="/_lab/live" data-on="1" data-page="${page}" data-version="${version.files}" data-hot="${version.hot || 0}" data-lab="${version.lab}" data-widget="${version.widget}" data-schema="${SCHEMA}"${req && onThisMachine(req) ? ` data-mem="${Math.round(os.totalmem() / 2 ** 30)}"` : ''}` +
   `${me ? ` data-me="${esc(me)}"` : ''}` +
   `${KEYS_ATTR}${actionsAttr()}${LABIT_ATTR}${updateAttr()}${PROXY ? ' data-proxied="1"' : ''}${pageOnly() ? ' data-view="page"' : ''} data-lab-name="${esc(LAB_NAME)}"` +
@@ -2783,13 +2783,18 @@ const widget = (page, admin, me = '', framed = false, req = null) => {
 // again and, when the sum is the same, leaves a page with its own scripts alone instead of reloading it (#428).
 const inject = (html, tag) => {
   tag = tag.replace(/<script (?=[^>]*data-live)/, `<script data-sum="${sum12(html)}" `); // (the widget's tag, not the boot script before it)
+  // The boot (widget()) goes at the page's top, before its first paint: a zoom into a page opts into a view transition
+  // there, and one opted into at the body's end was too late, aborted with an error on every zoom in (monkey test, 12 Dec).
+  const cut = tag.indexOf('<script src="/_lab/comments.js"');
+  const boot = cut > 0 ? tag.slice(0, cut) : '';
+  if (boot) tag = tag.slice(cut);
   // A page made for a colabit loses its tag here too (lib/colabit.ts): one comment layer, the lab's.
   html = stripTags(html);
   const lower = html.toLowerCase();
   const at = lower.lastIndexOf('</body>');
   const inScript = at !== -1 && lower.lastIndexOf('<script', at) > lower.lastIndexOf('</script>', at);
   html = at === -1 || inScript ? html + tag : html.slice(0, at) + tag + html.slice(at);
-  return holdFirst(html);
+  return holdFirst(boot ? act.atTop(html, boot) : html);
 };
 // A lab tab wears labit's mark, unless the page names its own icon or the folder has a favicon.ico: put in the page,
 // so the tab has it from the first paint, not once the widget has loaded and asked.
@@ -3094,7 +3099,7 @@ const boardApi = async (req, res, url) => {
   }
   const page = url.searchParams.get('page');
   const name = url.searchParams.get('name') || (page && B.nameOf(page));
-  if (req.method === 'GET' && !name) return json(200, { boards: (boardList ??= B.names(ROOT).flatMap((n) => boardGet(n) || [])).map(({ name, of, title, frames }) => ({ name, of, title, frames: frames.length })) });
+  if (req.method === 'GET' && !name) return json(200, { boards: (boardList ??= B.names(ROOT).flatMap((n) => boardGet(n) || [])).map(({ name, of, title, frames }) => ({ name, of, title, frames: frames.length, pages: [...new Set(frames.filter((f) => f.kind !== 'image' && f.src && !String(f.src).startsWith('/_lab/')).map((f) => String(f.src).split(/[?#]/)[0].replace(/\.html?$/i, '').replace(/\/index$/, '') || '/'))] })) }); // (pages: the pages its frames show, so a page that is a frame of a board zooms out to it: widget/pagezoom.ts)
   if (!name || !B.NAME.test(name) || (page && !B.labPath(page))) return json(400, { error: 'name a board (?name=) or a page (?page=/x)' });
   // Asked by page: the board of that name must be about that page (an older board of another page can hold the name).
   const other = page && !url.searchParams.get('name') && boardGet(name)?.of;
@@ -3711,7 +3716,7 @@ const onBoard = async (req, res, url, pathname) => {
     res.writeHead(302, { location: `${bd.of.split('#')[0]}#board=${bd.name}`, 'cache-control': 'no-store' });
     return res.end();
   }
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><title>board ${bp[1]}</title><style>html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#f7f7f7}@media (prefers-color-scheme:dark){html,body{background:#1b1b1a}}</style></head><body><script type="module">import{own}from"/_lab/boardview.js";own("${bp[1]}")</script></body></html>`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><title>board ${bp[1]}</title><style>html{color-scheme:light dark}html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#f7f7f7}@media (prefers-color-scheme:dark){html,body{background:#1b1b1a}}</style></head><body><script type="module">import{own}from"/_lab/boardview.js";own("${bp[1]}")</script></body></html>`;
   return sendBody(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, inject(withIcon(html), widget(`/_board/${bp[1]}`, isLoopback(req), nameFor(req), true, req)));
 };
 // A board's picture of a page (lib/shots.ts), by its key; and what a point on such a picture is on in the page itself

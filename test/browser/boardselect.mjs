@@ -124,6 +124,15 @@ try {
       const f1 = file('sel').frames;
       const near = (f, ox) => Math.abs(f.x - ox - dx / z) <= 1 && Math.abs(f.y - dy / z) <= 1;
       check(eng, 'dragging a picked frame moves both picked frames by the drag, at this zoom', near(f1[0], 0) && near(f1[1], 500) && f1[2].x === 1000 && f1[2].y === 0, JSON.stringify(f1.map((f) => [f.id, f.x, f.y])));
+      // ----- the same from inside a picked frame's body, not its name (Leo, 12 Dec: "selecting many things should allow me to move them")
+      const Ab = await rect('a');
+      await drag(Ab.x + Ab.w / 2, Ab.y + Ab.h / 2, Ab.x + Ab.w / 2 + 40, Ab.y + Ab.h / 2 + 20);
+      await settle(p, 900);
+      const fb = file('sel').frames;
+      check(eng, 'dragging inside one of the picked frames moves them all, draws no box', Math.abs(fb[0].x - f1[0].x - 40 / z) <= 1 && Math.abs(fb[1].x - f1[1].x - 40 / z) <= 1 && fb[2].x === 1000 && (await marq()) === 0 && (await picked()) === 'ab', JSON.stringify(fb.map((f) => [f.id, f.x, f.y])));
+      await p.keyboard.press('Control+KeyZ');
+      await settle(p, 900);
+      check(eng, '… and ⌘Z puts them back', JSON.stringify(file('sel').frames.map((f) => [f.x, f.y])) === JSON.stringify(f1.map((f) => [f.x, f.y])), places('sel'));
       const camAfter = await cam();
       check(eng, 'moving frames leaves the camera where it is (no refit)', Math.abs(camAfter.x - camBefore.x) < 1 && Math.abs(camAfter.y - camBefore.y) < 1 && Math.abs(camAfter.z - camBefore.z) < 1e-3, JSON.stringify([camBefore, camAfter]));
       check(eng, 'both stay picked', (await picked()) === 'ab', await picked());
