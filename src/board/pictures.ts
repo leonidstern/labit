@@ -486,14 +486,15 @@ export function pictures(b: Ctx) {
         );
       }
       if (c.shp || c.shpBusy || c.shpV !== p.url) return;
-      // A page that is not shapes (the browser's own HTML): its live page in an iframe at every zoom (Leo, 11 Dec: "use iframe
-      // for browser html why u do screenshots"; 12 Dec: 1), the nearest first up to live.ts's cap; under it, and for the rest,
-      // the lab's picture of it (none in a lab that takes none)
-      if (!(c as Card).box?.classList.contains('nopic')) {
-        (c as Card).box?.classList.add('nopic');
-        b.live.pick();
+      // A page that is not shapes (the browser's own HTML): the lab's picture of it, as on main (a big board stays fast: no
+      // page live inside it, Leo 5 Dec); in a lab that takes none, its live page in an iframe at every zoom
+      if (p.url.startsWith('live:')) {
+        if (!(c as Card).box?.classList.contains('nopic')) {
+          (c as Card).box?.classList.add('nopic');
+          b.live.pick();
+        }
+        return;
       }
-      if (p.url.startsWith('live:')) return;
     }
     const want = widthFor(f.w, p);
     keep(c, c.near, p, want, settled, (thumbs() && p.pw && Math.min(THUMB, p.pw)) || p.pw || Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(f.w, p, ahead), seen ? widthFor(f.w, p, 2) : want);

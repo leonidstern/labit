@@ -50,10 +50,7 @@ try {
       await p.goto(B + '/_lab/board/live');
       await p.waitForFunction(() => window.__labBoard?.drawn().shown, null, { timeout: 10000 });
       await sleep(600);
-      // (on WebGPU a page that is the browser's own HTML is also its live page at every zoom, the nearest 8 at most, its picture under it: Leo 11 and 12 Dec)
-      const gpu = await p.evaluate(() => __labBoard.drawn().gpu) === 'webgpu';
-      const fitted = (d) => (gpu ? d.length <= 8 && d.every((x) => !x.inside) : d.length === 0);
-      check(eng, 'fitted, every frame is its picture: no page live (on WebGPU: 8 at most, none with the pointer)', fitted(await live()), JSON.stringify(await live()));
+      check(eng, 'fitted, every frame is its picture: no page live', (await live()).length === 0, JSON.stringify(await live()));
 
       const box = await p.evaluate((v) => { const r = new Function(`return ${v}`)().querySelector('#lab-board').getBoundingClientRect(); return [r.x, r.y]; }, view);
       const zoomTo = async (wx, wy, z) => {
@@ -165,8 +162,8 @@ try {
       await p.keyboard.press('Escape');
 
       await p.keyboard.press('Shift+Digit1');
-      const gone = await until(fitted, 4000);
-      check(eng, 'fitted again, no page is live (on WebGPU: 8 at most, none with the pointer)', fitted(gone), JSON.stringify(gone));
+      const gone = await until((d) => d.length === 0, 4000);
+      check(eng, 'fitted again, no page is live', gone.length === 0, JSON.stringify(gone));
       check(eng, 'no page errors', errors.length === 0, errors.join(' | '));
       await ctx.close();
     } finally {

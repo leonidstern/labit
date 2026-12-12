@@ -45,8 +45,7 @@ try {
           if (d?.frames.every((f) => f.pic)) break;
           await sleep(150);
         }
-        // (on WebGPU a page that is the browser's own HTML is also its live page at every zoom, the nearest 8 at most, its picture under it: Leo 11 and 12 Dec)
-        check(as, d?.gpu === 'webgpu' ? 'no more than 8 pages live' : 'no page has an iframe', await p.evaluate(() => document.querySelectorAll('iframe').length + [...document.querySelectorAll('*')].reduce((n, e) => n + (e.shadowRoot?.querySelectorAll('iframe').length || 0), 0)) <= (d?.gpu === 'webgpu' ? 8 : 0));
+        check(as, 'no page has an iframe', await p.evaluate(() => document.querySelectorAll('iframe').length + [...document.querySelectorAll('*')].reduce((n, e) => n + (e.shadowRoot?.querySelectorAll('iframe').length || 0), 0)) === 0);
         const has = await p.evaluate(async () => (await navigator.gpu?.requestAdapter().catch(() => null))?.info?.architecture ?? null);
         const want = gpu || (has === null ? '2d' : has === 'swiftshader' ? d?.gpu : 'webgpu');
         check(as, `drawn with ${want} (WebGPU here: ${has ?? 'none'})`, d?.gpu === want, JSON.stringify(d?.gpu));

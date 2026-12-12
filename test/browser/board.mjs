@@ -45,8 +45,7 @@ try {
       await p.goto(B + '/_lab/board/ten');
       const d10 = await pics(10);
       const ten = await p.evaluate(() => { const v = document.querySelector('[data-lab-board-view]')?.shadowRoot; return { cards: v?.querySelectorAll('#lab-board .f').length, frames: document.querySelectorAll('iframe').length + (v?.querySelectorAll('iframe').length || 0), hosts: document.querySelectorAll('[data-lab-comments]').length }; });
-      // (on WebGPU a page that is the browser's own HTML is also its live page at every zoom, the nearest 8 at most, its picture under it: Leo 11 and 12 Dec)
-      check(eng, 'ten frames: all ten are on the board, each drawn from the lab\'s picture of its page, no iframe (on WebGPU: 8 at most)', ten.cards === 10 && ten.frames <= (d10.gpu === 'webgpu' ? 8 : 0) && d10.frames.every((f) => f.pic.startsWith('/_lab/shot/')), JSON.stringify({ ...ten, d10 }));
+      check(eng, 'ten frames: all ten are on the board, each drawn from the lab\'s picture of its page, no iframe', ten.cards === 10 && ten.frames === 0 && d10.frames.every((f) => f.pic.startsWith('/_lab/shot/')), JSON.stringify({ ...ten, d10 }));
       check(eng, 'the board page has one widget (its own)', ten.hosts === 1, String(ten.hosts));
       // A page frame's name shows right away, with no size (Leo, 26 Nov: "show frame names right away, their resolution no needed to show at all").
       const names = await p.evaluate(() => [...document.querySelector('[data-lab-board-view]').shadowRoot.querySelectorAll('#lab-board .f')].map((t) => t.getAttribute('aria-label')));

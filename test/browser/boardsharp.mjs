@@ -121,10 +121,8 @@ try {
       // At 90 %, a page live: loaded, hidden, and the picture as sharp as it, in the same place and light as it is.
       await p.waitForFunction((v) => new Function(`return ${v}`)().querySelector('.f[data-id="t"] iframe.live.on'), view, { timeout: 10000 }).catch(() => {});
       const lv = await p.evaluate((v) => { const f = new Function(`return ${v}`)().querySelector('.f[data-id="t"] iframe.live.on'); return f && { opacity: getComputedStyle(f).opacity, dark: f.contentWindow.getComputedStyle(f.contentDocument.body).backgroundColor === 'rgb(17, 17, 17)' }; }, view);
-      // (on WebGPU a page that is the browser's own HTML is also its live page at every zoom, the nearest 8 at most, its picture under it: Leo 11 and 12 Dec): it shows, in the computer's mode
-      const gpuOn = await p.evaluate(() => __labBoard.drawn().gpu) === 'webgpu';
-      check(eng, gpuOn ? 'zoomed in, the page is live and shows' : 'zoomed in, the page is loaded live but hidden: the picture is what shows', lv?.opacity === (gpuOn ? '1' : '0'), JSON.stringify(lv));
-      check(eng, gpuOn ? 'the live page is in the computer\'s mode (dark here)' : 'the live page is light, as its picture is (the computer is dark here)', lv?.dark === gpuOn, JSON.stringify(lv));
+      check(eng, 'zoomed in, the page is loaded live but hidden: the picture is what shows', lv?.opacity === '0', JSON.stringify(lv));
+      check(eng, 'the live page is light, as its picture is (the computer is dark here)', lv?.dark === false, JSON.stringify(lv));
       const live = await around(true);
       const pic = sharp[0.9];
       check(eng, 'the picture at 90 % is about as sharp as the live page (edges 0.75 of it or more)', pic.edge / live.edge >= 0.75, `${(pic.edge / live.edge).toFixed(3)}`);
@@ -134,7 +132,7 @@ try {
       // A click hands the page the pointer: it shows then.
       const c9 = await cam();
       await p.mouse.click((MARK[0] + c9.x) * c9.z + 200, (MARK[1] + c9.y) * c9.z);
-      await p.waitForFunction(() => __labBoard.live().some((x) => x.id === 't' && x.inside), null, { timeout: 3000 }).catch(() => {});
+      await p.waitForFunction((v) => getComputedStyle(new Function(`return ${v}`)().querySelector('.f[data-id="t"] iframe.live')).opacity === '1', view, { timeout: 3000 }).catch(() => {});
       check(eng, 'a click into it shows the page and hands it the pointer', (await p.evaluate(() => __labBoard.live())).some((x) => x.id === 't' && x.inside), JSON.stringify(await p.evaluate(() => __labBoard.live())));
       await p.keyboard.press('Escape');
       await sleep(200);
