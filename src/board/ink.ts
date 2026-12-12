@@ -147,25 +147,6 @@ function packOf(ink: Ink, px: number) {
   packed.set(ink, out);
   return out;
 }
-// Its pieces as the 2D canvas draws them (no WebGPU): in the board's px from its area's corner (the area bw × bh), one
-// path a width. Made again only if its area's size changed.
-const paths = new WeakMap<object, { bw: number; bh: number; list: [number, Path2D][] }>();
-function pathsOf(ink: Ink, bw: number, bh: number) {
-  const had = paths.get(ink);
-  if (had && Math.abs(had.bw - bw) < 0.01 && Math.abs(had.bh - bh) < 0.01) return had.list;
-  const by = new Map<number, Path2D>();
-  const [kx, ky] = [bw / 1000, bh / 1000];
-  const n = pieces(ink, Math.max(bw, bh) / 1000);
-  for (let i = 0; i < n * 5; i += 5) {
-    let p = by.get(cut[i + 4]);
-    if (!p) by.set(cut[i + 4], (p = new Path2D()));
-    p.moveTo(cut[i] * kx, cut[i + 1] * ky);
-    p.lineTo(cut[i + 2] * kx, cut[i + 3] * ky);
-  }
-  const list = [...by];
-  paths.set(ink, { bw, bh, list });
-  return list;
-}
 // The same lines, read again from the lab (a save, a reload of the comments): the same drawing, its pieces held already.
 const same = (a: Ink, b: Ink) => a === b || (a.pts.length === b.pts.length && a.pts.every((p, i) => { const o = b.pts[i]; return p.length === o.length && p[0] === o[0] && p[1] === o[1] && p[p.length - 1] === o[o.length - 1]; }) && (a.w?.length || 0) === (b.w?.length || 0));
 
@@ -178,7 +159,7 @@ const rgb = (c: string) => {
 /** What the renderer holds of the drawings (paint.ts): the drawings (their lines), how many pieces, each one's area on
  *  the board (in the board's px, with its colour and opacity) and the camera they were last drawn at; the drawings' pins
  *  being dragged (a live list) and each pin's place in the list. */
-export type InkHeld = { moved?: number; settle?: ReturnType<typeof setTimeout>; inks: unknown[]; n?: number; board?: Float32Array; cam?: string; drag?: HTMLCollectionOf<Element>; dragOf?: Node; at?: WeakMap<Element, number>; seen?: Float32Array; seenAt?: string };
+export type InkHeld = { inks: unknown[]; n?: number; board?: Float32Array; cam?: string; drag?: HTMLCollectionOf<Element>; dragOf?: Node; at?: WeakMap<Element, number>; seen?: Float32Array; seenAt?: string };
 
 // A drawing's area on the board (board px, as the camera's 0,0 and zoom 1), its colour and opacity, at o in board.
 function areaOf(b: Ctx, g: InkPin, board: Float32Array, o: number) {
@@ -200,7 +181,7 @@ export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefi
   const changed = kept !== list.length || kept !== held.inks.length;
   // Added at the end (a new drawing; the lab's reply to a save): only those go to the GPU, after what it has. Else all.
   const from = changed && kept === held.inks.length && kept > 0 ? kept : 0;
-  if (changed && gl.kind !== '2d') {
+  if (changed) {
     const parts = list.slice(from).map((g) => {
       const z = b.spot(g.a as FramePin).zone; // (its area's size on the board: how fine to cut it)
       return packOf(g.ink as Ink, z ? Math.max(z.width, z.height) / b.cam.z / 1000 || 1 : 1);
@@ -220,9 +201,7 @@ export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefi
       return;
     }
     held.n = at + add.length / 3;
-  }
-  if (changed) {
-    held.inks = list.map((g) => g.ink); // (the canvas draws each drawing's own paths: nothing to hand over)
+    held.inks = list.map((g) => g.ink);
     held.at = new WeakMap(list.map((g, k) => [g.pin, k]));
   } else for (let i = 0; i < list.length; i++) held.inks[i] = list[i].ink; // (the same lines read again: the newest copy)
   // Each drawing's area on the board, worked out again when anything but the camera moved (a frame dragged, a picture taken
@@ -240,15 +219,6 @@ export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefi
     const board = new Float32Array(list.length * 8);
     for (let k = 0; k < list.length; k++) areaOf(b, list[k], board, k * 8);
     held.board = board;
-  }
-  // A pan or zoom going on (the camera moved in the last 150 ms): the 2D canvas moves the lines it drew, and draws them
-  // again once the camera rests (a paint then).
-  if (held.cam !== at) {
-    held.moved = performance.now();
-    if (gl.kind === '2d') {
-      clearTimeout(held.settle);
-      held.settle = setTimeout(() => b.paint(), 160);
-    }
   }
   held.cam = at;
   // Drawn: none far out or before the board shows (as the pins: api.ts spot), not one being dragged (the page shows that
@@ -269,9 +239,7 @@ export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefi
     inkOnScreen(scene, seen);
     return seen;
   };
-  if (gl.kind !== '2d') return scene;
-  const moving = performance.now() - (held.moved || 0) < 150;
-  return { ...scene, moving, from: board, lines: (k: number) => pathsOf(list[k].ink as Ink, board[k * 8 + 2], board[k * 8 + 3]) };
+  return scene;
 }
 /** Whether a drawing's lines pass within r px of a point (l, t: on the board's box), its area at x, y, w × h there. */
 export function inkHit(ink: Ink, x: number, y: number, w: number, h: number, l: number, t: number, r: number) {

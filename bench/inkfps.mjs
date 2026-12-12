@@ -2,7 +2,7 @@
 // then panned and zoomed, and one more added. Chromium only (Chrome itself where it is installed: its headless WebGPU has the
 // GPU). Not part of `npm test` or CI: numbers are only comparable on one quiet machine.
 // Run: node bench/inkfps.mjs (needs playwright; NODE_PATH can point at a node_modules that has it)
-//   INK=1000,10000 (strokes to put on the board)   ADD=0 (not the add-one-stroke part)   ORDER=frame (strokes saved frame by frame, not spread over all ten)   REPS=2   LABEL=after (the results file's suffix)   GPU=2d (the canvas)
+//   INK=1000,10000 (strokes to put on the board)   ADD=0 (not the add-one-stroke part)   ORDER=frame (strokes saved frame by frame, not spread over all ten)   REPS=2   LABEL=after (the results file's suffix)
 //
 // "work" is one frame of a camera move on the page's main thread (as boardfps.mjs). "gpu" is how long the GPU took over the
 // board's draw: from the queue's submit till its work is done (an empty submit costs 'idle' ms and is not taken off), per
@@ -22,7 +22,6 @@ const REPS = Number(process.env.REPS || 2);
 const COUNTS = (process.env.INK || '1000,10000').split(',').map(Number);
 const SIZE = { width: 1440, height: 900 };
 const Z = 0.4;
-const GPU = process.env.GPU || 'webgpu';
 const PORT = claimPort(12500, 30);
 const B = `http://localhost:${PORT}`;
 
@@ -194,7 +193,7 @@ try {
     const cdp = await ctx.newCDPSession(p);
     await cdp.send('Performance.enable');
     const t0 = Date.now();
-    await p.goto(`${B}/_lab/board/ink${GPU === '2d' ? '?gpu=2d' : ''}${start}`);
+    await p.goto(`${B}/_lab/board/ink${start}`);
     await p.waitForFunction(() => window.__labBoard && [...document.querySelectorAll('*')].some((n) => n.shadowRoot?.querySelector('.scrim')), null, { timeout: 30000 });
     await p.mouse.move(SIZE.width / 2 + 40, SIZE.height / 2 + 30);
     let shown = 0;
@@ -283,7 +282,7 @@ try {
 const date = new Date().toLocaleDateString('sv');
 const out = `drawings on a board, ${date}
 code: ${commit}
-machine: ${os.cpus()[0].model}, ${os.cpus().length} cores, load ${os.loadavg().map((n) => n.toFixed(1)).join(' ')}; window ${SIZE.width}×${SIZE.height} at 2x, headless Chromium (${GPU}); ${REPS} runs of 1.5 s each, pooled
+machine: ${os.cpus()[0].model}, ${os.cpus().length} cores, load ${os.loadavg().map((n) => n.toFixed(1)).join(' ')}; window ${SIZE.width}×${SIZE.height} at 2x, headless Chromium (webgpu); ${REPS} runs of 1.5 s each, pooled
 work/script/task: main thread ms per frame in which the camera moved; gpu: ms from the queue's submit till its work is done, per frame.
 
 ${table}
