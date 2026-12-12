@@ -11,6 +11,10 @@
 import { mountBoard } from './mount.ts';
 export { prewarm } from './draw.ts';
 export { bindPageZoom } from '../widget/pagezoom.ts'; // (the page zooming out to its board: loaded with it, boardcam.ts)
+import { bindFollow } from '../widget/boardfollow.ts';
+// The widget's pins going with the board's camera (widget/boardfollow.ts): the widget finds it here (boardcam.ts cam), the
+// first copy of this file in the page, as it is only there with a board.
+(window as unknown as { __labFollow?: typeof bindFollow }).__labFollow ||= bindFollow;
 
 type Opts = { page: string; of?: string; push?: boolean; onClose?: () => void; own?: boolean; view?: boolean }; // own: the board's own address (own() below)
 type Open = { name: string; view: HTMLElement; destroy: () => void; onClose?: () => void; restoration: ScrollRestoration; pushed: boolean };

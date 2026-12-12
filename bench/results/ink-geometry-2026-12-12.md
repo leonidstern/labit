@@ -271,3 +271,23 @@ Getting under 16 ms with margin means dropping the drawings from the passes that
 - Chromium: all pass. That covers agentpins, boardcanvas, boarddone, boarddraw, boardgpu, boardpins, boardselect, boardview, boardzones, draw, nativeboard, nativepins, needreply, progress, threadnew, togglepins and undo.
 
 **Size:** comments.js +349 B (gzip +209, brotli +177).
+
+## PR 844 page-script cap: the camera's part moved into the board's script
+
+CI's hard cap on the page script is 85,000 B (gzip -9 of `public/_lab/comments.js`). This branch was at 86,421 B.
+
+The fix moves the board-only widget code out of `boardcam.ts` into a new `src/widget/boardfollow.ts`, which is built into `boardview.js`, the same way `pagezoom.ts` is. That code is: the camera following the pins (slide, place, sizes), the ghosted pins while zooming (and `pinghost.ts` with it), and the parked WebGPU drawings (syncInk, park, near). `overlay.ts` puts `bindFollow` on `window.__labFollow` as the board's script loads. `boardcam.ts` binds it the first time it is there and hands it the widget's `position`, `boxTo`, `fitInk` and `heldPin`, so nothing is built in twice (sharedScriptCopies 0). Behaviour is unchanged: all of that code only runs while a board is shown.
+
+| | before | after |
+|---|---|---|
+| comments.js, gzip -9 | 86,421 | 83,232 (−3,189) |
+| comments.js, raw | 260,330 | 252,207 |
+| boardview.js, gzip -9 | 46,131 | 49,417 (+3,286) |
+| boardview.js, raw | 125,184 | 133,709 |
+| npm pack (metrics) | 249,626 | 249,989 (cap 250,000) |
+
+After rebasing onto origin/main (846 and 847 merged), comments.js is 83,242 B gzip -9.
+
+npm pack is now 250,024 B, which is over its 250,000 hard cap. It was about 249,661 before the move. The cause is that brotli packs the moved code about 312 B worse in its own file than inside comments.js (comments.js.br −2,557, boardview.js.br +2,869). That loss is the same whether pinghost.ts moves or not, and small trims (patchKids reuse, a dead W getter) move the brotli total by less than its noise (±60 B).
+
+The add-a-stroke path is the same code, plus one memoised lookup per render and one extra closure call per `inkParked`. That was not re-benchmarked.

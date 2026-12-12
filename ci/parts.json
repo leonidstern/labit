@@ -13,7 +13,7 @@
     "framework.ts": "whether the page was drawn by React, Vue or Svelte, so components.ts is loaded and can say which component a pin is on",
     "frame.ts": "a page inside a board's frame: draws nothing, binds nothing; keeps live updates and passes keys to the board; its own file (public/_lab/frame.js), loaded only in a board's frame",
     "hold.ts": "a dev server's reload waits while a sheet is open",
-    "pinghost.ts": "a board's pins drawn as pictures while it zooms: each pin's look (shape, fill, shadow, letter or mark, dot) drawn once into a canvas that the board draws on its GPU canvas (boardcam.ts, board/mount.ts ghost)",
+    "pinghost.ts": "a board's pins drawn as pictures while it zooms: each pin's look (shape, fill, shadow, letter or mark, dot) drawn once into a canvas that the board draws on its GPU canvas (boardfollow.ts, board/mount.ts ghost); in the board's part",
     "pinhold.ts": "pins the browser holds on their element with CSS anchor positioning (flag native): no script on scroll",
     "ink.ts": "drawing pins (hold D and drag): the lines as they are drawn and over a saved drawing",
     "pen.ts": "the pen's moves turned into a drawing's points as it is drawn: each coalesced move smoothed in its own time, the ones on a straight stretch dropped, and its widths",
@@ -42,6 +42,7 @@
     "goto.ts": "a block named in a message (#id): scrolled into view and marked for a moment; its own file (public/_lab/goto.js), loaded on the first such link followed",
     "types.d.ts": "types shared by the modules",
     "sections.ts": "a page's sections with a board frame's signals: the blue new dot until seen (this browser only), the faint glow on a section Claude is on; its own file (public/_lab/sections.js), loaded only on a page with sections",
+    "boardfollow.ts": "a board's camera moving the widget's pins with it, the pins drawn by the board while it zooms, and the drawings it draws with WebGPU kept out of the page; in the board's part (public/_lab/boardview.js), bound by boardcam.ts once a board is there",
     "pagezoom.ts": "a lab page zooming out to its board and back (⌘−, Esc, ⌘ wheel or pinch out, the corner button); in the board's part (public/_lab/boardview.js), loaded while the lab page is idle (not on real projects)"
   },
   "classes": {
