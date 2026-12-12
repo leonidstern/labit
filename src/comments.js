@@ -2671,7 +2671,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       if (t && t !== host && !host.contains(t) && getComputedStyle(t).cursor !== 'none') ptr.classList.remove('show');
     });
     clearTimeout(restCheck);
-    restCheck = window.setTimeout(recheck, 180);
+    // Safari redraws its own pointer only on the next move: a drawn pin the motion hid comes back with that move, not at rest
+    // beside Safari's arrow (Leo, 12 Dec: "sometimes on zoom in out i see pin cursor and mac cursor").
+    restCheck = window.setTimeout(() => (!S.stickyCursor || ptr.classList.contains('show')) && recheck(), 180);
   };
   // Safari draws the system pointer again only once the mouse moves: a switch with a still mouse (the pin to the arrow,
   // ⌥) left no pointer at all (Leo, 26 Nov). There the drawn one stays until the first move.
