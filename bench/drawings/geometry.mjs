@@ -4,6 +4,8 @@
 // and how far the pieces stray from the curve the page draws (the exact Catmull-Rom → Bezier, sampled finely), in the
 // area's units (0–1000) and in screen px at 100 % (× 4 at the board's most zoom). Light: a few seconds, one thread.
 //   node bench/drawings/geometry.mjs [path to an ink.ts, default this repo's] [--strokes 8000] [--seed 1]
+//   [--real <a lab's .lab/comments/*.json>...]: its drawings instead (their areas taken as 1000 px square)
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -120,7 +122,18 @@ const pick = () => {
 // A drawing as the lab keeps it: its area (the box round its lines, 24 px at least) and the lines as 0–1000 of it to a tenth.
 const drawings = [];
 let strokes = 0;
-while (strokes < STROKES) {
+const real = args.includes('--real') ? args.filter((a) => a.endsWith('.json')) : [];
+for (const f of real) {
+  const walk = (o) => {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o.pts) && Array.isArray(o.pts[0])) {
+      drawings.push({ kind: 'real', ink: { pts: o.pts, ...(o.w ? { w: o.w } : {}) }, W: 1000, H: 1000 });
+      strokes += o.pts.length;
+    } else Object.values(o).forEach(walk);
+  };
+  walk(JSON.parse(fs.readFileSync(f, 'utf8')));
+}
+while (!real.length && strokes < STROKES) {
   const kind = pick();
   const lines = KINDS[kind](0, 0).map(thin);
   const pen = rnd() < 0.5;

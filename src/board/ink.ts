@@ -18,64 +18,104 @@ type Ink = { pts: number[][]; w?: number[][] };
 // every point of the page's curve stays within CUT + JOIN (0.45 of 1000, under half a px on a 1000 px area) of a piece.
 const CUT = 0.1;
 const JOIN = 0.35;
-function pieces(ink: Ink, on: (x0: number, y0: number, x1: number, y1: number, lw: number) => void) {
-  // The piece being grown: from (ax, ay) to the last point taken (lx, ly), at width aw. A straight piece from its start to
-  // a new point passes within JOIN of each point between when its direction is within the angle JOIN makes at that
-  // point's distance of that point's direction (sin = JOIN / distance) and it is no nearer than the furthest (far): the
-  // directions all allow are a cone, from (lox, loy) round to (hix, hiy), narrowed by each point taken.
-  let [ax, ay, lx, ly, aw, lox, loy, hix, hiy, far, open, taken] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, false];
-  const start = (x: number, y: number, w: number) => {
-    [ax, ay, lx, ly, aw, far, open, taken] = [x, y, x, y, w, 0, false, false];
-  };
-  const end = () => taken && on(ax, ay, lx, ly, aw);
-  const to = (x: number, y: number, w: number) => {
-    if (w !== aw) {
-      end();
-      start(lx, ly, w);
-    }
-    for (;;) {
-      const [dx, dy] = [x - ax, y - ay];
-      const d = Math.hypot(dx, dy);
-      if (d < far) {
-        // (back nearer its start than a point before: not on one straight piece)
-      } else if (d <= JOIN) break; // (near its start: on any piece from it)
-      else if (!open || (lox * dy - loy * dx >= 0 && dx * hiy - dy * hix >= 0)) {
-        // Its own cone: its direction turned JOIN's angle each way; the cone kept is what both allow.
-        const [sn, cs] = [JOIN / d, Math.sqrt(1 - (JOIN / d) ** 2)];
-        const [ux, uy] = [dx / d, dy / d];
-        const [l1x, l1y, h1x, h1y] = [ux * cs + uy * sn, uy * cs - ux * sn, ux * cs - uy * sn, uy * cs + ux * sn];
-        if (!open || lox * l1y - loy * l1x > 0) [lox, loy] = [l1x, l1y];
-        if (!open || h1x * hiy - h1y * hix > 0) [hix, hiy] = [h1x, h1y];
-        [far, open] = [d, true];
-        break;
-      }
-      end(); // (it can't take this point: the piece ends at the last one, and a new one starts there)
-      start(lx, ly, w);
-    }
-    [lx, ly, taken] = [x, y, true];
-  };
-  for (const [s, p] of ink.pts.entries()) {
+// The pieces are written into one list, five numbers a piece (x0, y0, x1, y1, width), grown as needed and used again by
+// the next drawing: a drawing's are read out of it before another is cut.
+let cut = new Float64Array(5 * 4096);
+let used = 0;
+const put = (x0: number, y0: number, x1: number, y1: number, lw: number) => {
+  if (used + 5 > cut.length) {
+    const more = new Float64Array(cut.length * 2);
+    more.set(cut);
+    cut = more;
+  }
+  cut[used] = x0;
+  cut[used + 1] = y0;
+  cut[used + 2] = x1;
+  cut[used + 3] = y1;
+  cut[used + 4] = lw;
+  used += 5;
+};
+// The piece being grown (g): from (ax, ay) to the last point taken (lx, ly), at width aw; the cone of directions it may
+// still end in, from (lox, loy) round to (hix, hiy) (open: any yet), and how far its furthest point is. Kept out here, not
+// in a closure's variables: cutting took twice as long so (V8).
+const g = { ax: 0, ay: 0, lx: 0, ly: 0, aw: 0, far: 0, open: false, lox: 0, loy: 0, hix: 0, hiy: 0 };
+// Whether the piece can end at (x, y), passing within JOIN of every point it took: if so it takes it (its cone narrowed).
+function take(x: number, y: number) {
+  const dx = x - g.ax;
+  const dy = y - g.ay;
+  const d2 = dx * dx + dy * dy;
+  if (d2 < g.far * g.far) return false; // (back nearer its start than a point before: not on one straight piece)
+  if (d2 <= JOIN * JOIN) return true; // (near its start: on any piece from it)
+  if (g.open && (g.lox * dy - g.loy * dx < 0 || dx * g.hiy - dy * g.hix < 0)) return false;
+  // Its own cone: its direction turned JOIN's angle each way; the cone kept is what both allow.
+  const d = Math.sqrt(d2);
+  const sn = JOIN / d;
+  const cs = Math.sqrt(1 - sn * sn);
+  const ux = dx / d;
+  const uy = dy / d;
+  const l1x = ux * cs + uy * sn;
+  const l1y = uy * cs - ux * sn;
+  const h1x = ux * cs - uy * sn;
+  const h1y = uy * cs + ux * sn;
+  if (!g.open || g.lox * l1y - g.loy * l1x > 0) {
+    g.lox = l1x;
+    g.loy = l1y;
+  }
+  if (!g.open || h1x * g.hiy - h1y * g.hix > 0) {
+    g.hix = h1x;
+    g.hiy = h1y;
+  }
+  g.far = d;
+  g.open = true;
+  return true;
+}
+// A piece ends at the last point taken; the next starts there.
+function anew(w: number) {
+  put(g.ax, g.ay, g.lx, g.ly, g.aw);
+  g.ax = g.lx;
+  g.ay = g.ly;
+  g.aw = w;
+  g.far = 0;
+  g.open = false;
+}
+/** A drawing cut into pieces, in `cut` (how many). */
+function pieces(ink: Ink) {
+  used = 0;
+  for (let s = 0; s < ink.pts.length; s++) {
+    const p = ink.pts[s];
     const m = p.length >> 1;
     const w = ink.w?.[s]?.length === m ? ink.w[s] : null;
-    const P = (k: number) => Math.max(0, Math.min(m - 1, k)) * 2;
-    const width = (i: number) => (w ? Math.max(0.5, Math.round((w[i - 1] + w[i]) / 10) / 2) : 3); // (as the page: to the half px; 3 px with none)
-    if (m === 1) on(p[0], p[1], p[0], p[1], w ? Math.max(0.5, Math.round(w[0] / 5) / 2) : 3);
+    if (m === 1) put(p[0], p[1], p[0], p[1], w ? Math.max(0.5, Math.round(w[0] / 5) / 2) : 3);
     if (m < 2) continue;
-    start(p[0], p[1], width(1));
+    Object.assign(g, { ax: p[0], ay: p[1], lx: p[0], ly: p[1], aw: -1, far: 0, open: false });
     for (let i = 1; i < m; i++) {
-      const [a, b, c, e] = [P(i - 2), P(i - 1), P(i), P(i + 1)];
-      const pts = [p[b], p[b + 1], p[b] + (p[c] - p[a]) / 6, p[b + 1] + (p[c + 1] - p[a + 1]) / 6, p[c] - (p[e] - p[b]) / 6, p[c + 1] - (p[e + 1] - p[b + 1]) / 6, p[c], p[c + 1]];
-      const lw = width(i);
-      const bend = Math.max(Math.hypot(pts[0] - 2 * pts[2] + pts[4], pts[1] - 2 * pts[3] + pts[5]), Math.hypot(pts[2] - 2 * pts[4] + pts[6], pts[3] - 2 * pts[5] + pts[7]));
-      const n = Math.max(1, Math.min(64, Math.ceil(Math.sqrt((0.75 * bend) / CUT))));
+      const [a, b, c, e] = [Math.max(0, i - 2) * 2, (i - 1) * 2, i * 2, Math.min(m - 1, i + 1) * 2];
+      const [x0, y0, x3, y3] = [p[b], p[b + 1], p[c], p[c + 1]];
+      const [x1, y1, x2, y2] = [x0 + (x3 - p[a]) / 6, y0 + (y3 - p[a + 1]) / 6, x3 - (p[e] - x0) / 6, y3 - (p[e + 1] - y0) / 6];
+      const lw = w ? Math.max(0.5, Math.round((w[i - 1] + w[i]) / 10) / 2) : 3; // (as the page: to the half px; 3 px with none)
+      if (lw !== g.aw) {
+        if (g.aw > 0) anew(lw); // (a new width: a new piece, from where the last ends)
+        else g.aw = lw;
+      }
+      const [b1, b2, b3, b4] = [x0 - 2 * x1 + x2, y0 - 2 * y1 + y2, x1 - 2 * x2 + x3, y1 - 2 * y2 + y3];
+      const n = Math.min(64, Math.ceil(Math.sqrt((0.75 * Math.sqrt(Math.max(b1 * b1 + b2 * b2, b3 * b3 + b4 * b4))) / CUT)) || 1);
       for (let k = 1; k <= n; k++) {
         const t = k / n;
-        const [u, t2, u2] = [1 - t, t * t, (1 - t) * (1 - t)];
-        to(u2 * u * pts[0] + 3 * u2 * t * pts[2] + 3 * u * t2 * pts[4] + t2 * t * pts[6], u2 * u * pts[1] + 3 * u2 * t * pts[3] + 3 * u * t2 * pts[5] + t2 * t * pts[7], lw);
+        const u = 1 - t;
+        const [f0, f1, f2, f3] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+        const x = f0 * x0 + f1 * x1 + f2 * x2 + f3 * x3;
+        const y = f0 * y0 + f1 * y1 + f2 * y2 + f3 * y3;
+        if (!take(x, y)) {
+          anew(g.aw);
+          take(x, y);
+        }
+        g.lx = x;
+        g.ly = y;
       }
     }
-    end();
+    put(g.ax, g.ay, g.lx, g.ly, g.aw);
   }
+  return used / 5;
 }
 // Its pieces as the GPU holds them, three 32-bit words each (12 bytes, half of five floats, so 100,000 strokes fit a
 // GPU's usual 128 MB buffer): x0 and y0 in 16 bits each (−250 to 1250 of its area: a curve's handles pass its edges, to
@@ -87,9 +127,14 @@ const packed = new WeakMap<object, Uint32Array>();
 function packOf(ink: Ink) {
   let out = packed.get(ink);
   if (out) return out;
-  const all: number[] = [];
-  pieces(ink, (x0, y0, x1, y1, lw) => all.push((q16(x0) | (q16(y0) << 16)) >>> 0, (q16(x1) | (q16(y1) << 16)) >>> 0, Math.max(1, Math.min(255, Math.round(lw * 4)))));
-  packed.set(ink, (out = new Uint32Array(all)));
+  const n = pieces(ink);
+  out = new Uint32Array(n * 3);
+  for (let i = 0, o = 0; i < n * 5; i += 5, o += 3) {
+    out[o] = (q16(cut[i]) | (q16(cut[i + 1]) << 16)) >>> 0;
+    out[o + 1] = (q16(cut[i + 2]) | (q16(cut[i + 3]) << 16)) >>> 0;
+    out[o + 2] = Math.max(1, Math.min(255, Math.round(cut[i + 4] * 4)));
+  }
+  packed.set(ink, out);
   return out;
 }
 // Its pieces as the 2D canvas draws them (no WebGPU): in the board's px from its area's corner (the area bw × bh), one
@@ -100,12 +145,13 @@ function pathsOf(ink: Ink, bw: number, bh: number) {
   if (had && Math.abs(had.bw - bw) < 0.01 && Math.abs(had.bh - bh) < 0.01) return had.list;
   const by = new Map<number, Path2D>();
   const [kx, ky] = [bw / 1000, bh / 1000];
-  pieces(ink, (x0, y0, x1, y1, lw) => {
-    let p = by.get(lw);
-    if (!p) by.set(lw, (p = new Path2D()));
-    p.moveTo(x0 * kx, y0 * ky);
-    p.lineTo(x1 * kx, y1 * ky);
-  });
+  const n = pieces(ink);
+  for (let i = 0; i < n * 5; i += 5) {
+    let p = by.get(cut[i + 4]);
+    if (!p) by.set(cut[i + 4], (p = new Path2D()));
+    p.moveTo(cut[i] * kx, cut[i + 1] * ky);
+    p.lineTo(cut[i + 2] * kx, cut[i + 3] * ky);
+  }
   const list = [...by];
   paths.set(ink, { bw, bh, list });
   return list;
@@ -214,4 +260,8 @@ export function inkHit(ink: Ink, x: number, y: number, w: number, h: number, l: 
   return false;
 }
 // (for the geometry bench: bench/drawings/geometry.mjs)
-export { pieces as inkPieces, packOf as inkPack };
+export const inkPieces = (ink: Ink, on: (x0: number, y0: number, x1: number, y1: number, lw: number) => void) => {
+  const n = pieces(ink);
+  for (let i = 0; i < n * 5; i += 5) on(cut[i], cut[i + 1], cut[i + 2], cut[i + 3], cut[i + 4]);
+};
+export { packOf as inkPack };
