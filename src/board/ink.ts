@@ -102,12 +102,19 @@ function pieces(ink: Ink, px: number) {
       }
       const [b1, b2, b3, b4] = [x0 - 2 * x1 + x2, y0 - 2 * y1 + y2, x1 - 2 * x2 + x3, y1 - 2 * y2 + y3];
       const n = Math.min(64, Math.ceil(Math.sqrt((0.75 * Math.sqrt(Math.max(b1 * b1 + b2 * b2, b3 * b3 + b4 * b4))) / cutTo)) || 1);
+      // Its cut points by forward differences (the cubic's steps in t = 1/n, each from the last by three additions).
+      const [h, h2, h3, cx, cy] = [1 / n, 1 / (n * n), 1 / (n * n * n), x3 - 3 * x2 + 3 * x1 - x0, y3 - 3 * y2 + 3 * y1 - y0];
+      let [x, y, dx, dy] = [x0, y0, 3 * (x1 - x0) * h + 3 * b1 * h2 + cx * h3, 3 * (y1 - y0) * h + 3 * b2 * h2 + cy * h3];
+      let [ddx, ddy] = [6 * b1 * h2 + 6 * cx * h3, 6 * b2 * h2 + 6 * cy * h3];
       for (let k = 1; k <= n; k++) {
-        const t = k / n;
-        const u = 1 - t;
-        const [f0, f1, f2, f3] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
-        const x = f0 * x0 + f1 * x1 + f2 * x2 + f3 * x3;
-        const y = f0 * y0 + f1 * y1 + f2 * y2 + f3 * y3;
+        if (k < n) {
+          x += dx;
+          y += dy;
+          dx += ddx;
+          dy += ddy;
+          ddx += 6 * cx * h3;
+          ddy += 6 * cy * h3;
+        } else [x, y] = [x3, y3]; // (its end exactly where the next curve starts)
         if (!take(x, y)) {
           anew(grow.aw);
           take(x, y);
