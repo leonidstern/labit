@@ -242,11 +242,22 @@ function measure(hand, dev, res, fhz, events) {
     lagMs.push(t - bt);
   }
   const corner = hand.corners ? mean(hand.corners.map((c) => toLine(c))) : undefined; // how far the line's turns are from the hand's
+  // The width the pen should have at each frame (the hand's true speed, or its true pressure, through the same map) against
+  // the one at the line's end: how far it is, rms px.
+  const ideal = (t) => (dev.pen ? 1.5 + 4 * (0.3 + 0.4 * Math.abs(Math.sin(t / 450))) : Math.max(1.6, Math.min(5, 5 - (hyp(hand.at(t + 2).x - hand.at(t - 2).x, hand.at(t + 2).y - hand.at(t - 2).y) / 4) * 1.8)));
+  const wErr = Math.sqrt(mean(tips.filter(({ tf }) => tf > 40 && tf < hand.T - 40).map(({ tf, tip }) => (tip.w - ideal(tf)) ** 2)));
   const mid = (a) => a.slice(Math.floor(a.length * 0.1), Math.ceil(a.length * 0.9));
-  return { fit: (A.mean + B.mean) / 2, fitWorst: Math.max(A.max, B.max), fitP99: Math.max(A.p99, B.p99), fitMax: Math.max(A.max, B.max), corner, lagPx: stats(mid(lagPx)).mean, lagMs: stats(mid(lagMs)).mean };
+  return { fit: (A.mean + B.mean) / 2, fitWorst: Math.max(A.max, B.max), fitP99: Math.max(A.p99, B.p99), fitMax: Math.max(A.max, B.max), wErr, corner, lagPx: stats(mid(lagPx)).mean, lagMs: stats(mid(lagMs)).mean };
 }
 // A slow straight line's shake: how far the kept points are from the real line (rms), the line's own turning
 // (the mean angle between one piece and the next, deg).
+// How often the pen's width changes by a step (to the half px, as it is drawn) along the stroke, per 100 points: each is a
+// new piece of line, and a visible step in its thickness.
+const widthSteps = (st) => {
+  let n = 0;
+  for (let i = 2; i < st.length; i++) if (Math.round(((st[i].w + st[i - 1].w) / 2) * 2) !== Math.round(((st[i - 1].w + st[i - 2].w) / 2) * 2)) n++;
+  return (n * 100) / Math.max(1, st.length - 2);
+};
 function roughness(hand, res) {
   const pts = res.st.slice(2, -2);
   if (pts.length < 5) return { rms: 0, turn: 0 };
@@ -301,7 +312,7 @@ export function bench(variants, { fhz = 60, n = N } = {}) {
         const res = run(v, events, dev);
         const m = measure(hand, dev, res, fhz, events);
         const c = commit(res.st);
-        rows[name].push({ ...m, ...(h === 'slowline' ? roughness(hand, res) : {}), kept: res.st.length, moves: res.moves, cpuUs: (res.cpu * 1000) / Math.max(1, res.moves), bytes: c.bytes, sent: c.points, commitMs: c.ms });
+        rows[name].push({ ...m, ...(h === 'slowline' ? roughness(hand, res) : {}), wsteps: widthSteps(res.st), wmean: mean(res.st.slice(1).map((p) => p.w)), kept: res.st.length, moves: res.moves, cpuUs: (res.cpu * 1000) / Math.max(1, res.moves), bytes: c.bytes, sent: c.points, commitMs: c.ms });
       }
     }
     for (const [name, a] of Object.entries(rows)) row[name] = Object.fromEntries(Object.keys(a[0]).map((k) => [k, mean(a.map((r) => r[k]))]));
@@ -314,7 +325,7 @@ export function print(table) {
   for (const row of table) {
     console.log(`\n${row.case}`);
     const names = Object.keys(row).filter((k) => k !== 'case');
-    const cols = [['points kept', 'kept', 0], ['bytes sent', 'bytes', 0], ['events/stroke', 'moves', 0], ['us/event', 'cpuUs', 1], ['commit ms', 'commitMs', 2], ['line err mean px', 'fit', 2], ['err p99 px', 'fitP99', 2], ['err worst px', 'fitWorst', 2], ['tip lag px', 'lagPx', 2], ['tip lag ms', 'lagMs', 1], ['corner px', 'corner', 2], ['shake rms px', 'rms', 2], ['turn deg/pt', 'turn', 1]];
+    const cols = [['points kept', 'kept', 0], ['bytes sent', 'bytes', 0], ['events/stroke', 'moves', 0], ['us/event', 'cpuUs', 1], ['commit ms', 'commitMs', 2], ['line err mean px', 'fit', 2], ['err p99 px', 'fitP99', 2], ['err worst px', 'fitWorst', 2], ['tip lag px', 'lagPx', 2], ['tip lag ms', 'lagMs', 1], ['corner px', 'corner', 2], ['shake rms px', 'rms', 2], ['width err px', 'wErr', 2], ['width steps/100pt', 'wsteps', 1], ['mean width px', 'wmean', 2], ['turn deg/pt', 'turn', 1]];
     console.log(`  ${'variant'.padEnd(14)}${cols.map((c) => c[0].padStart(18)).join('')}`);
     for (const n of names) console.log(`  ${n.padEnd(14)}${cols.map(([, k, d]) => (row[n][k] === undefined ? ''.padStart(18) : f(row[n][k], d).padStart(18))).join('')}`);
   }

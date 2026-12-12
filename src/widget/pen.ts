@@ -5,15 +5,20 @@ export type Pt = { x: number; y: number; w?: number };
 export type Sample = { x: number; y: number; t: number; pen: boolean; p: number }; // page px, ms, a pen, its pressure
 export type Pen = { at: { x: number; y: number } | null; t: number }; // the pointer's last place before smoothing, and its time
 
-// A browser sends one move a frame (60 per second), and the places the pen went through between two frames with it
+// A browser sends one move a frame (60 a second), and the places the pen went through between two frames with it
 // (getCoalescedEvents: a pen reports 240 a second, a good mouse 125): a quick circle drawn from one place a frame has
-// corners 20 px apart. So each of them is smoothed in its own time, and a place that lies on the line between its
-// neighbours (to a quarter px) is not kept: a slow or straight hand adds one point a frame, as before.
-const tune = () => ({ lin: false, tau: 30, v0: 0.03, keep: 0.75, ...(globalThis as any).__penTune }); // TEMP
+// corners 20 px apart. So each place is smoothed in its own time, and one that lies within KEEP px of the line between
+// its neighbours is not kept: a slow or straight hand still adds about one point a frame.
+const KEEP = 0.75;
 const FRAME = 1000 / 60;
-
+// How long the line trails the pointer (ms): 30 on a hand that hardly moves, so its shake is taken out, less the faster
+// it goes (a half at 0.03 px a ms, the 30 px a second of a slow hand's tremor; 3 ms at a hand writing, 0.3 px a ms;
+// none to speak of in a quick stroke). This is the One Euro filter's idea (a cutoff that rises with speed), with the
+// speed of a frame's move as its speed.
+const TRAIL = 30;
+const SLOW = 0.03;
 function reduce(a: Pt[], lo: number, hi: number, out: Pt[]) {
-  let max = tune().keep;
+  let max = KEEP;
   let at = -1;
   const [p, q] = [a[lo], a[hi]];
   const d = Math.hypot(q.x - p.x, q.y - p.y);
@@ -39,10 +44,11 @@ export function penMove(pen: Pen, q: Pt | undefined, s: Sample[]): Pt[] {
   // A light smoothing (Leo, 23 Nov): a point goes most of the way to the pointer, all of it on a quick hand, so a slow
   // hand's shake is taken out and the line never trails. Where the hand turns sharply (an arrow's head, a corner) the
   // line goes through the pointer's own turning point: smoothing there cut the head short and left a jump at the end
-  // (Leo, 23 Nov: "i draw big one but it draws it weirdly small").
+  // (Leo, 23 Nov: "i draw big one but it draws it weirdly small"). The first move of a stroke, its speed not known yet,
+  // goes all the way too.
   const turn = q && r && Math.hypot(r.x - q.x, r.y - q.y) > 2 ? Math.atan2(y - r.y, x - r.x) - Math.atan2(r.y - q.y, r.x - q.x) : 0;
   const sharp = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) > 0.9; // over about 50°
-  const tau = (tune().lin ? Math.max(0, tune().tau * (1 - speed)) : tune().tau / (1 + speed / tune().v0)); // ms the line trails the pointer by: none from 1 px a ms
+  const trail = r && !sharp ? TRAIL / (1 + speed / SLOW) : 0;
   const run: Pt[] = [q || { x: s[0].x, y: s[0].y }];
   let was = pen.t || now.t - FRAME;
   let cur: Pt | undefined = sharp ? { x: r!.x, y: r!.y, w: q?.w } : q;
@@ -50,8 +56,8 @@ export function penMove(pen: Pen, q: Pt | undefined, s: Sample[]): Pt[] {
   for (const m of s) {
     const f = Math.max(1, m.t - was) / FRAME; // how many frames this place came after the last
     was = m.t;
-    const k = !cur || sharp || !tau ? 1 : 1 - Math.exp(-(f * FRAME) / tau);
-    const w = cur?.w ? cur.w + (want - cur.w) * (1 - 0.5 ** f) : want;
+    const k = cur && trail ? 1 - Math.exp(-(f * FRAME) / trail) : 1;
+    const w = cur?.w ? cur.w + (want - cur.w) * (1 - 0.5 ** f) : want; // half of the way to the width wanted, a frame on
     cur = { x: cur ? cur.x + (m.x - cur.x) * k : m.x, y: cur ? cur.y + (m.y - cur.y) * k : m.y, w };
     run.push(cur);
   }
@@ -59,7 +65,7 @@ export function penMove(pen: Pen, q: Pt | undefined, s: Sample[]): Pt[] {
   pen.t = now.t;
   const out: Pt[] = [];
   reduce(run, 0, run.length - 1, out);
-  if (run.length > 1) out.push(run[run.length - 1]);
+  out.push(run[run.length - 1]);
   return out;
 }
 

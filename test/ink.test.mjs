@@ -114,3 +114,18 @@ test('live ink: a long stroke stays a few dozen elements', () => {
     assert.ok(most <= 160, `${name}: ${most} elements at most over 2,000 points`);
   }
 });
+
+test('live ink: the tail where the pen is heading is one element, gone again, and never in the stroke', () => {
+  const ink = liveInk();
+  ink.strokes.push(stroke(40, 5, KINDS['a mouse at one speed']));
+  ink.paint();
+  const [html, n] = [ink.svg.innerHTML, ink.svg.count];
+  const p = ink.strokes[0].at(-1);
+  ink.ahead(p, { x: p.x + 9, y: p.y });
+  ink.ahead(p, { x: p.x + 12, y: p.y });
+  assert.equal(ink.svg.count, n + 1);
+  ink.ahead();
+  assert.equal(ink.svg.count, n);
+  assert.equal(ink.svg.innerHTML, html);
+  assert.equal(ink.strokes[0].at(-1), p);
+});
