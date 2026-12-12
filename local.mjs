@@ -2289,16 +2289,22 @@ const endWaits = (status, words) => {
   }
 };
 let closedTimer = null;
-const pagesChanged = () => {
+// The last tab closed by the person (it said bye, and no tab came back within BYE_GRACE: a reload, or a click to another
+// page of the lab, is back within a second): the waits end then, not after the hour (Leo, 12 Dec: stray listeners, "do
+// it by browser tab"). A tab that went without a word (a phone that froze it, a Mac asleep) keeps the hour.
+const BYE_GRACE = Number(process.env.LAB_BYE_GRACE ?? 10) * 1000;
+let closedByBye = false;
+const pagesChanged = (bye = false) => {
   if (openTabs()) closedSince = null;
   else closedSince ??= Date.now();
+  closedByBye = closedSince !== null && (bye || closedByBye);
   clearTimeout(closedTimer);
   if (closedSince === null || !waiters.length) return;
   closedTimer = setTimeout(() => {
     if (openTabs() || !waiters.length) return;
     endWaits(410, 'the page was closed');
     setMode('away');
-  }, Math.max(0, closedSince + CLOSE_GRACE - Date.now()));
+  }, Math.max(0, closedSince + (closedByBye ? Math.min(CLOSE_GRACE, BYE_GRACE) : CLOSE_GRACE) - Date.now()));
 };
 setInterval(pagesChanged, Math.min(60000, TAB_TTL)).unref();
 // The agent text of some threads on a page: its page/file lines, then each thread in full.
@@ -3310,7 +3316,7 @@ const onBye = async (req, res, _url, _pathname) => {
   if (gone) gone.gone = true;
   tabs.delete(tab);
   for (const page of pageErrors.keys()) setErrors(page, `tab ${String(tab).slice(0, 40)}`, []); // what that page load reported goes with it
-  pagesChanged();
+  pagesChanged(Boolean(gone));
   return res.writeHead(204).end();
 };
 // A look without taking anything (the labit plugin, hooks/wake.ts, asks every few seconds while its Claude Code
@@ -3501,7 +3507,11 @@ const onWait = async (req, res, _url, _pathname) => {
     betweenTimer = setTimeout(() => !waiters.length && mode === 'listening' && setMode('away'), BETWEEN_MS);
     broadcast();
   }, Math.min(Number(timeout) || 1500, 7000) * 1000);
-  if (!openTabs() && Date.now() - waitEnded > 120000) closedSince = Date.now(); // a new listen: a new hour
+  // A new listen: a new hour (a tab closed before it doesn't end it: an agent may listen before the person opens the page).
+  if (!openTabs() && Date.now() - waitEnded > 120000) {
+    closedSince = Date.now();
+    closedByBye = false;
+  }
   waiters.push(w);
   claim(want, w.sid);
   setMode('listening');
@@ -4211,6 +4221,14 @@ const bye = (why = 'asked to stop') => {
   try {
     if (JSON.parse(fs.readFileSync(registryFile(), 'utf8')).pid === process.pid) fs.rmSync(registryFile());
   } catch {}
+  // Agents waiting on it are told it stopped, and stop listening (a wait held on 2 minutes for a lab that might come back,
+  // then ended, or listened again: stray listeners for labs that were closed, Leo 12 Dec). Not when a newer build takes
+  // over: there the waits go on with it.
+  if (waiters.length && !followed) {
+    endWaits(503, 'the lab was stopped');
+    setTimeout(() => process.exit(0), 100); // (the answers out first)
+    return;
+  }
   process.exit(0);
 };
 // A lab a test run started (LABIT_EXIT_WITH_PARENT=1, set by test/setup.mjs and the browser tests) ends with that run:

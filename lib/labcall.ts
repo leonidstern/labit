@@ -66,6 +66,7 @@ export const WAIT_SAID: Record<number, string> = {
   409: 'Another session is listening on these pages now; this one stopped. Leave them to it: two sessions on one page end each other\'s waits, and pins go to whichever is open.',
   410: 'The page was closed, so this stopped listening. Wait again only when the person asks or opens it.',
   423: 'The person stopped listening from the page (labs & pages). Don\'t wait again until they ask.',
+  503: 'The lab was stopped, so this stopped listening. Don\'t wait again until the person starts it again and asks.',
 };
 
 /** Turns the wifi on or off in the lab for folder `dir`: the lab starts again in its own place (same port, name and
