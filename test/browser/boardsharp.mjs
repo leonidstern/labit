@@ -82,7 +82,10 @@ try {
       await p.goto(`${B}/_lab/board/sharp`);
       await p.waitForFunction(() => window.__labBoard?.drawn().frames.find((f) => f.id === 't')?.fh > 10000, null, { timeout: 60000 }).catch(() => {});
       check(eng, 'the long page is drawn whole: 15040 tall', (await frame('t'))?.fh === 15040, JSON.stringify(await frame('t')));
-      const shot = (await (await fetch(`${B}/_lab/api/board?name=sharp`)).json()).frames.find((f) => f.id === 't').shot;
+      // (the lab's picture of it and its strips, taken in the background: on WebGPU the frame is the live page and is as tall
+      // as the page before they are, so they are waited for here)
+      let shot;
+      for (let i = 0; i < 120 && !(shot = (await (await fetch(`${B}/_lab/api/board?name=sharp`)).json()).frames.find((f) => f.id === 't').shot)?.tiles; i++) await sleep(500);
       check(eng, 'its picture fits 8192 px, and it has sharp strips at 2x, none over 8192', shot?.ih <= 8192 && shot.tiles?.s === 2 && shot.tiles.n === 4 && shot.tiles.sh * 2 <= 8192, JSON.stringify(shot && { iw: shot.iw, ih: shot.ih, tiles: shot.tiles }));
       const strip = await fetch(`${B}/_lab/shot/${shot?.key}-1?v=${shot?.v}`);
       check(eng, 'a strip is served by its key', strip.ok && /image\/webp/.test(strip.headers.get('content-type') || ''), String(strip.status));

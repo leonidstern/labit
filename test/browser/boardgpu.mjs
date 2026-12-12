@@ -39,17 +39,24 @@ try {
         p.on('pageerror', (e) => errors.push(e.message));
         await p.goto(`${B}/_lab/board/gpu${gpu ? '?gpu=2d' : ''}`);
         // the pictures: the first look asks the lab for them, which takes them and says so (the board is read again)
+        // (on WebGPU a page that is the browser's own HTML, not shapes, is its live page in an iframe at every zoom, never a
+        // picture of it: 285f694, Leo 11 Dec "use iframe for browser html why u do screenshots"; on the 2D canvas, its picture)
+        const iframes = () => p.evaluate(() => document.querySelectorAll('iframe').length + [...document.querySelectorAll('*')].reduce((n, e) => n + (e.shadowRoot?.querySelectorAll('iframe').length || 0), 0));
         let d;
         for (let i = 0; i < 100; i++) {
           d = await p.evaluate(() => window.__labBoard?.drawn());
-          if (d?.frames.every((f) => f.pic)) break;
+          if (d?.frames.every((f) => f.pic) || (d?.gpu === 'webgpu' && (await iframes()) >= d.frames.length)) break;
           await sleep(150);
         }
-        check(as, 'no page has an iframe', await p.evaluate(() => document.querySelectorAll('iframe').length + [...document.querySelectorAll('*')].reduce((n, e) => n + (e.shadowRoot?.querySelectorAll('iframe').length || 0), 0)) === 0);
+        const live = d?.gpu === 'webgpu';
+        if (live) check(as, 'each page frame is its live page (an iframe), not a picture', (await iframes()) >= 2 && d.frames.every((f) => !f.pic.startsWith('/_lab/shot/')), JSON.stringify(d?.frames));
+        else check(as, 'no page has an iframe', (await iframes()) === 0);
         const has = await p.evaluate(async () => (await navigator.gpu?.requestAdapter().catch(() => null))?.info?.architecture ?? null);
         const want = gpu || (has === null ? '2d' : has === 'swiftshader' ? d?.gpu : 'webgpu');
         check(as, `drawn with ${want} (WebGPU here: ${has ?? 'none'})`, d?.gpu === want, JSON.stringify(d?.gpu));
-        check(as, 'each page frame shows its screenshot', d?.frames.every((f) => f.pic.startsWith('/_lab/shot/')), JSON.stringify(d?.frames));
+        if (!live) check(as, 'each page frame shows its screenshot', d?.frames.every((f) => f.pic.startsWith('/_lab/shot/')), JSON.stringify(d?.frames));
+        // (a live page: as tall as the page once it has loaded and been laid out)
+        for (let i = 0; live && i < 60 && !(d?.frames.find((f) => f.id === 'r')?.fh > 1000); i++) (await sleep(150), (d = await p.evaluate(() => window.__labBoard?.drawn())));
         check(as, 'a long page\'s frame is as tall as the page', d?.frames.find((f) => f.id === 'r')?.fh > 1000, JSON.stringify(d?.frames));
         // each picture decoded and on the GPU (its width as drawn), not only named: on CI's Linux Chromium the screen was
         // still the empty frame 300 ms after the names came (8 Dec)

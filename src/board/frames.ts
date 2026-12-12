@@ -11,10 +11,12 @@ export function frames(b: Ctx) {
   // Where each frame is drawn: as stored, as tall as its page (its screenshot: a page is drawn whole, never a box that
   // scrolls inside; Leo, 26 Nov: "always show full thing"), and moved down by as much as the frames over it grew (the gap
   // between them as it was, up to 160 px: a frame already put lower is not moved again).
+  b.relay = () => lay(false);
   const lay = (fit = true) => {
     if (b.down?.mode) return;
     const by = [...b.cards].sort((p, q) => p.s.y - q.s.y);
-    const hOf = (c: Card) => Math.max(c.s.h, c.s.shot ? Math.round((c.s.shot.h * c.s.w) / c.s.shot.w) : 0);
+    // (or, a page with no picture (its live page: live.ts), as tall as that page is laid out)
+    const hOf = (c: Card) => Math.max(c.s.h, c.s.shot ? Math.round((c.s.shot.h * c.s.w) / c.s.shot.w) : 0, c.liveH || 0);
     // The board in bands, top to bottom: a band ends where no frame of it reaches further down. A frame grown taller than
     // stored moves every band under it down together, the gap kept, never just the frames in its column (Leo, 10 Dec: a long
     // proposal pushed three Alerts screens down out of their row: "this is not pretty to push like this").

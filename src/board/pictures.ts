@@ -86,7 +86,8 @@ const HIC = typeof CanvasRenderingContext2D !== 'undefined' && 'drawElementImage
 /** A page drawn as a picture by this browser, no screenshot: its HTML laid out in a canvas (layoutsubtree) and drawn with
  *  drawElementImage at w px wide; its scripts left out. null when it can't be. */
 // ?draw=pictures: every page as a picture, never its shapes (to race the two).
-const NO_SHAPES = /[?&]draw=pictures\b/.test(location.search) || localStorage.getItem("lab-draw") === "pictures";
+// (read when the board starts, not when this loads: node's tests load it with no page)
+const noShapes = () => typeof location !== 'undefined' && (/[?&]draw=pictures\b/.test(location.search) || localStorage.getItem('lab-draw') === 'pictures');
 
 // A page without HTML-in-Canvas (Safari, Firefox), and no shot of it: drawn by the browser as an SVG image holding the
 // page in a foreignObject, its stylesheets inlined (an image loads nothing of its own). Laid out and painted by the
@@ -445,7 +446,7 @@ export function pictures(b: Ctx) {
     const seen = Boolean(view) && l < view.w && t < view.h && l + f.w * cam.z > 0 && t + f.h * cam.z > 0; // (no view: a test's board)
     // A page of shapes: drawn from them on the GPU, sharp at any zoom, no picture.
     const gl = b.gl;
-    if (!NO_SHAPES && gl.shapes && (p.url.startsWith('live:') || (f.src && !f.video && f.kind !== 'image'))) {
+    if (!noShapes() && gl.shapes && (p.url.startsWith('live:') || (f.src && !f.video && f.kind !== 'image'))) {
       if (c.shpV !== p.url && !c.shpBusy) {
         c.shpBusy = true;
         const url = p.url;

@@ -232,6 +232,20 @@ export function lives(b: Ctx) {
       if (c.live !== fr) return;
       await grow(fr, c);
       if (c.live !== fr) return;
+      // (a page with no picture, its live page in its place: the frame as tall as that page, as a picture would make it;
+      // Leo, 26 Nov: "always show full thing")
+      if (c.box.classList.contains('nopic')) {
+        let h = 0;
+        try {
+          h = fr.contentDocument?.documentElement.scrollHeight || 0;
+        } catch {}
+        const want = Math.round(h * k(c));
+        if (want > (c.liveH || c.s.h) + 1) {
+          c.liveH = want;
+          b.relay?.();
+          size(c);
+        }
+      }
       fr.classList.add('on');
       hook(fr);
       b.paint();
