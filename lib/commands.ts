@@ -1,6 +1,6 @@
 // The commands that answer and exit: publish, share, gc, list, pages (the labs on this computer), board, update / use,
 // and the agent's wait, reply, resolve, thread, pin, invite.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -257,6 +257,16 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     // a wait sits open for 25 minutes, so a deadline set up front would already have passed by then.
     // A lab started again has a new key in its .lab/server.json (this folder's, not a lab above): each try reads it again, so the old key isn't refused
     // (before, a wait outlived the restart and then ended on "forbidden", and the lab showed nobody listening).
+    const labDead = () => {
+      try {
+        process.kill(JSON.parse(fs.readFileSync(path.join(dir, '.lab/server.json'), 'utf8')).pid, 0);
+        return false;
+      } catch (e) {
+        // Its file left behind (a lab that stops on its own removes it, and a newer build in its place may take a few seconds to
+        // write its own): the process it names gone. (EPERM: there, someone else's; no file, or one mid-write: not known.)
+        return (e as NodeJS.ErrnoException).code === 'ESRCH';
+      }
+    };
     const call = async (pathname: string, body: object, seconds = 5) => {
       let lost = 0; // when the lab went, in this spell of not reaching it
       for (;;) {
@@ -274,7 +284,8 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
           // spell. Before, the clock from the first update kept running under the held wait, and the next update, minutes
           // later, ended it at once (23 Nov: waits died on a 0.3 s hand-over).
           if (!lost || Date.now() - tried > 2000) lost = Date.now();
-          if (Date.now() - lost >= seconds * 1000) return gone();
+          // A lab killed or crashed (its file still names it, and it is gone): 5 s, not the 2 minutes a lab that is coming back gets.
+          if (Date.now() - lost >= (labDead() ? Math.min(seconds, 5) : seconds) * 1000) return gone();
           await new Promise((r) => setTimeout(r, 400));
         }
       }
@@ -336,6 +347,30 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     }
 
     if (cmd === 'wait') {
+      // The agent that runs it gone (its session closed or crashed): nobody reads what it would say, and it held the pins
+      // as heard (stray listeners, Leo 12 Dec). Its shell and the agent above it, looked at every 2 s; it ends when one goes.
+      const above: number[] = [process.ppid];
+      if (process.platform !== 'win32')
+        for (let i = 0; i < 2; i++) {
+          try {
+            const up = Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(above.at(-1))], { encoding: 'utf8', timeout: 2000 }).trim());
+            if (up > 1) above.push(up);
+            else break;
+          } catch {
+            break;
+          }
+        }
+      setInterval(() => {
+        for (const pid of above)
+          try {
+            process.kill(pid, 0);
+          } catch (e) {
+            if ((e as NodeJS.ErrnoException).code === 'ESRCH') {
+              console.log('The agent that started this wait is gone, so it stopped listening.');
+              process.exit(0);
+            }
+          }
+      }, 2000).unref();
       const status = await listen();
       process.exit(status < 300 || status === 409 || status === 410 || status === 423 || status === 503 ? 0 : 1);
     }

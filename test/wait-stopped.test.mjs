@@ -1,16 +1,24 @@
-// A lab that is stopped ends the waits on it at once: the agent is told the lab was stopped and its wait ends (it held
-// on 2 minutes for a lab that might come back: stray listeners for labs that were closed, Leo 12 Dec).
+// No stray listeners (Leo, 12 Dec): a wait ends by itself when its lab is stopped (at once, told so), when the lab dies
+// without a word (in seconds, not the 2 minutes a lab coming back gets), and when the agent that started it is gone.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { LAB, site, rm, spawnLab, sleep, up } from './harness.mjs';
 
 const { DIR, PORT, B } = site('wait-stopped', 11300, 40);
 fs.writeFileSync(path.join(DIR, 'index.html'), '<!doctype html><h1>Hi</h1>');
-const lab = spawnLab(DIR, PORT, { env: { ...process.env, LABIT_IDLE_MS: '0' }, stdio: 'ignore' });
+const start = () => spawnLab(DIR, PORT, { env: { ...process.env, LABIT_IDLE_MS: '0' }, stdio: 'ignore' });
+let lab = start();
+const alive = (pid) => {
+  try {
+    return process.kill(pid, 0), true;
+  } catch {
+    return false;
+  }
+};
 let tab;
 after(() => {
   tab?.destroy();
@@ -18,13 +26,28 @@ after(() => {
   rm([DIR]);
 });
 
-test('stopping the lab ends a wait on it at once, and says why', async () => {
-  await up(B + '/');
-  // A page open (its live stream), so the wait isn't ended for a closed page.
-  await new Promise((ok, no) => {
+const openTab = () =>
+  new Promise((ok, no) => {
+    tab?.destroy();
     tab = http.get({ host: '127.0.0.1', port: PORT, path: '/_lab/live?tab=t1', headers: { host: `localhost:${PORT}` } }, (res) => ok(res));
     tab.on('error', no);
   });
+
+test('a wait whose agent is gone (its shell killed) ends within seconds', async () => {
+  await up(B + '/');
+  await openTab(); // (a page open, so the wait isn't ended for a closed page)
+  const sh = spawn('sh', ['-c', `"${process.execPath}" "${LAB}" wait --bg --timeout 60 & echo $!; wait`], { cwd: DIR, stdio: ['ignore', 'pipe', 'ignore'] });
+  const pid = Number(await new Promise((ok) => sh.stdout.once('data', (d) => ok(String(d).trim()))));
+  await sleep(1500);
+  assert.ok(alive(pid), 'the wait listens');
+  sh.kill('SIGKILL');
+  for (let i = 0; i < 60 && alive(pid); i++) await sleep(100);
+  assert.ok(!alive(pid), 'the wait ended once its agent was gone');
+});
+
+test('stopping the lab ends a wait on it at once, and says why', async () => {
+  await up(B + '/');
+  await openTab();
   const t0 = Date.now();
   const waited = new Promise((resolve) =>
     execFile(process.execPath, [LAB, 'wait', '--bg', '--timeout', '60'], { cwd: DIR }, (err, stdout) => resolve({ code: err?.code ?? 0, out: stdout, ms: Date.now() - t0 })),
@@ -36,4 +59,19 @@ test('stopping the lab ends a wait on it at once, and says why', async () => {
   assert.match(out, /lab was stopped/);
   assert.equal(code, 0);
   assert.ok(Date.now() - stoppedAt < 5000, `ended ${ms} ms after it began, ${Date.now() - stoppedAt} ms after the stop`);
+});
+
+test('a lab killed without a word ends a wait on it in seconds', async () => {
+  if (lab.exitCode === null && !lab.signalCode) await new Promise((r) => lab.once('exit', r)); // (the test before stopped it)
+  lab = start();
+  await up(B + '/');
+  await openTab();
+  const t0 = Date.now();
+  const waited = new Promise((resolve) => execFile(process.execPath, [LAB, 'wait', '--bg', '--timeout', '60'], { cwd: DIR }, (err, stdout, stderr) => resolve({ out: stdout + stderr })));
+  await sleep(1500);
+  const killedAt = Date.now();
+  lab.kill('SIGKILL');
+  const { out } = await waited;
+  assert.match(out, /isn't running/);
+  assert.ok(Date.now() - killedAt < 9000, `ended ${Date.now() - killedAt} ms after the kill (began ${killedAt - t0} ms in)`);
 });
