@@ -15,6 +15,7 @@ let heldPin: (pin?: HTMLElement) => boolean;
 let position: (a: unknown) => Any;
 let boxTo: (z: HTMLElement | null, box: { left: number; top: number; width: number; height: number }) => void;
 let fitInk: (svg: SVGElement, w: number, h: number, x: number, y: number) => void;
+let placeCard: (card: HTMLElement, x: number, y: number) => void;
 // The board's camera moved (a pinch, a pan) and nothing else: its pins go with it in the same frame, placed by the
 // board's own sums (no read of the page, no redraw of the widget: that took 70 ms a frame on a page with many pins,
 // and ran a frame late, so the pins swam behind the frames; Leo, 19 Nov: "zoom feels weird, slow"). An open card or a
@@ -193,6 +194,50 @@ const sizePins = (c?: Cam3) => {
   }
   return pk;
 };
+// An open comment whose pin is on the screen but it is not beside it: laid out again by its pin. One opened as the camera
+// went to its pin (new ›, from a frame to another) was laid out while its pin was still off the screen, kept in the window
+// there, and carried by the camera's move that far from it (Leo, 12 Dec: "detached", 1900 px off).
+const cardBack = () => {
+  const card = S.openCard as HTMLElement | null, pin = S.openId && W.pinsById.get(S.openId);
+  if (!card?.isConnected || !pin || card.style.position !== 'fixed') return;
+  const [c, q] = [card.getBoundingClientRect(), pin.getBoundingClientRect()];
+  const onScreen = q.right > 0 && q.left < innerWidth && q.bottom > 0 && q.top < innerHeight;
+  const apart = Math.max(c.left - q.right, q.left - c.right, c.top - q.bottom, q.top - c.bottom);
+  if (!onScreen || apart <= 60) return;
+  // Laid by the pin where it is now, as a pin's card is laid (thread.ts placeCard, on the page's px), then held to the screen.
+  // Not drawn again: a page's pin on its frame was laid by the page's spot there, as far off as before (monkey test, 12 Dec).
+  const [sx, sy] = [scrollX, scrollY];
+  placeCard(card, parseFloat(pin.style.left) + sx, parseFloat(pin.style.top) + sy);
+  card.style.left = `${parseFloat(card.style.left) - sx}px`;
+  card.style.top = `${parseFloat(card.style.top) - sy}px`;
+};
+// A held card away from its pin (laid by the page's spot of a pin drawn on a frame, as a move to it began: 2000 px off, Leo's
+// "i can see both positions"): put by its pin, where a card goes (thread.ts placeCard); laid again by the window at rest.
+const glue = (card: HTMLElement | null, x: number, y: number) => {
+  if (!card?.isConnected || card.style.position !== 'fixed' || !card.style.left) return;
+  const [cx, cy] = [parseFloat(card.style.left), parseFloat(card.style.top)];
+  if (Math.abs(cx - (x - 14)) > 60 || cy - y > 80 || y - (cy + card.offsetHeight) > 80) [card.style.left, card.style.top] = [`${x - 14}px`, `${y + 10}px`];
+};
+// The open thread's pin and card, placed on each frame of a move the board draws the pins for (ghosting): the rest wait for
+// the camera to stop, but the card left where it was showed in two places, there and then by its pin (Leo, 12 Dec: "i can
+// see both positions and redraw").
+const followOpen = () => {
+  const pin = S.openId && W.pinsById.get(S.openId);
+  const a = pin && W.pinData.get(pin)?.c.anchor;
+  if (!a || a.kind === 'page' || heldPin(pin) || pin.style.position !== 'fixed') return;
+  const at = position(a);
+  const [x, y] = [at.left - scrollX, at.top - scrollY];
+  const [dx, dy] = [x - parseFloat(pin.style.left), y - parseFloat(pin.style.top)];
+  if (!(dx || dy)) return;
+  pin.style.left = `${x}px`;
+  pin.style.top = `${y}px`;
+  const card = S.openCard as HTMLElement | null;
+  if (card?.isConnected && card.style.position === 'fixed' && card.style.left) {
+    card.style.left = `${parseFloat(card.style.left) + dx}px`;
+    card.style.top = `${parseFloat(card.style.top) + dy}px`;
+  }
+  glue(card, x, y);
+};
 const followCamera = (c?: Cam3, box?: Box4) => {
   if (S.grabbing) return (unghost(), false);
   clearTimeout(settle);
@@ -208,14 +253,15 @@ const followCamera = (c?: Cam3, box?: Box4) => {
       place(c, false, box);
       unghost();
       if (gpuInk) near(nearAt); // (and the drawings now under a still pointer)
+      cardBack();
     };
     settle = setTimeout(rest, 150);
-    if (ghosting) return true;
+    if (ghosting) return (followOpen(), true);
     if (loose && placedAt && c[2] === placedAt[2]) {
       return (slide(c, box), true);
     }
     unslide();
-    if (placedAt && c[2] !== placedAt[2] && canSlide() && ghost()) return true;
+    if (placedAt && c[2] !== placedAt[2] && canSlide() && ghost()) return (followOpen(), true);
     loose = c[2] === placedAt?.[2] && canSlide();
     if (loose) slide((placedAt = c), box);
   } else {
@@ -258,7 +304,10 @@ const place = (c: Cam3 | undefined, near: boolean, box?: Box4) => {
     // drag ended is a drawing's pin spot too, which put it beside what was circled, by its own size, after a zoom (21 Nov, Mac test).
     const ink = at.zone && pin.classList.contains('ink');
     const [x, y] = [(ink ? at.zone.left : at.left) - sx, (ink ? at.zone.top : at.top) - sy]; // held to the screen (onBoard)
-    if (S.openId === id && S.openCard?.isConnected) by(S.openCard, x - parseFloat(pin.style.left), y - parseFloat(pin.style.top));
+    if (S.openId === id && S.openCard?.isConnected) {
+      by(S.openCard, x - parseFloat(pin.style.left), y - parseFloat(pin.style.top));
+      glue(S.openCard, x, y);
+    }
     pin.style.left = `${x}px`;
     pin.style.top = `${y}px`;
     // A drawing is as big as the area it covers: its lines go with the zoom (Leo, 21 Nov: "zooming board and drawings doesnt work").
@@ -295,10 +344,13 @@ const moved = (d?: { camera?: Cam3; box?: Box4 }) => {
   unghost();
   return false;
 };
-export function bindFollow(c: { W: Any; theBoard: () => Any; heldPin: typeof heldPin; position: typeof position; boxTo: typeof boxTo; fitInk: typeof fitInk }) {
-  ({ W, theBoard, heldPin, position, boxTo, fitInk } = c);
+export function bindFollow(c: { W: Any; theBoard: () => Any; heldPin: typeof heldPin; position: typeof position; boxTo: typeof boxTo; fitInk: typeof fitInk; placeCard: typeof placeCard }) {
+  ({ W, theBoard, heldPin, position, boxTo, fitInk, placeCard } = c);
   S = W.S;
   addEventListener('pointermove', pointed, { passive: true, capture: true });
+  // (the page under the board scrolled with no camera move: it is put where the frame lands as the board opens, after a
+  // card opened by new › was laid; monkey test, 12 Dec)
+  addEventListener('scroll', () => void (S.openCard && theBoard() && requestAnimationFrame(cardBack)), { passive: true });
   return {
     moved,
     ghost,
@@ -307,5 +359,6 @@ export function bindFollow(c: { W: Any; theBoard: () => Any; heldPin: typeof hel
     drawn: () => ((others = null), queueMicrotask(syncInk)),
     parked: (pin: HTMLElement) => parked.has(pin),
     inks: () => gpuInk,
+    cardBack,
   };
 }

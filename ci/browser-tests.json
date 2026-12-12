@@ -78,6 +78,7 @@
   "tipedge": 6,
   "boardsbar": 40,
   "boardownerpins": 25,
+  "boardpagezoom": 20,
   "boardframepage": 20,
   "boardheader": 25,
   "boardselect": 25,

@@ -14,9 +14,20 @@ export function bindPageZoom({ W, S, showBoard, loadBoards, theBoard, ghost, ung
     showBoard(name);
     const view = () => document.querySelector('[data-lab-board-view]') as HTMLElement | null;
     const t0 = performance.now();
+    // (Placed once the move ends, not as it starts: hidden while the view moves anyway, and placing them all in its first
+    // frame made it 30 to 45 ms in Safari.)
+    const placeAfter = () => {
+      let done = false;
+      const go = () => { if (done) return; done = true; removeEventListener('lab-board-glide', end); W.reflow(); };
+      const end = (e: Event) => { if (!(e as CustomEvent).detail) go(); };
+      addEventListener('lab-board-glide', end);
+      setTimeout(go, 1200); // (no move: the board shown at once)
+    };
     const tryIt = () => {
       const B = theBoard() as { zoomFrom?: (p: string, y: number, still?: boolean) => boolean } | undefined;
-      if (B?.zoomFrom?.(here, y, still) || performance.now() - t0 > 1500) return void (Object.assign(window, { __labZoomOut: false }), W.host.removeAttribute('data-zoomout'), view()?.style.removeProperty('--bv-o')); // (no fade: the board starts as the page's own picture, its bar coming with the zoom, api.zoomFrom)
+      // (Its pins placed again once it starts: placed while it waited they were the page's (comments.js onBoard), and in
+      // Safari nothing placed them again after, so the board showed none of its pins till something changed.)
+      if (B?.zoomFrom?.(here, y, still) || performance.now() - t0 > 1500) return void (Object.assign(window, { __labZoomOut: false }), W.host.removeAttribute('data-zoomout'), view()?.style.removeProperty('--bv-o'), placeAfter()); // (no fade: the board starts as the page's own picture, its bar coming with the zoom, api.zoomFrom)
       requestAnimationFrame(tryIt);
     };
     requestAnimationFrame(tryIt);
@@ -41,7 +52,7 @@ export function bindPageZoom({ W, S, showBoard, loadBoards, theBoard, ghost, ung
   const openMine = (still = false) => {
     const back = cameFrom();
     if (back) return void zoomOut(back, still);
-    const has = (S.pageBoards as Listed[])[0];
+    const has = (S.pageBoards as Listed[])[0] || (S.frameBoards as Listed[] | undefined)?.[0]; // (its own board, else one it is a frame on)
     if (has) return void zoomOut(has.name, still);
     void fetch('/_lab/api/board', { method: 'POST', headers: W.headers(), body: JSON.stringify({ action: 'new', of: S.page, beside: true }) })
       .then((r) => (r.ok ? r.json() : null), () => null)
@@ -52,7 +63,7 @@ export function bindPageZoom({ W, S, showBoard, loadBoards, theBoard, ghost, ung
     const B = theBoard() as { zoomInto?: (id: string, here: string, leave: (y: number) => void) => boolean } | undefined;
     return !!B?.zoomInto?.(id, here, (y) => (scrollTo({ top: y, behavior: 'instant' as ScrollBehavior }), dispatchEvent(new Event('lab-board-cut')))); // (landed 1:1 on the page: the page in its place in the same frame, no fade, which read as a second settle after the move)
   };
-  Object.assign(window, { __labBoardZoomInto: zoomInto });
+  Object.assign(window, { __labBoardZoomInto: zoomInto, __labZoomOutMine: () => openMine() });
   // A move between the page and its board (api.ts glide): its pins drawn by the board for the move's length, as through
   // a zoom with many pins (no pin's own place written each frame: Leo, 11 Dec, "120 fps").
   addEventListener('lab-board-glide', (e) => ((e as CustomEvent).detail ? ghost() : unghost()));
@@ -119,9 +130,20 @@ export function bindPageZoom({ W, S, showBoard, loadBoards, theBoard, ghost, ung
     e.stopImmediatePropagation();
     setTimeout(openMine); // (after this Esc has gone by: the board's own Esc, as it opened, closed it again)
   }, true);
+  // On the board: the page most in view now grows out of its frame and opens (api.openMost); on a page: its board.
+  corner(W, () => {
+    const B = theBoard() as { mostInView?: (prefer?: string) => { id: string } | null; pageFrame?: (p: string) => { id: string } | null } | undefined;
+    if (!B) return openMine();
+    const m = B.mostInView?.(B.pageFrame?.(here)?.id);
+    if (!m || !zoomInto(m.id)) backToPage();
+  });
+}
+
+// The corner button (Leo, 11 Dec), made for a page with its board (bindPageZoom) and for a board opened by its own link
+// (bindBoardCorner): bottom left, the bar's twin.
+const corner = (W: Ctx['W'], click: () => void) => {
   // A small corner button, the same on a phone and a laptop: on a page it opens the page's board, on the board it goes
   // back to the page. Bottom left, level with the bar (bottom right): clear of it and of a phone browser's own bars.
-  {
     const r = W.host.shadowRoot as ShadowRoot;
     // The bar's twin (Leo, 11 Dec: "same as menu pill style", "align zoom pls to pill menu", "behave same on scroll"): its
     // tile, shadow, height and edge distance are the bar's own, read from it (bottom, right, height: phones and narrow
@@ -130,7 +152,7 @@ export function bindPageZoom({ W, S, showBoard, loadBoards, theBoard, ghost, ung
   .zb:focus-visible{outline:2px solid currentColor;outline-offset:2px}
   @media (hover:hover){.zb:hover{color:color-mix(in srgb,var(--_fg) 75%,var(--_muted))}}
   .zb svg{width:13px;height:13px;display:block;overflow:visible}.zb svg *{fill:none;stroke:currentColor;stroke-width:1.2;stroke-linejoin:round}
-  .zb .in{display:none}:host([data-board]) .zb .in{display:block}:host([data-board]) .zb .out{display:none}
+  .zb .in{display:none}:host([data-board]) .zb .in,.zb.own .in{display:block}:host([data-board]) .zb .out,.zb.own .out{display:none}
   @media (pointer:coarse) and (max-width:560px),(pointer:coarse) and (max-height:500px){.zb{box-shadow:var(--_shadow-low)}
   :host([data-sheet]) .zb{transform:translateY(calc((100% + 16px + env(safe-area-inset-bottom,0px)) * (1 - var(--lab-p,0))));opacity:var(--lab-p,0);pointer-events:none;transition:transform var(--_t-base) var(--_ease-in),opacity calc(var(--_t-quick) / 2) var(--_ease-out)}
   :host([data-tucked]) .zb{opacity:0;transform:scale(.6);pointer-events:none}}
@@ -140,14 +162,7 @@ export function bindPageZoom({ W, S, showBoard, loadBoards, theBoard, ghost, ung
     zb.setAttribute('aria-label', 'board');
     // Its icon: two rounded corners, in (on a page: out to the board) and out (Leo's pick, 11 Dec).
     zb.innerHTML = "<svg class=\"out\" viewBox=\"0 0 18 18\"><path d='M2 6.5h2.5a2 2 0 0 0 2-2V2M16 6.5h-2.5a2 2 0 0 1-2-2V2M2 11.5h2.5a2 2 0 0 1 2 2V16M16 11.5h-2.5a2 2 0 0 0-2 2V16'/></svg><svg class=\"in\" viewBox=\"0 0 18 18\"><path d='M6.5 2H4a2 2 0 0 0-2 2v2.5M11.5 2H14a2 2 0 0 1 2 2v2.5M6.5 16H4a2 2 0 0 1-2-2v-2.5M11.5 16H14a2 2 0 0 0 2-2v-2.5'/></svg>";
-    // On the board: the page most in view now grows out of its frame and opens (api.openMost); on a page: its board.
-    zb.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const B = theBoard() as { mostInView?: () => { id: string } | null } | undefined;
-      if (!B) return openMine();
-      const m = B.mostInView?.();
-      if (!m || !zoomInto(m.id)) backToPage();
-    });
+    zb.addEventListener('click', (e) => (e.stopPropagation(), click()));
     r.append(zb);
     // Where the bar is, mirrored: its bottom and its distance from the right edge (layout values, not its rect: a sheet
     // or a tuck moves it by a transform, and the button makes the same move by the same rule).
@@ -161,5 +176,16 @@ export function bindPageZoom({ W, S, showBoard, loadBoards, theBoard, ghost, ung
     sync();
     if (bar) new ResizeObserver(sync).observe(bar);
     addEventListener('resize', sync);
-  }
+  return zb;
+};
+
+// A board opened by its own link (/_lab/board/<name>, no page under it): the corner button too, into the frame most in view
+// (Leo, 12 Dec, "zoom corner button" on such a board: yes).
+export function bindBoardCorner({ W, theBoard }: Pick<Ctx, 'W' | 'theBoard'>) {
+  const zb = corner(W, () => {
+    const B = theBoard() as { mostInView?: () => { id: string } | null; zoomInto?: (id: string, here: string, leave: (y: number) => void) => boolean } | undefined;
+    const m = B?.mostInView?.();
+    if (m) B?.zoomInto?.(m.id, '', () => {});
+  });
+  zb.classList.add('own'); // (its icon: into a frame)
 }

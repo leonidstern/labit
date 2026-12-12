@@ -173,7 +173,7 @@ export function input(b: Ctx) {
     }
     if (down?.held) return; // the hold made a pin: the finger lifting off doesn't pan
     if (down?.far && down.hand) {
-      boardWidget()?.panned?.(); // an empty comment window closes, not carried along (boardcam.ts)
+      boardWidget()?.panned?.(); // (an open comment stays open, carried along: boardcam.ts)
       b.go(panBy(b.cam, dx, dy), true, true); // a finger or the hand: the board stops at its edge
     }
     else if (down?.far) drag(down, e);
@@ -198,7 +198,9 @@ export function input(b: Ctx) {
   };
   const drag = (d: Down, e: PointerEvent) => {
     if (!d.mode) {
-      d.mode = d.head ? 'move' : 'marq';
+      // On a frame's head, or anywhere on one of several picked frames: the pick moves (Leo, 12 Dec: "selecting many things
+      // should allow me to move them"). Inside one frame alone, a box is drawn, picking what is wholly in it.
+      d.mode = d.head || (d.id && !d.shift && b.picks.size > 1 && b.picks.has(d.id)) ? 'move' : 'marq';
       d.inside = Boolean(d.id); // (a box begun in a frame picks what is wholly in it, not the frame it began in)
       if (d.mode === 'move') {
         if (!b.picks.has(d.id)) b.pickFrames(d.shift ? [...b.picks, d.id] : [d.id]);

@@ -141,7 +141,9 @@ export function pillLine() {
 export const stepNew = () => {
   const fresh = W.threads().filter((c) => !W.isPage(c) && W.unread(c).length);
   if (!fresh.length) return;
-  const tops = new Map(fresh.map((c) => [c.id, W.position(c.anchor || {}).top])); // read once each, not in the comparator
+  // (Another page's, its board closed: after this page's, a page at a time; going to one zooms out to its frame.)
+  const pages = [...new Set(fresh.filter((c) => W.elsewhere(c)).map((c) => c.home))].sort();
+  const tops = new Map(fresh.map((c) => [c.id, W.elsewhere(c) ? 1e9 * (1 + pages.indexOf(c.home)) + (c.anchor?.docY || 0) : W.position(c.anchor || {}).top])); // read once each, not in the comparator
   const top = (c) => tops.get(c.id) ?? W.position(c.anchor || {}).top;
   fresh.sort((a, b) => top(a) - top(b));
   // The open one was read when it opened, so it's no longer in the list: step on from where it is on the page.

@@ -39,6 +39,9 @@ export function painter(b: Ctx) {
   }).then((r) => {
     if (b.signal.aborted) return r.destroy();
     b.gl = r;
+    // (A board started again (a page to its board and back: a second start) leaves the last one's words behind: a word
+    // made in its atlas, drawn by this one with none, threw every paint in Chromium (reading 'items' of null).)
+    if (letters) { letters.drop(); for (const [k, s] of sprites) if (s.run) sprites.delete(k); }
     letters = r.area && r.write ? atlas(r as Parameters<typeof atlas>[0]) : null;
     b.root.prepend(r.canvas);
     if (r.ink) dispatchEvent(new CustomEvent('lab-board-moved')); // (now the board can draw the drawings: boardcam.ts syncInk)
@@ -257,7 +260,7 @@ export function painter(b: Ctx) {
   const tiles = tiler(b, body);
   const kept: { of: unknown; laid: number; at: Map<string, Frame>; fors: Card[] } = { of: null, laid: -1, at: new Map(), fors: [] };
   // Words at x, y: one picture, or its letters from the atlas.
-  const put = (to: Item[], s: Sprite, x: number, y: number, extra: Partial<Item> = {}) => (s.run ? letters!.items(s.run, x, y, extra, to) : to.push({ x, y, w: s.w, h: s.h, tex: s.tex, ...extra }));
+  const put = (to: Item[], s: Sprite, x: number, y: number, extra: Partial<Item> = {}) => (s.run ? letters?.items(s.run, x, y, extra, to) : to.push({ x, y, w: s.w, h: s.h, tex: s.tex, ...extra })); // (a word of an atlas gone: not drawn this once, made again)
   const held = (s: Sprite) => !s.gone && ((s.used = paints), true);
   const dark = matchMedia('(prefers-color-scheme: dark)');
   const ink = () => (dark.matches ? '#e9e8e4' : '#1d1d1b');
