@@ -450,12 +450,15 @@ export function pictures(b: Ctx) {
       if (c.shpV !== p.url && !c.shpBusy) {
         c.shpBusy = true;
         const url = p.url;
+        // (a test's profile reads it: when the shapes were asked for, read, on the GPU, and their words drawn; how many)
+        const bt = (((window as unknown as { __boardT?: Record<string, Record<string, number>> }).__boardT ||= {})[c.f.id] = { asked: performance.now() });
         shapesOf(url.startsWith('live:') ? url.slice(5).split('?')[0] : f.src!).then(
           (d) => {
             c.shpBusy = false;
             if (b.gl !== gl) return;
             c.shpV = url;
             if (!d) return void b.paint(); // (not shapes: its picture, on the next paint)
+            Object.assign(bt, { read: performance.now(), shapes: d.d.length / 32, words: d.words.length, moves: d.anim.length + d.wanim.length });
             // The same frame saved again: only the shapes that changed written into the buffers it has (Core Animation's
             // commit of the changed layers); new buffers only when it has more shapes than they hold.
             const pal = d.vars ? paletteOf(d.vars) : undefined;
@@ -467,15 +470,20 @@ export function pictures(b: Ctx) {
             (window as unknown as { __shapesWrote?: number }).__shapesWrote = wrote;
             c.shpVars = d.vars;
             c.shpWords = d.words;
+            // (its clock: kept when the frame was already playing. The lab hands a frame a new address now and then (a new
+            // picture of it), and each read of it started its moves again from 0: the board jumped back mid-move, Leo's
+            // "laggy", 12 Dec)
+            const playing = Boolean(c.shpAnim || c.wordsAt) && Boolean(c.shpT0);
             c.shpData = d.d;
             c.shpAnim = d.anim.length ? d.anim : undefined;
             c.wordsAt = d.wanim.length ? { base: d.wd, anim: d.wanim } : undefined;
-            c.shpT0 = performance.now();
+            if (!playing || !(c.shpAnim || c.wordsAt)) c.shpT0 = performance.now();
+            bt.gpu = performance.now();
             // (its words: the field worked out off the main thread; drawn when it comes, unless the frame moved on)
             void textsOf(d.words, undefined, undefined, c.words?.layout).then((t) => {
               if (b.gl !== gl || c.shpV !== url) return;
               wordsIn(c, t, gl);
-              ((window as unknown as { __wordsAt?: Record<string, number> }).__wordsAt ||= {})[c.f.id] = performance.now();
+              ((window as unknown as { __wordsAt?: Record<string, number> }).__wordsAt ||= {})[c.f.id] = bt.drawn = performance.now();
               b.paint();
             });
             (window as unknown as { __shapesAt?: Record<string, number> }).__shapesAt ||= {};

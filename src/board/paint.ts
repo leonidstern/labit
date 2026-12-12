@@ -248,7 +248,10 @@ export function painter(b: Ctx) {
     if (shp && !img) {
       // its animations (pictures.ts shapesAt): the shapes as they are now, and another paint next frame
       if (c.shpAnim && c.shpData && b.gl?.updateShapes) {
-        b.gl.updateShapes(shp, shapesAt(c.shpData, c.shpAnim, performance.now() - (c.shpT0 || 0)));
+        const at = performance.now();
+        b.gl.updateShapes(shp, shapesAt(c.shpData, c.shpAnim, at - (c.shpT0 || 0)));
+        // (for tests: when this frame's moves were read, from when, and how long they took)
+        ((window as unknown as { __animT?: Record<string, number[]> }).__animT ||= {})[c.f.id] = [at, c.shpT0 || 0, performance.now() - at];
         owed = true;
       }
       const k = w / f.w; // its words over its shapes, each run where it is in the frame
@@ -260,10 +263,14 @@ export function painter(b: Ctx) {
       let from = 0;
       const among = runs.map((r, i) => [r, i] as const).filter(([r]) => r.z != null).sort((p, q) => p[0].z! - q[0].z!);
       const word = (r: (typeof runs)[number], i: number) => {
-        const [dx, dy, a] = wa ? [wa[i * 3], wa[i * 3 + 1], wa[i * 3 + 2]] : [0, 0, 1];
+        const [dx, dy, a, s] = wa ? [wa[i * 4], wa[i * 4 + 1], wa[i * 4 + 2], wa[i * 4 + 3]] : [0, 0, 1, 1];
+        // (in a group that scales: about its point, so, as its shapes; a clip of the group's own moves with it)
+        const [ox, oy] = r.so || [0, 0];
+        const X = (v: number) => ox + (v - ox) * s + dx, Y = (v: number) => oy + (v - oy) * s + dy;
+        const cb = r.cl && r.clm ? [X(r.cl[0]), Y(r.cl[1]), r.cl[2] * s, r.cl[3] * s] : r.cl;
         // (a run in a clipped group: cut to that box too, a rect on the screen)
-        const rc = r.cl && clip ? ([Math.max(clip[0], x + r.cl[0] * k), Math.max(clip[1], y + r.cl[1] * k), Math.min(clip[2], x + (r.cl[0] + r.cl[2]) * k), Math.min(clip[3], y + (r.cl[1] + r.cl[3]) * k)] as const) : clip;
-        if (a > 0.003) items.push({ x: x + (r.x + dx) * k, y: y + (r.y + dy) * k, w: r.w * k, h: r.h * k, tex: c.words!.tex, uv: r.uv, clip: rc, ...(r.sdf ? { sdf: r.sdf } : {}), ...(a < 1 ? { alpha: a } : {}) });
+        const rc = cb && clip ? ([Math.max(clip[0], x + cb[0] * k), Math.max(clip[1], y + cb[1] * k), Math.min(clip[2], x + (cb[0] + cb[2]) * k), Math.min(clip[3], y + (cb[1] + cb[3]) * k)] as const) : clip;
+        if (a > 0.003) items.push({ x: x + X(r.x) * k, y: y + Y(r.y) * k, w: r.w * k * s, h: r.h * k * s, tex: c.words!.tex, uv: r.uv, clip: rc, ...(r.sdf ? { sdf: r.sdf } : {}), ...(a < 1 ? { alpha: a } : {}) });
       };
       for (const [r, i] of among) {
         if (r.z! > from) items.push({ x, y, w, h, shp, sk: k, clip, shFrom: from, shN: r.z! - from });

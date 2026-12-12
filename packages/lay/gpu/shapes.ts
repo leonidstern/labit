@@ -39,7 +39,8 @@ export const setWordVars = (words: Words[], v: Vars, mode = varMode()) => {
 };
 // (img: a picture, drawn into the words' picture at its box, cut to its clip's rounded box; cl: the clip of the group it is in,
 // frame px x, y, w, h, r: the GPU cuts its run to that box)
-export type Words = { x: number; y: number; size: number; weight: string; fill: string; anchor: string; str: string; op: number; family: string; icon?: Icon; img?: { b?: ImageBitmap; w: number; h: number; key?: string }; cl?: number[]; z?: number; vf?: string };
+export type Words = { x: number; y: number; size: number; weight: string; fill: string; anchor: string; str: string; op: number; family: string; icon?: Icon; img?: { b?: ImageBitmap; w: number; h: number; key?: string }; cl?: number[]; z?: number; vf?: string; so?: number[]; clm?: 1 };
+// (so: the point a moving group scales about, frame px; clm: its clip is the group's own, so it moves with it)
 // (z: a picture drawn by the browser in among the shapes, after the first z of them: the shapes after it go over it)
 const ICON_PAD = 6; // (px each side: a stroke may reach past its viewBox)
 // An icon: a nested <svg x y width height viewBox> of paths, drawn into the words' picture (Path2D) as a word is.
@@ -61,7 +62,7 @@ export const varMode = () => (typeof matchMedia === 'function' && matchMedia('(p
 export const paletteOf = (v: Vars, mode = varMode()) => new Float32Array(Math.max(1, v.names.length) * 4).map((_, i) => rgbaOf(valueOf(v, v.names[i >> 2], mode) || '#000')[i & 3]);
 const valueOf = (v: Vars, name: string | undefined, mode: string): string | undefined => (name ? v.modes[mode]?.[name] ?? v.modes.dark?.[name] ?? Object.values(v.modes)[0]?.[name] : undefined);
 // a colour string with var(--x) in it, as its mode has it
-export const resolveVars = (c: string, v: Vars | undefined, mode = varMode()) => (v && c.includes('var(') ? c.replace(/var\(--([\w-]+)\)/g, (m, n) => valueOf(v, n, mode) || '#000') : c); // (wd: each word's move and opacity, 3 floats: dx, dy, opacity; wanim: their animations)
+export const resolveVars = (c: string, v: Vars | undefined, mode = varMode()) => (v && c.includes('var(') ? c.replace(/var\(--([\w-]+)\)/g, (m, n) => valueOf(v, n, mode) || '#000') : c); // (wd: each word's move, opacity and scale, 4 floats: dx, dy, opacity, scale; wanim: their animations)
 const secs = (v: string | null, d = 0) => (!v ? d : /ms$/.test(v) ? parseFloat(v) / 1000 : /min$/.test(v) ? parseFloat(v) * 60 : parseFloat(v) || d);
 // a cubic-bezier easing (keySplines), x in 0..1 → y
 const bezier = ([x1, y1, x2, y2]: number[], x: number) => {
@@ -309,7 +310,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     const box = [bb.x - pad, bb.y - pad, bb.w + 2 * pad, bb.h + 2 * pad];
     const iw: Words = { x: box[0], y: box[1], size: 0, weight: '400', fill: '#000', anchor: 'start', str: '', op: 1, family: '', img: { w: box[2], h: box[3], key: how + n.outerHTML }, z: refs.length / 2, ...(CL ? { cl: CL } : {}) };
     words.push(iw);
-    wd.push(0, 0, 1);
+    wd.push(0, 0, 1, 1);
     loads.push(drawn(n, how, box).then((b) => (iw.img!.b = b), (e) => console.warn('labit board: a piece the browser draws failed', how, e)));
   };
   // ---- a text that wraps (a foreignObject data-text, its div's words and spans): its lines worked out here, each run a word
@@ -360,17 +361,80 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
         while (j < ln.length && ln[j].weight === st.weight && ln[j].fill === st.fill) s2 += ln[j++].s;
         const str = j === ln.length ? s2.trimEnd() : s2;
         words.push({ x: cx, y: by, size, weight: st.weight, fill: st.fill, anchor: 'start', str, op: 1, family, ...(CL ? { cl: CL } : {}) });
-        wd.push(0, 0, 1);
+        wd.push(0, 0, 1, 1);
         mt.font = `${st.weight} ${size}px ${family}`;
         cx += mt.measureText(s2).width;
       }
     });
   };
+  // A group that moves (a screen pushed, a sheet, a zoom: iOS's layers, Leo 12 Dec "show all ios transitions"): its own
+  // <animateTransform type="translate|scale"> and <animate attributeName="opacity">, about data-origin="x y", moved onto
+  // each shape and word in it (Core Animation moves a layer's sublayers with it). Its tracks share their key times
+  // (flow.mjs writes them so); tracks with other times are read at the first's times, eased straight.
+  type GroupMove = { times: number[]; ease: (number[] | null)[]; dur: number; begin: number; rep: number; freeze: boolean; t: number[][]; s: number[]; a: number[]; o: number[] };
+  let moved = false;
+  const groupMoves = (g: Element): GroupMove | null => {
+    const tr: { name: string; times: number[]; vals: number[][]; ease: (number[] | null)[]; m: Element }[] = [];
+    for (const m of g.children) {
+      if (m.localName !== 'animate' && m.localName !== 'animateTransform') continue;
+      const name = m.localName === 'animateTransform' ? m.getAttribute('type') || 'translate' : m.getAttribute('attributeName') || '';
+      if (!['translate', 'scale', 'opacity'].includes(name)) continue;
+      const raw = (m.getAttribute('values') || `${m.getAttribute('from') ?? ''};${m.getAttribute('to') ?? ''}`).split(';').map((v) => v.trim()).filter(Boolean);
+      if (raw.length < 2) continue;
+      const kt = m.getAttribute('keyTimes')?.split(';').map(Number);
+      const times = kt?.length === raw.length ? kt : raw.map((_, i) => i / (raw.length - 1));
+      const sp = m.getAttribute('calcMode') === 'spline' ? (m.getAttribute('keySplines') || '').split(';').map((q) => q.trim().split(/[\s,]+/).map(Number)) : [];
+      tr.push({ name, times, vals: raw.map((v) => (v.match(/-?[\d.]+(e-?\d+)?/g) || []).map(Number)), ease: times.slice(1).map((_, i) => (sp[i]?.length === 4 ? sp[i] : null)), m });
+    }
+    if (!tr.length) return null;
+    const [first] = tr;
+    const at = (q: (typeof tr)[number], p: number) => { // (a track's value at progress p: its keys, eased)
+      let k = 0;
+      while (k < q.times.length - 2 && p > q.times[k + 1]) k++;
+      let u = Math.min(1, Math.max(0, (p - q.times[k]) / (q.times[k + 1] - q.times[k] || 1)));
+      if (q.ease[k]) u = bezier(q.ease[k]!, u);
+      const [a, b] = [q.vals[k], q.vals[k + 1] || q.vals[k]];
+      return a.map((v, j) => v + ((b[j] ?? v) - v) * u);
+    };
+    const same = (q: (typeof tr)[number]) => q.times.length === first.times.length && q.times.every((v, i) => v === first.times[i]);
+    const val = (name: string, d: number[]) => { const q = tr.find((x) => x.name === name); return first.times.map((p, i) => (!q ? d : same(q) ? q.vals[i] : at(q, p))); };
+    const m = first.m, rc = m.getAttribute('repeatCount');
+    const sc = val('scale', [1]);
+    const o = (g.getAttribute('data-origin') || '0 0').split(/[\s,]+/).map(Number);
+    moved = true;
+    return { times: first.times, ease: tr.every(same) && tr.every((q) => q.ease.every((e, i) => JSON.stringify(e) === JSON.stringify(first.ease[i]))) ? first.ease : first.ease.map(() => null), dur: secs(m.getAttribute('dur'), 1), begin: secs(m.getAttribute('begin')), rep: rc === 'indefinite' ? Infinity : Number(rc) || 1, freeze: m.getAttribute('fill') === 'freeze', t: val('translate', [0, 0]).map((v) => [v[0] || 0, v[1] || 0]), s: sc.map((v) => v[0] ?? 1), a: val('opacity', [1]).map((v) => v[0] ?? 1), o: [o[0] || 0, o[1] || 0] };
+  };
+  const moveGroup = (g: GroupMove, s0: number, s1: number, w0: number, w1: number, outer: number[] | null) => {
+    const { times, ease, dur, begin, rep, freeze, t, s, a, o: [ox, oy] } = g;
+    const track = (at: number[], vals: number[][]) => ({ at, vals, times, ease, dur, begin, rep, freeze });
+    const scales = s.some((v) => v !== 1), fades = a.some((v) => v !== 1);
+    const oc = outer ? outer.join() : '';
+    for (let si = s0; si < s1; si++) {
+      const o = si * SHN;
+      const [x, y, w, h, r, op] = [out[o], out[o + 1], out[o + 2], out[o + 3], out[o + 4], out[o + 17]];
+      const X = (v: number, i: number) => ox + (v - ox) * s[i] + t[i][0], Y = (v: number, i: number) => oy + (v - oy) * s[i] + t[i][1];
+      anim.push(track([o, o + 1], times.map((_, i) => [X(x, i), Y(y, i)])));
+      if (scales) anim.push(track([o + 2, o + 3, o + 4], times.map((_, i) => [w * s[i], h * s[i], r * s[i]])));
+      if (fades) anim.push(track([o + 17], times.map((_, i) => [op * a[i]])));
+      // (a clip set inside the group (its own edge, a list cut to its box) moves with it; one round the group stays: outer null
+      // when the group has its own clip, so every clip in it is its)
+      if (out[o + 22] >= 0 && out.slice(o + 20, o + 25).join() !== oc) {
+        const [cx, cy, cw, ch, cr] = out.slice(o + 20, o + 25);
+        anim.push(track([o + 20, o + 21, o + 22, o + 23, o + 24], times.map((_, i) => [X(cx, i), Y(cy, i), cw * s[i], ch * s[i], cr * s[i]])));
+      }
+    }
+    for (let wi = w0; wi < w1; wi++) {
+      const o = wi * 4;
+      if (scales) words[wi].so = [ox, oy];
+      if (words[wi].cl && (!outer || words[wi].cl!.join() !== outer.join())) words[wi].clm = 1;
+      wanim.push(track([o, o + 1, o + 2, o + 3], times.map((_, i) => [t[i][0], t[i][1], a[i], s[i]])));
+    }
+  };
   const turn = (n: Element) => Number(/rotate\(\s*(-?[\d.]+)/.exec(n.getAttribute('transform') || '')?.[1] || 0);
   const walk = (kids: Iterable<Element>): boolean => {
   for (const n of kids) {
     const k = n.localName;
-    if (k === 'defs' || k === 'title' || k === 'desc' || k === 'clipPath' || k === 'filter' || k === 'linearGradient' || k === 'radialGradient' || k === 'pattern' || k === 'mask' || k === 'style' || k === 'symbol') continue;
+    if (k === 'defs' || k === 'title' || k === 'desc' || k === 'clipPath' || k === 'filter' || k === 'linearGradient' || k === 'radialGradient' || k === 'pattern' || k === 'mask' || k === 'style' || k === 'symbol' || k === 'animate' || k === 'animateTransform') continue; // (a group's own moves: read by groupMoves)
     if (k === 'use') { // a component: its shapes read once, drawn again at each place it is put
       const id = (n.getAttribute('href') || n.getAttribute('xlink:href') || '').replace(/^#/, '');
       // (the shader moves a shape's clip with its place, so a component's shapes keep their clip in the component's own
@@ -404,7 +468,10 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
       const was = CL;
       const cid = /^url\(#([^)]+)\)$/.exec(n.getAttribute('clip-path') || '');
       if (cid && clips.get(cid[1])) CL = clips.get(cid[1])!;
+      const moves = groupMoves(n);
+      const [s0, w0] = [out.length / SHN, words.length];
       const ok = walk(n.children);
+      if (moves) moveGroup(moves, s0, out.length / SHN, w0, words.length, cid && clips.get(cid[1]) ? null : was);
       CL = was;
       if (!ok) return false;
       continue;
@@ -414,7 +481,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
       if (!href) continue;
       const iw: Words = { x: num(n, 'x'), y: num(n, 'y'), size: 0, weight: '400', fill: '#000', anchor: 'start', str: '', op: Number(n.getAttribute('opacity') ?? 1), family: '', img: { w: num(n, 'width'), h: num(n, 'height'), key: new URL(href, base).href }, ...(CL ? { cl: CL } : {}) };
       words.push(iw);
-      wd.push(0, 0, 1);
+      wd.push(0, 0, 1, 1);
       loads.push(fetch(new URL(href, base), { signal }).then((r) => r.blob()).then((bl) => createImageBitmap(bl)).then((b) => (iw.img!.b = b), () => {}));
       continue;
     }
@@ -433,7 +500,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
       const gl = lins.get(/^url\(#([^)]+)\)$/.exec(n.getAttribute('fill') || '')?.[1] || '');
       const grad: Lin | undefined = gl && { x1: bb.x + gl.at[0] * bb.width, y1: bb.y + gl.at[1] * bb.height, x2: bb.x + gl.at[2] * bb.width, y2: bb.y + gl.at[3] * bb.height, stops: gl.stops };
       words.push({ x: bx, y: by, size: bh, weight: '400', fill: '#000', anchor: 'start', str: '', op: Number(n.getAttribute('opacity') ?? 1), family: '', icon: { w: bw, h: bh, vb: [bx, by, bw, bh], color: n.getAttribute('fill') || '#000', paths: [{ d, fill: n.getAttribute('fill') ?? '#000', stroke: sk, sw, rule: n.getAttribute('fill-rule') || 'nonzero', cap: n.getAttribute('stroke-linecap') || 'butt', join: n.getAttribute('stroke-linejoin') || 'miter', op: 1, ...(grad ? { grad } : {}) }] }, ...(CL ? { cl: CL } : {}) });
-      wd.push(0, 0, 1);
+      wd.push(0, 0, 1, 1);
       continue;
     }
     if (k === 'rect') put(n, num(n, 'x'), num(n, 'y'), num(n, 'width'), num(n, 'height'), num(n, 'rx') || num(n, 'ry'), turn(n));
@@ -470,7 +537,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
         const rc = m.getAttribute('repeatCount');
         wanim.push({ at: how[name][0].map((i) => o + i), vals: raw.map(how[name][1]), times, ease: times.slice(1).map((_, i) => (sp[i]?.length === 4 ? sp[i] : null)), dur: secs(m.getAttribute('dur'), 1), begin: secs(m.getAttribute('begin')), rep: rc === 'indefinite' ? Infinity : Number(rc) || 1, freeze: m.getAttribute('fill') === 'freeze' });
       }
-      wd.push(0, 0, 1);
+      wd.push(0, 0, 1, 1);
       // (data-max: no wider than that, cut with "…": CSS text-overflow: ellipsis)
       let str = n.textContent || '';
       const mx = Number(n.getAttribute('data-max')) || 0;
@@ -484,7 +551,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
       const [w, h] = [num(n, 'width'), num(n, 'height')];
       if (vb.length !== 4 || !w || !h) return false;
       const paths = [...n.querySelectorAll('path')].map((q) => ({ d: q.getAttribute('d') || '', fill: q.getAttribute('fill'), stroke: q.getAttribute('stroke'), sw: Number(q.getAttribute('stroke-width') ?? 1), rule: q.getAttribute('fill-rule') || 'nonzero', cap: q.getAttribute('stroke-linecap') || 'butt', join: q.getAttribute('stroke-linejoin') || 'miter', op: Number(q.getAttribute('opacity') ?? 1) }));
-      wd.push(0, 0, 1);
+      wd.push(0, 0, 1, 1);
       words.push({ x: num(n, 'x'), y: num(n, 'y'), size: h, weight: '400', fill: '#000', anchor: 'start', str: '', op: Number(n.getAttribute('opacity') ?? 1), family: '', icon: { w, h, vb, paths, color: n.getAttribute('color') || '#fff' }, ...(CL ? { cl: CL } : {}) });
     } else return false;
   }
@@ -494,7 +561,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
   try { ok = walk(svg.children); } finally { VARS = null; }
   (liveSvg as Element | null)?.parentElement?.remove();
   if (!ok) return null;
-  coverOf(words, wAt, out, refs, places);
+  coverOf(words, wAt, out, refs, places, moved);
   if (vars) setWordVars(words, vars);
   await Promise.all(loads);
   return { d: new Float32Array(out), words, anim, wd: new Float32Array(wd), wanim, refs: new Uint32Array(refs), places: new Float32Array(places), vars };
@@ -592,7 +659,7 @@ const SDF = !/[?&]text=bitmap\b/.test(typeof location === 'undefined' ? '' : loc
 type Run = { w: Words; pw: number; ph: number; asc: number; pad: number; ls?: number };
 const itemOf = (r: Run, at: { x: number; y: number }, width: number, height: number, k: number, sdf: boolean): WordItem => {
   const { w } = r;
-  const cl = { ...(w.cl ? { cl: w.cl } : {}), ...(w.z != null ? { z: w.z } : {}) };
+  const cl = { ...(w.cl ? { cl: w.cl } : {}), ...(w.z != null ? { z: w.z } : {}), ...(w.so ? { so: w.so } : {}), ...(w.clm ? { clm: w.clm } : {}) };
   const uv = [at.x / width, at.y / height, (at.x + r.pw) / width, (at.y + r.ph) / height] as const;
   if (w.img) return { x: w.x - r.pad / k, y: w.y - r.pad / k, w: r.pw / k, h: r.ph / k, uv, str: '', ...cl, ...(w.z != null ? { z: w.z } : {}) };
   if (w.icon) {
@@ -610,7 +677,7 @@ const itemOf = (r: Run, at: { x: number; y: number }, width: number, height: num
 export type WordsLayout = { k: number; width: number; height: number; x: number; y: number; row: number; slots: Map<string, Slot[]> };
 /** A cell of the words' picture: x, y, w, h (as big as the run in it, or bigger: a word gone's, taken by a smaller one). */
 type Slot = [number, number, number, number];
-export type WordItem = { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string; sdf?: [number, number, number, number]; cl?: number[]; z?: number };
+export type WordItem = { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string; sdf?: [number, number, number, number]; cl?: number[]; z?: number; so?: number[]; clm?: 1 };
 /** The words' picture, whole (bitmap), or, given the last one's layout (prev) and room in it, only the cells that changed
  *  (patch: their pixels in a small picture of their own, and where each goes: x, y in it, w, h, to x, to y), as a
  *  CALayer's setNeedsDisplayInRect redraws only the part that changed. */
@@ -779,10 +846,11 @@ export const textsOf = async (words: Words[], k = 4, sdf = SDF, prev?: WordsLayo
 
 // A word stays over all the shapes (one draw for them) unless a shape drawn after it, with a fill, overlaps it: then it is
 // drawn in among them, after the shapes before it (paint.ts: the shapes, it, then the rest over it).
-const coverOf = (words: Words[], at: number[], d: number[], refs: number[], places: number[]) => {
+const coverOf = (words: Words[], at: number[], d: number[], refs: number[], places: number[], moved = false) => {
   const n = refs.length / 2;
   words.forEach((w, i) => {
     if (w.z != null || at[i] >= n) return;
+    if (moved) return void (w.z = at[i]); // (shapes that move may cover it at some time: in its place among them, always)
     let bx: number, by: number, bw: number, bh: number;
     if (w.img) [bx, by, bw, bh] = [w.x, w.y, w.img.w, w.img.h];
     else if (w.icon) [bx, by, bw, bh] = [w.x, w.y, w.icon.w, w.icon.h];

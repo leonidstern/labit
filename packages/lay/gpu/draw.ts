@@ -137,7 +137,9 @@ let r = b.y; let cs = cos(r); let sn = sin(r);
 let w = a.xy + half + vec2f(q.x * cs - q.y * sn, q.x * sn + q.y * cs);
 let p = u2.org + w * u2.k;
 let ctr = u2.org + (a.xy + half) * u2.k;
-let out = ctr.x < u2.clip.x || ctr.y < u2.clip.y || ctr.x > u2.clip.z || ctr.y > u2.clip.w;
+// (left out only when none of it is in its frame: a sheet rising from below has its middle out of the frame, its top in)
+let rad = (length(half) + grow) * u2.k;
+let out = ctr.x + rad < u2.clip.x || ctr.y + rad < u2.clip.y || ctr.x - rad > u2.clip.z || ctr.y - rad > u2.clip.w;
 o.pos = select(vec4f(p / u.view * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), vec4f(0.0), out);
 o.l = q;
 o.i = ii;
