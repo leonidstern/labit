@@ -50,3 +50,43 @@ Per kind, pieces a stroke and worst stray, before → after:
   - `public/_lab/comments.js`: unchanged at 257,147 B, gzip 84,745, brotli 74,260. The board's code is not in it.
   - `boardview.js`: 127,023 → 128,454 B (+1,431), gzip 46,008 → 46,748 (+740), brotli 40,955 → 41,636 (+681).
 - No browser check of the WebGPU drawing was run. No browser test covers board ink pixels. The pieces are the same kind (round-capped segments, drawn with max blending), in the same format.
+
+## Loops 7–8: adding a stroke, and the main thread during a camera move (perf/ink-all)
+
+Measured with `bench/inkfps.mjs` in headless Chrome with WebGPU, 1 run each, on the Mac Studio.
+
+| 10,000 strokes | before (8c6da70e) | after (cca2a2e8) |
+|---|---|---|
+| add one stroke: longest task | 1,160–1,225 ms | 98–106 ms |
+| add one stroke: main thread total | 1,206–1,252 ms | 172–182 ms |
+| pan: main thread per frame, p50 / p95 | 5.2 / 5.5 ms | 0.8 / 1.1 ms |
+| pan zoomed in: p50 | 5.1 ms | 0.8 ms |
+| zoom: p50 / p95 | 10.1 / 12.8 ms | 7.6 / 8.7 ms |
+| KB written to the GPU per frame (pan) | 320 | 0.1 |
+
+**Loop 7, fcc9ac74 (src/comments.js `onBoard`).**
+- **Cause:** a trace of the add showed 20,001 `UpdateLayoutTree` events in one 1.27 s microtask. `onBoard` read `scrollX`/`scrollY` for each board pin, right after the previous pin's classes were toggled, so every read forced a style recalc of the whole layer.
+- **Fix:** the scroll is now read once per turn.
+- **Why it only showed after a pan or zoom:** before one, an add took about 125 ms.
+
+**Loop 8, cca2a2e8 (`ink.ts` and the INK parts of `draw.ts`).**
+- **Zones on the GPU:** drawings' areas go to the GPU in board px and are uploaded only when they change. The camera (x, y, zoom), the dragged drawing and "shown" go in a 32-byte uniform, and the shader puts the areas on the screen.
+- **No per-frame CPU work:** the 320 KB zones array is no longer rebuilt every frame, and `classList.contains('dragging')` is no longer called per drawing (a live `getElementsByClassName` list is used instead).
+- **Adds:** drawings added at the end get only their own area worked out.
+- **Hit tests:** the screen areas are worked out lazily, when one is asked for.
+- **Pixels:** screenshots of the same 2,000-stroke board at 4 cameras, before vs after, show at most 1/255 difference on up to 961 of 5.2 M pixels (the camera is now applied in f32 on the GPU instead of f64 on the CPU).
+
+**Left in the 100 ms add:**
+- **Widget render, about 80 ms:** `render()` in src/comments.js re-places every comment's pin, 10,000 drawing pins included (`placePin`/`onBoard` about 31 ms, boardcam `syncInk`/`park` about 20 ms).
+- **Board:** inkScene is now about 3 ms (it was 17 ms).
+- **What it would take:** getting the add under 16 ms needs `render()` to skip pins that are parked (drawn by the GPU) and unchanged. That is a widget render change, not done here.
+
+**Zoom:** it is still 7.6 ms per frame. The cause was not profiled. Bind groups are made again 1.8 times per frame there, and the pan cases make none.
+
+**Checks:**
+- **Node tests:** the 14 ink/board test files, 120 tests, all pass.
+- **Browser tests (Chromium):** boardgpu, boardcanvas, boarddraw, boardzones and boardselect all pass.
+
+**Size:**
+- **boardview.js:** 129,220 → 130,486 B (+1,266); gzip +498, brotli +472.
+- **comments.js:** +74 B; gzip +28, brotli +40.
