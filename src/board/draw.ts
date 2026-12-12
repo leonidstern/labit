@@ -217,6 +217,7 @@ if (k <= 0.0) { discard; }
 return vec4f(v.c.rgb * k, k) * v.c.a;
 }`;
 
+const GAP = 1024; // (pieces: two runs of drawings no further apart are drawn as one, a draw call costing about as much)
 type GPU = { requestAdapter: (o?: object) => Promise<any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 // (the WebGPU constants, by value: the names are not in every browser's type list)
 const USAGE = { uniform: 0x40, storage: 0x80, copyDst: 0x8, copySrc: 0x4, texBind: 0x4, texCopyDst: 0x2, attach: 0x10 };
@@ -433,6 +434,10 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
   let zoneBuf: any; // eslint-disable-line @typescript-eslint/no-explicit-any
   let inkGroup: any; // eslint-disable-line @typescript-eslint/no-explicit-any
   let segN = 0;
+  // Where each drawing's pieces are in segs (they lie together, in the order of the list), from the pieces handed over: its
+  // first and the one past its last. A frame draws only the runs of drawings that are on the screen.
+  const lo: number[] = [];
+  const hi: number[] = [];
   let segCap = 0; // (bytes)
   let zoneCap = 0;
   let inkTex: Tex | null = null;
@@ -491,6 +496,14 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
         inkGroup = null;
       }
       if (lines.byteLength) device.queue.writeBuffer(segs, at * 12, lines);
+      if (at < segN) for (let d = 0; d < lo.length; d++) if (hi[d] > at) lo[d] = hi[d] = 0; // (what is past it is dropped)
+      for (let i = 2; i < lines.length; i += 3) {
+        const d = lines[i] >>> 8;
+        const g = at + (i - 2) / 3;
+        while (lo.length <= d) lo.push(0), hi.push(0);
+        if (hi[d] === g) hi[d] = g + 1;
+        else lo[d] = g, hi[d] = g + 1;
+      }
       segN = at + lines.length / 3;
       return true;
     },
@@ -508,7 +521,25 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       if (gone) return;
       size(canvas, s);
       const items = expand(s.items);
-      const ink = s.ink && segN && inkPipe ? s.ink : null;
+      let ink = s.ink && segN && inkPipe ? s.ink : null;
+      // The runs of pieces of the drawings on the screen (as the shader tells them: INK), runs a short gap apart as one.
+      const runs: number[] = [];
+      if (ink) {
+        const zs = ink.zones;
+        let [a, e] = [-1, 0];
+        for (let d = 0; d < lo.length; d++) {
+          const o = d * 8;
+          const [mx, my] = [zs[o + 2] * 0.25 + 34, zs[o + 3] * 0.25 + 34];
+          if (hi[d] === lo[d] || !(zs[o + 7] > 0) || zs[o] + zs[o + 2] + mx < 0 || zs[o + 1] + zs[o + 3] + my < 0 || zs[o] - mx > s.w || zs[o + 1] - my > s.h) continue;
+          if (a >= 0 && lo[d] - e <= GAP) e = hi[d];
+          else {
+            if (a >= 0) runs.push(a, e - a);
+            [a, e] = [lo[d], hi[d]];
+          }
+        }
+        if (a >= 0) runs.push(a, e - a);
+        if (!runs.length) ink = null;
+      }
       if (ink) {
         if (ink.zones.byteLength > zoneCap) {
           zoneBuf?.destroy();
@@ -531,7 +562,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
         const ip = enc.beginRenderPass({ colorAttachments: [{ view: held.get(inkTex!.id)!.t.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' }] });
         ip.setPipeline(inkPipe);
         ip.setBindGroup(0, inkGroup);
-        ip.draw(4, segN);
+        for (let r = 0; r < runs.length; r += 2) ip.draw(4, runs[r + 1], 0, runs[r]);
         ip.end();
       }
       const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), clearValue: { r: s.bg[0], g: s.bg[1], b: s.bg[2], a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
