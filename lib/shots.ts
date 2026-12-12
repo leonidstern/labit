@@ -14,7 +14,7 @@ import { refind } from './refind.ts';
 // picture is made small to fit SIDE (a page 15040 tall: 697 px wide for a frame 1280 wide), and the board drew it blurred at any
 // zoom (Leo, 9 Dec: "why its live page why not webgpu?"). The board draws the strips over it where it is shown big.
 type Tiles = { n: number; sh: number; s: number };
-type Shot = { v: number; w: number; h: number; ah?: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string; uses?: string[]; changed?: { v: number; boxes: number[][] | null }; layout?: Layout; past?: { v: number; at: number }[]; hot?: number[] };
+type Shot = { v: number; w: number; h: number; ah?: number; iw: number; ih: number; tiles?: Tiles; spots?: Record<string, [number, number]>; at?: number; build?: string; uses?: string[]; changed?: { v: number; boxes: number[][] | null }; layout?: Layout; past?: { v: number; at: number }[] };
 // The layout check of a save (layoutOf): hi, told to the agent (news: those its last picture didn't have, till told); lo, kept.
 type Layout = { hi: string[]; lo: string[]; news: string[] };
 type Ask = { src: string; w: number; h: number };
@@ -582,7 +582,6 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       const tiles = tilesFor(a.w, h, scale);
       if (tiles && !(same && was && JSON.stringify(was.tiles) === JSON.stringify(tiles))) same = false; // (its strips are taken after the pictures)
       const fromSave = saved.delete(key);
-      const hot = (was?.hot || []).filter((t) => t > at - 36e5); // when a save changed its picture, the last hour's (board/changed.ts tints them)
       if (same && was) {
         // A save that changed nothing here: said so (agents: no visible change), no outline.
         const kept = { ...was, at, build, uses, ...(fromSave && { changed: { v: was.v, boxes: [] } }) };
@@ -603,7 +602,6 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
       try {
         if (fromSave && was) before = fs.readFileSync(file(key));
       } catch {}
-      if (hot.length) next.hot = hot; // (the last hour's; this save's joins once its changes are known)
       const write = () => {
         fs.writeFileSync(path.join(o.dir, `${key}.json`), JSON.stringify(next));
         metas.set(key, next);
@@ -623,8 +621,6 @@ export function shooter(o: { dir: string; url: (src: string) => string; done: (s
           const past = [...(was!.past || []), { v: was!.v, at: was!.at || at }];
           for (const old of past.splice(0, Math.max(0, past.length - PAST))) fs.rmSync(path.join(o.dir, `${key}~${old.v}.webp`), { force: true });
           next.past = past;
-          hot.push(at);
-          next.hot = hot;
         }
         write();
       }

@@ -188,7 +188,7 @@ return vec4f(col * op, al * op);
 
 type GPU = { requestAdapter: (o?: object) => Promise<any>; getPreferredCanvasFormat: () => string }; // eslint-disable-line @typescript-eslint/no-explicit-any
 // (the WebGPU constants, by value: the names are not in every browser's type list)
-export const USAGE = { uniform: 0x40, storage: 0x80, copyDst: 0x8, texBind: 0x4, texCopyDst: 0x2, attach: 0x10 };
+export const USAGE = { uniform: 0x40, storage: 0x80, copyDst: 0x8, copySrc: 0x4, texBind: 0x4, texCopyDst: 0x2, attach: 0x10 };
 export const BLEND = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } };
 /** The items' shader with an add-on's own kinds put in. */
 export const itemsShader = (extra = '') => ITEMS.replace('// EXTRA', extra);
@@ -295,7 +295,7 @@ const order = (g: Item[], range: (it: Item) => [number, number] | null) => {
 type Pool = { buf: any; cap: number; free: [number, number][]; top: number; per: number; label: string };
 type Held = { s: [number, number]; r: [number, number]; p: [number, number]; c: [number, number]; slot: number; n: number; was: [Float32Array, Uint32Array, Float32Array] };
 function arena(device: any, pipe: () => any) {
-  const STORAGE = USAGE.storage | USAGE.copyDst | 0x4; // (0x4: copy source, to grow)
+  const STORAGE = USAGE.storage | USAGE.copyDst | USAGE.copySrc; // (copied from, to grow)
   const pool = (per: number, cap: number, label: string): Pool => ({ buf: device.createBuffer({ size: cap * per * 4, usage: STORAGE }), cap, free: [], top: 0, per, label });
   const pools = { s: pool(SH, 4096, 'shapes'), r: pool(4, 4096, 'refs'), p: pool(2, 1024, 'places'), c: pool(4, 256, 'colours'), f: pool(8, 64, 'frames') };
   const uni = device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.copyDst });

@@ -8,7 +8,7 @@ import type { Ghost } from '../widget/pinghost.ts';
 import type { InkPin } from '../widget/boardcam.ts';
 import type { Row } from './rows.ts';
 
-type Shot = { key: string; preview?: string; v: number; w: number; h: number; iw: number; ih: number; tiles?: { n: number; sh: number; s: number }; spots?: Record<string, [number, number]>; changed?: { v: number; boxes: number[][] | null }; past?: { v: number; at: number }[]; hot?: number[] }; // a page's picture (lib/shots.ts): h, the page's height at its width
+type Shot = { key: string; preview?: string; v: number; w: number; h: number; iw: number; ih: number; tiles?: { n: number; sh: number; s: number }; spots?: Record<string, [number, number]>; changed?: { v: number; boxes: number[][] | null }; past?: { v: number; at: number }[] }; // a page's picture (lib/shots.ts): h, the page's height at its width
 export type Frame = { id: string; src: string; building?: string; auto?: boolean; ow?: number; oh?: number; kind?: string; for?: string; options?: { t: string; d?: string; r?: true }[]; option?: number; picked?: number[]; file?: string; video?: string; videoSrc?: string; previewSrc?: string; sync?: string; iw?: number; ih?: number; v?: number; guest?: boolean; w: number; h: number; x: number; y: number; label?: string; state?: string; variantOf?: string; shot?: Shot; row?: string; versions?: { file: string; at: string; label?: string; iw?: number; ih?: number }[] };
 export type Board = { rev: number; frames: Frame[]; of?: string; shots?: boolean } & Record<string, unknown>;
 export type Pic = { tex?: Tex; at?: number; job?: number; want?: number; near?: boolean; v?: string; wantV?: string; from?: string }; // (from: the address fetched for the one drawn: v's preview while it is drawn small)
@@ -18,10 +18,10 @@ export type Undo = { items: { id: string; x?: number; y?: number }[]; archived: 
 export type FramePin = { frame?: string; fx?: number; fy?: number; selector?: string; zw?: number; gone?: boolean };
 // down.hand: this press pans (Space, the middle button, a finger); else (a mouse or pen, the primary button) it draws a box on the
 // canvas (marq) or, on a frame, moves the picked ones (move), once it has gone 4 px. mid: the middle or a side button (the hand without Space).
-export type Down = { x: number; y: number; id: string; far: boolean; at: number; t: number; held?: boolean; hand?: boolean; mid?: boolean; shift?: boolean; mode?: 'marq' | 'move'; base?: Set<string>; start?: Map<string, { x: number; y: number }> };
+export type Down = { x: number; y: number; id: string; far: boolean; at: number; t: number; held?: boolean; hand?: boolean; mid?: boolean; shift?: boolean; mode?: 'marq' | 'move'; head?: boolean; inside?: boolean; inks?: string; base?: Set<string>; start?: Map<string, { x: number; y: number }> };
 export type Key = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey'> & { repeat?: boolean };
 // The widget's side of the board (comments.js sets it): what a press on the board can be for it.
-export type BoardWidget = { dismiss?: () => boolean; panned?: () => void; menuPress?: (e: Event) => boolean; pinning: () => boolean; drawing?: () => boolean; holding?: () => boolean; hold?: (x: number, y: number, lift?: boolean) => void; place: (x: number, y: number) => void; pointer?: (e: PointerEvent) => void };
+export type BoardWidget = { S?: { inkSel?: string | null; comments?: { id: string; parent?: string; anchor?: { ink?: unknown } }[] }; render?: () => void; dismiss?: () => boolean; panned?: () => void; menuPress?: (e: Event) => boolean; pinning: () => boolean; drawing?: () => boolean; holding?: () => boolean; hold?: (x: number, y: number, lift?: boolean) => void; place: (x: number, y: number) => void; pointer?: (e: PointerEvent) => void };
 
 export type MountOpts = {
   of?: string; // the page this board is about (the API's ?page=, and where back goes on the board page)
@@ -59,7 +59,6 @@ export type Ctx = {
   cards: Card[];
   laid: number; // counts the frames being laid out again (frames.ts lay: each frame's place and size anew): grid.ts sorts them again
   rows: Row[] | null; // a phone's rows (rows.ts), top to bottom
-  areas: Row[] | null; // a computer's rows of a board made with rows (an app's screens): each one's frames, its band and name drawn behind them
   edited: Record<string, string>; // page path -> when its file was saved
   cam: Cam;
   view: { w: number; h: number };

@@ -4,12 +4,12 @@ Versions follow [semver](https://semver.org). Before 1.0, a minor version can ch
 
 ## Unreleased
 
+- **Boards have no rows.** The grey bands and row names behind a board's frames are gone, with `--rows`, `--row` and the right-click "move to" rows. A board of an app's screens is `board new "<app>" --screens`; a proposal still stands beside its screen, the board held where it is drawn. Rows stored in older boards are dropped as they are read. A phone still shows a board line by line.
 - **A shorter skill for every agent.** The agent skill is half its size (30 KB to 15 KB) and names no one agent's tools: start or reuse a lab, listen, answer and edit come first, boards, sharing and builds after; what `wait` already prints is said once.
 - **`board tidy` names the same screen twice.** Frames whose pictures look the same (layout and brightness, read in the lab's browser) are listed in pairs; it still changes nothing, and which one goes is the person's call.
 - **Pins know the same thing on other screens.** A pin on a board frame is looked for on every picture of the board (on the GPU, in the lab's own Chrome); the agent is told which frames have it too, to fix them all, and the board outlines those copies faintly while the pin is open or pointed at.
 - **Pins know the same thing on other screens.** A pin on a board frame is looked for on every picture of the board (on the GPU, in the lab's own Chrome); the agent is told which frames have it too, to fix them all, and when the pin asks for it ("mark the same ones"), the board outlines those copies faintly while it is open or pointed at.
 - **Pins follow a screen's new picture.** When a picture on a board is replaced (`--replaces`), each open pin on it is looked for in the new one: a thing that moved takes its pin along, one rewritten in place keeps it, and a pin on a thing that was deleted shows as lost.
-- **Zoomed out, a board shows what changed lately.** Frames whose picture a save changed in the last hour get a light green tint, stronger for more changes; it goes when you zoom in. A save that changes nothing on the page doesn't count.
 - **2D boards stay clean zoomed out too.** Where WebGPU isn't there, each picture gets its half, quarter and eighth, made off the page's thread, and zooming out and back in no longer decodes pictures again.
 - **Screens stay clean zoomed out.** Pictures on a board get smaller copies made on the GPU (mipmaps), so a zoomed-out screen of small text or thin lines reads as an even grey instead of shimmering dark lines.
 - Zooming out and back in no longer decodes pictures again (Safari: 80 decodes to 10 over four zooms).

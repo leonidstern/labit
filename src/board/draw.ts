@@ -20,7 +20,15 @@ export type Item = Omit<GItem, 'tex'> & { tex?: Tex; vid?: HTMLVideoElement | HT
 type Scene = { w: number; h: number; dpr: number; bg: RGBA; dots?: { x: number; y: number; z: number; grid: number; color: RGBA }; items: Item[]; ink?: InkScene };
 /** Drawings' lines over everything (board/ink.ts): zones, two vec4f a drawing (its area on the screen, its colour and how
  *  see-through it is; 0: not drawn). The lines are the renderer's (ink). */
-export type InkScene = { zones: Float32Array };
+export type InkScene = {
+  zones: Float32Array;
+  /** The 2D canvas's own lines of drawing k: its pieces in the board's px from its area's corner, one path a width (ink.ts). */
+  lines?: (k: number) => [number, Path2D][];
+  z?: number; // (the camera's zoom: an area's board px to screen px)
+  cam?: { x: number; y: number }; // (a board point's place on the screen: (bx + cam.x) * z)
+  moving?: boolean; // (a pan or zoom going on: the lines drawn last are moved, not drawn again)
+  from?: object; // (the drawings' areas these zones come from: the same while only the camera moves)
+};
 export type Renderer = {
   kind: 'webgpu' | '2d';
   canvas: HTMLCanvasElement;
@@ -43,8 +51,8 @@ export type Renderer = {
   /** The items drawn into a picture of w × h of their own (into: the one it was, drawn again), on a clear one: a part of the
    *  board far out, drawn once and then as one picture (tiles.ts). */
   bake?: (items: Item[], w: number, h: number, into?: Tex, add?: boolean) => Tex; // (add: over what it has, not cleared first)
-  /** Drawings' lines, six floats a segment (x0, y0, x1, y1 in 0–1000 of its drawing's area, its width in px, its drawing): WebGPU only. */
-  ink?: (segs: Float32Array) => boolean;
+  /** Drawings' pieces (ink.ts packOf), from piece `at` on: what is past it is dropped. False: it can't hold them. */
+  ink?: (segs: Uint32Array, at: number) => boolean;
   destroy: () => void;
 };
 const newCanvas = () => {
@@ -107,18 +115,20 @@ return o;
 // board as an item.
 const INK = `struct U { view: vec2f, dpr: f32 };
 @group(0) @binding(0) var<uniform> u: U;
-@group(0) @binding(1) var<storage, read> segs: array<f32>;
+@group(0) @binding(1) var<storage, read> segs: array<u32>;
 @group(0) @binding(2) var<storage, read> zones: array<vec4f>;
 struct V { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @interpolate(flat) a: vec2f, @location(2) @interpolate(flat) b: vec2f, @location(3) @interpolate(flat) r: f32, @location(4) @interpolate(flat) c: vec4f };
 @vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> V {
-let o = i * 6u;
-let k = u32(segs[o + 5u]) * 2u;
+let o = i * 3u;
+let w = segs[o + 2u];
+let k = (w >> 8u) * 2u;
 let z = zones[k];
 var out: V;
 out.c = zones[k + 1u];
-let a = z.xy + vec2f(segs[o], segs[o + 1u]) * 0.001 * z.zw;
-let b = z.xy + vec2f(segs[o + 2u], segs[o + 3u]) * 0.001 * z.zw;
-let r = segs[o + 4u] * 0.5;
+let q = 1500.0 / 65535.0;
+let a = z.xy + (vec2f(f32(segs[o] & 0xffffu), f32(segs[o] >> 16u)) * q - 250.0) * 0.001 * z.zw;
+let b = z.xy + (vec2f(f32(segs[o + 1u] & 0xffffu), f32(segs[o + 1u] >> 16u)) * q - 250.0) * 0.001 * z.zw;
+let r = f32(w & 0xffu) * 0.125;
 let l = length(b - a);
 let d = select(vec2f(1.0, 0.0), (b - a) / l, l > 0.0001);
 let e = r + 1.0;
@@ -151,17 +161,29 @@ export function prewarm() {
   if (warm || !nav) return;
   warm = nav.requestAdapter({ powerPreference: 'high-performance' }).then(async (adapter) => {
     if (!adapter) return null;
-    const device = await adapter.requestDevice();
+    const device = await adapter.requestDevice(bigBuffers(adapter));
     const module = device.createShaderModule({ code: itemsShader(DOTS) });
     await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: nav.getPreferredCanvasFormat(), blend: BLEND }] }, primitive: { topology: 'triangle-strip' } }).catch(() => {});
     return { adapter, device };
   }).catch(() => null);
 }
 
+// As big a buffer as the GPU takes (the drawings' pieces: 100,000 strokes are 106 MB; the default is 128 MB).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const bigBuffers = (adapter: any) => {
+  const lim = adapter.limits || {};
+  return lim.maxStorageBufferBindingSize ? { requiredLimits: { maxStorageBufferBindingSize: lim.maxStorageBufferBindingSize, maxBufferSize: lim.maxBufferSize } } : undefined;
+};
 /* eslint-disable @typescript-eslint/no-explicit-any */
 async function webgpu(lost: () => void): Promise<Renderer | null> {
-  const ready = warm && (await warm);
+  let ready = warm && (await warm);
   warm = null;
+  // (not made ready early: the device asked for here, with buffers as big as the GPU takes, for the drawings' pieces)
+  if (!ready) {
+    const nav = (navigator as unknown as { gpu?: GPU }).gpu;
+    const adapter = nav && (await nav.requestAdapter({ powerPreference: 'high-performance' }));
+    ready = adapter ? { adapter, device: await adapter.requestDevice(bigBuffers(adapter)) } : null;
+  }
   const levels = (w: number, h: number) => Math.floor(Math.log2(Math.max(w, h))) + 1;
   let own: Drawer['own'];
   let mipPipe: any;
@@ -227,6 +249,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
   let zoneBuf: any;
   let inkGroup: any;
   let segN = 0;
+  let segCap = 0; // (bytes)
   let zoneCap = 0;
   let inkTex: Tex | null = null;
   const inkTo = (w: number, h: number) => {
@@ -257,18 +280,32 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       for (const p of t?.parts || []) g.drop(p.t);
       g.drop(t);
     },
-    ink: (lines) => {
-      if (own.gone() || lines.byteLength > (device.limits?.maxStorageBufferBindingSize || 134217728)) return false;
+    ink: (lines, at) => {
+      const need = (at + lines.length / 3) * 12;
+      const most = Math.min(device.limits?.maxStorageBufferBindingSize || 134217728, device.limits?.maxBufferSize || 268435456);
+      if (own.gone() || need > most) return false;
       if (!inkPipe) {
         const m = device.createShaderModule({ code: INK });
-        const most = { operation: 'max', srcFactor: 'one', dstFactor: 'one' };
-        inkPipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba8unorm', blend: { color: most, alpha: most } }] }, primitive: { topology: 'triangle-strip' } });
+        const max = { operation: 'max', srcFactor: 'one', dstFactor: 'one' };
+        inkPipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba8unorm', blend: { color: max, alpha: max } }] }, primitive: { topology: 'triangle-strip' } });
       }
-      segs?.destroy();
-      segs = device.createBuffer({ size: Math.max(16, lines.byteLength), usage: USAGE.storage | USAGE.copyDst });
-      device.queue.writeBuffer(segs, 0, lines);
-      segN = lines.length / 6;
-      inkGroup = null;
+      // Room to grow (a drawing drawn adds its pieces after the rest, not all of them again): twice what is needed, what
+      // was there copied over on the GPU.
+      if (need > segCap || !segs) {
+        const cap = Math.min(most, Math.max(65536, 2 ** Math.ceil(Math.log2(need * 2))));
+        const next = device.createBuffer({ size: cap, usage: USAGE.storage | USAGE.copyDst | USAGE.copySrc });
+        if (segs && at) {
+          const enc = device.createCommandEncoder();
+          enc.copyBufferToBuffer(segs, 0, next, 0, at * 12);
+          device.queue.submit([enc.finish()]);
+        }
+        segs?.destroy();
+        segs = next;
+        segCap = cap;
+        inkGroup = null;
+      }
+      if (lines.byteLength) device.queue.writeBuffer(segs, at * 12, lines);
+      segN = at + lines.length / 3;
       return true;
     },
     draw: (s) => {
@@ -420,10 +457,68 @@ function plain(): Renderer {
       if (cut) x.restore();
     }
   };
+  // Drawings' lines on the canvas (no WebGPU), still or moving, as WebGPU draws them (INK): the page laid out and painted
+  // every drawing's SVG again at each step of a zoom. Each opacity in a layer of its own, its lines drawn there whole and
+  // the layer laid over once (as the page draws a drawing under one opacity: a line over another doesn't darken).
+  // Each opacity's layer is kept with the camera it was drawn at: while a pan or zoom goes on, the layers are moved and
+  // scaled to the camera, not drawn again (10,000 drawings: 40 ms a frame of a zoom); drawn again once it rests (ink.ts).
+  const layers = new Map<number, HTMLCanvasElement>();
+  let drawn: { z: number; x: number; y: number; from?: object; W: number; H: number } | null = null;
+  const inkOn = (s: Scene, ink: InkScene) => {
+    const { zones, lines } = ink;
+    const z = ink.z || 1;
+    const [W, H] = [canvas.width, canvas.height];
+    const c = ink.cam;
+    if (ink.moving && c && drawn && drawn.from === ink.from && drawn.W === W && drawn.H === H) {
+      const k = z / drawn.z; // a screen point drawn at (bx + d.x) * d.z is now at (bx + c.x) * z
+      x.setTransform(k, 0, 0, k, s.dpr * (c.x - drawn.x) * z, s.dpr * (c.y - drawn.y) * z);
+      for (const [a, cv] of layers) {
+        x.globalAlpha = a;
+        x.drawImage(cv, 0, 0);
+      }
+      x.globalAlpha = 1;
+      x.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
+      return;
+    }
+    drawn = c ? { z, x: c.x, y: c.y, from: ink.from, W, H } : null;
+    const by = new Map<number, number[]>(); // opacity -> drawings on the screen
+    for (let k = 0, o = 0; o < zones.length; k++, o += 8) {
+      const a = zones[o + 7];
+      // (off the screen: its area plus the widest pen past each side)
+      if (!a || zones[o] > s.w + 40 || zones[o + 1] > s.h + 40 || zones[o] + zones[o + 2] < -40 || zones[o + 1] + zones[o + 3] < -40) continue;
+      (by.get(a) || by.set(a, []).get(a)!).push(k);
+    }
+    for (const a of layers.keys()) if (!by.has(a)) layers.delete(a);
+    for (const [a, ks] of by) {
+      let layer = layers.get(a);
+      if (!layer) layers.set(a, (layer = document.createElement('canvas')));
+      if (layer.width !== W || layer.height !== H) Object.assign(layer, { width: W, height: H });
+      const lx = layer.getContext('2d')!;
+      lx.lineCap = 'round';
+      lx.lineJoin = 'round';
+      lx.setTransform(1, 0, 0, 1, 0, 0);
+      lx.clearRect(0, 0, W, H);
+      for (const k of ks) {
+        const o = k * 8;
+        lx.setTransform(s.dpr * z, 0, 0, s.dpr * z, s.dpr * zones[o], s.dpr * zones[o + 1]);
+        lx.strokeStyle = `rgb(${Math.round(zones[o + 4] * 255)} ${Math.round(zones[o + 5] * 255)} ${Math.round(zones[o + 6] * 255)})`;
+        for (const [lw, path] of lines!(k)) {
+          lx.lineWidth = lw / z; // (as wide on the screen at any zoom, as the page's non-scaling stroke)
+          lx.stroke(path);
+        }
+      }
+      x.setTransform(1, 0, 0, 1, 0, 0);
+      x.globalAlpha = a;
+      x.drawImage(layer, 0, 0);
+      x.globalAlpha = 1;
+      x.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
+    }
+  };
   return {
     kind: '2d',
     canvas,
     max,
+    ink: () => true, // (the canvas needs no pieces: it draws each drawing's paths, lines above)
     texture: (src, made) => {
       if ('data' in src) throw new Error('2d: a picture, not its pixels'); // (only WebGPU asks for pixels: pictures.ts)
       if (src.width <= max && src.height <= max) return keep(src, made);
@@ -469,6 +564,7 @@ function plain(): Renderer {
         x.fillRect(0, 0, s.w, s.h);
       }
       paintItems(x, s.items, s.dpr);
+      if (s.ink?.lines) inkOn(s, s.ink);
     },
     bake: (items, w, h, into, add) => {
       const had = into && held.get(into.id);

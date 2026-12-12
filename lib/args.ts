@@ -18,13 +18,13 @@ export function windowsPagePath(opts: Opts): string | null {
     const bad = opts[flag].split(',').map((p: string) => p.trim()).find((p: string) => /^[A-Za-z]:[\\/]/.test(p));
     if (!bad) continue;
     const page = bad.replace(/\\/g, '/').match(/\/Git\/(?:usr\/)?(.+)$/i)?.[1] || '<page>';
-    return `--${flag} got "${bad}", a Windows path: Git Bash turns an argument that starts with / into one. Write the page without its first slash (--${flag} ${page}), or run the command with MSYS_NO_PATHCONV=1.`;
+    return `--${flag} got "${bad}", a Windows path: Git Bash turns an argument starting with / into one. Drop the first slash (--${flag} ${page}), or run with MSYS_NO_PATHCONV=1.`;
   }
   return null;
 }
 // One list of flags for every command: anything else starting with -- is refused, so a typo
 // (`reply abc "Done" --resolv`) stops instead of landing in the reply's text. After a bare --, all is words.
-const SWITCHES = ['--wifi', '--no-wifi', '--no-open', '--resolve', '--wait', '--new', '--all', '--bg', '--dev', '--done', '--on-it', '--question', '--first', '--no-check'];
+const SWITCHES = ['--wifi', '--no-wifi', '--no-open', '--resolve', '--wait', '--new', '--all', '--bg', '--dev', '--done', '--on-it', '--question', '--first', '--screens', '--no-check'];
 /** What an agent's reply is, from its flag (reply --done / --on-it / --question): the thread's state is read from it.
  *  undefined when none is given; an error when more than one is. */
 export function replyIntent(opts: Opts): 'done' | 'working' | 'question' | undefined | Error {
@@ -69,7 +69,7 @@ export function replyChoices(opts: Opts): { choices: string[]; recommend?: numbe
   // --recommend B, or b, or 2 (counted from 1, as the letters are).
   const r = String(opts.recommend).trim();
   const n = /^[a-z]$/i.test(r) ? r.toUpperCase().charCodeAt(0) - 65 : /^\d+$/.test(r) ? Number(r) - 1 : -1;
-  if (n < 0 || n >= choices.length) return new Error(`--recommend takes the letter of one of the choices (A to ${String.fromCharCode(64 + choices.length)}) or its number.`);
+  if (n < 0 || n >= choices.length) return new Error(`--recommend takes a choice's letter (A to ${String.fromCharCode(64 + choices.length)}) or number.`);
   return { choices, recommend: n, ...more };
 }
 /** Choices that seem to reach past the quoted words they stand in for (the page tries each one in their place): one
@@ -86,7 +86,7 @@ export function choiceSpills(quote: { exact?: string; prefix?: string; suffix?: 
     const spills = (before && w[0] === before && q[0] !== before) || (next && w[w.length - 1] === next && q[q.length - 1] !== next) || (w.length > 1 && w[1] === q[0] && w[0] !== q[0] && !q.includes(w[0]));
     if (!spills) return [];
     const reads = `…${(quote.prefix || '').slice(-30)}${c}${(quote.suffix || '').slice(0, 30)}…`.replace(/\s+/g, ' ');
-    return [`Choice ${letter(n)} goes in place of "${quote.exact}" only, so it reads "${reads}". Give each choice as the quoted words' stand-in.`];
+    return [`Choice ${letter(n)} goes in place of "${quote.exact}" only, so it reads "${reads}". Give each as a stand-in for the quoted words.`];
   });
 }
 /** The letter of a choice: A, B, C… */
@@ -111,11 +111,11 @@ export function waitSeconds(opts: Opts, isTTY = false): { seconds: number; cappe
 }
 
 // How answers should read, said with every pin (the page shows short blocks and '- ' lists as such).
-export const WRITE_SHORT = "Write answers short: they're read in a small window, often on a phone. One point per line or two, a blank line between points, '- ' lines for lists.";
+export const WRITE_SHORT = "Write answers short (read in a small window, often a phone): one point per line or two, a blank line between points, '- ' for lists.";
 // Where a new version of something goes: beside the one it follows, so nobody hunts for it at the page's end (Leo, 23 Nov).
 // The first hand-off says it short; the skill says it whole (test/skill-sync).
 export const NEW_VERSION_NEAR = 'A new version: on a research page, right after the one it follows, never at the bottom, its heading saying so; on a live project, where it was asked, as a board variant, the page unchanged until picked.';
-const VALUED = ['--port', '--name', '--page', '--pages', '--timeout', '--dir', '--proxy', '--model', '--at', '--progress', '--choice', '--hint', '--recommend', '--of', '--variants', '--widths', '--flow', '--label', '--width', '--after', '--quote', '--file', '--board', '--frame', '--sync', '--poster-at', '--rows', '--row', '--replaces', '--for', '--picked', '--option'];
+const VALUED = ['--port', '--name', '--page', '--pages', '--timeout', '--dir', '--proxy', '--model', '--at', '--progress', '--choice', '--hint', '--recommend', '--of', '--variants', '--widths', '--flow', '--label', '--width', '--after', '--quote', '--file', '--board', '--frame', '--sync', '--poster-at', '--replaces', '--for', '--picked', '--option'];
 // Flags given more than once, each time adding one (reply --choice "A" --choice "B"): a list, in the order given.
 const REPEATED = ['--choice', '--hint'];
 // The command line's words (pos) and options (opts), and any --flag it doesn't know.

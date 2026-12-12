@@ -14,9 +14,8 @@ const head = (f: F) => (f.label?.includes(' · ') ? f.label.split(' · ')[0] : '
 /** The frames in rows (a frame is in a row when its y is within half a frame's height of the row's first one), laid out
  *  for a phone: each frame PHONE wide and its shape kept (a page's too: at a phone's 844 its picture, drawn PHONE wide, left
  *  the rest of the frame white; Leo, 11 Dec), its stored size kept as
- *  ow, oh. A row's name: the board's own for it (names), else what all its frames' labels start with before " · ", else
- *  the first one's. */
-export function phoneRows<T extends F>(frames: T[], names: unknown[] = []): { frames: (T & { ow: number; oh: number })[]; rows: Row[] } {
+ *  ow, oh. A row's name: what all its frames' labels start with before " · ", else the first one's. */
+export function phoneRows<T extends F>(frames: T[]): { frames: (T & { ow: number; oh: number })[]; rows: Row[] } {
   const groups: T[][] = [];
   for (const f of [...frames].sort((p, q) => p.y - q.y || p.x - q.x)) {
     const g = groups.at(-1);
@@ -26,7 +25,7 @@ export function phoneRows<T extends F>(frames: T[], names: unknown[] = []): { fr
   const out: (T & { ow: number; oh: number })[] = [];
   const rows: Row[] = [];
   let y = 0;
-  groups.forEach((g, i) => {
+  groups.forEach((g) => {
     g.sort((p, q) => p.x - q.x);
     let tall = 0;
     g.forEach((f, j) => {
@@ -34,9 +33,8 @@ export function phoneRows<T extends F>(frames: T[], names: unknown[] = []): { fr
       tall = Math.max(tall, h);
       out.push({ ...f, x: j * (PHONE + GAP), y, w: PHONE, h, ow: f.w, oh: f.h });
     });
-    const own = typeof names[i] === 'string' ? (names[i] as string) : '';
     const all = head(g[0]) && g.every((f) => head(f) === head(g[0])) ? head(g[0]) : '';
-    rows.push({ name: own || all || head(g[0]), ids: g.map((f) => f.id) });
+    rows.push({ name: all || head(g[0]), ids: g.map((f) => f.id) });
     y += tall + ROW_GAP;
   });
   return { frames: out, rows };

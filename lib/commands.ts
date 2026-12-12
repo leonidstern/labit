@@ -43,16 +43,16 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
       const classes = /<body\b[^>]*?\sclass\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(html);
       const hasLab = !!classes && (classes[1] ?? classes[2] ?? classes[3] ?? '').split(/\s+/).includes('lab');
       if (/\/_lab\/lab\.css/.test(html) && !hasLab)
-        console.warn(`${path.basename(page)} links /_lab/lab.css but its <body> has no class="lab": lab.css styles only inside body.lab, so the page shows browser defaults. Use <body class="lab"><main>… (the skill's "How a page you write looks").`);
+        console.warn(`${path.basename(page)} links /_lab/lab.css but its <body> has no class="lab": lab.css styles only inside body.lab, so it shows browser defaults. Use <body class="lab"><main>… (the skill's "How a page you write looks").`);
       // A page with no viewport tag opens zoomed out on a phone (980 px wide), and with no doctype in quirks mode (#609).
       const missing = [!/^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype\b/i.test(html) && '<!doctype html>', !/<meta\b[^>]*\bname\s*=\s*["']?viewport\b/i.test(html) && '<meta name="viewport" content="width=device-width, initial-scale=1">'].filter(Boolean);
-      if (missing.length) console.warn(`${path.basename(page)} has no ${missing.join(' and ')}: on a phone it opens zoomed out${missing.length > 1 || missing[0].startsWith('<!') ? ' or in quirks mode' : ''}, and pins made there move once it is fixed. Add ${missing.length > 1 ? 'them' : 'it'} at the top of the file.`);
+      if (missing.length) console.warn(`${path.basename(page)} has no ${missing.join(' and ')}: on a phone it opens zoomed out${missing.length > 1 || missing[0].startsWith('<!') ? ' or in quirks mode' : ''}, and pins made there move once fixed. Add ${missing.length > 1 ? 'them' : 'it'} at the top.`);
     } catch { /* no index.html: nothing to check */ }
     // The page's old copy is removed first, so the source must not be that copy, in it or around it: a folder
     // published under the name of the folder it sits in (or through a link to the pages folder) used to delete itself.
     const from = fs.realpathSync(src);
     const within = (a: string, b: string) => a.startsWith(b + path.sep);
-    if (within(from, dest) || within(dest, from)) die(`${src} and its place in the pages lab (${dest}) are inside one another. Publish it from another folder, or under another --name.`);
+    if (within(from, dest) || within(dest, from)) die(`${src} and its place in the pages lab (${dest}) are inside one another. Publish from another folder, or under another --name.`);
     // Copied beside it first, then swapped in: a copy that fails half way (a full disk) leaves the old one as it was.
     if (from !== dest) {
       const staged = path.join(root, `.${path.basename(dest)}.new-${process.pid}`);
@@ -62,7 +62,7 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
         fs.cpSync(src, staged, { recursive: true });
       } catch (e) {
         fs.rmSync(staged, { recursive: true, force: true });
-        die(`Could not copy ${src} into the pages lab: ${(e as Error).message}. The published copy is as it was.`);
+        die(`Could not copy ${src} into the pages lab: ${(e as Error).message}. The published copy is unchanged.`);
       }
       if (fs.existsSync(dest)) fs.renameSync(dest, old);
       fs.renameSync(staged, dest);
@@ -79,7 +79,7 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     }
     const key = keyFor(path.relative(root, dir ? path.join(dest, 'index.html') : dest)); // "/topic", or "/topic/index"
     console.log(`http://localhost:${lab.port}${key.replace(/\/index$/, '/')}`);
-    console.log(`In the pages lab (${root.replace(os.homedir(), '~')}). Publish again to update it, same link.`);
+    console.log(`In the pages lab (${root.replace(os.homedir(), '~')}). Publish again to update, same link.`);
     // --wait: it listens for the page's pins at once, in the same command (a wait with --pages), so a page is never live
     // with nobody listening (Leo, 28 Nov: a published page's pin sat unheard; the agent had skipped the line below).
     if (!opts.wait) {
@@ -188,8 +188,8 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     const [, action, first, ...rest] = pos;
     const lab = myLab();
     const arg = action === 'new' ? { topic: [first, ...rest].filter(Boolean).join(' ') } : action === 'list' ? { name: first } : action === 'find' ? (rest.length ? { name: first, query: rest.join(' ') } : { query: first }) : action === 'pick' || action === 'archive' || action === 'restore' ? { name: first, frames: rest } : action === 'tidy' ? { name: first } : action === 'move' || action === 'set' ? { name: first, frame: rest[0] } : { name: first, target: rest[0] && fs.statSync(rest[0], { throwIfNoEntry: false })?.isFile() ? path.relative(lab.dir, path.resolve(rest[0])) : rest[0] };
-    if (!['new', 'add', 'set', 'move', 'pick', 'archive', 'restore', 'tidy', 'list', 'find'].includes(action)) die(`Usage: ${CMD} board new "<topic>" [--of /page] [--variants 3 | --widths 390,820,1280 | --flow /a,/b | --rows "Home,Trade,…"] | add <board> <frame|/page|file.html|image|video.mp4> [--label "…"] [--row <row>] [--status pick|built --branch <b>] [--replaces <frame>] [--for <frame> [--option N]] [--width N] [--after <frame>] [--sync <group>] [--poster-at <sec>] | set <board> <frame> [--label] [--row] [--status pick|built|today] [--branch] [--picked 1,2|none] [--for <proposal> --option N] | move <board> <frame> --after <frame> (or --first) | pick <board> <frame>… | tidy <board> | archive <board> <frame>… | restore <board> [<frame>…] | list [<board>] [--status pick|built|today] | find [<board>] "<words>" [--status …] | sync <board> [--repo <folder>]`);
-    const out = await labCall(lab.server, '/_lab/api/board', { action, ...arg, of: opts.of, variants: opts.variants, widths: opts.widths, flow: opts.flow, label: opts.label, width: opts.width, after: opts.after, sync: opts.sync, posterAt: opts['poster-at'], first: opts.first, rows: opts.rows, row: opts.row, replaces: opts.replaces, for: opts.for, picked: opts.picked, option: opts.option }, mySession(opts.name, model)).catch(() => null);
+    if (!['new', 'add', 'set', 'move', 'pick', 'archive', 'restore', 'tidy', 'list', 'find'].includes(action)) die(`Usage: ${CMD} board new "<topic>" [--of /page] [--variants 3 | --widths 390,820,1280 | --flow /a,/b | --screens] | add <board> <frame|/page|file.html|image|video.mp4> [--label "…"] [--status pick|built --branch <b>] [--replaces <frame>] [--for <frame> [--option N]] [--width N] [--after <frame>] [--sync <group>] [--poster-at <sec>] | set <board> <frame> [--label] [--status pick|built|today] [--branch] [--picked 1,2|none] [--for <proposal> --option N] | move <board> <frame> --after <frame> (or --first) | pick <board> <frame>… | tidy <board> | archive <board> <frame>… | restore <board> [<frame>…] | list [<board>] [--status pick|built|today] | find [<board>] "<words>" [--status …] | sync <board> [--repo <folder>]`);
+    const out = await labCall(lab.server, '/_lab/api/board', { action, ...arg, of: opts.of, variants: opts.variants, widths: opts.widths, flow: opts.flow, label: opts.label, width: opts.width, after: opts.after, sync: opts.sync, posterAt: opts['poster-at'], first: opts.first, screens: opts.screens,   replaces: opts.replaces, for: opts.for, picked: opts.picked, option: opts.option }, mySession(opts.name, model)).catch(() => null);
     if (!out) die(`The lab server for ${lab.dir} isn't running. Start it: ${CMD}`);
     let said = out.text;
     try {
@@ -219,7 +219,7 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     if (res.status === 409) die('This lab is on the newest labit: nothing to update.');
     if (!res.ok) die(`The lab didn't update: ${res.status} ${await res.text()}`);
     const { version, notes } = await res.json();
-    console.log(`Updating this lab to labit ${version}: it starts again on the same port in a few seconds, open pages catch up.`);
+    console.log(`Updating this lab to labit ${version}: it restarts on the same port in a few seconds; open pages catch up.`);
     console.log(notes.length ? `What changed:\n${notes.map((n: string) => `- ${n}`).join('\n')}` : 'No notes for this release.');
     process.exit(0);
   }
@@ -235,7 +235,7 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     console.log(`The lab for ${dir} had stopped: starting it again in the background…`);
     spawn(process.execPath, [ME, dir, '--no-open', '--wifi'], { cwd: dir, env: { ...process.env, LABIT_EXIT_WITH_PARENT: '' }, detached: true, stdio: 'ignore' }).unref();
     for (let i = 0; i < 150 && !findLab(dir); i++) await new Promise((r) => setTimeout(r, 100));
-    if (!findLab(dir)) die(`The lab didn't start again (see ${path.join(dir, '.lab/lab.log')}). Start it yourself: ${CMD} ${dir}`);
+    if (!findLab(dir)) die(`The lab didn't restart (see ${path.join(dir, '.lab/lab.log')}). Start it: ${CMD} ${dir}`);
   }
   if (['wait', 'reply', 'resolve', 'thread', 'pin', 'invite'].includes(pos[0])) {
     // `pin move <id> <selector>` and `pin gone <id>` settle a pin that is already there; any other `pin` makes one.
@@ -248,9 +248,9 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
     const gone = () =>
       die(
         process.env.CODEX_SANDBOX_NETWORK_DISABLED
-          ? `Codex's sandbox blocks this command from reaching the lab on this computer (port ${server.port}). Let the sandbox reach it: ` +
+          ? `Codex's sandbox blocks this command from reaching the lab (port ${server.port}). Let it: ` +
               `-c sandbox_workspace_write.network_access=true`
-          : `The lab server for ${dir} isn't running. Start it: ${CMD} ${dir === process.cwd() ? '' : dir}`.trim() + '.',
+          : `The lab for ${dir} isn't running. Start it: ${CMD} ${dir === process.cwd() ? '' : dir}`.trim() + '.',
       );
     // A lab that goes and comes back (--dev, an update, a crash and a start again) shouldn't end a wait: the command
     // holds on for a few seconds and carries on. The clock starts when the lab first goes, not when the call began --
@@ -303,9 +303,8 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
       if (!(opts.bg && session.kind === 'codex')) await labAck(server, out.delivery, session);
       if (capped && out.status === 204)
         console.log(
-          `\nThat wait was held to ${FOREGROUND_CAP} seconds. Run it in the background (your app's own way of doing that) and ` +
-            'add --bg for the full wait: in the foreground this command holds your turn open, and the person cannot ' +
-            'say anything to you until it ends.',
+          `\nThat wait was held to ${FOREGROUND_CAP} seconds. Run it in the background with --bg for the full wait: ` +
+            'in the foreground it holds your turn, and the person cannot write to you until it ends.',
         );
       return out.status;
     };
@@ -321,7 +320,7 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
       if (out.status === 404) {
         const done = await setWifi(dir, true, session, console.log);
         if ('error' in done) die(`Could not turn wifi on for this lab: ${done.error}`);
-        console.log('On the wifi only a device with a one-time link gets in, and the pages travel as plain http. `' + CMD + ' --no-wifi` turns it off again.\n');
+        console.log('On the wifi only a device with a one-time link gets in; pages travel as plain http. `' + CMD + ' --no-wifi` turns it off again.\n');
         out = await ask();
       }
       if (out.status >= 300) die(`Could not make a link: ${out.text}`);
@@ -330,9 +329,9 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
       if (name) console.log(`\nThe device that opens it is ${name} in this lab.`);
       // An older lab doesn't say (undefined): nothing is claimed either way.
       if (listening === false)
-        console.log(`\nNo agent is listening for pins ${opts.page ? `on ${opts.page}` : 'in this lab'}: pins made from this link would go unanswered. Listen first (\`${CMD} wait --bg\`, in the background), then hand the link over.`);
+        console.log(`\nNo agent is listening for pins ${opts.page ? `on ${opts.page}` : 'in this lab'}: pins from this link would go unanswered. Listen first (\`${CMD} wait --bg\`), then hand the link over.`);
       else if (listening) console.log('\nAn agent is listening: pins made from this link reach it.');
-      console.log('\nOne use, ten minutes. Over wifi this is plain http: it keeps strangers out, it does not hide the page from someone listening to the network.');
+      console.log('\nOne use, ten minutes. Over wifi this is plain http: it keeps strangers out, but doesn\'t hide the page from someone on the network.');
       process.exit(0);
     }
 
@@ -416,7 +415,7 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
       const at = (v: unknown, px = false) => {
         const m = /^\s*(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)\s*$/.exec(String(v));
         const n = m ? [Number(m[1]), Number(m[2])] : [];
-        if (n.length < 2 || (px ? n.some((x) => x % 1) : n.some((x) => x < 0 || x > 1))) return die(`--at takes x,y ${px ? 'in pixels (from the frame\'s top left, or the board\'s origin): --at 40,120' : 'as shares of the element, each 0 to 1: --at 0.5,0.5'}.`);
+        if (n.length < 2 || (px ? n.some((x) => x % 1) : n.some((x) => x < 0 || x > 1))) return die(`--at takes x,y ${px ? 'in pixels (from the frame\'s top left, or the board\'s origin): --at 40,120' : 'as shares of the element, 0 to 1: --at 0.5,0.5'}.`);
         return n;
       };
 
@@ -494,7 +493,7 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
         ids.push(comment.id);
         console.log(`Pinned ${comment.id} on ${r.page}${r.selector ? ` at ${r.selector}` : ' on the board'}${words}${asks}.`);
         // A pin on a picture with no --at sits in its centre, rarely the spot meant.
-        if (r.selector && r.anchor.kind === 'element' && r.anchor.x === 0.5 && r.anchor.y === 0.5 && /(^|[\s>+~])(img|canvas|svg|video|picture)\b[^\s>+~]*$/i.test(r.selector)) console.log(`  It sits in the middle of the ${r.selector.match(/(img|canvas|svg|video|picture)/i)?.[1].toLowerCase()}: to pin the spot you talk about, pin it again with --at x,y (shares of it, 0 to 1).`);
+        if (r.selector && r.anchor.kind === 'element' && r.anchor.x === 0.5 && r.anchor.y === 0.5 && /(^|[\s>+~])(img|canvas|svg|video|picture)\b[^\s>+~]*$/i.test(r.selector)) console.log(`  It sits in the middle of the ${r.selector.match(/(img|canvas|svg|video|picture)/i)?.[1].toLowerCase()}: to pin your spot, pin again with --at x,y (shares of it, 0 to 1).`);
       }
       // The selector is checked by a browser: the page draws each pin and marks it when the selector matches nothing (or fills in
       // what is there). With a browser open this waits up to 3 s for that; a pin it has not answered is saved unchecked.
@@ -553,11 +552,11 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
           return pin && { page, id: pin.id };
         })
         .filter(Boolean);
-      if (hits.length > 1) die(`Comment ${ref} is on several pages (${hits.map((h) => h.page).join(', ')}). Add --page <path>.`);
+      if (hits.length > 1) die(`Comment ${ref} is on several pages (${hits.map((h) => h.page).join(', ')}): add --page <path>.`);
       hit = hits[0];
     }
     // Deleted on the page while you worked (kept a day in state.json): nothing to answer, said as such, not an error.
-    const deletedNote = `Dropped: the person deleted that pin, so nothing was posted and it stays deleted. Nothing to do for it.`;
+    const deletedNote = `Dropped: the person deleted that pin, so nothing was posted. Nothing to do for it.`;
     const deleted = () => {
       try {
         return Boolean(ref && JSON.parse(fs.readFileSync(path.join(dir, '.lab/state.json'), 'utf8')).deleted?.[ref]);
@@ -600,7 +599,7 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
       }
       const out = await call('/_lab/api/comments', { page: hit.page, action: 'move', id: hit.id, anchor });
       if (out.status >= 300) die(`Could not ${settle === 'gone' ? 'mark it gone' : 'move it'}: ${out.text}`);
-      console.log(settle === 'gone' ? `Marked gone on ${hit.page}: the page shows a ghost where it stood. Answer it as usual (${CMD} reply ${hit.id} --done).` : `Moved to ${anchor.selector} on ${hit.page}: a browser with the page open finds it there.`);
+      console.log(settle === 'gone' ? `Marked gone on ${hit.page}: the page shows a ghost there. Answer as usual (${CMD} reply ${hit.id} --done).` : `Moved to ${anchor.selector} on ${hit.page}: a browser with the page open finds it there.`);
       process.exit(0);
     }
     // --progress: the line the page shows while you work, kept on the thread (the latest only), not a message.
@@ -632,7 +631,7 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
       if (out.status >= 300) die(`Could not reply: ${out.text}`);
       // One done answer over more than one ask since you last spoke: name them all, so none is closed unread.
       const asks = (JSON.parse(out.text) as { asks?: { id: string; text: string }[] }).asks;
-      if (asks?.length) console.log(`Note: this pin had ${asks.length} asks since you last answered it, and --done closes it:\n${asks.map((a) => `  - "${a.text}"`).join('\n')}\n  Answered each? If not, answer the rest now: a --question or --on-it reply reopens it.`);
+      if (asks?.length) console.log(`Note: this pin had ${asks.length} asks since you last answered it, and --done closes it:\n${asks.map((a) => `  - "${a.text}"`).join('\n')}\n  Answered each? If not, answer the rest: a --question or --on-it reply reopens it.`);
       // The page tries each choice in place of the quoted words: a choice that reaches past them is said here.
       if (asked) for (const note of choiceSpills(data[hit.page]?.[hit.id]?.anchor?.quote, asked.choices)) console.log(`Note: ${note}`);
       // A note on no words (a spot or an element) has nothing to put them in: the choices show as rows, nothing is tried.

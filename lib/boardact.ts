@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import path from 'node:path';
 import { boardScale, imageInfo, MAX_IMAGE } from './images.mjs';
 import { writeAtomic } from './files.ts';
-import { type Opt, layOptions, optionsOf, NAME, addImage, badName, check, heightFor, insert, leftIn, nextId, labPath, names, nameOf, one, read, replaceImage, rowOf, save, spotIn, frameFile, type Big, type Board, type Frame } from './board.ts';
+import { type Opt, place, layOptions, optionsOf, NAME, addImage, check, heightFor, insert, leftIn, nextId, labPath, names, nameOf, one, read, replaceImage, save, frameFile, type Board, type Frame } from './board.ts';
 
 const MAX_VARIANTS = 6;
 /** The query parameter that tells a live page which variant it is drawing (boards of a page that cannot be copied). */
@@ -48,15 +48,14 @@ const opts = (f: Frame, os: Opt[]) => {
   const rec = os.flatMap((o, i) => (o.r ? [i + 1] : []));
   return `${os.length} option${os.length > 1 ? "s" : ""}${rec.length ? `, recommended ${rec.join(', ')}` : ''}${f.picked?.length ? `, picked ${f.picked.map((n) => `${n} "${os[n - 1]?.t || '?'}"`).join(', ')}` : ''}`;
 };
-/** One frame as a line of the board's text: its id, what it is, size, row, name, versions, pins. */
-const line = (b: Board, f: Frame, open = 0, o: { options?: (f: Frame) => Opt[] } = {}) => [f.id, shown(b, f), `${f.w}×${f.h}`, b.rows?.length && !f.option && `row ${rowOf(b, f) || '(none)'}`, f.label && `"${f.label}"`, f.versions?.length && `${f.versions.length} earlier`, f.for && (f.option ? `mock of ${f.for} option ${f.option}${Number.isFinite(f.x) ? '' : ', shown on hover'}` : `for ${f.for}`), isProposal(f) && opts(f, o.options?.(f) || []), isProposal(f) && b.frames.some((m) => m.for === f.id && m.option) && ((n) => `${n} mock${n > 1 ? 's' : ''}`)(b.frames.filter((m) => m.for === f.id && m.option).length), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
+/** One frame as a line of the board's text: its id, what it is, size, name, versions, pins. */
+const line = (b: Board, f: Frame, open = 0, o: { options?: (f: Frame) => Opt[] } = {}) => [f.id, shown(b, f), `${f.w}×${f.h}`, f.label && `"${f.label}"`, f.versions?.length && `${f.versions.length} earlier`, f.for && (f.option ? `mock of ${f.for} option ${f.option}${Number.isFinite(f.x) ? '' : ', shown on hover'}` : `for ${f.for}`), isProposal(f) && opts(f, o.options?.(f) || []), isProposal(f) && b.frames.some((m) => m.for === f.id && m.option) && ((n) => `${n} mock${n > 1 ? 's' : ''}`)(b.frames.filter((m) => m.for === f.id && m.option).length), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
 export function text(b: Board, o: { origin: string; file?: string | null; json?: boolean; home?: boolean; pins?: (f: Frame) => number; options?: (f: Frame) => Opt[]; shown?: boolean }): string {
   const lines = [`# Board ${b.name}${b.title ? ` · ${b.title}` : ''}`, `url: ${where(o.origin, b, o.home)}${o.home ? ' (the board opens over its page: its pins are that page\'s)' : ''}`];
   if (b.of) lines.push(`of: ${b.of.replace('#', ' #')}${o.file ? ` (file ${o.file})` : ''}`);
   if (o.json) lines.push(`file: .lab/boards/${b.name}.json`);
   if (b.frames.some((f) => f.src.startsWith('/_lab/') && !f.kind)) lines.push(`folder: .lab/boards/${b.name}/ (edit a frame's file; it reloads)`);
   if (b.frames.some(live)) lines.push(LIVE_SAID);
-  if (b.rows?.length) lines.push(`rows: ${b.rows.join(' · ')} (a frame goes in one: --row; a screen already there is replaced: --replaces <frame>)`);
   // (shown: only the frames on the board now; the archived ones in one line. A pin's board in a wait, where 120 archived
   // frames of a board pushed the new pins to the end of a 200-line message and they were missed, Leo 11 Dec)
   // (an archived frame with open pins on it is still listed: its pins are still to answer)
@@ -147,7 +146,7 @@ function blankPng(w: number, h: number): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-type Ask = { for?: string; option?: string | number; picked?: string | number[]; query?: string; rows?: string; row?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; beside?: boolean; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
+type Ask = { for?: string; option?: string | number; picked?: string | number[]; query?: string; replaces?: string; sync?: string; posterAt?: number | string; name?: string; topic?: string; of?: string; variants?: number; widths?: string; flow?: string; beside?: boolean; target?: string; label?: string; width?: number; after?: string; first?: boolean; frame?: string; frames?: string[] };
 type Env = { root: string; origin: string; open: (key: string) => number; titleOf: (page: string) => string; fileOf: (page: string) => string | null; proxied: boolean; guest?: boolean; pins?: (b: Board, f: Frame) => number; looks?: Record<string, number[]> };
 type Done = { text: string; board?: Board; picked?: Frame; replaced?: string; error?: string }; // replaced: the frame whose picture was replaced (its pins follow it: local.mjs)
 
@@ -155,19 +154,29 @@ const no = (error: string): Done => ({ text: error, error });
 const frameOf = (b: Board, id: unknown) => b.frames.find((f) => f.id === id);
 const copyIn = (e: Env, name: string, id: string, html: string) => writeAtomic(frameFile(e.root, name, id), html);
 
-/** What a board of rows suggests about a frame just added or changed: never a refusal (Leo, 10 Dec: "need to give users
- *  better tools not grab their processes"), only what would keep the board easy to find things on. */
+/** What the board suggests about a frame just added: never a refusal (Leo, 10 Dec: "need to give users better tools not
+ *  grab their processes"). */
 let tips: string[] = [];
 /** On a board laid out by hand (its frames have x and y), a frame added or moved --after another (or --for a screen) goes
- *  right beside it, in its row, and the frames to its right in that band move over to make room. Without this it had no
+ *  right beside it, and the frames to its right in that band move over to make room. Without this it had no
  *  place and was drawn far off from the frame it was put after (Leo, 10 Dec: 23 mocks put after a proposal were not there). */
 const beside = (b: Board, f: Frame, to: Frame | null | undefined) => {
   if (!to || to === f || to.auto || !Number.isFinite(to.x) || !Number.isFinite(to.y)) return false; // (laid out by the board itself: its order places it)
   const [x0, y0] = [to.x!, to.y!];
   for (const o of b.frames) if (o !== to && o !== f && !o.auto && Number.isFinite(o.x) && o.x! > x0 && Number.isFinite(o.y) && o.y! < y0 + to.h && o.y! + o.h > y0) o.x! += f.w + 40;
   Object.assign(f, { x: x0 + to.w + 40, y: y0, auto: false });
-  if (b.rows?.length && rowOf(b, to)) f.row = rowOf(b, to);
   return true;
+};
+/** A proposal and its options' columns stand beside its screen, so they need places: a board the lab lays out itself
+ *  (no x, y stored) is held where it is drawn now, as if each frame had been put there by hand. */
+const hold = (b: Board) => {
+  const at = new Map(place(b).frames.map((f) => [f.id, f]));
+  for (const f of b.frames) {
+    const p = at.get(f.id);
+    if (f.state === 'archived' || f.option || Number.isFinite(f.x) || !p || !Number.isFinite(p.x)) continue;
+    Object.assign(f, { x: p.x, y: p.y });
+    delete f.auto;
+  }
 };
 /** --option N with --for <proposal>: the picture is a mock of that option, laid in that option's column beside the
  *  proposal (layOptions; a proposal with no place yet: off the board, shown as the option is hovered). The gap it leaves on
@@ -175,7 +184,7 @@ const beside = (b: Board, f: Frame, to: Frame | null | undefined) => {
 const asMock = (b: Board, f: Frame, a: Ask, e: Env) => {
   if (a.option === undefined) return '';
   const p = frameOf(b, a.for);
-  if (!p || !isProposal(p)) return `--option goes with --for <proposal>: the proposal page whose numbered option this picture shows.`;
+  if (!p || !isProposal(p)) return `--option goes with --for <proposal>: the proposal whose numbered option this shows.`;
   if (f.kind !== 'image') return `${f.id} is no picture: only a picture is an option's mock.`;
   const n = Math.round(Number(a.option));
   const most = optionsOf(e.root, b, p, e.fileOf).length;
@@ -184,7 +193,6 @@ const asMock = (b: Board, f: Frame, a: Ask, e: Env) => {
   Object.assign(f, { for: p.id, option: n });
   delete f.x;
   delete f.y;
-  delete f.row;
   layOptions(b, p);
   return '';
 };
@@ -226,7 +234,7 @@ function work(action: string, a: Ask, e: Env): Done {
     if (!words.length) return no('Say what to look for: labit board find [<board>] "limit form"');
     const boards = a.name ? [read(e.root, a.name)].filter((b): b is Board => Boolean(b)) : names(e.root).flatMap((n) => read(e.root, n) || []);
     if (a.name && !boards.length) return no(`No board ${a.name}. See: labit board list`);
-    const hits = boards.flatMap((b) => b.frames.filter((f) => f.state !== 'archived' && words.every((w) => `${f.id} ${rowOf(b, f)} ${f.label || ''} ${optionsOf(e.root, b, f, e.fileOf).map((o) => `${o.t} ${o.d || ''}`).join(' ')}`.toLowerCase().includes(w))).map((f) => `${a.name ? '' : `${b.name}  `}${line(b, f)}`));
+    const hits = boards.flatMap((b) => b.frames.filter((f) => f.state !== 'archived' && words.every((w) => `${f.id} ${f.label || ''} ${optionsOf(e.root, b, f, e.fileOf).map((o) => `${o.t} ${o.d || ''}`).join(' ')}`.toLowerCase().includes(w))).map((f) => `${a.name ? '' : `${b.name}  `}${line(b, f)}`));
     return { text: hits.length ? `${hits.length} found:\n${hits.slice(0, 50).join('\n')}${hits.length > 50 ? `\n… and ${hits.length - 50} more: say more words` : ''}` : `Nothing has "${words.join(' ')}"${a.name ? ` on ${a.name}` : ''}.` };
   }
   if (action === 'list') {
@@ -243,9 +251,7 @@ function work(action: string, a: Ask, e: Env): Done {
     const of = a.of ? one(a.of, 200) : '';
     const page = of.split('#')[0];
     if (of && !labPath(page)) return no(`--of is a page of this lab, like /pricing (got ${of.slice(0, 60)})`);
-    const rows = [...new Set(String(a.rows || '').split(',').map((r) => one(r, 40)).filter(Boolean))];
-    if (rows.length && (a.variants !== undefined || a.widths || a.flow)) return no('--rows makes a board of an app\'s screens, row by row: no --variants, --widths or --flow with it.');
-    const b: Board = { v: 1, name: into, rev: 0, ...(topic ? { title: topic } : {}), ...(of ? { of } : {}), ...(rows.length ? { rows } : {}), frames: [] };
+    const b: Board = { v: 1, name: into, rev: 0, ...(topic ? { title: topic } : {}), ...(of ? { of } : {}), frames: [] };
     const left = leftIn(e.root, into);
     const add = (f: Omit<Frame, 'id' | 'h'> & { h?: number }) => b.frames.push({ ...f, id: nextId(b.frames, left), h: f.h ?? heightFor(f.w), state: 'live' });
     if (a.variants !== undefined) {
@@ -305,35 +311,10 @@ function work(action: string, a: Ask, e: Env): Done {
     save(e.root, b);
     return { text: t, board: b, ...extra };
   };
-  // A board of rows (an app's screens): a frame's row, and tips on what would keep the board easy to read (a new row is
-  // made by naming it).
-  const big = (f: Frame | null): Big | string => {
-    const row = a.row !== undefined ? one(a.row, 40) : f ? rowOf(b, f) : '';
-    if (row && !(b.rows || []).includes(row)) {
-      b.rows = [...(b.rows || []), row];
-      if ((b.rows.length > 1)) tips.push(`made a new row "${row}" (rows: ${b.rows.join(', ')})`);
-    }
-    const rows = b.rows || [];
-    if (rows.length && !f && !row && a.option === undefined) {
-      // Mocks of a proposal's options came in as a dozen loose frames under everything (Leo's board, 10 Dec: "Island · A1 …"):
-      // the tip names the way to keep them with their option.
-      const props = b.frames.filter((x) => isProposal(x) && x.state !== 'archived' && !x.picked?.length).slice(-3).map((x) => x.id);
-      tips.push(`--row puts it in its area (${rows.join(', ')}); without one it goes under everything. A mock of a proposal's option goes in that option's column beside it instead: --for <proposal> --option N${props.length ? ` (open proposals: ${props.join(', ')})` : ''}`);
-    }
-    const label = a.label !== undefined ? one(a.label, 80) : f?.label || '';
-    if (rows.length && !label) tips.push('--label "what differs", like "Limit 50%", names it on the board');
-    const bad = a.label !== undefined && label && badName(b, label);
-    if (bad) tips.push(bad);
-    return { ...(row && { row }) };
-  };
   if (action === 'set') {
     const f = frameOf(b, a.frame);
     if (!f) return no(`No frame ${a.frame} on ${b.name}.`);
-    const g = big(f);
-    if (typeof g === 'string') return no(g);
-    Object.assign(f, g);
     if (a.label !== undefined) f.label = one(a.label, 80) || undefined;
-    if (f.row === undefined) delete f.row;
     if (a.picked !== undefined) {
       if (!isProposal(f)) return no(`${f.id} is no proposal: --picked sets the numbered options of a proposal page.`);
       const n = optionsOf(e.root, b, f, e.fileOf).length;
@@ -351,20 +332,10 @@ function work(action: string, a: Ask, e: Env): Done {
   if (action === 'add') {
     const t = String(a.target || '');
     const had = frameOf(b, t);
-    // --for <frame>: in that screen's row unless told another.
     const forF = a.for !== undefined ? frameOf(b, a.for) : null;
-    if (a.option !== undefined && !(forF && isProposal(forF))) return no('--option goes with --for <proposal>: the proposal page whose numbered option this picture shows.');
-    if (forF && a.option === undefined && a.row === undefined && b.rows?.length && rowOf(b, forF)) a.row = rowOf(b, forF);
-    // A placeholder goes in the row of the screen it follows.
-    if (t === 'placeholder' && a.row === undefined && a.after && b.rows?.length && frameOf(b, a.after)) a.row = rowOf(b, frameOf(b, a.after)!) || undefined;
+    if (a.option !== undefined && !(forF && isProposal(forF))) return no('--option goes with --for <proposal>: the proposal whose numbered option this shows.');
     const old = a.replaces !== undefined ? frameOf(b, a.replaces) : null;
     if (a.replaces !== undefined && !old) return no(`No frame ${a.replaces} on ${b.name} to replace.`);
-    const g = had ? null : big(old);
-    if (typeof g === 'string') return no(g);
-    if (g && !old && b.rows?.length) {
-      const same = b.frames.find((f) => f.state !== 'archived' && rowOf(b, f) === g.row && f.label?.toLowerCase() === one(a.label, 80).toLowerCase());
-      if (same) tips.push(`${same.id} is "${same.label}" in ${g.row} too: --replaces ${same.id} swaps its picture and keeps the old one as a version, one frame per screen`);
-    }
     if (a.after && !frameOf(b, a.after)) return no(`No frame ${a.after} on ${b.name}.`);
     const w = a.width === undefined ? undefined : Math.round(Number(a.width));
     if (w !== undefined && !(w >= 200 && w <= 4000)) return no('--width is 200 to 4000.');
@@ -409,8 +380,7 @@ function work(action: string, a: Ask, e: Env): Done {
       const jpg = poster(file, a.posterAt === undefined ? undefined : Number(a.posterAt));
       const info = typeof jpg !== 'string' && imageInfo(jpg);
       if (!info) return no(`${t}: ${typeof jpg === 'string' ? jpg : 'its poster could not be read'}.`);
-      const spot = g?.row && !a.after ? { ...spotIn(b, g.row), corner: true } : undefined;
-      const added = addImage(e.root, b, jpg as Buffer, info, spot, { label: a.label, after: a.after, width: w, video: { from: file, ext: vext, sync: one(a.sync, 24) }, big: g || undefined });
+      const added = addImage(e.root, b, jpg as Buffer, info, undefined, { label: a.label, after: a.after, width: w, video: { from: file, ext: vext, sync: one(a.sync, 24) } });
       if (!('error' in added) && beside(b, added.frame, frameOf(b, a.after))) {
         b.rev++; // (a picture's board is saved as it is added)
         save(e.root, b);
@@ -423,20 +393,19 @@ function work(action: string, a: Ask, e: Env): Done {
     if (t === 'placeholder' && !old) {
       const next = frameOf(b, a.after);
       const [pw, ph] = next?.kind === 'image' && next.iw && next.ih ? [360, Math.round((360 * next.ih) / next.iw)] : [360, 783];
-      const spot = g?.row && !a.after ? { ...spotIn(b, g.row), corner: true } : undefined;
-      const added = addImage(e.root, b, blankPng(pw, ph), { ext: 'png', w: pw, h: ph }, spot, { label: a.label || 'New screen', after: a.after, width: w ?? (next?.kind === 'image' ? next.w : 360), big: g || undefined });
+      const added = addImage(e.root, b, blankPng(pw, ph), { ext: 'png', w: pw, h: ph }, undefined, { label: a.label || 'New screen', after: a.after, width: w ?? (next?.kind === 'image' ? next.w : 360) });
       if ('error' in added) return no(added.error);
       added.frame.building = new Date().toISOString();
       beside(b, added.frame, next);
       b.rev++;
       save(e.root, b);
-      return { text: `Added ${added.frame.id}, a placeholder "${added.frame.label}"${a.after ? ` after ${a.after}` : ''}: the board shows it being built. Put its picture in with board add ${b.name} <image> --replaces ${added.frame.id}.`, board: b };
+      return { text: `Added ${added.frame.id}, a placeholder "${added.frame.label}"${a.after ? ` after ${a.after}` : ''}: shown as being built. Put its picture in with board add ${b.name} <image> --replaces ${added.frame.id}.`, board: b };
     }
     const bytes = isFile && size <= MAX_IMAGE ? fs.readFileSync(file) : null;
     const pic = bytes && imageInfo(bytes);
     if (bytes && pic && old) {
       const placeholder = Boolean(old.building);
-      const put = replaceImage(e.root, b, old, bytes, pic, { label: a.label, big: g || undefined });
+      const put = replaceImage(e.root, b, old, bytes, pic, { label: a.label });
       return 'error' in put ? no(put.error) : { text: placeholder ? `Put the picture in placeholder ${old.id} (${shown(b, old)}).` : `Replaced ${old.id}'s picture (${shown(b, old)}); the one before is kept as version ${old.versions!.length}.`, board: b, ...(!placeholder && { replaced: old.id }) };
     }
     // A proposal page given again (--replaces): its copy's words are the new ones, the frame and its mocks stay.
@@ -445,25 +414,22 @@ function work(action: string, a: Ask, e: Env): Done {
       if (a.label !== undefined) old.label = one(a.label, 80) || undefined;
       return done(`Changed ${old.id}'s page (${old.id}.html).`);
     }
-    if (old) return no('--replaces takes a picture (a new screenshot of the same screen) or, for a page in the board\'s folder, its new .html.');
+    if (old) return no('--replaces takes a picture (a new shot of the same screen) or, for a page in the board\'s folder, its new .html.');
     if (bytes && pic) {
-      const spot = g?.row && !a.after ? { ...spotIn(b, g.row), corner: true } : undefined;
       // No --width: a picture shaped like the ones already on the board (a phone shot among phone shots) is drawn at their
-      // width, its row's first, else the board's most common, so a 3x shot doesn't come out bigger than the rest (Leo, 10 Dec:
-      // "random bigger pictures appearing").
+      // most common width, so a 3x shot doesn't come out bigger than the rest (Leo, 10 Dec: "random bigger pictures appearing").
       let fit = w;
-      if (fit === undefined && b.rows?.length) {
+      if (fit === undefined) {
         const like = b.frames.filter((f) => f.kind === 'image' && f.state !== 'archived' && !f.building && f.iw && f.ih && Math.abs(f.ih! / f.iw! - pic.h / pic.w) < 0.08 * (pic.h / pic.w));
-        const inRow = g?.row ? like.filter((f) => rowOf(b, f) === g.row) : [];
         const counts = new Map<number, number>();
-        for (const f of inRow.length ? inRow : like) counts.set(f.w, (counts.get(f.w) || 0) + 1);
+        for (const f of like) counts.set(f.w, (counts.get(f.w) || 0) + 1);
         const most = [...counts].sort((x, y) => y[1] - x[1])[0]?.[0];
         if (most && Math.abs(most - Math.min(Math.max(pic.w * boardScale(pic.w, pic.h), 200), 4000)) > 4) {
           fit = most;
-          tips.push(`drawn ${most} wide, as the ${inRow.length ? `other screens in ${g!.row}` : 'screens like it on the board'} are (--width N for another size)`);
+          tips.push(`drawn ${most} wide, as the screens like it on the board are (--width N for another size)`);
         }
       }
-      const added = addImage(e.root, b, bytes, pic, spot, { label: a.label, after: a.after, width: fit, big: g || undefined });
+      const added = addImage(e.root, b, bytes, pic, undefined, { label: a.label, after: a.after, width: fit });
       if (!('error' in added) && a.option !== undefined) {
         const bad = asMock(b, added.frame, a, e);
         if (bad) return no(bad); // (the picture stays, a frame on the board: set it again)
@@ -479,7 +445,7 @@ function work(action: string, a: Ask, e: Env): Done {
     }
     if (labPath(t) && !isFile) f.src = t;
     else {
-      if (!t || !/\.html?$/i.test(file) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return no(`${t || 'nothing'}: give a frame id, a page like /cart, an .html file to copy in, a picture or a video.`);
+      if (!t || !/\.html?$/i.test(file) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return no(`${t || 'nothing'}: give a frame id, a page like /cart, an .html file, a picture or a video.`);
       copyIn(e, b.name, id, fs.readFileSync(file, 'utf8'));
       f.src = route(b.name, id);
     }
@@ -492,15 +458,10 @@ function work(action: string, a: Ask, e: Env): Done {
     const scr = a.for !== undefined && a.option === undefined ? frameOf(b, a.for) : null;
     if (a.for !== undefined && a.option === undefined && !scr) return no(`No frame ${a.for} on ${b.name} for the proposal to sit beside.`);
     if (scr) {
+      hold(b);
       f.for = scr.id;
       if (!a.width) f.w = 640;
       f.h = heightFor(f.w);
-      if (b.rows?.length) tips.push(`its options are its page's first numbered list (<ol>); each one's mocks go in a column beside it: board add ${b.name} mock.png --for ${id} --option N`);
-    } else if (b.rows?.length) tips.push(`a page on an app's board is one screenshot. A proposal for a screen goes beside it: board add ${b.name} proposal.html --for <screen>, its options its first numbered list, each option's mocks with board add ${b.name} mock.png --for <proposal> --option N`);
-    if (g) {
-      Object.assign(f, g);
-      if (f.row === undefined) delete f.row;
-      if (g.row && !a.after) Object.assign(f, spotIn(b, g.row));
     }
     beside(b, f, scr || frameOf(b, a.after));
     insert(b, f, a.after || scr?.id);
@@ -569,8 +530,8 @@ function work(action: string, a: Ask, e: Env): Done {
     const seen = new Map<string, Frame>();
     for (const f of [...live].reverse()) {
       if (!f.label || f.option || isProposal(f)) continue;
-      const k = `${rowOf(b, f)}|${f.label.toLowerCase()}`;
-      if (seen.has(k)) say(f, `the same name as ${seen.get(k)!.id}, newer, in its row (replace keeps the old one as a version)`);
+      const k = f.label.toLowerCase();
+      if (seen.has(k)) say(f, `the same name as ${seen.get(k)!.id}, newer (replace keeps the old one as a version)`);
       else seen.set(k, f);
     }
     const rows: string[] = [];
@@ -585,7 +546,7 @@ function work(action: string, a: Ask, e: Env): Done {
     const twins = alike(live, e.looks || {}).filter(([f, g]) => !why.get(f.id)?.includes(g.id) && !why.get(g.id)?.includes(f.id));
     const pairs = twins.map(([f, g, r]) => `${f.id}${f.label ? ` "${f.label}"` : ''} and ${g.id}${g.label ? ` "${g.label}"` : ''} look the same (layout ${r.toFixed(2)})`);
     if (!rows.length && !pairs.length) return { text: `Nothing on ${b.name} looks ready to go${held.length ? ` (kept, they have open pins or wait for a pick: ${held.join(', ')})` : ''}. Nothing changed.`, board: b };
-    return { text: `${rows.length ? `Could go from ${b.name} (${rows.length} of ${live.length} frames). Nothing changed:\n${rows.join('\n')}` : `Nothing changed on ${b.name}.`}${held.length ? `\nKept whatever they look like, they have open pins or wait for a pick: ${held.join(', ')}` : ''}${pairs.length ? `\nThe same screen twice (one of each could go; which is the person's call):\n${pairs.join('\n')}` : ''}\nThese are guesses from names, state and a coarse look at the pictures: open each before you propose it. Ask the person first (a proposal on the board, or in your reply), archive only what they agree to (labit board archive ${b.name} <frame>…), never all of it on your own. Archived frames keep their files; labit board restore ${b.name} lists them and puts any back.`, board: b };
+    return { text: `${rows.length ? `Could go from ${b.name} (${rows.length} of ${live.length} frames). Nothing changed:\n${rows.join('\n')}` : `Nothing changed on ${b.name}.`}${held.length ? `\nKept (open pins, or waiting for a pick): ${held.join(', ')}` : ''}${pairs.length ? `\nThe same screen twice (one of each could go; which is the person's call):\n${pairs.join('\n')}` : ''}\nGuesses from names, state and a coarse look at the pictures: open each before proposing it. Ask the person first (on the board or in your reply); archive only what they agree to (labit board archive ${b.name} <frame>…), never all on your own. Archived frames keep their files; labit board restore ${b.name} lists them and puts any back.`, board: b };
   }
   if (action === 'pick') {
     const ids = [...new Set(a.frames || [])];
@@ -597,5 +558,5 @@ function work(action: string, a: Ask, e: Env): Done {
     const gone = b.frames.filter((f) => f.state === 'archived').map((f) => f.id);
     return done(`${ids.length === 1 ? `Picked ${ids[0]}` : `Kept ${ids.join(', ')}`}.${gone.length ? ` Archived ${gone.join(', ')}${b.frames.some((f) => gone.includes(f.id) && f.src.startsWith('/_lab/') && !f.kind) ? ' (files kept)' : ''}.` : ''}`, ids.length === 1 ? { picked: frameOf(b, ids[0]) } : {});
   }
-  return no(`Unknown board action ${action}. Use new, add, set, move, pick, archive, restore, tidy, list, find or sync.`);
+  return no(`Unknown board action ${action}: new, add, set, move, pick, archive, restore, tidy, list, find or sync.`);
 }

@@ -21,8 +21,8 @@ const board = (...args) => execFileSync(process.execPath, [LAB, 'board', ...args
 try {
   for (const eng of engines()) {
     await L.up();
-    board('new', 'Opts', '--rows', 'Token');
-    const scr = /Added (\w+)/.exec(board('add', 'opts', 'screen.png', '--row', 'Token', '--label', 'Chart'))[1];
+    board('new', 'Opts', '--screens');
+    const scr = /Added (\w+)/.exec(board('add', 'opts', 'screen.png', '--label', 'Chart'))[1];
     const p = /Added (\w+)/.exec(board('add', 'opts', 'proposal.html', '--for', scr))[1];
     board('add', 'opts', 'm1.png', '--for', p, '--option', '1', '--label', 'Tall');
     board('add', 'opts', 'm2.png', '--for', p, '--option', '2', '--label', 'Wide');

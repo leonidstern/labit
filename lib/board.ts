@@ -7,14 +7,13 @@ import { putAside, writeAtomic } from './files.ts';
 import { boardScale, IMAGE_FILE, imageInfo } from './images.mjs';
 
 export type Frame = { id: string; src: string; kind?: 'image'; building?: string; for?: string; option?: number; picked?: number[]; options?: Opt[]; file?: string; video?: string; sync?: string; iw?: number; ih?: number; guest?: boolean; w: number; h: number; x?: number; y?: number; label?: string; variantOf?: string; state?: 'live' | 'picked' | 'archived'; auto?: boolean } & Big;
-/** A frame on a big board (an app's screens, in rows): its row and the pictures it had before (versions, oldest first,
- *  each a file <id>-<n>.<ext> beside its own). */
-export type Big = { row?: string; versions?: Version[] };
+/** A picture frame's pictures before (versions, oldest first, each a file <id>-<n>.<ext> beside its own). */
+export type Big = { versions?: Version[] };
 /** One of a proposal's options, read from its page's first numbered list (optionsIn): its title (its bold words, or all of
  *  it), the rest as its description, and whether its words say it is recommended. */
 export type Opt = { t: string; d?: string; r?: true };
 export type Version = { file: string; at: string; label?: string; iw?: number; ih?: number };
-export type Board = { v: 1; name: string; rev: number; title?: string; of?: string; rows?: string[]; frames: Frame[] }; // rows: the names of its rows, top to bottom (a phone shows them over each row)
+export type Board = { v: 1; name: string; rev: number; title?: string; of?: string; frames: Frame[] };
 
 // (the commands: lib/boardact.ts)
 export const NAME = /^[a-z0-9][a-z0-9_-]{0,79}$/;
@@ -152,7 +151,7 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
     if (one(f.label, 80)) out.label = one(f.label, 80);
     if (typeof f.variantOf === 'string' && FRAME.test(f.variantOf)) out.variantOf = f.variantOf;
     out.state = f.state === 'picked' || f.state === 'archived' ? f.state : 'live';
-    if (one(f.row, 80)) out.row = one(f.row, 80);
+    // (A stored row is dropped, and the board's rows: rows went, Leo 11 Dec: "remove that feature".)
     // (A stored status and branch are dropped: frame status went, Leo 11 Dec.)
     // A placeholder for a screen Claude is building (board add <board> placeholder): when it was laid down; the picture that
     // replaces it (--replaces) clears it.
@@ -170,7 +169,6 @@ export function check(raw: any, name: string, was?: Board | null): Board | strin
   if (gone) return `frame ${gone.id} cannot be removed: archive it (state "archived")`;
   const board: Board = { v: 1, name, rev: (was?.rev ?? 0) + 1, frames };
   if (one(raw.title, 80)) board.title = one(raw.title, 80);
-  if (Array.isArray(raw.rows)) board.rows = raw.rows.slice(0, 500).map((r: unknown) => one(r, 80));
   if (raw.of !== undefined) {
     const of = typeof raw.of === 'string' ? raw.of.split('#')[0] : '';
     if (!labPath(of)) return '"of" is the page the board is about, like /pricing or /pricing#hero';
@@ -232,7 +230,7 @@ export const imageFile = (root: string, name: string, file: string) => {
   if (!IMAGE_FILE.test(file) && !VIDEO_FILE.test(file)) throw new Error(`not an image file name: ${String(file).slice(0, 40)}`);
   return path.join(dirOf(root), safeName(name), file);
 };
-const ser = (b: Board) => `{"v":1,"name":${JSON.stringify(b.name)},"rev":${b.rev}${b.title ? `,"title":${JSON.stringify(b.title)}` : ''}${b.of ? `,"of":${JSON.stringify(b.of)}` : ''}${b.rows ? `,"rows":${JSON.stringify(b.rows)}` : ''},\n"frames":[\n${b.frames.map((f) => '  ' + JSON.stringify({ ...f, auto: undefined })).join(',\n')}\n]}\n`;
+const ser = (b: Board) => `{"v":1,"name":${JSON.stringify(b.name)},"rev":${b.rev}${b.title ? `,"title":${JSON.stringify(b.title)}` : ''}${b.of ? `,"of":${JSON.stringify(b.of)}` : ''},\n"frames":[\n${b.frames.map((f) => '  ' + JSON.stringify({ ...f, auto: undefined })).join(',\n')}\n]}\n`;
 /** The stored board; null when there is none; a file that can't be read is put aside (never overwritten) and counts as none. */
 export function read(root: string, name: string): Board | null {
   if (!NAME.test(name)) return null; // no board has such a name
@@ -272,23 +270,7 @@ export const insert = (b: Board, f: Frame, after?: string) => {
   b.frames.splice(at < 0 ? b.frames.length : at + 1, 0, f);
 };
 
-// ---------- big boards: rows, names, versions ----------
-/** The words a frame's name never carries: a state, not what differs. */
-const STATUS_WORDS = /\b(built|fixed|shipped|wip|picked|before|after|option\s*\d+|v\d+)\b/i;
-export const NAME_MAX = 40;
-/** Why a name won't do on a board of rows, or ''. Short, what differs first, no row name and no state word: a board of 365
- *  screens cut 310 names before the part that told them apart (Leo, 10 Dec: "names also useful in beginning to find"). */
-export const badName = (b: Board, label: string) => {
-  if (!b.rows?.length) return '';
-  const row = b.rows.find((r) => r && label.toLowerCase().startsWith(r.toLowerCase()) && /^\s*[·:\-–]/.test(label.slice(r.length)));
-  if (row) return `the row already says "${row}": "${label.slice(row.length).replace(/^\s*[·:\-–]\s*/, '')}" alone shows more of what differs`;
-  const word = STATUS_WORDS.exec(label);
-  if (word) return `"${word[0]}" says a state, not the screen: the name keeps what differs`;
-  if (label.length > NAME_MAX) return `names over ${NAME_MAX} characters are cut to the frame's width: what differs first shows best`;
-  return '';
-};
-/** A frame's row: its own, else its name's start before " · " (boards made before rows were kept on frames). */
-export const rowOf = (b: Board, f: Frame) => f.row || (b.rows?.find((r) => f.label?.startsWith(`${r} · `)) ?? '');
+// ---------- proposals, versions ----------
 /** A proposal's options as screens, all in view at once (Leo, 10 Dec: "better show options right away and description
  *  somewhere on top of them not endless html canvas"): right of the proposal, one column per option in its order, the
  *  option's mocks one under another, room above each column for its title and words (drawn by the board). The frames of
@@ -303,12 +285,11 @@ export function layOptions(b: Board, p: Frame) {
   const cw = Math.max(...mocks.map((f) => f.w));
   const x0 = p.x! + p.w + GAP;
   const y0 = p.y! + OPTION_CAP;
-  const row = rowOf(b, p);
   let tall = 0;
   cols.forEach((col, i) => {
     let y = y0;
     for (const f of col) {
-      Object.assign(f, { x: x0 + i * (cw + GAP), y, ...(row && { row }) });
+      Object.assign(f, { x: x0 + i * (cw + GAP), y });
       delete f.auto;
       y += f.h + GAP;
     }
@@ -316,25 +297,19 @@ export function layOptions(b: Board, p: Frame) {
   });
   const right = x0 + cols.length * (cw + GAP);
   const placed = b.frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x) && Number.isFinite(f.y) && f !== p && !mocks.includes(f));
-  // The rest of its row: on its band (its row, or across the proposal's top on a board without rows), right of the proposal.
-  const inRow = (f: Frame) => (row ? rowOf(b, f) === row : f.y! < p.y! + p.h && f.y! + f.h > p.y!) && f.x! >= p.x! + p.w;
+  // The rest of its row: across the proposal's top, right of the proposal.
+  const level = (f: Frame) => f.y! < p.y! + p.h && f.y! + f.h > p.y!;
+  const inRow = (f: Frame) => level(f) && f.x! >= p.x! + p.w;
   const after = placed.filter(inRow);
   const dx = after.length ? right - Math.min(...after.map((f) => f.x!)) : 0;
   if (dx > 0) for (const f of after) f.x! += dx;
-  const band = [p, ...placed.filter((f) => (row ? rowOf(b, f) === row : f.y! < p.y! + p.h && f.y! + f.h > p.y!))];
+  const band = [p, ...placed.filter(level)];
   const bottom = Math.max(...band.map((f) => f.y! + f.h));
   const under = placed.filter((f) => !band.includes(f) && f.y! >= bottom);
   const dy = under.length ? p.y! + tall + GAP * 2 - Math.min(...under.map((f) => f.y!)) : 0;
   if (dy > 0) for (const f of under) f.y! += dy;
   return true;
 }
-/** Where a new frame of a row goes: right of the row's last frame; a row with none yet goes under everything. */
-export const spotIn = (b: Board, row: string) => {
-  const placed = b.frames.filter((f) => f.state !== 'archived' && Number.isFinite(f.x) && Number.isFinite(f.y));
-  const mine = placed.filter((f) => rowOf(b, f) === row);
-  if (mine.length) return { x: Math.max(...mine.map((f) => f.x! + f.w)) + GAP, y: Math.min(...mine.map((f) => f.y!)) };
-  return { x: placed.length ? Math.min(...placed.map((f) => f.x!)) : 0, y: placed.length ? Math.max(...placed.map((f) => f.y! + f.h)) + GAP * 4 : 0 };
-};
 /** A frame's picture replaced by a new one: the old one kept as its last version (<id>-<n>.<ext>), the frame keeping its
  *  place, width, id and pins. Saved; or why not, and nothing changed. */
 export function replaceImage(root: string, b: Board, f: Frame, bytes: Buffer, info: { ext: string; w: number; h: number }, opts: { label?: string; big?: Big }): { frame: Frame } | { error: string } {

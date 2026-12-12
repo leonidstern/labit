@@ -27,7 +27,13 @@ export function bindPageZoom({ W, S, showBoard, loadBoards, theBoard, ghost, ung
       const back = JSON.parse(sessionStorage.getItem('lab-zoom-back') || 'null');
       // (a frame's own file is served at /_lab/board/<board>/<id> but named /_board/<board>/<id>: either is this page)
       const at = location.pathname.replace(/\.html?$/i, '');
-      return (back?.page === here || back?.page === at) && typeof back.board === 'string' ? back.board : '';
+      if ((back?.page === here || back?.page === at) && typeof back.board === 'string') return back.board;
+    } catch {}
+    // A frame's own page (opened from its board, or by its address): its board is the one it is a frame of, never a new one
+    // made for it ("the board couldn't be made").
+    const own = /^\/(?:_lab\/board|_board)\/([^/]+)\//.exec(location.pathname);
+    try {
+      return own ? decodeURIComponent(own[1]) : '';
     } catch {
       return '';
     }
