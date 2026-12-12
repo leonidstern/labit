@@ -1,7 +1,7 @@
 // Makes the pictures, the animated GIF and the video for batch 2 of the situations (bench/situations/media/b2-*),
 // with known things at known pixels, and writes where they are to bench/situations-2-media.json
 // (part of the truth: an answering agent must not read it, or this file).
-// Run once (the results are committed): NODE_PATH=<folder with playwright> node bench/situations-2-media.mjs
+// Run once on the computer that runs the bench (the pictures stay there, not in git): NODE_PATH=<folder with playwright> node bench/situations-2-media.mjs
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

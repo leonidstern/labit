@@ -1,6 +1,6 @@
 // Makes the pictures and videos for bench/situations with known things at known pixels, and writes where they are
 // to bench/situations-media.json (part of the truth: an answering agent must not read it, or this file).
-// Run once (the results are committed): NODE_PATH=<folder with playwright> node bench/situations-media.mjs
+// Run once on the computer that runs the bench (the pictures stay there, not in git): NODE_PATH=<folder with playwright> node bench/situations-media.mjs
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

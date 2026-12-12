@@ -30,3 +30,8 @@ co/.vercel/
 
 # colabit link cards: resvg, fetched by scripts/co-vendor.mjs (npm run build:co)
 co/cf/vendor/
+# bench runs' outputs and the situations' pictures and videos: kept on the computer that runs the bench, not in the repo
+# (the pictures are made by bench/situations-media.mjs and situations-2-media.mjs; b2-sync.gif stays: a browser test reads it)
+bench/results/
+bench/situations/media/*
+!bench/situations/media/b2-sync.gif
