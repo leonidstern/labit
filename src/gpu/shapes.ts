@@ -493,54 +493,74 @@ const SPREAD = 8; // (px of the atlas each side of an edge the distance reaches)
 // The distance field, worked out in a worker (the main thread keeps painting: Leo 11 Dec, "atlas made off the main thread").
 // One source as text, so the worker and the fallback run the same code: each cell's alpha → its distance to an edge.
 const FIELD_JS = `function field(px, W, cells, S) {
+  const p8 = new Uint8Array(px.buffer, px.byteOffset, px.length), p32 = new Uint32Array(px.buffer, px.byteOffset, px.length >> 2); // (plain bytes: a clamped array's every write is rounded and clamped)
+  // (the arrays made once, as big as the biggest cell, not twice a cell; a distance past S + 2 is past the field's edge,
+  // all the same there, so "far" is (S + 2)² not 1e20: Float32 is exact for it)
+  let N = 0, L = 0;
+  for (const c of cells) if (!c[4]) { N = Math.max(N, c[2] * c[3]); L = Math.max(L, c[2], c[3]); }
+  const FAR = (S + 2) * (S + 2);
+  const outer = new Float32Array(N), inner = new Float32Array(N), f = new Float32Array(L), d = new Float32Array(L), v = new Int32Array(L), z = new Float32Array(L + 1);
+  // (each alpha's two squared distances, from a table of the 256 there are, not worked out a pixel)
+  const OUT = new Float32Array(256), IN = new Float32Array(256);
+  for (let b = 0; b < 256; b++) { const a = b / 255; OUT[b] = a >= 1 ? 0 : a <= 0 ? FAR : Math.max(0, 0.5 - a) ** 2; IN[b] = a <= 0 ? 0 : a >= 1 ? FAR : Math.max(0, a - 0.5) ** 2; }
+  const one = (len) => {
+    let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+    for (let q = 1; q < len; q++) {
+      const fq = f[q] + q * q;
+      let s = (fq - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+      while (s <= z[k]) { k--; s = (fq - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+      k++; v[k] = q; z[k] = s; z[k + 1] = Infinity;
+    }
+    for (let q = 0, j = 0; q < len; q++) { while (z[j + 1] < q) j++; const t = q - v[j]; d[q] = t * t + f[v[j]]; }
+  };
   const edt = (g, w, h) => {
-    const n = Math.max(w, h), f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
-    const one = (len) => {
-      let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
-      for (let q = 1; q < len; q++) {
-        let s = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
-        while (s <= z[k]) { k--; s = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
-        k++; v[k] = q; z[k] = s; z[k + 1] = Infinity;
-      }
-      for (let q = 0, j = 0; q < len; q++) { while (z[j + 1] < q) j++; d[q] = (q - v[j]) * (q - v[j]) + f[v[j]]; }
-    };
-    for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = g[y * w + x]; one(h); for (let y = 0; y < h; y++) g[y * w + x] = d[y]; }
-    for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = g[y * w + x]; one(w); for (let x = 0; x < w; x++) g[y * w + x] = d[x]; }
+    // (a line all 0 or all far stays as it is: most of a word's cell is the clear round its letters, nothing to work out)
+    for (let x = 0; x < w; x++) { let same = true; const f0 = g[x]; for (let y = 0, i = x; y < h; y++, i += w) { const q = g[i]; f[y] = q; if (q !== f0) same = false; } if (same && (f0 === 0 || f0 === FAR)) continue; one(h); for (let y = 0, i = x; y < h; y++, i += w) g[i] = d[y]; }
+    for (let y = 0, r = 0; y < h; y++, r += w) { let same = true; const f0 = g[r]; for (let x = 0; x < w; x++) { const q = g[r + x]; f[x] = q; if (q !== f0) same = false; } if (same && (f0 === 0 || f0 === FAR)) continue; one(w); for (let x = 0; x < w; x++) g[r + x] = d[x]; }
   };
   for (const [x0, y0, w, h, keep] of cells) {
-    if (keep) { // (a picture or a many-coloured icon: premultiplied, as the GPU blends it)
+    if (keep) {
       for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) { const o = (y * W + x) * 4, a = px[o + 3] / 255; px[o] *= a; px[o + 1] *= a; px[o + 2] *= a; }
       continue;
     }
-    const N = w * h, outer = new Float64Array(N), inner = new Float64Array(N);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const a = px[((y0 + y) * W + x0 + x) * 4 + 3] / 255, i = y * w + x;
-      outer[i] = a >= 1 ? 0 : a <= 0 ? 1e20 : Math.max(0, 0.5 - a) ** 2; // (a part-covered pixel: the edge is inside it)
-      inner[i] = a <= 0 ? 0 : a >= 1 ? 1e20 : Math.max(0, a - 0.5) ** 2;
-    }
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0, o = ((y0 + y) * W + x0) * 4 + 3; x < w; x++, i++, o += 4) { const b = p8[o]; outer[i] = OUT[b]; inner[i] = IN[b]; }
     edt(outer, w, h); edt(inner, w, h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x, o = ((y0 + y) * W + x0 + x) * 4, dist = Math.sqrt(outer[i]) - Math.sqrt(inner[i]);
-      px[o + 3] = Math.max(0, Math.min(255, Math.round(255 * (0.5 - dist / (2 * S)))));
-      px[o] = px[o + 1] = px[o + 2] = px[o + 3]; // (premultiplied: a far pixel adds nothing where a neighbour's edge samples it)
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0, o = (y0 + y) * W + x0; x < w; x++, i++, o++) {
+      const oi = outer[i], ii = inner[i];
+      const v = oi >= FAR ? 0 : ii >= FAR ? 255 : Math.max(0, Math.min(255, Math.round(255 * (0.5 - (Math.sqrt(oi) - Math.sqrt(ii)) / (2 * S)))));
+      p32[o] = v * 0x01010101; // (all four bytes the same: one write)
     }
   }
   return px;
 }`;
-let fieldWorker: Worker | null | undefined;
+// (a few workers, each the cells of about the same area: a frame's first field in about a quarter of the time)
+let fieldWorkers: Worker[] | null | undefined;
 let fieldN = 0;
-const fieldOf = (px: Uint8ClampedArray, W: number, cells: number[][]): Promise<Uint8ClampedArray> => {
-  if (fieldWorker === undefined) {
-    try { fieldWorker = new Worker(URL.createObjectURL(new Blob([`${FIELD_JS}\nonmessage = (e) => { const { id, px, W, cells, S } = e.data; field(px, W, cells, S); postMessage({ id, px }, [px.buffer]); };`], { type: 'text/javascript' }))); }
-    catch { fieldWorker = null; }
-  }
-  if (!fieldWorker) return Promise.resolve(new Function('px', 'W', 'cells', 'S', `${FIELD_JS}; return field(px, W, cells, S);`)(px, W, cells, SPREAD));
-  const id = ++fieldN, w = fieldWorker;
-  return new Promise((ok) => {
+const fieldOne = (w: Worker, px: Uint8ClampedArray, W: number, cells: number[][]) => {
+  const id = ++fieldN;
+  return new Promise<Uint8ClampedArray>((ok) => {
     const on = (e: MessageEvent) => { if (e.data.id !== id) return; w.removeEventListener('message', on); ok(e.data.px); };
     w.addEventListener('message', on);
     w.postMessage({ id, px, W, cells, S: SPREAD }, [px.buffer]);
   });
+};
+const fieldOf = async (px: Uint8ClampedArray, W: number, cells: number[][]): Promise<Uint8ClampedArray> => {
+  if (fieldWorkers === undefined) {
+    try {
+      const url = URL.createObjectURL(new Blob([`${FIELD_JS}\nonmessage = (e) => { const { id, px, W, cells, S } = e.data; field(px, W, cells, S); postMessage({ id, px }, [px.buffer]); };`], { type: 'text/javascript' }));
+      const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+      fieldWorkers = Array.from({ length: n }, () => new Worker(url));
+    } catch { fieldWorkers = null; }
+  }
+  if (!fieldWorkers) return new Function('px', 'W', 'cells', 'S', `${FIELD_JS}; return field(px, W, cells, S);`)(px, W, cells, SPREAD);
+  const ws = fieldWorkers, area = cells.reduce((a, c) => a + c[2] * c[3], 0);
+  if (ws.length === 1 || cells.length < 2 || area < 200_000) return fieldOne(ws[0], px, W, cells);
+  // (biggest first, each to the worker with the least so far; each worker a copy of the picture, its own cells copied back)
+  const parts: number[][][] = ws.map(() => []), load = ws.map(() => 0);
+  for (const c of [...cells].sort((a, b) => b[2] * b[3] - a[2] * a[3])) { const j = load.indexOf(Math.min(...load)); parts[j].push(c); load[j] += c[2] * c[3]; }
+  const outs = await Promise.all(parts.map((cs, j) => (cs.length ? fieldOne(ws[j], j ? px.slice() : px.slice(), W, cs) : null)));
+  outs.forEach((o, j) => { if (o) for (const [x0, y0, w, h] of parts[j]) for (let y = y0; y < y0 + h; y++) px.set(o.subarray((y * W + x0) * 4, (y * W + x0 + w) * 4), (y * W + x0) * 4); });
+  return px;
 };
 // (an icon whose paths are all one colour: a distance field in that colour, as letters; else a picture as before)
 const oneColour = (ic: Icon): string | null => {
@@ -635,7 +655,14 @@ export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitma
     g.globalAlpha = sdf ? 1 : w.op;
     g.textBaseline = 'alphabetic';
     (g as unknown as { letterSpacing: string }).letterSpacing = `${r.ls || 0}px`;
+    // (kept in its own cell: a letter that reaches past it no longer marks the next word's, so a word's cell is the same
+    // wherever it lands, and its kept field is exact)
+    g.save();
+    g.beginPath();
+    g.rect(at[i].x, at[i].y, r.pw, r.ph);
+    g.clip();
     g.fillText(w.str, at[i].x + r.pad, at[i].y + r.pad + r.asc);
+    g.restore();
     (g as unknown as { letterSpacing: string }).letterSpacing = '0px';
     const tw = (r.pw - 2 * r.pad) / k;
     const fx = w.anchor === 'middle' ? w.x - tw / 2 : w.anchor === 'end' ? w.x - tw : w.x;
