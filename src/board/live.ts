@@ -345,6 +345,13 @@ export function lives(b: Ctx) {
     [hotAt, filesAt] = [hot, files];
     if (off || (!hotNew.length && !filesNew)) return;
     for (const c of b.cards) {
+      // A frame the GPU draws from its shapes (a page that is one SVG, as lay writes): its own file saved, its shapes are
+      // read again and drawn (pictures.ts: a new v is a new address), not its live page patched in the browser
+      if (c.shp && hotNew.some((h) => h.kind === 'html' && h.path === c.f.src)) {
+        c.shpV = undefined; // (read again: pictures.ts asks shapesOf when shpV is not its address)
+        b.pictureOf(c, true);
+        continue;
+      }
       const fr = c.live;
       let doc: Document | null = null;
       try {

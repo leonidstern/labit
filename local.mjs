@@ -1856,10 +1856,8 @@ const watchBoards = () => {
       if (!m) return; // a half-written .tmp, a file that is not a board's
       if (m[2]) { // (a frame the frame action wrote just now, as it wrote it: told already)
         const full = path.join(B.dirOf(ROOT), file), was = selfWrote.get(full);
-        if (was !== undefined) {
-          selfWrote.delete(full);
-          try { if (fs.readFileSync(full, 'utf8') === was) return; } catch {}
-        }
+        // (each event of that write: the file is the text it wrote; it stays known a second, then is news again)
+        try { if (was !== undefined && fs.readFileSync(full, 'utf8') === was) return; } catch {}
       }
       names.add(m[1]);
       boardCache.delete(m[1]);
@@ -3033,6 +3031,7 @@ const boardApi = async (req, res, url) => {
       if (!f || f.src !== `/_lab/board/${name}/${id}`) return json(404, { error: `no frame ${id} of its own on ${name}` });
       const file = path.join(B.dirOf(ROOT), name, `${id}.html`);
       selfWrote.set(file, b.html);
+      setTimeout(() => selfWrote.get(file) === b.html && selfWrote.delete(file), 1000);
       writeAtomic(file, b.html);
       newestSaved = null;
       shots.stale((src) => src === f.src);
