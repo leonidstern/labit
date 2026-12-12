@@ -130,6 +130,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     drawList,
     get el() { return el; },
     goTo: (c, keys) => goTo(c, keys),
+    elsewhere: (c) => elsewhere(c),
     pageBottom,
     scrollPageTo,
     get headers() { return headers; },
@@ -557,7 +558,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       url.search = String(new URLSearchParams({ page: S.page, since: String(since) }));
       const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) }); // a hung ask must not hold the ones behind it
       const data = res.ok ? await res.json() : { full: true };
-      if (data.full || !S.loaded || S.comments.some((c) => c.home)) return load(); // (other pages' threads: the whole list again)
+      if (data.full || !S.loaded || framesAsk() || S.comments.some((c) => c.home)) return load(); // (other pages' threads, or a board's pages that have none yet: the whole list again)
       const gone = new Set(data.del);
       const fresh = new Map(data.set.map((c) => [c.id, asPagePin(c)]));
       // (in one pass, and only what came in looked up: the list is 10,000 drawings on a big board)
@@ -891,6 +892,13 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // done ones with nothing new step aside, and show done brings them back.
   // A declaration, not a const: on a board page the live state arrives while the widget is still setting up, and the
   // pill's line reads the threads then (it threw "Cannot access 'threads' before initialization" and the board stopped).
+  // Another page's thread (read so its board shows it at once: framesAsk, homed) is that page's: its pin shows only on its
+  // frame with the board open over this page, never on this page's own elements (they stacked on whatever matched its
+  // selector here). It is still one of this page's threads: listed and counted (one new count for a page and its board:
+  // Leo, 12 Dec), and going to it zooms out to its frame (pins.ts goTo).
+  const flatPath = (p) => String(p || '').replace(/\.html?$/i, '').replace(/\/index$/, '') || '/';
+  // (A pin put on this page's frame of a board is kept by the board's page but is this page's: it stays.)
+  const elsewhere = (c) => Boolean(c?.home && flatPath(c.home) !== flatPath(S.page) && !host.hasAttribute('data-board') && !(c.anchor?.kind === 'board' && flatPath(c.anchor.page) === flatPath(S.page)));
   // (kept for the pass: a render asks for them a dozen times; a copy, so a caller's sort doesn't reach the next one)
   function threads() {
     const p = passNow();
@@ -900,7 +908,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // that isn't shown (done ones hidden, nothing new in it, not open), which neither shows a pin nor counts as moved
   // (list.ts movedPins). Finding a spot can mean reading the page's words; a lab collects resolved threads by the dozen.
   /** @param {any} c */
-  const pinPlaced = (c) => c.anchor?.kind !== 'page' && (S.showDone || !c.resolved || S.openId === c.id || unread(c).length > 0);
+  const pinPlaced = (c) => c.anchor?.kind !== 'page' && !elsewhere(c) && (S.showDone || !c.resolved || S.openId === c.id || unread(c).length > 0);
   const isPage = (c) => c.anchor?.kind === 'page'; // about the page as a whole: no pin; it lives in the chat
   // prev / next / J / K: the thread swaps in place, no slide; the keyboard stays as it was (up stays up, down stays down).
   S.stepping = false;
@@ -1219,7 +1227,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   /** @type {number[] | null} */
   let scrolled = null;
   const scrollNow = () => scrolled || (queueMicrotask(() => (scrolled = null)), (scrolled = [scrollX, scrollY]));
-  const onBoard = (/** @type {HTMLElement} */ n, /** @type {any} */ a) => {
+  const onBoard = (/** @type {HTMLElement} */ n, /** @type {any} */ a, fresh = false) => {
     // mock/page-board-zoom: a page's own pin with its board open is drawn on the page's frame (anchoring.ts spotOf), so it is
     // held to the screen like a board pin (as one of the page's, scrolled with the page, it sat as far below its spot as the
     // page was scrolled, and slid off it as the camera zoomed: Leo, 11 Dec, "why pins also follow camera?").
@@ -1229,8 +1237,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     n.classList.toggle('onp', !held); // the page's own: hidden all at once while a board is over the page (styles.css)
     n.classList.toggle('offb', held && Boolean(heldPin(n)) && a?.kind !== 'board'); // a page pin the browser holds (a sticky bar's): not on the frame, so hidden under the board
     if (!held || heldPin(n)) return void (n.style.position && (n.style.position = ''));
-    const [sx, sy] = scrollNow();
     n.style.position = 'fixed';
+    // (an open card reads the scroll as it is: one read before the board scrolled the page under it, in the same task, put the
+    // card that far below its pin, monkey test 12 Dec; the many pins of a render share one read)
+    const [sx, sy] = fresh ? [scrollX, scrollY] : scrollNow();
     n.style.left = `${parseFloat(n.style.left) - sx}px`;
     n.style.top = `${parseFloat(n.style.top) - sy}px`;
   };
@@ -1445,7 +1455,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         pinsById.set(c.id, pin);
         return;
       }
-      if (isPage(c)) return; // in the chat, not on the page
+      if (isPage(c) || elsewhere(c)) return; // in the chat, not on the page (another page's: on its frame, with the board open)
       // Done pins with nothing new in them step aside when done ones are hidden (D); an open one stays.
       if (!S.showDone && S.openId !== c.id && (c.resolved || workState(c)[0] === 'done') && !unread(c).length && !needsReply(c)) return;
       const { left, top, moved, zone, clipped, why, under } = places.get(c.id) || placeOf(c);
@@ -1655,7 +1665,11 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         if (prevHeight) card.style.minHeight = `min(${prevHeight}px, var(--_thread-max))`;
         S.stepping = S.keepKeys = false;
         next.push(card);
-        const boardPin = c.anchor?.kind === 'board' && !heldPin(pin); // held to the screen by the script (onBoard), not tied
+        // (A page's pin drawn on its frame, with the board open over the page, too: its card went on as the page's, left on the
+        // screen as the board zoomed under it. Leo, 12 Dec: "comment dialog on screen not attached to pin".)
+        const W0 = /** @type {any} */ (window);
+        const onFrame = Boolean(c.anchor && c.anchor.kind !== 'page' && W0.__labBoard?.pageFrame && !W0.__labZoomOut && host.hasAttribute('data-board'));
+        const boardPin = (c.anchor?.kind === 'board' || onFrame) && !heldPin(pin); // held to the screen by the script (onBoard), not tied
         // An area's card goes past the area (so it doesn't hide it) only while that edge is near the pin: a tall area
         // with its pin far from the edge put the card hundreds of px from its pin (#467, Leo: "pin should be connected
         // to window"). Then it goes by the pin, as a point's does.
@@ -1666,7 +1680,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         const bx = besideVideo(c.anchor); // 10a: on a video, past its edge
         if (bx != null) placeCard(card, bx + 14, under, null, over);
         else placeCard(card, byPin ? left : left + 14, under, nativeTie() && !boardPin ? pin : null, over);
-        if (boardPin && !sheetMode.matches) onBoard(card, c.anchor);
+        if (boardPin && !sheetMode.matches) onBoard(card, c.anchor, true);
+        // (laid by the page's spot of its pin; the board then puts the pin on the frame's spot, which can differ by the scroll
+        // the board gave the page as it opened: there, it is laid again by the pin, boardcam.ts cardBack; monkey test, 12 Dec)
+        if (boardPin && !sheetMode.matches) requestAnimationFrame(() => W.cardBack?.());
         // A question with choices (an agent's pin with --choice, or a reply asking one) is this same card, placed, turned
         // over and closed as every other (Leo, 25 Nov: "agent pin doesnt act like regular"; its own margin place ran off
         // the window's bottom).
@@ -1747,7 +1764,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       if (zone) placeCard(float, left + 14, zone.top + zone.height);
       else if (bx != null) placeBeside(float, bx - 36, top, null); // 10a: on a video, past its edge
       else placeBeside(float, left, top, nativeTie() && anchor.kind !== 'board' ? layer.querySelector(':scope > .pin.draft') : null);
-      if (!sheetMode.matches) onBoard(float, anchor);
+      if (!sheetMode.matches) onBoard(float, anchor, true);
       draft.back = false;
     }
     done();
@@ -2573,6 +2590,9 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     const card = S.openCard;
     const a = c?.anchor || {};
     if (!c || !pin || !card?.isConnected || sheetMode.matches || a.kind === 'board' || a.kind === 'page') return false;
+    // (a page's pin on its frame, the board open: held to the screen, drawn whole; laid here on the page's px it sat as far below
+    // its pin as the page was scrolled, monkey test 12 Dec)
+    if (card.style.position === 'fixed') return false;
     newPass();
     viewW = winW();
     const at = /** @type {any} */ (position(a));

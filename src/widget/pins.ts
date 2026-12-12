@@ -83,7 +83,7 @@ export function drawPins(w: unknown, places: Map<string, any>) {
   const listed = all.filter((c) => W.S.showDone || !done(c) || W.unread(c).length || W.needsReply(c));
   const fresh = all.filter((c) => W.unread(c).length).length;
   const asks = all.filter(W.needsReply).length; // waiting on the person (list.ts needsReply)
-  const gone = all.filter((c) => (!c.resolved || W.S.showDone || W.unread(c).length) && (places.get(c.id) || W.placeOf(c)).moved).length;
+  const gone = all.filter((c) => !W.elsewhere(c) && (!c.resolved || W.S.showDone || W.unread(c).length) && (places.get(c.id) || W.placeOf(c)).moved).length;
   const shown = !W.pinsEl.hidden;
   // (No tab on the window's edge: the panel opens from the ⋯ menu, as on a phone; Leo, 28 Nov: "open from ... remove ear".)
   W.movedBtn.hidden = !W.S.on || !all.length;
@@ -205,6 +205,15 @@ export const goTo = (w: unknown, c, keys = false, step = 0) => {
   const mine = ++stepAt;
   // A pin on a board this page links (overlay.ts): the board opens over the page and the pin opens on it; the page stays.
   const a = c.anchor || {};
+  // Another page's thread, its board closed (comments.js elsewhere): out to the board, as ⌘− goes, and to it on its frame.
+  if (W.elsewhere?.(c)) {
+    const out = (window as unknown as { __labZoomOutMine?: () => void }).__labZoomOutMine;
+    if (!out || step > 1) return;
+    const on = (e: Event) => { if ((e as CustomEvent).detail) return; removeEventListener('lab-board-glide', on); if (mine === stepAt) goTo(W, c, keys, 2); };
+    addEventListener('lab-board-glide', on);
+    setTimeout(() => removeEventListener('lab-board-glide', on), 4000);
+    return void out();
+  }
   // A dialog in the way closes, and its own dialog or view opens first (pins.ts reach), then the pin, once it is drawn.
   // On a phone its thread shows at once, in the sheet, and its dialog opens after: the app's own work opening it (~0.2 s on
   // Cooking) comes after the new thread is drawn, not before (Leo, 29 Nov: "can be better?"; web.dev, optimize INP).
@@ -505,7 +514,9 @@ function link(pins: HTMLElement[]) {
   for (const pin of pins) {
     linked.get(pin)?.forEach((a) => a.cancel());
     linked.delete(pin);
-    const node = nodes.get(pin), box = node?.isConnected && scroller(node);
+    // (One held to the screen, on a board over the page (comments.js onBoard): in no box of the page. Looked for, it read the
+    // style of every element up from its own, for each of a board's pins each time it was placed: 600 pins, 200 ms.)
+    const node = nodes.get(pin), box = node?.isConnected && pin.style.position !== 'fixed' && scroller(node);
     const max = box ? box.scrollHeight - box.clientHeight : 0;
     if (node) linked.set(pin, []); // (looked at: in no box that scrolls)
     if (box && max > 0) todo.push([pin, box, box.scrollTop]);

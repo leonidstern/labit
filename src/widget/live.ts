@@ -470,7 +470,11 @@ export function startLive() {
         commentsRev ??= W.S.rev ?? null; // the list's own version: what was written since it was read is fetched below, not lost
         // One version on and it names the pages it changed, none of them this one: nothing to fetch. (More than one version
         // on, the pages in between aren't known.)
-        const elsewhere = v.comments === commentsRev + 1 && !v.commentPages.includes(W.S.page);
+        // (The pages this page's board shows are here too: a pin put on one of them shows on its frame at once, open or
+        // closed, as a pin on this page does. Left out, one never came until something here changed.)
+        const B = (window as unknown as { __labBoard?: { pageFrame?: unknown; framePages?: () => string[] } }).__labBoard;
+        const shown = [W.S.page, ...((B?.pageFrame && B.framePages?.()) || W.S.boardPages || [])];
+        const elsewhere = v.comments === commentsRev + 1 && !v.commentPages.some((pg: string) => shown.includes(pg));
         // The version moves on only once its changes are in: one that failed (and its whole-list fallback with it) is
         // asked for again on the next state, not skipped (a reply would never show).
         if (commentsRev !== null && v.comments !== commentsRev && !elsewhere) {

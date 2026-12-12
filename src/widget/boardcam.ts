@@ -7,6 +7,7 @@ import { anchorAt, boxTo, position } from './anchoring.ts';
 import { fitInk } from './ink.ts';
 import type { bindFollow } from './boardfollow.ts';
 import { lineUp } from './list.ts';
+import { placeCard } from './thread.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let W: any;
@@ -38,15 +39,18 @@ export const showBoard = (name: string, of = '', push = true) => globalThis.__LA
   } }), () => (board(false), W.say("the board couldn't load"))));
 // This page's boards, read from the lab's list: the bar's "boards" part lists them (Leo, 23 Nov, S5: every board of a
 // page in one place, no hidden ones).
-type Listed = { name: string; of?: string; title?: string; frames: number };
+type Listed = { name: string; of?: string; title?: string; frames: number; pages?: string[] };
 const loadBoards = () =>
   fetch('/_lab/api/board', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null), () => null).then((d) => {
     if (!d?.boards) return;
     const mine = (d.boards as Listed[]).filter((b) => (b.of || '').split('#')[0] === S.page);
+    // Boards this page is a frame on (not its own): where ⌘− goes when it has none of its own (pagezoom.ts), not a new one.
+    S.frameBoards = (d.boards as Listed[]).filter((b) => !mine.includes(b) && b.pages?.includes(S.page));
     const was = JSON.stringify(S.pageBoards);
     S.pageBoards = mine;
     if (JSON.stringify(mine) !== was) W.render();
-    if (mine[0]) void boardPagesOf(mine[0].name);
+    const its = mine[0] || S.frameBoards[0]; // (a page that is only a frame of a board counts with that board: one new count)
+    if (its) void boardPagesOf(its.name);
   });
 // mock/page-board-zoom (Leo, 11 Dec: "board/page is the same now"): the pages this page's board shows, known with the
 // board closed too, so the page asks for the same threads, counts the same new ones and steps through them (comments.js).
@@ -122,11 +126,9 @@ const boardWorking = () => {
   workingKey = key;
   theBoard()?.working?.(w);
 };
-const panned = () => {
-  if (!S.openId || S.draft || (S.openCard?.querySelector('textarea') as HTMLTextAreaElement | null)?.value.trim()) return;
-  S.openId = null;
-  W.render();
-};
+// A pan with a thread open: it stays open, carried along with its pin (Leo, 12 Dec: "panning on board closing comment
+// dialog"; it closed unless something was typed in it).
+const panned = () => {};
 const dismiss = () => {
   const chat = S.chatOpen && !W.coarse; // phones close the chat by its handle or the dimmed page
   if (!S.draft && !S.openId && !chat) return false;
@@ -141,7 +143,7 @@ const theBoard = () => (window as unknown as { __labBoard?: { working?: (w: Map<
 // The camera's part (boardfollow.ts) comes with the board's code (overlay.ts puts it on window as it loads: on a board's
 // own page that code is the page's, not one the widget loads), bound the first time it is there.
 let follow: ReturnType<typeof bindFollow> | undefined;
-const cam = () => (follow ||= (window as unknown as { __labFollow?: typeof bindFollow }).__labFollow?.({ W, theBoard, heldPin, position, boxTo, fitInk }));
+const cam = () => (follow ||= (window as unknown as { __labFollow?: typeof bindFollow }).__labFollow?.({ W, theBoard, heldPin, position, boxTo, fitInk, placeCard }));
 /** The page's own lines of a drawing the board draws, kept out of the page (comments.js puts none in for it). */
 export const inkParked = (pin: HTMLElement) => Boolean(follow?.parked(pin));
 /** The board is open and draws the drawings (WebGPU): a parked one can be left as it is (comments.js render). */
@@ -154,6 +156,7 @@ export function bindBoardCam(w: unknown) {
   W = w;
   S = W.S;
   W.boardWorking = boardWorking;
+  W.cardBack = () => cam()?.cardBack(); // (once a thread is drawn on the board too: comments.js)
   // A board page (src/board/): a tap in comment mode puts a pin on the board (anchoring.ts asks the board where a point is
   // and where a pin sits), and the pins move with the camera.
   S.pageBoards = [] as Listed[];
@@ -161,6 +164,8 @@ export function bindBoardCam(w: unknown) {
     const pin = (e.target as Element).closest?.('.pin');
     if (pin) showSame(t === 'pointerover' ? W.pinData.get(pin)?.c.id : undefined);
   });
+  // A board opened by its own link: the corner button into the frame in view (pagezoom.ts bindBoardCorner).
+  if (S.board && self === top && !globalThis.__LAB_CO__) void W.part('boardview').then((m: { bindBoardCorner?: (c: unknown) => void }) => m.bindBoardCorner?.({ W, theBoard }), () => {});
   if (!S.board && self === top && !globalThis.__LAB_CO__) { // colabit has no boards
     watchBoards();
     void loadBoards();

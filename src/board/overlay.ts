@@ -10,7 +10,7 @@
 // with no page of its own to be over; one that is about a page goes there (the lab redirects), so it has one set of pins.
 import { mountBoard } from './mount.ts';
 export { prewarm } from './draw.ts';
-export { bindPageZoom } from '../widget/pagezoom.ts'; // (the page zooming out to its board: loaded with it, boardcam.ts)
+export { bindPageZoom, bindBoardCorner } from '../widget/pagezoom.ts'; // (the page zooming out to its board: loaded with it, boardcam.ts)
 import { bindFollow } from '../widget/boardfollow.ts';
 // The widget's pins going with the board's camera (widget/boardfollow.ts): the widget finds it here (boardcam.ts cam), the
 // first copy of this file in the page, as it is only there with a board.
@@ -237,14 +237,19 @@ export function show(name: string, o: Opts) {
 let barWas: [string, string] | null = null;
 function noBar(on: boolean) {
   const h = document.documentElement;
+  // (An overlay scrollbar, a Mac's with a trackpad, takes no width but still shows as the page scrolls under the board, grey
+  // on the board's dark: Leo, 12 Dec, "make board scroll fit to theme". It goes too; the ::-webkit rule for a Safari before
+  // scrollbar-width.)
   if (on && !barWas) {
-    const w = innerWidth - h.clientWidth;
-    if (w <= 0) return;
+    const w = Math.max(0, innerWidth - h.clientWidth);
     barWas = [h.style.scrollbarWidth, h.style.paddingRight];
-    h.style.paddingRight = `${parseFloat(getComputedStyle(h).paddingRight) + w}px`;
+    if (w) h.style.paddingRight = `${parseFloat(getComputedStyle(h).paddingRight) + w}px`;
     h.style.scrollbarWidth = 'none';
+    h.classList.add('lab-nobar');
+    if (!document.getElementById('lab-nobar')) document.head.append(Object.assign(document.createElement('style'), { id: 'lab-nobar', textContent: 'html.lab-nobar::-webkit-scrollbar{display:none}' }));
   } else if (!on && barWas) {
     [h.style.scrollbarWidth, h.style.paddingRight] = barWas;
+    h.classList.remove('lab-nobar');
     barWas = null;
   }
 }
@@ -306,7 +311,7 @@ function close() {
     closing = true;
     // The page's pins come back as it starts to leave, not once it is gone (Leo, 26 Nov: "appearing with lag now").
     document.querySelector('[data-lab-comments]')?.removeAttribute('data-board');
-    noBar(false);
+    // (the page's scrollbar comes back once the board is gone, teardown: as it left, the bar showed grey on it)
     dispatchEvent(new Event('lab-board-leaving')); // (the widget lays the page's pins out on the page again, in this frame)
     const was = cur;
     return void setTimeout(() => ((closing = false), cur === was && now()), slide(cur.view)); // (not a board opened meanwhile)
