@@ -6,11 +6,10 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { compile } from './lay.mjs';
 // (a frame already on the board is sent to the lab, which draws it at once; a file written is the way when that fails)
-const { findLab, labCall } = await import(path.join(path.dirname(process.env.LABIT || path.resolve('../../labit-race-nopics/local.mjs')), 'lib/labcall.ts'));
-
 const dir = path.resolve(process.argv[2] || 'live');
 const LAB = path.resolve(process.env.LAB || '..');
 const LABIT = process.env.LABIT || path.join(LAB, '../labit-race-nopics/local.mjs');
+const { findLab, labCall } = await import(path.join(path.dirname(LABIT), 'lib/labcall.ts'));
 fs.mkdirSync(path.join(dir, '.out'), { recursive: true });
 const run = (...a) => execFileSync('node', [LABIT, ...a], { cwd: LAB, encoding: 'utf8' });
 const seen = new Map();

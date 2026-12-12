@@ -6,18 +6,34 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// ── colours: a theme is a file of var lines in themes/ (theme=cooking: Cooking's, from its globals.css; labit's when none),
-// as any file's own var lines: one way to name a colour, a CSS custom property, dark and light
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+// ── colours: a theme is a file of var lines (theme=cooking), as any file's own var lines: one way to name a colour, a CSS
+// custom property, dark and light. Themes are the project's, not lay's (Leo 12 Dec: "no theme no font files, it must be
+// independent from projects"): its themes/ folder, the nearest one up from the .lay file. A screen with no theme= takes
+// that folder's default.lay when there is one, else nothing (the system's font, the file's own colours).
+// A theme's font measures (measure.mjs) are beside it: themes/<name>.fonts.json.
+const THEMEDIRS = new Map();
+export const themesDir = (from = BASE || process.cwd()) => {
+  if (!THEMEDIRS.has(from)) {
+    let d = path.resolve(from), found = null;
+    for (;;) { if (fs.existsSync(path.join(d, 'themes'))) { found = path.join(d, 'themes'); break; } const up = path.dirname(d); if (up === d) break; d = up; }
+    THEMEDIRS.set(from, found);
+  }
+  return THEMEDIRS.get(from);
+};
+const NONE = { name: '', icons: null, type: [], space: undefined, vars: {}, font: 'system-ui, -apple-system, sans-serif' };
 const varsOf = (nodes) => Object.fromEntries(nodes.filter((q) => q.kind === 'var').map((v) => { const [k, a, b] = v.args.map((x) => String(x?.s ?? x)); return [k, [a, b ?? a]]; }));
 const THEMES = {};
 const themeOf = (name) => {
-  const f = path.join(HERE, 'themes', `${name}.lay`);
-  if (!fs.existsSync(f)) throw new Error(`no theme "${name}": the themes are ${fs.readdirSync(path.join(HERE, 'themes')).map((q) => q.replace('.lay', '')).join(', ')}`);
+  const dir = themesDir();
+  if (name == null) { if (!dir || !fs.existsSync(path.join(dir, 'default.lay'))) return NONE; name = 'default'; }
+  const f = dir && path.join(dir, `${name}.lay`);
+  if (!f || !fs.existsSync(f)) throw new Error(`no theme "${name}": ${dir ? `the project's themes (${dir}) are ${fs.readdirSync(dir).filter((q) => q.endsWith('.lay')).map((q) => q.replace('.lay', '')).join(', ')}` : 'no themes/ folder in or above this file\'s'}`);
+  const key = f;
+  if (THEMES[key]) return THEMES[key];
   const all = parse(fs.readFileSync(f, 'utf8'));
   const nn = (k) => nums(all.find((q) => q.kind === k) || { args: [] });
   const ic = strs(all.find((q) => q.kind === 'icons') || { args: [] })[0];
-  return (THEMES[name] ??= { name, icons: ic ? JSON.parse(fs.readFileSync(path.join(HERE, 'themes', ic), 'utf8')) : null, type: nn('type'), space: nn('space')[0], vars: varsOf(all), font: strs(all.find((q) => q.kind === 'font') || { args: [] })[0] || 'system-ui, -apple-system, sans-serif' });
+  return (THEMES[key] = { name, dir, icons: ic ? JSON.parse(fs.readFileSync(path.join(dir, ic), 'utf8')) : null, type: nn('type'), space: nn('space')[0], vars: varsOf(all), font: strs(all.find((q) => q.kind === 'font') || { args: [] })[0] || 'system-ui, -apple-system, sans-serif' });
 };
 let T = {};
 let VARS = { dark: {}, light: {} }; // (the colours a screen used, by name, in each mode: written as :root custom properties)
@@ -25,7 +41,7 @@ let OWN = {}; // (var lines: a file's own names, [dark, light])
 let FONT = '';
 let S = {};
 let ICONS_OWN = null; // (a file's `icons <theme>` line: that theme's pack, whatever theme its screens use)
-const useTheme = (name = 'labit') => { S = { ...themeOf(name) }; const all = { ...S.vars, ...OWN }; T = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v[0]])); S.L = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v[1]])); FONT = S.font; S.icons = ICONS_OWN || S.icons; };
+const useTheme = (name) => { S = { ...themeOf(name) }; const all = { ...S.vars, ...OWN }; T = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v[0]])); S.L = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v[1]])); FONT = S.font; S.icons = ICONS_OWN || S.icons; };
 // a colour by name: var(--name), its two values kept for the page's :root (the board reads them from data-vars)
 const col = (v) => {
   if (v == null || T[v] == null) return v;
@@ -302,7 +318,8 @@ const CW = 0.56; // a character's width, in ems, where the font was not measured
 // (each theme's font, measured once in Chromium by measure.mjs: each character's advance in ems at 10–48 px and 400–700)
 const METRICS = {};
 const metricsOf = (name) => {
-  if (!(name in METRICS)) { const f = path.join(HERE, 'fonts', `${name}.json`); METRICS[name] = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')).w : null;
+  if (!(name in METRICS)) { const f = name && `${name}.fonts.json`; // (name: the theme's own path, less .lay)
+    METRICS[name] = f && fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')).w : null;
     // (a size's pairs written "=": the same as the size before's)
     const m = METRICS[name], szs = m ? Object.keys(m).sort((a, b) => a - b) : [];
     for (let i = 1; i < szs.length; i++) for (const wt in m[szs[i]]) {
@@ -343,7 +360,7 @@ const tableAt = (m, size, weight) => {
   return lerpTables(at(s0), at(s1), fs);
 };
 const widthOf = (s, size, weight = 400) => {
-  const font = S.name || 'labit';
+  const font = S.name ? path.join(S.dir, S.name) : ''; // (none: no measures, the guess below)
   const m = metricsOf(font);
   if (!m) return s.length * size * CW;
   const key = `${font}|${size}|${weight}|${s}`;

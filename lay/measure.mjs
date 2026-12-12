@@ -1,5 +1,6 @@
-// node measure.mjs: each theme's font measured once in Chromium (each character's advance at 10–48 px, at 400–700), into
-// fonts/<theme>.json, so lay sizes text as the page and the board draw it, not by a guess of 0.56 em a character
+// node measure.mjs [themes folder]: each of a project's themes' font measured once in Chromium (each character's advance at
+// 10–48 px, at 400–700), into themes/<theme>.fonts.json beside it (the project's, not lay's; the folder: the nearest
+// themes/ up from here when not given), so lay sizes text as the page and the board draw it, not by a guess of 0.56 em a character
 import fs from 'node:fs';
 import path from 'node:path';
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -9,9 +10,11 @@ const chars = [...Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + 
 const PAIRS = chars;
 const b = await chromium.launch();
 const pg = await b.newPage();
-fs.mkdirSync(path.join(here, 'fonts'), { recursive: true });
-for (const f of fs.readdirSync(path.join(here, 'themes')).filter((q) => q.endsWith('.lay'))) {
-  const font = /^font "(.*)"$/m.exec(fs.readFileSync(path.join(here, 'themes', f), 'utf8'))?.[1] || 'system-ui, -apple-system, sans-serif';
+const { themesDir } = await import('./lay.mjs');
+const dir = process.argv[2] ? path.resolve(process.argv[2]) : themesDir(process.cwd());
+if (!dir) throw new Error('no themes/ folder here or above: node measure.mjs <themes folder>');
+for (const f of fs.readdirSync(dir).filter((q) => q.endsWith('.lay'))) {
+  const font = /^font "(.*)"$/m.exec(fs.readFileSync(path.join(dir, f), 'utf8'))?.[1] || 'system-ui, -apple-system, sans-serif';
   const w = await pg.evaluate(({ font, chars, PAIRS }) => {
     const g = document.createElement('canvas').getContext('2d');
     const out = {};
@@ -46,7 +49,7 @@ for (const f of fs.readdirSync(path.join(here, 'themes')).filter((q) => q.endsWi
     for (const p of la.keys()) if (!lb.has(p)) ch.push(p + '0');
     if (ch.join('\n').length < b.length) w[szs[i]][wt].kern = '~\n' + ch.join('\n');
   }
-  fs.writeFileSync(path.join(here, 'fonts', f.replace('.lay', '.json')), JSON.stringify({ font, w }));
+  fs.writeFileSync(path.join(dir, f.replace('.lay', '.fonts.json')), JSON.stringify({ font, w }));
   console.log(f, 'sizes kept', Object.keys(w).join(' '));
 }
 await b.close();

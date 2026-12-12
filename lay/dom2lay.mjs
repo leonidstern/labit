@@ -9,8 +9,9 @@ const url = process.argv[2], find = arg('--find'), want = +arg('--w', 350), vw =
 // --theme <name>: the project's theme (its colours, font and icon pack, themes/<name>.lay); icons of its pack are named,
 // others copied as art. None: lay's own (labit), and every icon is copied.
 const THEME = (process.argv.includes('--theme') && process.argv[process.argv.indexOf('--theme') + 1]) || '';
-const packFile = THEME && /^icons "([^"]+)"/m.exec(fs.readFileSync(new URL(`./themes/${THEME}.lay`, import.meta.url), 'utf8'))?.[1];
-const pack = packFile ? JSON.parse(fs.readFileSync(new URL(`./themes/${packFile}`, import.meta.url), 'utf8')).icons : {};
+const TDIR = THEME && (await import('./lay.mjs')).themesDir(process.cwd()); // (the project's themes/, the nearest up from here)
+const packFile = THEME && /^icons "([^"]+)"/m.exec(fs.readFileSync(path.join(TDIR, `${THEME}.lay`), 'utf8'))?.[1];
+const pack = packFile ? JSON.parse(fs.readFileSync(path.join(TDIR, packFile), 'utf8')).icons : {};
 const packD = {}; for (const [k, sz] of Object.entries(pack)) for (const [s, v] of Object.entries(sz)) if (v.els[0]) packD[v.els[0].d.replace(/\s+/g, ' ').trim()] = k;
 const tokens = { bg: '#000000', card: '#131313', raise: '#1e1e1e', input: '#282828', fg: '#ffffff', dim: 'rgba(255,255,255,0.5)', quiet: 'rgba(255,255,255,0.05)', green: '#16dc55', red: '#fb3e25', yellow: '#ffe669', purple: '#c99cff', violet: '#a65ffb', 'purple-tint': '#2a1d3a', 'green-tint': '#13271a', 'red-tint': '#391d19', 'yellow-tint': '#2f2c1d' };
 const t0 = Date.now();

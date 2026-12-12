@@ -7,7 +7,7 @@ Three steps:
 2. **Edit** it by name, one line a change: `node edit.mjs x.lay y.lay 'move execution-quote before order-size; drop 24h-vol'`
    (move, copy, drop, text, color, set, add: see OPTIONS.md). `node edit.mjs x.lay --outline` lists its blocks and words.
 3. **Draw** it: `node lay.mjs y.lay` writes `y.html` (shapes the GPU board draws) and `y.web.html` (HTML/CSS), in under 1 ms.
-   Save it in `lay/live/` and it is on the board at once.
+   Save it in a watched folder (`node <lay>/watch.mjs live`, from the project's folder) and it is on the board at once.
 
 ## The lines
 One line per thing; children indented two spaces under their parent. Laid out like flex.
@@ -41,10 +41,11 @@ No ready-made pieces (buttons, tabs, tables…): a screen comes from a real page
 An unknown line kind is an error that says what there is.
 
 ## Themes, fonts and the check
-- A project lives in its theme, not in lay: `themes/<name>.lay` holds its `font`, `var` colours and `icons "<pack>.json"`
-  (themes/cooking-icons.json is Cooking's). A file whose screens use another theme takes a pack with `icons <theme>`.
-- `theme=<name>` on a screen reads `themes/<name>.lay`: a `font "…"` line and `var` lines, as a file's own (labit's when none).
-- `node measure.mjs` measures each theme's font in Chromium (each character at 10–48 px, 400–700) into `fonts/`; lay sizes
+- lay has no theme, font file or icon pack of its own: they are the project's. A project keeps them in a `themes/` folder
+  (the nearest one up from the .lay file): `<name>.lay` holds its `font`, `var` colours and `icons "<pack>.json"`.
+- `theme=<name>` on a screen reads `themes/<name>.lay`; no theme= reads `themes/default.lay` when the project has one,
+  else nothing (the system font, the file's own colours). A file whose screens use another theme takes its pack with `icons <theme>`.
+- `node <lay>/measure.mjs` (from the project) measures each of its themes' font in Chromium (10–48 px, 400–700) into `themes/<name>.fonts.json`; lay sizes
   text from that, not a guess. Run it again after changing a theme's font.
 - `node check.mjs <file.lay>…` lays the page's HTML out in Chromium and compares every box with the one lay placed for the
   board's shapes; it lists each box more than 2 px off, the box of another size first (its parents only follow it).
