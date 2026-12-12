@@ -9,7 +9,7 @@ import { compile, themesDir, TRIMMED as trimmed } from './lay.mjs';
 import { CSS, HTML, EVENTS } from './status.mjs';
 const WEB = JSON.parse(fs.readFileSync(new URL('./webref.json', import.meta.url))); // (all the specs define: webref.cjs makes it) // (trimmed: left out on purpose, and what to use instead)
 const here = path.dirname(new URL(import.meta.url).pathname);
-const { chromium } = await import('playwright').catch(() => import(path.join(here, '../../labit-race-nopics/node_modules/playwright/index.mjs')));
+const { chromium } = await import('playwright-core').catch(() => import('playwright')).catch(() => { throw new Error('lay: needs playwright-core or playwright (npm i -D playwright-core)'); });
 const TOL = 2;
 
 // [area, what to write, sample lines under `screen "t" 240`]; the sample's first line is the one shown in its HTML
@@ -59,14 +59,21 @@ const S = [
   ['Data', 'for t in name', 'col gap=4\n  for t in items\n    text "$t.name" 14'],
   ['States', 'if / else', 'col\n  if loading\n    text "Loading" 14\n  else\n    text "Ready" 14'],
   ['States', 'match state', 'col\n  match state\n    empty > text "None yet" 14\n    _ > text "Tokens" 14'],
+  ['States', 'if / else in a component (its props)', 'chip on=1\nchip', 'def chip on=0\n  row h=28 px=10 r=8 bg=card\n    if on\n      text "On" 13 green\n    else\n      text "Off" 13 dim'],
+  ['States', 'match in a component', 'tag size=lg\ntag', 'def tag size=sm\n  box px=8 h=24 bg=card\n    match size\n      lg > text "Large" 14\n      _ > text "small" 12'],
+  ['Roles', 'as=button / tab / tabs / input / link…', 'row as=tabs gap=4\n  box as=tab h=28 px=10 r=6 bg=raise > text "One" 13\n  box as=button h=28 px=10 r=6 bg=card > text "Go" 13'],
+  ['Space', 'p=6,10 (as CSS padding, 1 to 4 values)', 'box p=6,10 bg=card\n  box 20x20 bg=raise'],
+  ['Size', 'a too-full row (its boxes shrink, as flex)', 'row w=100 gap=8\n  box w=80 h=20 bg=card\n  box w=80 h=20 bg=card'],
+  ['Size', 'a grower holds its insides (flex:1 1 0)', 'row w=120 gap=8\n  box w=90 h=20 bg=card\n  col grow=1 bg=raise\n    text "Insides" 13'],
+  ['Size', 'scroll=x (a row that scrolls sideways)', 'row scroll=x w=160 h=30 gap=8\n  box w=80 h=30 bg=card\n  box w=80 h=30 bg=card\n  box w=80 h=30 bg=card'],
+  ['Size', 'scroll=y (a column that scrolls down)', 'col scroll=y h=60 w=120 gap=8\n  box h=40 bg=card\n  box h=40 bg=card'],
+  ['States', 'slot (lines under a component)', 'tile\n  text "Inside" 12', 'def tile t="Tile"\n  col p=8 gap=4 bg=card\n    text "$t" 13\n    slot'],
   ['Parts', 'icon name size', 'icon search 20'],
   ['Parts', 'chart candles', 'chart candles w=200 h=80 n=20'],
   ['Parts', 'spark', 'spark w=100 h=30'],
 ];
 // known gaps: written, but not as CSS would read it (today's result shown)
 const GAPS = [
-  ['Space', 'p=6,10 (two values)', 'box p=6,10 bg=card\n  box 20x20 bg=raise', 'CSS reads padding:6px 10px; lay takes one number (or px= py=)'],
-  ['Size', 'a too-full row (shrink)', 'row w=100 gap=8\n  box w=80 h=20 bg=card\n  box w=80 h=20 bg=card', 'CSS shrinks the boxes to fit; lay keeps them 80 wide and the row spills over'],
 ];
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lay-support-'));

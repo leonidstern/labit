@@ -3,7 +3,8 @@
 //   node dom2lay.mjs <url> --find "Available to trade" --w 350 [--vw 1024] [--name perps-panel] > out.lay
 import fs from 'node:fs';
 import path from 'node:path';
-import { webkit } from '/Users/leonidstern/claude_reserved_folder/labit-board-video/node_modules/playwright-core/index.mjs';
+// (Playwright from the project, or one installed beside lay: playwright-core or playwright, whichever is there)
+const { webkit } = await import('playwright-core').catch(() => import('playwright')).catch(() => { console.error('dom2lay needs Playwright: npm i -D playwright-core (WebKit: npx playwright install webkit)'); process.exit(1); });
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const url = process.argv[2], find = arg('--find'), want = +arg('--w', 350), vw = +arg('--vw', 1024), name = arg('--name', 'page');
 // --theme <name>: the project's theme (its colours, font and icon pack, themes/<name>.lay); icons of its pack are named,
@@ -13,7 +14,10 @@ const TDIR = THEME && (await import('./lay.mjs')).themesDir(process.cwd()); // (
 const packFile = THEME && /^icons "([^"]+)"/m.exec(fs.readFileSync(path.join(TDIR, `${THEME}.lay`), 'utf8'))?.[1];
 const pack = packFile ? JSON.parse(fs.readFileSync(path.join(TDIR, packFile), 'utf8')).icons : {};
 const packD = {}; for (const [k, sz] of Object.entries(pack)) for (const [s, v] of Object.entries(sz)) if (v.els[0]) packD[v.els[0].d.replace(/\s+/g, ' ').trim()] = k;
-const tokens = { bg: '#000000', card: '#131313', raise: '#1e1e1e', input: '#282828', fg: '#ffffff', dim: 'rgba(255,255,255,0.5)', quiet: 'rgba(255,255,255,0.05)', green: '#16dc55', red: '#fb3e25', yellow: '#ffe669', purple: '#c99cff', violet: '#a65ffb', 'purple-tint': '#2a1d3a', 'green-tint': '#13271a', 'red-tint': '#391d19', 'yellow-tint': '#2f2c1d' };
+// (colour names: the theme's own var lines, their dark values; none without --theme: colours come out as written.
+// A colour two names share goes to the first one written.)
+const tokens = {};
+if (THEME) for (const [, k, v] of fs.readFileSync(path.join(TDIR, `${THEME}.lay`), 'utf8').matchAll(/^var\s+(\S+)\s+("[^"]*"|\S+)/gm)) tokens[k] = v.replace(/^"|"$/g, '').toLowerCase();
 const t0 = Date.now();
 const b = await webkit.launch();
 let res;
@@ -27,7 +31,7 @@ try {
     const cv = document.createElement('canvas'); cv.width = cv.height = 1; const g = cv.getContext('2d', { willReadFrequently: true });
     const norm = (c) => { if (!c || c === 'transparent') return null; g.clearRect(0, 0, 1, 1); g.fillStyle = '#000'; g.fillStyle = c; g.fillRect(0, 0, 1, 1); const [r, gg, bb, a] = g.getImageData(0, 0, 1, 1).data; return a ? `rgba(${r},${gg},${bb},${+(a / 255).toFixed(3)})` : null; };
     const hex = (c0) => { const c = /^rgba?\(/.test(c0 || '') && !/\//.test(c0) ? c0 : norm(c0); const m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return null; const [r, g, b2, a = 1] = m[1].split(/[\s,/]+/).filter(Boolean).map(Number); if (a === 0) return null; return a < 1 ? `rgba(${r},${g},${b2},${+a.toFixed(3)})` : '#' + [r, g, b2].map((v) => v.toString(16).padStart(2, '0')).join(''); };
-    const tok = Object.fromEntries(Object.entries(tokens).map(([k, v]) => [v, k]));
+    const tok = Object.fromEntries(Object.entries(tokens).reverse().map(([k, v]) => [v.replace(/\s+/g, ''), k]));
     // (a colour within a hair of a theme token is that token: rgba(253,253,253,0.502) → dim)
     const rgbaOf = (h) => { const m = /^#(..)(..)(..)$/.exec(h); if (m) return [...m.slice(1).map((x) => parseInt(x, 16)), 1]; const n = /rgba\(([^)]+)\)/.exec(h); return n ? n[1].split(',').map(Number) : null; };
     const TOK = Object.entries(tokens).map(([k, v]) => [k, rgbaOf(v)]);
@@ -186,20 +190,26 @@ try {
 } finally { await b.close(); }
 // icons from the theme's pack: name them instead of copying them
 let named = 0;
-// (pictures: saved in lay/img/ once, served by the lab from /lay/img/)
-const imgDir = path.join(path.dirname(new URL(import.meta.url).pathname), 'img');
+// (the project: the folder that holds themes/, else this one. Its pictures go in its img/, its SVGs in its art/)
+const TD = TDIR || (await import('./lay.mjs')).themesDir(process.cwd()), PROJECT = TD ? path.dirname(TD) : process.cwd();
+// (pictures: saved in the project's img/ once, at the address the lab serves it from: its path from the lab's folder
+// (the nearest one up with .lab/), as screens/img/; --img-url to say another)
+const imgDir = path.join(PROJECT, 'img');
+const labRoot = (() => { for (let d = PROJECT; ; d = path.dirname(d)) { if (fs.existsSync(path.join(d, '.lab'))) return d; if (path.dirname(d) === d) return PROJECT; } })();
+const imgUrl = arg('--img-url', `/${path.relative(labRoot, imgDir).split(path.sep).join('/')}/`.replace(/^\/+/, '/'));
 for (const [i, l] of res.lay.entries()) {
   const m = / src=(\S+)/.exec(l);
-  if (!m || m[1].startsWith('/lay/')) continue;
+  if (!m || m[1].startsWith(imgUrl)) continue;
   try {
     const r = await fetch(m[1]); if (!r.ok) throw 0;
     const buf = Buffer.from(await r.arrayBuffer()), ext = (/image\/(png|jpeg|webp|gif|svg)/.exec(r.headers.get('content-type') || '') || [, 'png'])[1].replace('jpeg', 'jpg').replace('svg', 'svg');
     const f = `${(await import('node:crypto')).createHash('sha1').update(m[1]).digest('hex').slice(0, 10)}.${ext}`;
     fs.mkdirSync(imgDir, { recursive: true }); fs.writeFileSync(path.join(imgDir, f), buf);
-    res.lay[i] = l.replace(m[0], ` src=/lay/img/${f}`);
+    res.lay[i] = l.replace(m[0], ` src=${imgUrl}${f}`);
   } catch { res.lay[i] = l.replace(m[0], ' bg=raise'); }
 }
 const lines = res.lay.map((l) => l.replace(/art "(a\d+)" w=(\d+) h=(\d+)/, (m, k, w, h) => { const a = res.art[k]; const nm = a?.els.length && packD[a.els[0].d.replace(/\s+/g, ' ').trim()]; if (nm) { named++; delete res.art[k]; return `icon ${nm} ${Math.max(+w, +h)}${a.color && a.color !== '#ffffff' ? '' : ' fg'}`; } return `art "${name}-${k}" w=${w} h=${h}`; }));
-fs.writeFileSync(new URL(`./parts/art/${name}.json`, import.meta.url), JSON.stringify(Object.fromEntries(Object.entries(res.art).map(([k, v]) => [`${name}-${k}`, v]))));
+fs.mkdirSync(path.join(PROJECT, 'art'), { recursive: true });
+fs.writeFileSync(path.join(PROJECT, 'art', `${name}.json`), JSON.stringify(Object.fromEntries(Object.entries(res.art).map(([k, v]) => [`${name}-${k}`, v]))));
 process.stdout.write(`screen "${name}" ${res.w}${THEME ? ` theme=${THEME}` : ''} p=0 gap=0 bg=${res.bg || 'bg'}\n${lines.join('\n')}\n`);
 console.error(`font ${res.font} · ${lines.length} lines, ${Object.keys(res.art).length} svgs, ${named} pack icons, ${Date.now() - t0} ms`);

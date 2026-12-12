@@ -1,12 +1,19 @@
-// art: SVGs read from a real page by dom2lay (parts/art/<page>.json), drawn whole like icons. `art <key> w= h= [colour]`
+// art: SVGs read from a real page by dom2lay (the project's art/<page>.json), drawn whole like icons. `art <key> w= h= [colour]`
 import fs from 'node:fs';
-const dir = new URL('./art/', import.meta.url);
-const ART = {};
-for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')) : []) Object.assign(ART, JSON.parse(fs.readFileSync(new URL(f, dir), 'utf8')));
+import path from 'node:path';
+const ARTS = new Map(); // (each project's art, read once: dir → key → svg)
+const artOf = (dir) => {
+  if (!ARTS.has(dir)) {
+    const d = path.join(dir, 'art'), all = {};
+    for (const f of fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith('.json')).sort() : []) Object.assign(all, JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')));
+    ARTS.set(dir, all);
+  }
+  return ARTS.get(dir);
+};
 export default {
-  art: (n, { N, strs, words, T, col }) => {
+  art: (n, { N, strs, words, T, col, dir }) => {
     const key = strs(n)[0] ?? words(n)[0];
-    const a = ART[key];
+    const a = artOf(dir)[key];
     const w = +(n.opt.w ?? a?.vb[2] ?? 16), h = +(n.opt.h ?? a?.vb[3] ?? 16);
     if (!a) return N('box', { w, h, r: 3, bg: 'quiet' });
     const c = words(n).find((x) => T[x]);

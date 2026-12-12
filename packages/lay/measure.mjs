@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 const here = path.dirname(new URL(import.meta.url).pathname);
-const { chromium } = await import('playwright').catch(() => import(path.join(here, '../../labit-race-nopics/node_modules/playwright/index.mjs'))); // (labit's own, beside it)
+const { chromium } = await import('playwright-core').catch(() => import('playwright')).catch(() => { throw new Error('lay: needs playwright-core or playwright (npm i -D playwright-core)'); }); // (labit's own, beside it)
 const chars = [...Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)), ...'…·•–—€£¥₿°±×÷→←↑↓✓✕©®™≈≤≥%‰₽›‹«»⌫₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹½¼¾∞−'].join('');
 // (every pair of them: words kern as much as numbers do, "To" "Ta" "y."; only pairs only numbers kerned left words 2–4 px wide)
 const PAIRS = chars;
