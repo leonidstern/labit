@@ -3507,7 +3507,11 @@ const onWait = async (req, res, _url, _pathname) => {
     betweenTimer = setTimeout(() => !waiters.length && mode === 'listening' && setMode('away'), BETWEEN_MS);
     broadcast();
   }, Math.min(Number(timeout) || 1500, 7000) * 1000);
-  if (!openTabs() && Date.now() - waitEnded > 120000) (closedSince = Date.now()), (closedByBye = false); // a new listen: a new hour (a tab closed before it doesn't end it: an agent may listen before the person opens the page)
+  // A new listen: a new hour (a tab closed before it doesn't end it: an agent may listen before the person opens the page).
+  if (!openTabs() && Date.now() - waitEnded > 120000) {
+    closedSince = Date.now();
+    closedByBye = false;
+  }
   waiters.push(w);
   claim(want, w.sid);
   setMode('listening');

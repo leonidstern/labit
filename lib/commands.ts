@@ -306,6 +306,7 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
       // 2 minutes: a lab taking a newer build is usually back within a second, but one was gone 20 s and more three
       // times on 23 Nov (while its build was made), and each wait that gave up left the person's pins unheard.
       const out = await call('/_lab/wait', { timeout: seconds, pages: listenPages(opts, true), ack: true }, Number(process.env.LABIT_WAIT_HOLD_S) || 120);
+      if (out.status === 503) return out.status; // (said by the wait below, once it knows the lab is not coming back)
       console.log(WAIT_SAID[out.status] ?? out.text);
       // Codex can't be woken once its turn ended, and what a background command prints then is read by nobody: a
       // `wait --bg` there that confirmed its hand-off left the pins "picked up" and unread (#420, tested on Codex
@@ -371,7 +372,27 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
             }
           }
       }, 2000).unref();
-      const status = await listen();
+      let status = await listen();
+      // The lab stopped: one started again within BACK s (the person restarting it, an update) is listened to again;
+      // none, and the wait ends (it held on 2 minutes before, and stray listeners stayed: Leo, 12 Dec).
+      const BACK = Number(process.env.LABIT_WAIT_BACK_S ?? 10) * 1000;
+      while (status === 503) {
+        const was = server.pid;
+        const end = Date.now() + BACK;
+        let back = false;
+        while (!back && Date.now() < end) {
+          await new Promise((r) => setTimeout(r, 300));
+          try {
+            const now = JSON.parse(fs.readFileSync(path.join(dir, '.lab/server.json'), 'utf8'));
+            back = now.pid !== was && (process.kill(now.pid, 0), true);
+          } catch {}
+        }
+        if (!back) {
+          console.log(WAIT_SAID[503]);
+          break;
+        }
+        status = await listen();
+      }
       process.exit(status < 300 || status === 409 || status === 410 || status === 423 || status === 503 ? 0 : 1);
     }
 

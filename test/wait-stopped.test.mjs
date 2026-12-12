@@ -39,7 +39,7 @@ const waitCli = () => {
   const t0 = Date.now();
   let done = null;
   let child;
-  const p = new Promise((resolve) => (child = execFile(process.execPath, [LAB, 'wait', '--bg', '--timeout', '60'], { cwd: DIR }, (err, stdout) => resolve((done = { out: stdout, ms: Date.now() - t0 })))));
+  const p = new Promise((resolve) => (child = execFile(process.execPath, [LAB, 'wait', '--bg', '--timeout', '60'], { cwd: DIR, env: { ...process.env, LABIT_WAIT_BACK_S: '2' } }, (err, stdout) => resolve((done = { out: stdout, ms: Date.now() - t0 })))));
   return { p, done: () => done, c: child };
 };
 
@@ -87,12 +87,12 @@ test('a wait whose agent is gone (its shell killed) ends within seconds', async 
   assert.ok(!alive(pid), 'the wait ended once its agent was gone');
 });
 
-test('stopping the lab ends a wait on it at once, and says why', async () => {
+test('stopping the lab ends a wait on it once no lab is back in its place, and says why', async () => {
   await up(B + '/');
   await openTab();
   const t0 = Date.now();
   const waited = new Promise((resolve) =>
-    execFile(process.execPath, [LAB, 'wait', '--bg', '--timeout', '60'], { cwd: DIR }, (err, stdout) => resolve({ code: err?.code ?? 0, out: stdout, ms: Date.now() - t0 })),
+    execFile(process.execPath, [LAB, 'wait', '--bg', '--timeout', '60'], { cwd: DIR, env: { ...process.env, LABIT_WAIT_BACK_S: '2' } }, (err, stdout) => resolve({ code: err?.code ?? 0, out: stdout, ms: Date.now() - t0 })),
   );
   await sleep(1500); // (the wait is open on the lab)
   const stoppedAt = Date.now();
@@ -109,7 +109,7 @@ test('a lab killed without a word ends a wait on it in seconds', async () => {
   await up(B + '/');
   await openTab();
   const t0 = Date.now();
-  const waited = new Promise((resolve) => execFile(process.execPath, [LAB, 'wait', '--bg', '--timeout', '60'], { cwd: DIR }, (err, stdout, stderr) => resolve({ out: stdout + stderr })));
+  const waited = new Promise((resolve) => execFile(process.execPath, [LAB, 'wait', '--bg', '--timeout', '60'], { cwd: DIR, env: { ...process.env, LABIT_WAIT_BACK_S: '2' } }, (err, stdout, stderr) => resolve({ out: stdout + stderr })));
   await sleep(1500);
   const killedAt = Date.now();
   lab.kill('SIGKILL');
