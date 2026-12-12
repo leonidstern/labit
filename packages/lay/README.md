@@ -8,6 +8,9 @@ Three steps:
    (move, copy, drop, text, color, set, add: see OPTIONS.md). `node edit.mjs x.lay --outline` lists its blocks and words.
 3. **Draw** it: `node lay.mjs y.lay` writes `y.html` (shapes the GPU board draws) and `y.web.html` (HTML/CSS), in under 1 ms.
    Save it in a watched folder (`node <lay>/watch.mjs live`, from the project's folder) and it is on the board at once.
+   Each save also writes `.out/<file>-N.boxes.json`: every box of screen N as `[kind, text, x, y, w, h, line]`, the line
+   that made it (`"14"`, or `"parts/row.lay:3"` for an included part). An agent finds what is at a spot, or what a pin is
+   on, and the line to change, without a browser.
 
 ## The lines
 One line per thing; children indented two spaces under their parent. Laid out like flex.

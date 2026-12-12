@@ -56,7 +56,11 @@ const save = (file) => {
   if (changed) fs.writeFileSync(jf, JSON.stringify(b, null, 2));
   fs.writeFileSync(mapFile, JSON.stringify({ board, ids }));
   // the HTML export beside it (after the frames are on their way: the board's send goes first)
-  setImmediate(() => screens.forEach((sc, i) => fs.writeFileSync(path.join(dir, '.out', `${base}-${i + 1}.web.html`), sc.html)));
+  // and each screen's boxes, for agents: what is where, and the line that made it (no browser needed: lay placed them)
+  setImmediate(() => screens.forEach((sc, i) => {
+    fs.writeFileSync(path.join(dir, '.out', `${base}-${i + 1}.web.html`), sc.html);
+    fs.writeFileSync(path.join(dir, '.out', `${base}-${i + 1}.boxes.json`), `{"screen":${JSON.stringify(sc.name)},"w":${sc.w},"h":${sc.h},"cols":["kind","text","x","y","w","h","line"],"boxes":[\n${sc.boxes.map((b) => JSON.stringify(b)).join(',\n')}\n]}\n`);
+  }));
   Promise.all(sends).then((how) => console.log(`${base}: ${screens.length} screen(s) → board ${board} in ${Math.round(performance.now() - t0)} ms (${how.join(', ') || 'new'})`));
 };
 // Each file watched on its own (kqueue: told in ~0.1 ms) and the folder too, for new files (FSEvents: ~12 ms on a Mac, so

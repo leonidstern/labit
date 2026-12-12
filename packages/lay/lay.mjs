@@ -178,26 +178,26 @@ const addTok = (n, t) => {
   } else n.args.push(isNaN(+t) || t === "" ? t : +t);
 };
 const toksOf = (line) => [...line.matchAll(/([\w-]+="[^"]*")|"([^"]*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1].replace('="', '=').slice(0, -1) : m[2] !== undefined ? { s: m[2] } : m[3])); // (k="a b": a value with spaces)
-const parse = (src) => {
+const parse = (src, from) => { // (from: an included part's path, kept on its nodes with their line: a box says where it was written)
   const root = { kind: 'root', kids: [], args: [], opt: {} };
   const stack = [{ n: root, ind: -1 }];
-  for (let raw of src.split('\n').flatMap(chain)) {
+  for (let [raw, line] of src.split('\n').flatMap((l, i) => chain(l).map((r) => [r, i + 1]))) {
     if (/^\s*"/.test(raw)) raw = raw.replace(/^(\s*)/, '$1text '); // ("Tokens" title: a text line)
     const bm = /^(\s*)\.([\w-]+)\s*=\s*(.*)$/.exec(raw); // (.chip = h=28 …: a bundle of options)
-    if (bm) { root.kids.push({ kind: 'bundle', name: bm[2], toks: toksOf(bm[3]), args: [], opt: {}, kids: [] }); continue; }
+    if (bm) { root.kids.push({ kind: 'bundle', name: bm[2], toks: toksOf(bm[3]), args: [], opt: {}, kids: [], line, from }); continue; }
     if (!raw.trim() || raw.trim().startsWith('//')) continue;
     const ind = raw.length - raw.trimStart().length;
-    const line = raw.trim();
+    const text = raw.trim();
     // "- a | b | c": a row of data (a list's item), its cells by |
-    if (line.startsWith('- ')) {
+    if (text.startsWith('- ')) {
       while (stack.at(-1).ind >= ind) stack.pop();
-      const n = { kind: '-', cells: line.slice(2).split('|').map((c) => c.trim()), args: [], opt: {}, kids: [] };
+      const n = { kind: '-', cells: text.slice(2).split('|').map((c) => c.trim()), args: [], opt: {}, kids: [], line, from };
       stack.at(-1).n.kids.push(n);
       stack.push({ n, ind });
       continue;
     }
-    const toks = toksOf(line);
-    const n = { kind: toks.shift(), args: [], opt: {}, kids: [], rest: line.replace(/^\S+\s*/, '') };
+    const toks = toksOf(text);
+    const n = { kind: toks.shift(), args: [], opt: {}, kids: [], rest: text.replace(/^\S+\s*/, ''), line, from };
     if (n.kind === 'style') { n.name = String(toks.shift() ?? ''); n.toks = toks; } // (style label 14 dim: a text's look by name)
     for (const t of toks) addTok(n, t);
     while (stack.at(-1).ind >= ind) stack.pop();
@@ -834,6 +834,13 @@ const htmlOne = (n, parent) => {
 // file's too. A part's path is from the file that includes it.
 const HOIST = ['def', 'var', 'ramp', 'alpha', 'icons', 'style', 'bundle'];
 export let DEPS = new Set(); // (the files the last compile read: a save of one of them is a save of this one)
+// every placed box of a screen, for agents: [kind, its words or part, x, y, w, h, where it was written ("12" or "parts/row.lay:3")]
+const boxesOf = (n, out = [], up = null) => {
+  const at = n.line == null ? up : n.from ? `${n.from}:${n.line}` : String(n.line); // (a box lay made, a row's words or a spacer: its line's)
+  if (n.box) out.push([n.kind, n.s ?? n.comp ?? null, ...['x', 'y', 'w', 'h'].map((k) => Math.round(n.box[k] * 10) / 10), at]);
+  for (const k of n.kids || []) boxesOf(k, out, at);
+  return out;
+};
 const includeAll = (nodes, dir, hoisted, seen = []) => nodes.flatMap((n) => {
   if (n.kind !== 'include') return [{ ...n, kids: includeAll(n.kids || [], dir, hoisted, seen) }];
   const name = strs(n)[0] || words(n)[0];
@@ -842,7 +849,7 @@ const includeAll = (nodes, dir, hoisted, seen = []) => nodes.flatMap((n) => {
   if (seen.includes(f)) throw new Error(`include ${name}: it includes itself (${[...seen, f].map((q) => path.basename(q)).join(' → ')})`);
   if (!fs.existsSync(f)) throw new Error(`include ${name}: no such file (${path.relative(BASE, f)})`);
   DEPS.add(f);
-  const all = parse(fs.readFileSync(f, 'utf8'));
+  const all = parse(fs.readFileSync(f, 'utf8'), path.relative(BASE, f));
   hoisted.push(...all.filter((q) => HOIST.includes(q.kind)));
   const pl = all.find((q) => q.kind === 'props');
   const props = { ...(pl?.opt || {}), ...(pl ? Object.fromEntries(Object.entries(n.opt).filter(([k]) => k in pl.opt)) : n.opt) };
@@ -916,6 +923,7 @@ export const compile = (src, base, { mark } = {}) => {
     if (mark) MARK = [];
     const body = htmlOf(tree, 'col');
     const marks = MARK; MARK = null;
+    const boxes = boxesOf(tree);
     // (the page's own colour round it: a board shows a frame's live page over its picture; white there flashed on zoom)
     ids = 0;
     const shapes = svgOf(tree);
@@ -925,6 +933,7 @@ export const compile = (src, base, { mark } = {}) => {
     return {
       name: (strs(raw)[0] || `Screen ${i + 1}`) + (raw.state && raw.state !== 'default' ? ` · ${raw.state}` : ''),
       marks,
+      boxes,
       w: W,
       h: H,
       svg: `<!doctype html><meta charset="utf-8"><style>body{margin:0}${pg}</style><svg width="${W}" height="${H}" style="display:block" data-vars='${dv}'><defs>${SYMDEFS}</defs>${shapes}</svg>${/data-max=/.test(shapes) ? CUT : ''}`,
