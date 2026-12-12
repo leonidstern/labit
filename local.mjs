@@ -2,10 +2,11 @@
 // labit local: pin comments on a folder of local pages and talk them through with Claude. No deploy, no account.
 // Same widget and API as the lab domain (public/_lab/comments.js, lib/comments-api.mjs). Node 22+, no packages.
 import http from 'node:http';
+import https from 'node:https';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { brotliDecompressSync } from 'node:zlib';
@@ -1345,8 +1346,31 @@ setInterval(() => {
 // comments), only this computer gets the admin key. Wifi guests can read the folder's pages and comment.
 const WIFI = Boolean(opts.wifi);
 const PROXY = opts.proxy ? new URL(proxyUrl(opts.proxy)) : null;
+// https on the wifi: WebGPU (and other secure-context APIs) only run on https away from localhost, so a phone on plain
+// http gets the 2D fallback. A certificate in ~/.labit/tls (cert.pem + key.pem, e.g. from mkcert for <name>.local and this
+// computer's addresses; in LABIT_HOME when set, and LABIT_TLS_DIR picks another folder) makes the lab answer https on the same port as http: this
+// computer's own calls stay on http://localhost, and invite links become https.
+const TLS = (() => {
+  if (!WIFI) return null;
+  const dir = process.env.LABIT_TLS_DIR || path.join(process.env.LABIT_HOME || path.join(os.homedir(), '.labit'), 'tls');
+  try {
+    return { cert: fs.readFileSync(path.join(dir, 'cert.pem')), key: fs.readFileSync(path.join(dir, 'key.pem')) };
+  } catch {
+    return null;
+  }
+})();
 const wifiAddrs = () => Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => a.address);
-const hostName = os.hostname().replace(/\.local$/, '').toLowerCase();
+// The name other devices reach this computer by is its Bonjour name (<name>.local). On a Mac os.hostname() can be the
+// name the router's DNS hands out instead (mac.lan), which no phone resolves as mac.lan.local: ask the Mac for its own.
+const hostName = (() => {
+  if (process.platform === 'darwin') {
+    try {
+      const n = execFileSync('scutil', ['--get', 'LocalHostName'], { encoding: 'utf8', timeout: 2000 }).trim();
+      if (n) return n.toLowerCase();
+    } catch {}
+  }
+  return os.hostname().replace(/\.local$/, '').toLowerCase();
+})();
 const allowedHost = (h = '') => {
   const name = h.toLowerCase().replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
   return ['localhost', '127.0.0.1', '::1'].includes(name) || (WIFI && (name === `${hostName}.local` || wifiAddrs().includes(name)));
@@ -3219,7 +3243,7 @@ const onInvite = async (req, res, _url, _pathname) => {
   const now = heard();
   const to = q.get('to');
   const listening = to ? now.all || covers(now.pages, to) : now.all || now.pages.length > 0;
-  return answer(res, { name: who, listening, links: hosts.map((h) => `http://${h}:${PORT}/_lab/j/${code}${tail}`) });
+  return answer(res, { name: who, listening, links: hosts.map((h) => `${TLS ? 'https' : 'http'}://${h}:${PORT}/_lab/j/${code}${tail}`) });
 };
 // The widget says who you are now, so the next lab on this computer starts out knowing. From this computer only:
 // a guest names themself in their own browser, and never renames this computer.
@@ -4017,11 +4041,31 @@ const proxy = PROXY && makeProxy({ PROXY, origin: () => origin, widget, keyFor, 
 // What was pinned on a board's own address, for a board that is about a page, moves to that page (see gather).
 for (const n of B.names(ROOT)) gather(boardGet(n));
 const server = http.createServer(handler);
-server.on('upgrade', (req, socket, head) => {
+const onUpgrade = (req, socket, head) => {
   // A websocket opened by another site's page is not the app's own (the same rule as for writes).
   if (!proxy || !nearby(req) || !allowedHost(req.headers.host) || !mayIn(req) || !sameOrigin(req)) return socket.destroy();
   proxy.upgrade(req, socket, head);
-});
+};
+server.on('upgrade', onUpgrade);
+// With a certificate (TLS above), one port speaks both: a connection that opens with a TLS handshake (its first byte
+// 0x16) goes to the https server, any other to plain http.
+if (TLS) {
+  const secure = https.createServer(TLS, handler);
+  secure.on('upgrade', onUpgrade);
+  secure.on('tlsClientError', () => {}); // a phone that doesn't trust the certificate yet hangs up: nothing to log
+  const plain = server.listeners('connection');
+  server.removeAllListeners('connection');
+  server.on('connection', (socket) => {
+    socket.once('error', () => {});
+    socket.once('readable', () => {
+      const first = socket.read(1);
+      if (!first) return socket.destroy();
+      socket.unshift(first);
+      if (first[0] === 0x16) secure.emit('connection', socket);
+      else for (const l of plain) l.call(server, socket);
+    });
+  });
+}
 server.on('error', (e) => {
   // A port given by the preview pane (PORT) is the one it opens: don't move off it.
   const fixed = !opts.port && process.env.PORT;
@@ -4099,6 +4143,7 @@ server.on('listening', async () => {
   rememberRoot(ROOT);
   await persist();
   console.log(`[lab] ${origin}  ·  labit ${VERSION}  ·  ${PROXY ? `pages from the dev server at ${PROXY.origin}, comments in` : 'pages from'} ${ROOT}`);
+  if (TLS) console.log(`[lab] https too, on the same port (certificate in ${(process.env.LABIT_TLS_DIR || '~/.labit/tls')}): invite links are https`);
   console.log(WIFI ? `[lab] other devices on this wifi need a one-time link: run \`${CMD} invite\`, or ask Claude for one`
     : `[lab] only this computer can open it (\`${CMD} invite\` lets a phone on this wifi in)`);
   console.log(`[lab] your agent: run \`${CMD} wait\` in the background from ${ROOT}.`);

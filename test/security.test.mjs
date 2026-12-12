@@ -8,7 +8,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { createHmac } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { claimPort, tmp, rm, spawnLab, sleep, serverJson, agentCall } from './harness.mjs';
+import { claimPort, tmp, rm, spawnLab, sleep, serverJson, agentCall, stop } from './harness.mjs';
 import { apiOn } from '../lib/dev.ts';
 import { png } from './pictures.mjs';
 
@@ -583,4 +583,36 @@ test('people may start only so many pages; admins and pages that exist are not r
   assert.equal((await call({ page: '/cap/new-name', name: 'Ann', text: 'a page of my own', anchor: { selector: 'h1' } }, { ip: '10.8.0.1' })).status, 429, 'a new page, past the limit');
   assert.equal((await call({ page: '/cap/p0', name: 'Ann', text: 'on a page that has pins', anchor: { selector: 'h1' } }, { ip: '10.8.0.2' })).status, 201, 'a page that exists still takes people');
   assert.equal((await call({ page: '/cap/new-name', name: 'Owner', text: 'mine', anchor: { selector: 'h1' } }, { 'x-lab-admin': OWNER })).status, 201, 'an admin starts any page');
+});
+
+test('with a certificate in LABIT_HOME/tls, a --wifi lab speaks https and http on one port, and invite links are https', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'labit-tls-home-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'labit-tls-'));
+  fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><title>t</title><p>hi</p>');
+  fs.mkdirSync(path.join(home, 'tls'));
+  // A throwaway self-signed certificate for localhost.
+  const { execFileSync } = await import('node:child_process');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost', '-keyout', path.join(home, 'tls/key.pem'), '-out', path.join(home, 'tls/cert.pem')], { stdio: 'ignore' });
+  const port = claimPort(5700, 90);
+  const lab = spawnLab(dir, port, { flags: ['--wifi'], env: { ...process.env, LABIT_HOME: home }, stdio: 'ignore' });
+  try {
+    const https = await import('node:https');
+    const get = (proto) => new Promise((ok) => {
+      const mod = proto === 'https' ? https : http;
+      const r = mod.get({ host: '127.0.0.1', port, path: '/', rejectUnauthorized: false, headers: { host: `localhost:${port}` } }, (res) => (res.resume(), ok(res.statusCode)));
+      r.on('error', () => ok(0));
+    });
+    let s = 0;
+    for (let i = 0; i < 80 && s !== 200; i++) (s = await get('http')) !== 200 && (await sleep(100));
+    assert.equal(s, 200, 'http');
+    assert.equal(await get('https'), 200, 'https on the same port');
+    const agent = JSON.parse(fs.readFileSync(path.join(dir, '.lab/server.json'), 'utf8')).agent;
+    const r = await fetch(`http://localhost:${port}/_lab/invite`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json', 'x-lab-agent': '1', 'x-lab-admin': agent } });
+    const { links } = await r.json();
+    assert.ok(links.length && links.every((l) => l.startsWith('https://')), links.join(' '));
+  } finally {
+    await stop(lab);
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
