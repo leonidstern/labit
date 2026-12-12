@@ -373,19 +373,27 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     if (k === 'defs' || k === 'title' || k === 'desc' || k === 'clipPath' || k === 'filter' || k === 'linearGradient' || k === 'radialGradient' || k === 'pattern' || k === 'mask' || k === 'style' || k === 'symbol') continue;
     if (k === 'use') { // a component: its shapes read once, drawn again at each place it is put
       const id = (n.getAttribute('href') || n.getAttribute('xlink:href') || '').replace(/^#/, '');
-      let sym = syms.get(id);
+      // (the shader moves a shape's clip with its place, so a component's shapes keep their clip in the component's own
+      // place: one per clip it is put in; Leo 12 Dec "bug?": the page's clip read where the page is cut logos and pills)
+      const ux = num(n, 'x'), uy = num(n, 'y');
+      const lc = CL ? [CL[0] - ux, CL[1] - uy, CL[2], CL[3], CL[4]] : null;
+      const key = id + '|' + (lc ? lc.join(',') : '');
+      let sym = syms.get(key);
       if (!sym) {
         const def = [...svg.querySelectorAll('symbol')].find((q) => q.id === id);
         if (!def || REC) return false;
         const nw = words.length;
+        const was = CL;
+        CL = lc;
         REC = [];
         const ok = walk(def.children);
         sym = REC;
         REC = null;
+        CL = was;
         if (!ok || words.length !== nw) return false; // (a component's own shapes only: its words are the page's, outside it)
-        syms.set(id, sym);
+        syms.set(key, sym);
       }
-      places.push(num(n, 'x'), num(n, 'y'));
+      places.push(ux, uy);
       for (const si of sym) refs.push(si, places.length / 2 - 1);
       continue;
     }
