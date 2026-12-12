@@ -4211,6 +4211,14 @@ const bye = (why = 'asked to stop') => {
   try {
     if (JSON.parse(fs.readFileSync(registryFile(), 'utf8')).pid === process.pid) fs.rmSync(registryFile());
   } catch {}
+  // Agents waiting on it are told it stopped, and stop listening (a wait held on 2 minutes for a lab that might come back,
+  // then ended, or listened again: stray listeners for labs that were closed, Leo 12 Dec). Not when a newer build takes
+  // over: there the waits go on with it.
+  if (waiters.length && !followed) {
+    endWaits(503, 'the lab was stopped');
+    setTimeout(() => process.exit(0), 100); // (the answers out first)
+    return;
+  }
   process.exit(0);
 };
 // A lab a test run started (LABIT_EXIT_WITH_PARENT=1, set by test/setup.mjs and the browser tests) ends with that run:

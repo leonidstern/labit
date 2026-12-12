@@ -337,7 +337,7 @@ export async function runCommand({ pos, opts, HERE, CMD, ME, die, model }: Ctx):
 
     if (cmd === 'wait') {
       const status = await listen();
-      process.exit(status < 300 || status === 409 || status === 410 || status === 423 ? 0 : 1);
+      process.exit(status < 300 || status === 409 || status === 410 || status === 423 || status === 503 ? 0 : 1);
     }
 
     // The agent's own pin on a spot: a suggestion or a question about the page, where a person would have pinned it.
