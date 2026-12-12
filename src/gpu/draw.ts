@@ -105,40 +105,43 @@ const FLOATS = 24; // an item: six vec4f
 // its corners top right, bottom right, bottom left (less than 0: as the first), its kind (+2 an inner
 // shadow: the colour inside, where the shape moved by colour 2's first two floats does not reach, blurred over blur px).
 export const SH = 32;
-const SHAPES = `struct U { view: vec2f, dpr: f32, k: f32, org: vec2f, pad: vec2f, clip: vec4f };
+const SHAPES = `struct U { view: vec2f, dpr: f32, pad: f32 };
+struct F { org: vec2f, k: f32, pad: f32, clip: vec4f };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> sh: array<vec4f>;
-@group(0) @binding(2) var<storage, read> rf: array<vec2u>;
+@group(0) @binding(2) var<storage, read> rf: array<vec4u>;
 @group(0) @binding(3) var<storage, read> pl: array<vec2f>;
 @group(0) @binding(4) var<storage, read> pal: array<vec4f>;
-// a colour: its own, or (r less than 0) the page's variable -(r + 1), from the table
-fn pc(c: vec3f) -> vec4f { if (c.x < 0.0) { return pal[u32(-c.x) - 1u]; } return vec4f(c, 1.0); }
+@group(0) @binding(5) var<storage, read> fr: array<F>;
+// a colour: its own, or (r less than 0) the page's variable -(r + 1), from its frame's table (at pb)
+fn pc(c: vec3f, pb: u32) -> vec4f { if (c.x < 0.0) { return pal[pb + u32(-c.x) - 1u]; } return vec4f(c, 1.0); }
 struct V { @builtin(position) pos: vec4f, @location(0) l: vec2f, @location(5) @interpolate(flat) i: u32, @location(1) @interpolate(flat) hr: vec4f, @location(2) @interpolate(flat) c0: vec3f, @location(3) @interpolate(flat) c1: vec3f, @location(4) t: f32, @location(6) @interpolate(flat) st: vec4f, @location(7) @interpolate(flat) bo: vec4f, @location(8) w: vec2f, @location(9) @interpolate(flat) cb: vec4f, @location(10) @interpolate(flat) cx: vec4f, @location(11) @interpolate(flat) rs: vec4f, @location(12) @interpolate(flat) kd: u32 };
 @vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) ii: u32) -> V {
-// (what is drawn: a shape and the place it is moved to; a component's shapes are kept once, drawn at each of its places)
-let rq = rf[ii]; let i = rq.x; let mv = pl[rq.y];
+// (what is drawn: a shape, the place it is moved to, its frame (where it is on the screen, its zoom and clip) and its
+// frame's colour table; every frame's shapes in the same buffers, so frames one after another are one draw)
+let rq = rf[ii]; let i = rq.x; let mv = pl[rq.y]; let u2 = fr[rq.z]; let pb = rq.w;
 var a = sh[i * 8u]; let b = sh[i * 8u + 1u]; let c = sh[i * 8u + 2u]; var s = sh[i * 8u + 3u]; var e = sh[i * 8u + 4u]; var f = sh[i * 8u + 5u]; let g = sh[i * 8u + 6u]; let h = sh[i * 8u + 7u];
 a = vec4f(a.xy + mv, a.zw);
 if (f.z >= 0.0) { f = vec4f(f.xy + mv, f.zw); }
-let k0 = pc(vec3f(b.z, b.w, c.x));
-let k1 = pc(c.yzw);
-let ks = pc(s.rgb);
+let k0 = pc(vec3f(b.z, b.w, c.x), pb);
+let k1 = pc(c.yzw, pb);
+let ks = pc(s.rgb, pb);
 s = vec4f(ks.rgb, s.w);
 e = vec4f(e.x, e.y, 1.0 - (1.0 - e.z) * k0.a, e.w * ks.a); // (a variable's alpha: the fill's and the stroke's)
 let half = a.zw * 0.5;
 var o: V;
 // (the quad: the shape, its stroke's outer part, its blur, and a px for the soft edge)
-let grow = s.w * 0.5 + e.x * 1.5 + 1.5 / (u.k * u.dpr);
+let grow = s.w * 0.5 + e.x * 1.5 + 1.5 / (u2.k * u.dpr);
 let q = (vec2f(f32(v & 1u), f32(v >> 1u)) * 2.0 - 1.0) * (half + vec2f(grow));
 let r = b.y; let cs = cos(r); let sn = sin(r);
 let w = a.xy + half + vec2f(q.x * cs - q.y * sn, q.x * sn + q.y * cs);
-let p = u.org + w * u.k;
-let ctr = u.org + (a.xy + half) * u.k;
-let out = ctr.x < u.clip.x || ctr.y < u.clip.y || ctr.x > u.clip.z || ctr.y > u.clip.w;
+let p = u2.org + w * u2.k;
+let ctr = u2.org + (a.xy + half) * u2.k;
+let out = ctr.x < u2.clip.x || ctr.y < u2.clip.y || ctr.x > u2.clip.z || ctr.y > u2.clip.w;
 o.pos = select(vec4f(p / u.view * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), vec4f(0.0), out);
 o.l = q;
 o.i = ii;
-o.hr = vec4f(half, b.x, u.k * u.dpr);
+o.hr = vec4f(half, b.x, u2.k * u.dpr);
 o.c0 = k0.rgb; o.c1 = k1.rgb;
 o.t = (q.x / max(a.z, 1e-3) + q.y / max(a.w, 1e-3)) * 0.5 + 0.5;
 o.st = s; o.bo = e;
@@ -225,6 +228,8 @@ export type Drawer = {
   put: (t: Tex, src: Raw, cells: readonly (readonly [number, number, number, number, number, number])[]) => boolean;
   /** pre: work for the same command list before the screen's pass (an add-on's own pictures drawn first). */
   draw: (s: Scene, pre?: (enc: any) => void) => void; // eslint-disable-line @typescript-eslint/no-explicit-any
+  /** Shapes draws made so far (a run of frames one after another is one). */
+  shapeDraws: () => number;
   destroy: () => void;
   own: Own;
 };
@@ -242,6 +247,212 @@ type Opts = {
   /** An add-on's own item drawn in the screen's pass (true: drawn); the items' pipeline is set again after it. */
   item?: (pass: any, it: Item, i: number) => boolean; // eslint-disable-line @typescript-eslint/no-explicit-any
 };
+
+// Frames' shapes brought together, so frames one after another are one draw: a frame's shapes moved back to the last ones
+// when nothing drawn between overlaps it (what is on the screen stays the same), and those in one place put in the order
+// they are in the buffers when none overlaps another.
+const boxOf = (it: Item) => {
+  const c = it.clip || NO_CLIP;
+  return [Math.max(it.x, c[0]), Math.max(it.y, c[1]), Math.min(it.x + it.w, c[2]), Math.min(it.y + it.h, c[3])];
+};
+const meets = (a: number[], b: number[]) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+function batch(items: Item[], range: (it: Item) => [number, number] | null): Item[] {
+  if (items.filter((it) => it.shp).length < 2) return items;
+  const out: Item[] = [];
+  let group: Item[] | null = null; // (the last shapes, and what was drawn since: [group's start in out])
+  let since: number[][] = [];
+  let at = -1;
+  for (const it of items) {
+    if (!it.shp) {
+      out.push(it);
+      if (group) since.push(boxOf(it));
+      continue;
+    }
+    const b = boxOf(it);
+    if (group && since.every((x) => !meets(x, b))) {
+      group.push(it);
+      continue;
+    }
+    if (group) out.splice(at, 0, ...order(group, range));
+    group = [it];
+    since = [];
+    at = out.length;
+  }
+  if (group) out.splice(at, 0, ...order(group, range));
+  return out;
+}
+const order = (g: Item[], range: (it: Item) => [number, number] | null) => {
+  if (g.length < 2) return g;
+  const bs = g.map(boxOf);
+  for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) if (meets(bs[i], bs[j])) return g;
+  return [...g].sort((a, b) => (range(a)?.[0] ?? 0) - (range(b)?.[0] ?? 0));
+};
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// ---------- every frame's shapes in one set of buffers ----------
+// Each buffer a list of ranges (a frame's: where it starts, how much room it has); a frame's next save writes into its
+// range while it fits, a bigger one gets a new range; a buffer full is made twice as big, what it had copied on the GPU.
+// A frame has a slot: where it is on the screen, its zoom and clip (fr), written once a drawn frame for all of them.
+type Pool = { buf: any; cap: number; free: [number, number][]; top: number; per: number; label: string };
+type Held = { s: [number, number]; r: [number, number]; p: [number, number]; c: [number, number]; slot: number; n: number; was: [Float32Array, Uint32Array, Float32Array] };
+function arena(device: any, pipe: () => any) {
+  const STORAGE = USAGE.storage | USAGE.copyDst | 0x4; // (0x4: copy source, to grow)
+  const pool = (per: number, cap: number, label: string): Pool => ({ buf: device.createBuffer({ size: cap * per * 4, usage: STORAGE }), cap, free: [], top: 0, per, label });
+  const pools = { s: pool(SH, 4096, 'shapes'), r: pool(4, 4096, 'refs'), p: pool(2, 1024, 'places'), c: pool(4, 256, 'colours'), f: pool(8, 64, 'frames') };
+  const uni = device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.copyDst });
+  let group: any = null;
+  let fdata = new Float32Array(64 * 8);
+  const held = new Map<number, Held>();
+  const take = (q: Pool, n: number): [number, number] => {
+    n = Math.max(1, n);
+    const j = q.free.findIndex((f) => f[1] >= n);
+    if (j >= 0) {
+      const f = q.free[j];
+      q.free.splice(j, 1);
+      if (f[1] > n) q.free.push([f[0] + n, f[1] - n]);
+      return [f[0], n];
+    }
+    if (q.top + n > q.cap) {
+      let cap = q.cap;
+      while (q.top + n > cap) cap *= 2;
+      const nb = device.createBuffer({ size: cap * q.per * 4, usage: STORAGE });
+      const enc = device.createCommandEncoder();
+      enc.copyBufferToBuffer(q.buf, 0, nb, 0, q.top * q.per * 4);
+      device.queue.submit([enc.finish()]);
+      q.buf.destroy();
+      q.buf = nb;
+      q.cap = cap;
+      group = null;
+    }
+    const at = q.top;
+    q.top += n;
+    return [at, n];
+  };
+  const give = (q: Pool, r: [number, number]) => {
+    if (r[0] + r[1] === q.top) q.top = r[0];
+    else q.free.push(r);
+  };
+  const write = (q: Pool, at: number, d: Float32Array | Uint32Array, from = 0, n = d.length - from) => n > 0 && device.queue.writeBuffer(q.buf, (at * q.per + from) * 4, d, from, n);
+  // (a frame's refs as the shader reads them: its shape and place moved to its ranges, its slot and colour table's start)
+  const refsOf = (h: Held, refs: Uint32Array) => {
+    const out = new Uint32Array((refs.length / 2) * 4);
+    for (let i = 0, j = 0; i < refs.length; i += 2, j += 4) {
+      out[j] = refs[i] + h.s[0];
+      out[j + 1] = refs[i + 1] + h.p[0];
+      out[j + 2] = h.slot;
+      out[j + 3] = h.c[0];
+    }
+    return out;
+  };
+  const room = (n: number) => Math.ceil(n * 1.25) + 4;
+  const defRefs = (d: Float32Array) => new Uint32Array((d.length / SH) * 2).map((_, i) => (i & 1 ? 0 : i >> 1));
+  // Only what changed written (as Core Animation commits only the layers that changed): each array compared with what the
+  // GPU has, in runs of `step` floats, and each run that differs written at its place.
+  const changed = (q: Pool, at: number, was: Float32Array | Uint32Array, now: Float32Array | Uint32Array, step: number) => {
+    let from = -1;
+    let n = 0;
+    const flush = (to: number) => {
+      if (from < 0) return;
+      write(q, at, now, from, to - from);
+      n += to - from;
+      from = -1;
+    };
+    for (let i = 0; i < now.length; i += step) {
+      let same = i + step <= was.length;
+      for (let k = i; same && k < i + step && k < now.length; k++) same = was[k] === now[k];
+      if (!same) from < 0 && (from = i);
+      else flush(i);
+    }
+    flush(now.length);
+    return n;
+  };
+  const api = {
+    shapes: (d: Float32Array, refs?: Uint32Array, places?: Float32Array, pal?: Float32Array): Shp => {
+      const rf = refs || defRefs(d);
+      const pl = places || new Float32Array(2);
+      const cl = pal || new Float32Array(4);
+      const h: Held = { s: take(pools.s, room(d.length / SH)), r: take(pools.r, room(rf.length / 2)), p: take(pools.p, room(pl.length / 2)), c: take(pools.c, cl.length / 4), slot: take(pools.f, 1)[0], n: rf.length / 2, was: [d.slice(), new Uint32Array(0), pl.slice()] };
+      write(pools.s, h.s[0], d);
+      write(pools.p, h.p[0], pl);
+      write(pools.c, h.c[0], cl);
+      const r4 = refsOf(h, rf);
+      write(pools.r, h.r[0], r4);
+      h.was[1] = r4;
+      const id = newId();
+      held.set(id, h);
+      return { id, n: h.n };
+    },
+    // The same frame's shapes again: only the floats that differ written (-1: more than its ranges hold)
+    reshape: (x: Shp, d: Float32Array, refs: Uint32Array, places: Float32Array, pal?: Float32Array) => {
+      const h = held.get(x.id);
+      if (!h || d.length / SH > h.s[1] || refs.length / 2 > h.r[1] || places.length / 2 > h.p[1] || (pal && pal.length / 4 > h.c[1])) return -1;
+      const r4 = refsOf(h, refs);
+      const n = changed(pools.s, h.s[0], h.was[0], d, SH) + changed(pools.r, h.r[0], h.was[1], r4, 4) + changed(pools.p, h.p[0], h.was[2], places, 2);
+      if (pal) write(pools.c, h.c[0], pal);
+      h.was = [d.slice(), r4, places.slice()];
+      h.n = x.n = refs.length / 2;
+      return n;
+    },
+    // a mode's switch: the variables' colours written again, nothing else (the shapes keep pointing at the table)
+    setPalette: (x: Shp, pal: Float32Array) => {
+      const h = held.get(x.id);
+      if (h && pal.length / 4 <= h.c[1]) write(pools.c, h.c[0], pal);
+    },
+    updateShapes: (x: Shp, d: Float32Array) => {
+      const h = held.get(x.id);
+      if (h && d.length / SH <= h.s[1]) write(pools.s, h.s[0], d);
+    },
+    dropShapes: (x: Shp | undefined) => {
+      const h = x && held.get(x.id);
+      if (!h) return;
+      held.delete(x!.id);
+      give(pools.s, h.s);
+      give(pools.r, h.r);
+      give(pools.p, h.p);
+      give(pools.c, h.c);
+      give(pools.f, [h.slot, 1]);
+    },
+    /** A shapes item's instances in the refs buffer: where they start and how many (none: not held). */
+    range: (it: Item): [number, number] | null => {
+      const h = held.get(it.shp!.id);
+      if (!h) return null;
+      const from = it.shFrom || 0;
+      return [h.r[0] + from, Math.max(0, Math.min(it.shN ?? h.n, h.n - from))];
+    },
+    /** The drawn frames' slots (where each is, its zoom and clip) and the screen's size, written once for the draw. */
+    frames: (list: Item[], sv: { w: number; h: number; dpr: number }) => {
+      if (fdata.length < pools.f.cap * 8) {
+        const nd = new Float32Array(pools.f.cap * 8);
+        nd.set(fdata);
+        fdata = nd;
+      }
+      let any = false;
+      for (const it of list) {
+        const h = it.shp && held.get(it.shp.id);
+        if (!h) continue;
+        const o = h.slot * 8;
+        const cl = it.clip || NO_CLIP;
+        fdata[o] = it.x;
+        fdata[o + 1] = it.y;
+        fdata[o + 2] = it.sk || 1;
+        fdata[o + 4] = cl[0];
+        fdata[o + 5] = cl[1];
+        fdata[o + 6] = cl[2];
+        fdata[o + 7] = cl[3];
+        any = true;
+      }
+      if (!any) return;
+      device.queue.writeBuffer(pools.f.buf, 0, fdata, 0, pools.f.top * 8);
+      device.queue.writeBuffer(uni, 0, new Float32Array([sv.w, sv.h, sv.dpr, 0]));
+    },
+    group: () => (group ||= device.createBindGroup({ layout: pipe().getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uni } }, ...[pools.s, pools.r, pools.p, pools.c, pools.f].map((q, i) => ({ binding: i + 1, resource: { buffer: q.buf } }))] })),
+    destroy: () => {
+      for (const q of Object.values(pools)) q.buf.destroy();
+      uni.destroy();
+    },
+  };
+  return api;
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 /** lay's drawer on WebGPU, or null where the browser has none. */
 export async function gpu(o: Opts): Promise<Drawer | null> {
@@ -278,7 +489,9 @@ export async function gpu(o: Opts): Promise<Drawer | null> {
   });
   const shModule = device.createShaderModule({ code: SHAPES });
   const shPipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: shModule, entryPoint: 'vs' }, fragment: { module: shModule, entryPoint: 'fs', targets: [{ format, blend: BLEND }] }, primitive: { topology: 'triangle-strip' } });
-  const shHeld = new Map<number, { buf: any; uni: any; group: any; n: number; more?: any[]; was?: [Float32Array, Uint32Array, Float32Array] }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
+  // Every frame's shapes in one set of buffers (an arena: each frame its ranges in them, a quarter more than it has), so
+  // frames drawn one after another are one draw, as Metal's argument buffers and instancing draw many objects at once.
+  const sa = arena(device, () => shPipe);
   // (a picture shown smaller than it is reads its smaller copies, when it has them, blended between two)
   const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
   const uniform = device.createBuffer({ size: 32, usage: USAGE.uniform | USAGE.copyDst });
@@ -315,6 +528,7 @@ export async function gpu(o: Opts): Promise<Drawer | null> {
     }
   };
   // Items one after another on the same picture are one draw (a name's letters all read the atlas; far out, a tile's pictures).
+  let shapeDraws = 0;
   const drawList = (pass: any, list: Item[], from0 = 0, sv?: { w: number; h: number; dpr: number }) => { // eslint-disable-line @typescript-eslint/no-explicit-any
     let bound = -1;
     let from = 0;
@@ -323,19 +537,31 @@ export async function gpu(o: Opts): Promise<Drawer | null> {
       const it = list[i];
       // A frame's shapes (SHAPES): their own pipeline, one instance a shape, at the frame's place and zoom (on the screen only)
       if (it.shp) {
-        const sh = sv && shHeld.get(it.shp.id);
-        if (!sh) continue;
+        const r = sv && sa.range(it);
+        if (!r) continue;
         if (n) pass.draw(4, n, 0, from);
         n = 0;
-        const cl = it.clip || NO_CLIP;
-        device.queue.writeBuffer(sh.uni, 0, new Float32Array([sv.w, sv.h, sv.dpr, it.sk || 1, it.x, it.y, 0, 0, cl[0], cl[1], cl[2], cl[3]]));
-        pass.setPipeline(shPipe);
-        pass.setBindGroup(0, sh.group);
-        pass.draw(4, Math.min(it.shN ?? sh.n, sh.n - (it.shFrom || 0)), 0, it.shFrom || 0); // (a range of them: a picture goes between)
+        if (bound !== -2) {
+          pass.setPipeline(shPipe);
+          pass.setBindGroup(0, sa.group());
+          bound = -2;
+        }
+        // (the next shapes items, when their instances follow on in the buffers: the same draw)
+        let [a, m] = r;
+        for (let j = i + 1; j < list.length && list[j].shp; j++) {
+          const q = sa.range(list[j]);
+          if (!q || q[0] !== a + m) break;
+          m += q[1];
+          i = j;
+        }
+        if (m > 0) pass.draw(4, m, 0, a);
+        shapeDraws++;
+        continue;
+      }
+      if (bound === -2) {
         pass.setPipeline(pipeline);
         pass.setBindGroup(0, shared);
         bound = -1;
-        continue;
       }
       if (o.item && !it.tex && it.kind === 1) {
         if (n) pass.draw(4, n, 0, from);
@@ -411,79 +637,18 @@ export async function gpu(o: Opts): Promise<Drawer | null> {
     return part(src, x, y, Math.min(max, w ?? Math.max(1, src.width)), Math.min(max, h ?? Math.max(1, src.height)));
   };
   const white = texture(null); // (an item with no picture samples this)
-  // (room: a quarter more than it has, so a save that adds a few shapes writes into the same buffers: reshape)
-  const storeBuf = (d: ArrayBufferView, min: number, room = 1) => {
-    const b = device.createBuffer({ size: Math.max(min, Math.ceil((d.byteLength * room) / 16) * 16), usage: USAGE.storage | USAGE.copyDst });
-    if (d.byteLength) device.queue.writeBuffer(b, 0, d);
-    return b;
-  };
-  const shapes = (d: Float32Array, refs?: Uint32Array, places?: Float32Array, pal?: Float32Array) => {
-    const buf = storeBuf(d, SH * 4, 1.25);
-    const rf = refs || new Uint32Array(d.length / SH * 2).map((_, i) => (i & 1 ? 0 : i >> 1));
-    const rbuf = storeBuf(rf, 8, 1.25);
-    const pbuf = storeBuf(places || new Float32Array(2), 8, 1.25);
-    const cbuf = storeBuf(pal || new Float32Array(4), 16);
-    const uni = device.createBuffer({ size: 48, usage: USAGE.uniform | USAGE.copyDst });
-    const group = device.createBindGroup({ layout: shPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uni } }, { binding: 1, resource: { buffer: buf } }, { binding: 2, resource: { buffer: rbuf } }, { binding: 3, resource: { buffer: pbuf } }, { binding: 4, resource: { buffer: cbuf } }] });
-    const id = newId();
-    shHeld.set(id, { buf, uni, group, n: rf.length / 2, more: [rbuf, pbuf, cbuf], was: [d.slice(), rf.slice(), (places || new Float32Array(2)).slice()] });
-    return { id, n: rf.length / 2 };
-  };
-  // Only what changed written (as Core Animation commits only the layers that changed): each array compared with what the
-  // GPU has, in runs of `step` floats, and each run that differs written at its place. False: it doesn't fit in the
-  // buffers it has (more shapes than room): the caller makes new ones.
-  const changed = (buf: any, was: Float32Array | Uint32Array, now: Float32Array | Uint32Array, step: number) => { // eslint-disable-line @typescript-eslint/no-explicit-any
-    let from = -1;
-    let n = 0;
-    const flush = (to: number) => {
-      if (from < 0) return;
-      device.queue.writeBuffer(buf, from * 4, now, from, to - from);
-      n += to - from;
-      from = -1;
-    };
-    for (let i = 0; i < now.length; i += step) {
-      let same = i + step <= was.length;
-      for (let k = i; same && k < i + step && k < now.length; k++) same = was[k] === now[k];
-      if (!same) from < 0 && (from = i);
-      else flush(i);
-    }
-    flush(now.length);
-    return n;
-  };
-  const reshape = (x: Shp, d: Float32Array, refs: Uint32Array, places: Float32Array, pal?: Float32Array) => {
-    const h = shHeld.get(x.id);
-    if (!h?.was || !h.more || d.byteLength > h.buf.size || refs.byteLength > h.more[0].size || places.byteLength > h.more[1].size || (pal && pal.byteLength > h.more[2].size)) return -1;
-    const n = changed(h.buf, h.was[0], d, SH) + changed(h.more[0], h.was[1], refs, 2) + changed(h.more[1], h.was[2], places, 2);
-    if (pal) device.queue.writeBuffer(h.more[2], 0, pal);
-    h.was = [d.slice(), refs.slice(), places.slice()];
-    h.n = x.n = refs.length / 2;
-    return n;
-  };
   room(1);
   return {
     kind: 'webgpu',
     canvas,
     max,
     texture,
-    shapes,
-    reshape,
-    // a mode's switch: the variables' colours written again, nothing else (the shapes keep pointing at the table)
-    setPalette: (x, pal) => {
-      const h = shHeld.get(x.id);
-      if (h?.more && pal.byteLength <= h.more[2].size) device.queue.writeBuffer(h.more[2], 0, pal);
-    },
-    updateShapes: (x, d) => {
-      const h = shHeld.get(x.id);
-      if (h) device.queue.writeBuffer(h.buf, 0, d);
-    },
-    dropShapes: (x) => {
-      const h = x && shHeld.get(x.id);
-      if (!h) return;
-      shHeld.delete(x!.id);
-      h.buf.destroy();
-      h.uni.destroy();
-      h.more?.forEach((q) => q.destroy());
-    },
+    shapes: sa.shapes,
+    reshape: sa.reshape,
+    setPalette: sa.setPalette,
+    updateShapes: sa.updateShapes,
+    dropShapes: sa.dropShapes,
+    shapeDraws: () => shapeDraws,
     area: (w, h) => hold(make(w, h), w, h),
     write: (t, src, x, y, w, h) => {
       const tx = held.get(t.id)?.t;
@@ -516,12 +681,13 @@ export async function gpu(o: Opts): Promise<Drawer | null> {
     draw: (s, pre) => {
       if (gone) return;
       fitCanvas(canvas, s);
-      const list = s.items;
+      const list = batch(s.items, sa.range);
       room(list.length);
       fillData(list);
       const u = s.u || [1, 0, 0, 1];
       device.queue.writeBuffer(uniform, 0, new Float32Array([s.w, s.h, s.dpr, u[0], u[1], u[2], u[3], 0]));
       device.queue.writeBuffer(store, 0, data, 0, list.length * FLOATS);
+      sa.frames(list, s);
       const enc = device.createCommandEncoder();
       pre?.(enc);
       const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), clearValue: { r: s.bg[0], g: s.bg[1], b: s.bg[2], a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
@@ -534,7 +700,7 @@ export async function gpu(o: Opts): Promise<Drawer | null> {
     destroy: () => {
       gone = true;
       for (const h of held.values()) h.t.destroy();
-      for (const h of shHeld.values()) (h.buf.destroy(), h.uni.destroy());
+      sa.destroy();
       held.clear();
       device.destroy();
       canvas.remove();
