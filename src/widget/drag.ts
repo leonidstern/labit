@@ -3,7 +3,7 @@
 // Drag to mark: a mouse or a pen drags an area (or, holding D, a drawing) instead of a point; the ink at the end of a
 // drag; and the words selected with Shift + drag, offered as a comment on them.
 import { liveInk } from './ink.ts';
-import { penMove, penPlaces } from './pen.ts';
+import { penAhead, penMove, penPlaces } from './pen.ts';
 import { holdWhileDrawing } from './hold.ts';
 import { cut, openingTag, short, wholeWords, zoneAnchor, zoneEl, anchorAt } from './anchoring.ts';
 
@@ -58,6 +58,7 @@ export const endDrag = (e) => {
   if (!S.drag || e.pointerId !== S.drag.id) return; // another pointer lifting or cancelled (a palm) doesn't end the stroke
   const d = S.drag;
   S.drag = null;
+  S.inking?.ahead(); // (the tail the browser predicted is not part of the stroke)
   document.documentElement.classList.remove('lab-dragging');
   cancelAnimationFrame(S.zoneFrame);
   S.zoneFrame = 0;
@@ -320,7 +321,8 @@ export function bindDrag(w: unknown) {
           return void S.inking.paint();
         }
         st.push(...all.slice(st.length));
-        return void S.inking.add();
+        S.inking.add();
+        return void S.inking.ahead(st.at(-1), penAhead(e));
       }
       S.zoneFrame ||= requestAnimationFrame(paintZone);
     },

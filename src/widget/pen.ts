@@ -9,7 +9,7 @@ export type Pen = { at: { x: number; y: number } | null; t: number }; // the poi
 // (getCoalescedEvents: a pen reports 240 a second, a good mouse 125): a quick circle drawn from one place a frame has
 // corners 20 px apart. So each of them is smoothed in its own time, and a place that lies on the line between its
 // neighbours (to a quarter px) is not kept: a slow or straight hand adds one point a frame, as before.
-const tune = () => ({ lin: true, tau: 7, v0: 1, keep: 0.75, ...(globalThis as any).__penTune }); // TEMP
+const tune = () => ({ lin: false, tau: 30, v0: 0.03, keep: 0.75, ...(globalThis as any).__penTune }); // TEMP
 const FRAME = 1000 / 60;
 
 function reduce(a: Pt[], lo: number, hi: number, out: Pt[]) {
@@ -67,4 +67,17 @@ export function penMove(pen: Pen, q: Pt | undefined, s: Sample[]): Pt[] {
 export function penPlaces(e: PointerEvent): Sample[] {
   const all = e.getCoalescedEvents?.();
   return (all?.length ? all : [e]).map((m) => ({ x: m.pageX, y: m.pageY, t: m.timeStamp, pen: e.pointerType === 'pen', p: m.pressure }));
+}
+
+// Where the pen is heading, when the browser says (getPredictedEvents: a pen's or finger's next places, a frame or two on):
+// half of the way to the last of those within 24 ms, and at most 20 px from the pen. A straight carry-on is right on a
+// straight stretch and overshoots a turn (a scribble's by up to 15 px), so only half of it is drawn, and for one frame.
+export function penAhead(e: PointerEvent): { x: number; y: number } | null {
+  const all = e.getPredictedEvents?.();
+  if (!all?.length) return null;
+  let p = all[0];
+  for (const m of all) if (m.timeStamp - e.timeStamp <= 24) p = m;
+  const [dx, dy] = [(p.pageX - e.pageX) / 2, (p.pageY - e.pageY) / 2];
+  const f = Math.min(1, 20 / (Math.hypot(dx, dy) || 1));
+  return { x: e.pageX + dx * f, y: e.pageY + dy * f };
 }

@@ -22,7 +22,7 @@ const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
 const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
 
 // ---- the hand: where it is at ms t (a clean path, no noise)
-const HANDS = {
+export const HANDS = {
   // Cursive loops moving right: 60–300 px a second.
   handwriting: () => {
     const [x0, y0, vx, A, B, f] = [100 + rnd() * 200, 200 + rnd() * 200, 40 + rnd() * 50, 7 + rnd() * 4, 10 + rnd() * 6, 2.2 + rnd()];
@@ -58,11 +58,11 @@ const HANDS = {
   },
 };
 // ---- the device: its samples (ms, place, pressure) over the hand's path
-const DEVICES = {
+export const DEVICES = {
   mouse: { hz: 125, pen: false, noise: 0, whole: true },
   pen: { hz: 240, pen: true, noise: 0.15, whole: false },
 };
-const device = (hand, dev) => {
+export const device = (hand, dev) => {
   const out = [];
   const dt = 1000 / dev.hz;
   const t0 = rnd() * dt;
@@ -75,7 +75,7 @@ const device = (hand, dev) => {
   return out;
 };
 // ---- the browser: one move at each frame, with the device's samples since the last one as its coalesced moves
-const frames = (all, fhz) => {
+export const frames = (all, fhz) => {
   const out = [];
   const samples = all.slice(1); // the first sample is the press
   out.press = all[0];
@@ -319,7 +319,54 @@ export function print(table) {
     for (const n of names) console.log(`  ${n.padEnd(14)}${cols.map(([, k, d]) => (row[n][k] === undefined ? ''.padStart(18) : f(row[n][k], d).padStart(18))).join('')}`);
   }
 }
-if (import.meta.url === `file://${process.argv[1]}`) {
+// A predicted tail (getPredictedEvents): the browser's own predictions are not made in headless, so a stand-in is used, the
+// pen's last two places carried on in a straight line for H ms (cut by `damp`). A frame's ink shows about D ms after
+// the move (the browser's next paint), so the tail is judged against where the hand is then: how far the line's end is
+// from it with and without the tail, and how far the tail goes off the hand's real path (false ink, gone a frame
+// later) at the worst and on average.
+export function predicted({ H = 16.7, D = 16.7, damp = 1, n = N, fhz = 60 } = {}) {
+  const out = [];
+  for (const [h, d] of CASES) {
+    if (only && !only.includes(`${h}/${d}`) && !only.includes(h)) continue;
+    seed = 7;
+    const acc = { without: [], withTail: [], off: [], offMax: [] };
+    for (let i = 0; i < n; i++) {
+      const hand = HANDS[h]();
+      const dev = DEVICES[d];
+      const events = frames(device(hand, dev), fhz);
+      const res = run(VARIANTS.new, events, dev);
+      // the hand's path, for how far a point is from it
+      const path = [];
+      for (let t = 0; t <= hand.T + 40; t += 1) { const q = hand.at(t); path.push([q.x, q.y]); }
+      const toPath = near(path);
+      const mid = res.tips.slice(Math.floor(res.tips.length * 0.1), Math.ceil(res.tips.length * 0.9));
+      const base = events.findIndex((e) => e.tf === res.tips[0].tf);
+      res.tips.forEach(({ tf, tip }, k) => {
+        const e = events[base + k];
+        const e0 = events[base + k - 1];
+        if (!e0 || !mid.includes(res.tips[k]) || tf + D > hand.T) return;
+        const dt = Math.max(1, e.t - e0.t);
+        const f = (damp * H) / dt;
+        const q = { x: e.x + (e.x - e0.x) * f, y: e.y + (e.y - e0.y) * f };
+        const then = hand.at(tf + D);
+        acc.without.push(hyp(then.x - tip.x, then.y - tip.y));
+        acc.withTail.push(hyp(then.x - q.x, then.y - q.y));
+        const off = toPath([q.x, q.y]);
+        acc.off.push(off);
+      });
+    }
+    const m = (a) => mean(a);
+    const sorted = [...acc.off].sort((a, b) => a - b);
+    out.push({ case: `${h}/${d}`, without: m(acc.without), withTail: m(acc.withTail), off: m(acc.off), offP95: sorted[Math.floor(sorted.length * 0.95)], offMax: sorted.at(-1) });
+  }
+  return out;
+}
+if (import.meta.url === `file://${process.argv[1]}` && argv.includes('--predict')) {
+  for (const [H, damp] of [[16.7, 1], [16.7, 0.5], [8, 1]]) {
+    console.log(`\ntail of H=${H} ms, ${damp * 100}% of it drawn: line's end to the hand a frame later (px), and the tail's false ink (px from the real path)`);
+    for (const r of predicted({ H, damp })) console.log(`  ${r.case.padEnd(18)} end-to-hand ${r.without.toFixed(2)} -> ${r.withTail.toFixed(2)}   tail off the path: mean ${r.off.toFixed(2)}, p95 ${r.offP95.toFixed(2)}, worst ${r.offMax.toFixed(2)}`);
+  }
+} else if (import.meta.url === `file://${process.argv[1]}`) {
   const t = bench(VARIANTS);
   if (argv.includes('--json')) console.log(JSON.stringify(t, null, 1));
   else print(t);
