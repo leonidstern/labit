@@ -549,6 +549,10 @@ const oneColour = (ic: Icon): string | null => {
   if (ic.paths.some((q) => q.fill == null && !q.stroke)) cs.add(ic.color);
   return cs.size === 1 ? [...cs][0] : null;
 };
+// (each run's cell of the distance field, by what was drawn in it; at most FIELD_CAP bytes, the longest unused dropped)
+const FIELDS = new Map<string, Uint8ClampedArray>();
+const FIELD_CAP = 64 << 20;
+let fieldBytes = 0;
 const SDF = !/[?&]text=bitmap\b/.test(typeof location === 'undefined' ? '' : location.search);
 export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitmap: ImageBitmap | { data: Uint8Array; width: number; height: number }; items: { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string; sdf?: [number, number, number, number]; cl?: number[]; z?: number }[] } | null> => {
   words = words.filter((w) => !w.img || w.img.b); // (a picture that did not load: none)
@@ -640,7 +644,22 @@ export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitma
   });
   if (!sdf) return { bitmap: cv.transferToImageBitmap(), items };
   // the letters' cells become distances; the icons' pixels premultiplied (uploaded as they are, not by the browser)
-  const cells = runs.map((r, i) => [at[i].x, at[i].y, r.pw, r.ph, r.w.img || (r.w.icon && !oneColour(r.w.icon)) ? 1 : 0]);
-  const px = await fieldOf(g.getImageData(0, 0, width, height).data, width, cells);
+  // (a run seen before, the same letters at the same size and spacing: its cell of the field kept from then, not worked out
+  // again: a save that changes one word works out one word's field, not the page's; ~27 ms of a cooking frame's 29)
+  const keys = runs.map((r) => (r.w.img ? '' : JSON.stringify([r.pw, r.ph, r.pad, r.ls ?? 0, k, r.w.str, r.w.size, r.w.weight, r.w.family, r.w.icon ?? 0, r.w.icon ? r.w.op : 0])));
+  const cells = runs.flatMap((r, i) => (keys[i] && FIELDS.has(keys[i]) ? [] : [[at[i].x, at[i].y, r.pw, r.ph, r.w.img || (r.w.icon && !oneColour(r.w.icon)) ? 1 : 0]]));
+  const id0 = g.getImageData(0, 0, width, height).data;
+  const px = cells.length ? await fieldOf(id0, width, cells) : id0;
+  runs.forEach((r, i) => {
+    const key = keys[i];
+    if (!key) return;
+    const { x: cx, y: cy } = at[i], row = r.pw * 4, kept = FIELDS.get(key);
+    if (kept) { for (let y = 0; y < r.ph; y++) px.set(kept.subarray(y * row, (y + 1) * row), ((cy + y) * width + cx) * 4); FIELDS.delete(key); FIELDS.set(key, kept); return; } // (used: last out)
+    const cell = new Uint8ClampedArray(row * r.ph);
+    for (let y = 0; y < r.ph; y++) cell.set(px.subarray(((cy + y) * width + cx) * 4, ((cy + y) * width + cx) * 4 + row), y * row);
+    FIELDS.set(key, cell);
+    fieldBytes += cell.length;
+  });
+  for (const [key, c] of FIELDS) { if (fieldBytes <= FIELD_CAP) break; FIELDS.delete(key); fieldBytes -= c.length; } // (the longest unused go first)
   return { bitmap: { data: new Uint8Array(px.buffer), width, height }, items };
 };
