@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { compile, DEPS } from './lay.mjs';
+import { blitzCheck, hasBlitz } from './blitz.mjs';
 // (a frame already on the board is sent to the lab, which draws it at once; a file written is the way when that fails)
 const dir = path.resolve(process.argv[2] || 'live');
 const LAB = path.resolve(process.env.LAB || '..');
@@ -30,7 +31,7 @@ const save = (file) => {
   if (!src.trim() || seen.get(file) === src) return; // (empty: caught between an editor's truncate and its write)
   seen.set(file, src);
   let screens;
-  try { screens = compile(src, path.dirname(path.resolve(file))); } catch (e) { return console.log(`${base}: ${e.message}`); }
+  try { screens = compile(src, path.dirname(path.resolve(file)), { mark: hasBlitz() }); } catch (e) { return console.log(`${base}: ${e.message}`); }
   for (const d of DEPS) watchDep(d, file); // (an included part or a for's .json: its save is this file's save too)
   const mapFile = path.join(dir, '.out', `${base}.json`);
   const map = fs.existsSync(mapFile) ? JSON.parse(fs.readFileSync(mapFile, 'utf8')) : null;
@@ -58,6 +59,8 @@ const save = (file) => {
   // the HTML export beside it (after the frames are on their way: the board's send goes first)
   setImmediate(() => screens.forEach((sc, i) => fs.writeFileSync(path.join(dir, '.out', `${base}-${i + 1}.web.html`), sc.html)));
   Promise.all(sends).then((how) => console.log(`${base}: ${screens.length} screen(s) → board ${board} in ${Math.round(performance.now() - t0)} ms (${how.join(', ') || 'new'})`));
+  // the drift check on every save, after the board has it: lay's boxes against Blitz's layout of the same HTML (blitz.mjs)
+  if (hasBlitz()) blitzCheck(screens).then((rs) => { for (const r of rs) if (r.off.length) console.log(`  ${base} · ${r.name}: ${r.off.length} box(es) more than 2px off the browser's: ${r.off.slice(0, 3).map((o) => `${o.m.s ? `"${o.m.s.slice(0, 20)}"` : o.m.kind} ${o.d === Infinity ? 'missing' : Math.round(o.d) + 'px'}`).join(', ')}`); }, () => {});
 };
 // Each file watched on its own (kqueue: told in ~0.1 ms) and the folder too, for new files (FSEvents: ~12 ms on a Mac, so
 // not the way a save comes). An editor that saves by writing a new file and renaming it ends a file's watch: watched again.

@@ -5,6 +5,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { compile } from './lay.mjs';
 const here = path.dirname(new URL(import.meta.url).pathname);
+// --blitz: laid out by Blitz, not Chromium (blitz.mjs): no browser to start, ~30 ms a file
+if (process.argv.includes('--blitz')) {
+  const { blitzCheck } = await import('./blitz.mjs');
+  let bad = 0;
+  for (const file of process.argv.slice(2).filter((a) => a !== '--blitz')) {
+    for (const r of await blitzCheck(compile(fs.readFileSync(file, 'utf8'), path.dirname(path.resolve(file)), { mark: true }))) {
+      bad += r.off.length;
+      console.log(`${path.basename(file)} · ${r.name}: ${r.off.length ? `${r.off.length} of ${r.boxes} boxes more than 2px off` : `all ${r.boxes} boxes within 2px`} (Blitz)`);
+      for (const o of r.off.slice(0, 8)) console.log(`  ${o.d === Infinity ? 'missing' : Math.round(o.d) + 'px'}  ${o.m.s ? `text "${o.m.s.slice(0, 28)}"` : o.m.kind}  lay ${[o.m.x, o.m.y, o.m.w, o.m.h].map(Math.round)}  blitz ${o.b?.map(Math.round)}`);
+    }
+  }
+  process.exit(bad ? 1 : 0);
+}
 const { chromium } = await import('playwright').catch(() => import(path.join(here, '../../labit-race-nopics/node_modules/playwright/index.mjs')));
 const TOL = 2;
 const b = await chromium.launch();
