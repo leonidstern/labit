@@ -121,6 +121,12 @@ try {
       const pb = e.parentElement && baseOf(e.parentElement);
       if ((d >= 1 && fl.length >= 2 && (bg || o.line || d <= 4) && baseOf(e) && !inNamed(e) && (baseOf(e) !== pb || r.width * r.height < 0.8 * R(e.parentElement).width * R(e.parentElement).height) && r.width >= 100) || e.dataset?.testid || (e.id && !/^[:\d]|base-ui|radix|headlessui/.test(e.id))) o.name = nameOf(e);
       if (!fl.length) return { k: 'col', o: { w: Math.round(r.width), h: Math.round(r.height), ...o }, kids: abs, r };
+      const tracks = cs.display.includes('grid') ? cs.gridTemplateColumns.split(' ').filter((t) => /px$/.test(t)).length : 0;
+      if (tracks > 1 && fl.length > tracks && fl.every((k) => k.el)) {
+        const pl = q2(parseFloat(cs.paddingLeft) || 0), pr = q2(parseFloat(cs.paddingRight) || 0), pt = q2(parseFloat(cs.paddingTop) || 0), pbm = q2(parseFloat(cs.paddingBottom) || 0);
+        const g = { cols: tracks, gap: q2(parseFloat(cs.columnGap) || 0) || undefined, gapy: parseFloat(cs.rowGap) !== parseFloat(cs.columnGap) ? q2(parseFloat(cs.rowGap) || 0) : undefined, px: pl && pl === pr ? pl : undefined, pl: pl !== pr ? pl || undefined : undefined, pr: pl !== pr ? pr || undefined : undefined, pt: pt || undefined, pb: pbm || undefined, w: Math.round(r.width), ...o };
+        return { k: 'grid', o: g, kids: [...fl.map((k) => node(k.el, d + 1)), ...abs], r };
+      }
       const row = fl.length > 1 && fl.every((k, i) => !i || k.r.left >= fl[i - 1].r.right - 1) && fl.some((k, i) => i && k.r.top < fl[i - 1].r.bottom - 1);
       const kind = row || (fl.length === 1 && cs.display.includes('flex') && cs.flexDirection === 'row') ? 'row' : 'col';
       const inner = { l: r.left + bl, t: r.top + bt, r: r.right - (parseFloat(cs.borderRightWidth) || 0), b: r.bottom - (parseFloat(cs.borderBottomWidth) || 0) };
@@ -159,7 +165,7 @@ try {
       else { o.w = W; o.h = near(contentAlong, H, 1) ? undefined : H; }
       const bb = parseFloat(cs.borderBottomWidth) || 0;
       if (bt < 1 && bb >= 1) out.push({ k: 'box', o: { h: 1, bg: C(cs.borderBottomColor) }, kids: [] });
-      return { k: kind, o, kids: [...abs, ...out], r };
+      return { k: kind, o, kids: [...out, ...abs], r }; // (positioned ones over the flow, as the browser paints them: a drawer over the form)
     };
     // ── print: drop what lay would do anyway (a column's child fills its width; colour fg; weight 400)
     const print = (n, d, parentInnerW, parentAlign) => {
@@ -201,5 +207,5 @@ for (const [i, l] of res.lay.entries()) {
 }
 const lines = res.lay.map((l) => l.replace(/art "(a\d+)" w=(\d+) h=(\d+)/, (m, k, w, h) => { const a = res.art[k]; const nm = a?.els.length && packD[a.els[0].d.replace(/\s+/g, ' ').trim()]; if (nm) { named++; delete res.art[k]; return `icon ${nm} ${Math.max(+w, +h)}${a.color && a.color !== '#ffffff' ? '' : ' fg'}`; } return `art "${name}-${k}" w=${w} h=${h}`; }));
 fs.writeFileSync(new URL(`./parts/art/${name}.json`, import.meta.url), JSON.stringify(Object.fromEntries(Object.entries(res.art).map(([k, v]) => [`${name}-${k}`, v]))));
-process.stdout.write(`screen "${name}" ${res.w}${THEME ? ` theme=${THEME}` : ''} p=0 gap=0 bg=${res.bg || 'bg'}\n${lines.join('\n')}\n`);
+process.stdout.write(`screen "${name}" ${res.w}x${res.h}${THEME ? ` theme=${THEME}` : ''} p=0 gap=0 bg=${res.bg || 'bg'}\n${lines.join('\n')}\n`);
 console.error(`font ${res.font} · ${lines.length} lines, ${Object.keys(res.art).length} svgs, ${named} pack icons, ${Date.now() - t0} ms`);
