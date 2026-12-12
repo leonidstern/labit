@@ -1848,7 +1848,6 @@ function gather(b) {
   return true;
 }
 let boardWatching = false;
-const selfWrote = new Map(); // file -> text the frame action wrote (its own watcher event is not news)
 const watchBoards = () => {
   if (boardWatching || !fs.existsSync(B.dirOf(ROOT))) return;
   boardWatching = true;
@@ -1859,11 +1858,6 @@ const watchBoards = () => {
     watchTree(B.dirOf(ROOT), (event, file) => {
       const m = /^([a-z0-9][a-z0-9_-]*)(?:\.json|[\\/](?:([a-z][a-z0-9]*)\.html|[a-z0-9-]+\.(?:png|jpg|webp|gif)))$/.exec(file || '');
       if (!m) return; // a half-written .tmp, a file that is not a board's
-      if (m[2]) { // (a frame the frame action wrote just now, as it wrote it: told already)
-        const full = path.join(B.dirOf(ROOT), file), was = selfWrote.get(full);
-        // (each event of that write: the file is the text it wrote; it stays known a second, then is news again)
-        try { if (was !== undefined && fs.readFileSync(full, 'utf8') === was) return; } catch {}
-      }
       names.add(m[1]);
       boardCache.delete(m[1]);
       boardList = null;
@@ -3027,23 +3021,6 @@ const boardApi = async (req, res, url) => {
   if (req.method === 'POST') {
     if (!isAgent(req) && !isOwner(req)) return plain(res, 403, 'forbidden');
     const b = await sent(req);
-    // frame: a frame's own file, sent whole (lay's watcher: a save on the board in ~one round trip, no file watcher's
-    // pause; Leo 12 Dec "ok" to ~50 ms). Written, and the boards showing it told at once, as a hot update of that frame.
-    if (String(b.action) === 'frame') {
-      const name = String(b.name || ''), id = String(b.id || '');
-      if (!B.NAME.test(name) || !/^[a-z][a-z0-9]*$/.test(id) || typeof b.html !== 'string') return json(400, { error: 'frame: name, id and html' });
-      const bd = boardGet(name), f = bd?.frames.find((g) => g.id === id);
-      if (!f || f.src !== `/_lab/board/${name}/${id}`) return json(404, { error: `no frame ${id} of its own on ${name}` });
-      const file = path.join(B.dirOf(ROOT), name, `${id}.html`);
-      selfWrote.set(file, b.html);
-      setTimeout(() => selfWrote.get(file) === b.html && selfWrote.delete(file), 1000);
-      writeAtomic(file, b.html);
-      newestSaved = null;
-      shots.stale((src) => src === f.src);
-      version = { ...version, hot: (version.hot || 0) + 1, hotFiles: [{ path: f.src, kind: 'html' }] };
-      broadcast();
-      return json(200, { ok: true });
-    }
     // A board asked for with no page is about the page the agent's pins came from; with none, it says which page.
     if (String(b.action) === 'new' && !b.of && !b.flow && !b.screens) {
       b.of = handedPage.get(whoOf(sessionFrom(req)));
