@@ -180,7 +180,7 @@ export function mover(b: Ctx) {
     const now = new Set(big);
     for (const c of placed) {
       const gone = b.cards[c.gi ?? -1] !== c; // (taken off the board: frames.ts removed its box)
-      if (gone || (!now.has(c) && !c.held && !c.live && !c.box.matches('[data-lab-anchor],.hot,.upd,.bld,.in,.fresh,.pick') && !c.box.querySelector('.chg,.same'))) {
+      if (gone || (!now.has(c) && !c.held && !c.live && !c.box.matches('[data-lab-anchor],.upd,.bld,.in,.fresh,.pick') && !c.box.querySelector('.chg,.same'))) {
         if (!gone) c.box.remove();
         placed.delete(c);
       }
