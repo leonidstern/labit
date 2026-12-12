@@ -982,7 +982,7 @@ const setErrors = (page, device, list) => {
   if (pageErrors.size > 50) pageErrors.delete(pageErrors.keys().next().value);
   if (errorsFor(page) !== was) refreshText([page]);
 };
-const agentText = async (page, thread = '') => {
+const agentText = async (page, thread = '', whole = false) => {
   // Asked with the lab's own address, so the links the text gives are right as written. (It used to be asked as
   // http://localhost and every such string replaced afterwards, a comment's own "http://localhost:3000" included.)
   const res = await api.GET(new Request(`${origin || 'http://localhost'}/api?format=text&page=${encodeURIComponent(page)}${thread ? `&thread=${encodeURIComponent(thread)}` : ''}`, { headers: { host: 'localhost' } }));
@@ -992,7 +992,7 @@ const agentText = async (page, thread = '') => {
   const file = fileFor(page);
   const lines = [file && `file: ${slashed(file)}`, missingFor(page), errorsFor(page)].filter(Boolean);
   const out = sourceLines(lines.length ? local.replace(/^(page: .*)$/m, `$1\n${lines.join('\n')}`) : local, ROOT); // a framework's `written at:` line is checked against its file now
-  return boardText(page, file ? lineHints(out, file) : out);
+  return boardText(page, file ? lineHints(out, file) : out, whole);
 };
 // A plain HTML page: each comment's element is found in the file by its words, and its line said next to it
 // (`in file: pricing.html:30`), so an agent opens the file there instead of searching (sims, 20 Nov: a drawing's
@@ -1064,7 +1064,8 @@ const lineHints = (text, file) => {
 };
 // On a board: a board's text is its frames then its pins; a scratch frame's has one line saying which frame
 // of which board it is; a pin made on a board says which frame it is near or was made on, with that frame's label and size.
-const boardText = async (page, text) => {
+// (whole: every frame, the archived ones too, as /_lab/agent/<board> is read; a wait lists only those on the board now)
+const boardText = async (page, text, whole = false) => {
   if (!page.startsWith('/_board/') && !/^(near|seen on):/m.test(text)) return text;
   const [, , name, frame] = page.split('/');
   const b = page.startsWith('/_board/') && boardGet(name);
@@ -1073,7 +1074,7 @@ const boardText = async (page, text) => {
   // A frame's open pins: those made inside its own page copy, and those on the frame itself (a picture, a live page), which are
   // the board's (its own address, or the page it is over).
   const openOn = (bd, g) => [...(g.src.startsWith('/_lab/') ? commentsOf(`/_board/${bd.name}/${g.id}`) : []), ...[`/_board/${bd.name}`, boardHome(bd)].filter(Boolean).flatMap((k) => commentsOf(k).filter((c) => c.anchor?.board === bd.name && c.anchor.frame === g.id))].filter((c) => !c.parent && !c.resolved).length;
-  const listOf = (bd) => act.text(bd, { origin, file: of(bd), home: boardHome(bd) != null, pins: (g) => openOn(bd, g), shown: true });
+  const listOf = (bd) => act.text(bd, { origin, file: of(bd), home: boardHome(bd) != null, pins: (g) => openOn(bd, g), shown: !whole });
   const f = b && frame && b.frames.find((g) => g.id === frame);
   if (f) text = text.replace(/^(page: .*)$/m, `$1\n${act.frameLine(b, f, of(b))}`);
   else if (b && !frame) text = `${listOf(b)}\n${text}`;
@@ -3720,7 +3721,7 @@ const onAttachment = async (req, res, url, pathname) => {
 };
 const onAgentText = async (req, res, url, pathname) => {
   res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-  const said = await agentText(pathname.slice('/_lab/agent'.length), url.searchParams.get('thread') || ''); // ?thread=<id>: that thread whole, resolved too
+  const said = await agentText(pathname.slice('/_lab/agent'.length), url.searchParams.get('thread') || '', true); // ?thread=<id>: that thread whole, resolved too
   return res.end(boardRuleOnce(isLoopback(req) || isAgent(req) ? said : forGuestText(said)));
 };
 // A page's sections as the lab last read them (file -> id -> markup), from when the page asked for its versions: a save

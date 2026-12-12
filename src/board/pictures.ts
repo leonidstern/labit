@@ -196,7 +196,7 @@ const strip = (s: Shot, n: number): Src => {
 /** A picture with the frame it is in (a card, or one of its page's strips): where it is says how soon it is fetched. */
 type Placed = Pic & { f: Frame; vid?: HTMLVideoElement };
 type Src = { url: string; small: string; pw: number; iw: number; ih: number }; // url: the picture (and which one it is), small: its preview, pw wide
-const picOf = (f: Frame): Src | null => {
+const picOf = (f: Frame, shots = true): Src | null => {
   if (f.kind === 'image') {
     const [iw, ih] = [f.iw || 0, f.ih || 0];
     return { url: `${f.src}${f.v ? `?v=${f.v}` : ''}`, small: f.previewSrc || `${f.src}?preview${f.v ? `&v=${f.v}` : ''}`, pw: previewWidth(iw, ih), iw, ih }; // (v: when the picture was written: a new one is fetched anew)
@@ -204,7 +204,7 @@ const picOf = (f: Frame): Src | null => {
   const s = f.shot;
   // No picture of the page (a lab without a Chrome to take them: LABIT_CHROME=none): the page itself, drawn by this browser
   // (one SVG: its shapes or vectors, in any browser; HTML-in-Canvas for the rest, where it has it: livePicture below).
-  if (!s && f.src && !f.video) return { url: `live:${f.src}${f.v ? `?v=${f.v}` : ''}`, small: '', pw: 0, iw: f.w * 2, ih: f.h * 2 };
+  if (!s && !shots && f.src && !f.video) return { url: `live:${f.src}${f.v ? `?v=${f.v}` : ''}`, small: '', pw: 0, iw: f.w * 2, ih: f.h * 2 };
   return s ? { url: `/_lab/shot/${s.key}?v=${s.v}`, small: s.preview || `/_lab/shot/${s.key}?preview&v=${s.v}`, pw: previewWidth(s.iw, s.ih), iw: s.iw, ih: s.ih } : null;
 };
 
@@ -438,7 +438,7 @@ export function pictures(b: Ctx) {
       const have = c.job ? c.want || 0 : c.at || 0;
       if (have && c.f.w * b.cam.z * devicePixelRatio <= have) return;
     }
-    const p = picOf(c.f);
+    const p = picOf(c.f, b.latest?.shots !== false);
     if (!p || !b.gl) return;
     const { cam, view } = b;
     const f = c.f;
@@ -486,10 +486,12 @@ export function pictures(b: Ctx) {
         );
       }
       if (c.shp || c.shpBusy || c.shpV !== p.url) return;
-      // A page that is not shapes (the browser's own HTML): its live page in an iframe at every zoom, never a picture of it
-      // (Leo, 11 Dec: "use iframe for browser html why u do screenshots")
-      if (!(c as Card).box?.classList.contains('nopic')) ((c as Card).box?.classList.add('nopic'), b.live.pick());
-      return;
+      // A page that is not shapes (the browser's own HTML): the lab's picture of it, as on main (a big board stays fast: no
+      // page live inside it, Leo 5 Dec); in a lab that takes none, its live page in an iframe at every zoom
+      if (p.url.startsWith('live:')) {
+        if (!(c as Card).box?.classList.contains('nopic')) ((c as Card).box?.classList.add('nopic'), b.live.pick());
+        return;
+      }
     }
     const want = widthFor(f.w, p);
     keep(c, c.near, p, want, settled, (thumbs() && p.pw && Math.min(THUMB, p.pw)) || p.pw || Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(f.w, p, ahead), seen ? widthFor(f.w, p, 2) : want);
