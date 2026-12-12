@@ -200,14 +200,18 @@ export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefi
 
 /** Whether a drawing's lines pass within r px of a point (l, t: on the board's box), its area at x, y, w × h there. */
 export function inkHit(ink: Ink, x: number, y: number, w: number, h: number, l: number, t: number, r: number) {
-  // (its pieces worked out again each time: it is asked of the drawings near the pointer only)
-  let hit = false;
-  pieces(ink, (x0, y0, x1, y1, lw) => {
-    const [ax, ay, dx, dy] = [x + (x0 * w) / 1000, y + (y0 * h) / 1000, ((x1 - x0) * w) / 1000, ((y1 - y0) * h) / 1000];
-    const k = Math.max(0, Math.min(1, ((l - ax) * dx + (t - ay) * dy) / (dx * dx + dy * dy || 1)));
-    hit ||= Math.hypot(l - ax - dx * k, t - ay - dy * k) <= r + lw / 2;
-  });
-  return hit;
+  // Its pieces as packed for the GPU (held: made once a drawing), read back in px from the area's corner less a quarter
+  // (their 0 is −250 of 1000), squared distances, done at the first piece near enough.
+  const s = packOf(ink);
+  const [kx, ky, px, py] = [w / 1000 / Q, h / 1000 / Q, l - x + w / 4, t - y + h / 4];
+  for (let i = 0; i < s.length; i += 3) {
+    const [ax, ay, bx, by] = [(s[i] & 0xffff) * kx, (s[i] >>> 16) * ky, (s[i + 1] & 0xffff) * kx, (s[i + 1] >>> 16) * ky];
+    const [dx, dy, ex, ey] = [bx - ax, by - ay, px - ax, py - ay];
+    const k = Math.max(0, Math.min(1, (ex * dx + ey * dy) / (dx * dx + dy * dy || 1)));
+    const [fx, fy, rr] = [ex - dx * k, ey - dy * k, r + (s[i + 2] & 0xff) / 8];
+    if (fx * fx + fy * fy <= rr * rr) return true;
+  }
+  return false;
 }
 // (for the geometry bench: bench/drawings/geometry.mjs)
 export { pieces as inkPieces, packOf as inkPack };
