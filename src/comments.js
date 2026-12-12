@@ -42,7 +42,7 @@ import { stickToEnd } from './widget/stick.ts';
 import { fitInk, inkSvg } from './widget/ink.ts';
 import { bindActions } from './widget/actions.ts';
 import { bindDrag, draftHasText, drawOnce, endDrag, inkSaid, offerSelection, startDrag } from './widget/drag.ts';
-import { asks, bindBoardCam, inkParked, newBoard, pressBoard, showBoard } from './widget/boardcam.ts';
+import { asks, bindBoardCam, boardHas, inkParked, inksOnBoard, newBoard, pressBoard, showBoard } from './widget/boardcam.ts';
 import { bindFramework, overFramework, scanForFramework } from './widget/framework.ts';
 import { bindKeys } from './widget/keys.ts';
 import { followTap, liftTarget } from './widget/lifttap.ts';
@@ -1061,6 +1061,22 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // A drawing is no pin (Leo, 11 Dec: "i think drawings not needed to be pins btw, we can drop it and just select delete
   // them if needed"): its lines only, never new, not in the pins list nor stepped to (⌥W); the agent still has it.
   const isInk = (c) => Boolean(c && !c.parent && c.anchor?.ink);
+  // What a drawing's pin shows besides its place, as render() reads it: kept to see whether it can be left as it is.
+  const inkState = (c) => {
+    const sg = lineUp().get(c.id);
+    return [S.on, S.showDone, S.openId === c.id, Boolean(S.inkSel?.includes(c.id)), sg?.s, sg?.n, Boolean(repliesOf(c.id).length && needsReply(c)), S.posted === c.id, c.resolved, c.num, viewW, c.anchor];
+  };
+  // A drawing parked (the board draws it) and as it was at the last render: the same thread, lines and state, its frame there.
+  // (compared as they are, nothing made for each of 10,000 drawings)
+  const parkedAsWas = (c) => {
+    const pin = pinsById.get(c.id);
+    const d = pin && inkParked(pin) ? pinData.get(pin) : null;
+    const w = d?.was;
+    if (!w || d.c !== c || d.ink !== c.anchor?.ink || c.anchor?.kind !== 'board' || (c.anchor.frame && !boardHas(c.anchor.frame))) return false;
+    if (w[0] !== S.on || w[1] !== S.showDone || w[2] !== (S.openId === c.id) || w[3] !== Boolean(S.inkSel?.includes(c.id)) || w[7] !== (S.posted === c.id) || w[8] !== c.resolved || w[9] !== c.num || w[10] !== viewW || w[11] !== c.anchor) return false;
+    const sg = lineUp().get(c.id);
+    return w[4] === sg?.s && w[5] === sg?.n && w[6] === Boolean(repliesOf(c.id).length && needsReply(c));
+  };
   const unread = (c) => {
     if (isInk(c)) return [];
     const memo = passNow().unread;
@@ -1297,8 +1313,13 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     // …or, read at its newest, stays at its newest, so an answer that just came in is in view (as the chat follows new
     // messages; Leo, 17 Nov: "message scrolled up" on a phone).
     const prevAtEnd = prevBody ? prevBody.scrollHeight - prevBody.scrollTop - prevBody.clientHeight < 48 : false;
+    // A drawing the board draws (its pin parked out of the page: boardcam.ts) that is as it was at the last render (the
+    // same thread and lines, not open, picked or worked on) is left as it is: not placed, read or drawn again. Its place
+    // goes stale while it is parked; it is placed again as it comes back into the page (boardcam.ts near, syncInk). Placing
+    // all 10,000 again took ~80 ms each time a stroke was added to such a board.
+    const asWas = new Set(S.on && !dragged && inksOnBoard() ? threads().filter(parkedAsWas).map((c) => c.id) : []);
     // Every pin's place is read before anything is written, so the page lays out once per render, not once per pin.
-    const pinned = threads().filter(pinPlaced);
+    const pinned = threads().filter((c) => !asWas.has(c.id) && pinPlaced(c));
     const places = new Map(S.on ? pinned.map((c) => [c.id, placeOf(c)]) : []);
     readPins(pinned.map((c) => (c.anchor?.kind === 'board' ? frameBox(c.anchor) : c.anchor && c.anchor.kind !== 'page' && !places.get(c.id)?.moved ? findTarget(c.anchor) : null)));
     // A pin that is still there stays the same element, updated in place, so what runs on it (the agent's ring, a pop, a
@@ -1306,8 +1327,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     // "reloads" its animation). Everything else on the layer (cards, outlines, drafts) is drawn anew, as before; a pin
     // that was being dragged is drawn anew too.
     const old = dragged ? new Map() : new Map(pinsById);
-    const keep = new Set(old.values());
-    for (const n of Array.from(layer.children)) if (!keep.has(n)) n.remove();
+    for (let n = layer.firstElementChild, after; n; n = after) {
+      after = n.nextElementSibling;
+      if (!pinData.get(n) || pinsById.get(pinData.get(n).c?.id) !== n || dragged) n.remove(); // (what isn't a pin kept: drawn anew)
+    }
     pinsById.clear();
     const next = []; // what the layer holds when this is drawn, in order
     const add = (n) => (n && next.push(n), n);
@@ -1318,7 +1341,20 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     const lost = new Set(); // pins whose spot isn't on the page right now (see watchLost)
     const done = () => {
       watchLost(lost);
-      patchKids(layer, next); // pins still in place stay; the new ones go in, the gone ones come out
+      // Pins still in place stay; the new ones go in, the gone ones come out (patchKids, without a set of 10,000 drawings'
+      // pins and a copy of the layer's children each time: the pins gone are the old ones not drawn again, and what is
+      // left past the last one drawn is not drawn).
+      for (const [id, p] of old) if (pinsById.get(id) !== p) p.remove();
+      let at = layer.firstChild;
+      for (const n of next) {
+        if (n === at) at = at.nextSibling;
+        else layer.insertBefore(n, at);
+      }
+      while (at) {
+        const after = at.nextSibling;
+        at.remove();
+        at = after;
+      }
       flushPins(); // the rules of the pins the browser holds, now they are on the page (pinhold.ts)
       if ((S.closeFast || (still.matches && S.shown)) && !now && prev) { // reduced motion: a card or sheet fades out (a computer's went at once), no slide
         S.closeFast = false;
@@ -1387,6 +1423,12 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     drawPins(places);
     if (!S.on) return done();
     list.forEach((c) => {
+      if (asWas.has(c.id)) { // (as it was: above)
+        const pin = old.get(c.id);
+        next.push(pin);
+        pinsById.set(c.id, pin);
+        return;
+      }
       if (isPage(c)) return; // in the chat, not on the page
       // Done pins with nothing new in them step aside when done ones are hidden (D); an open one stays.
       if (!S.showDone && S.openId !== c.id && (c.resolved || workState(c)[0] === 'done') && !unread(c).length && !needsReply(c)) return;
@@ -1402,24 +1444,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         if (S.openId !== c.id) return;
       }
       const ink = zone && c.anchor.ink; // a drawing is its own pin: its lines, no marker (draw.ts)
-      // A drawing the board draws (its pin parked out of the page: boardcam.ts) that is as it was at the last render: the
-      // same thread, the same place, not open, picked or worked on: kept as it is. Placing every one again took ~80 ms
-      // each time a stroke was added to a board of 10,000.
-      const kept = ink && !dragged && !(ink.mark.startsWith('arrow') && !ink.whole) ? old.get(c.id) : null; // (an old arrow's head is made at each size)
-      // (what its drawing depends on: its place, and its state as the loop below reads it; a drawing can't be moved by a
-      // drag of its pin, so who may move it doesn't count. Compared as they are, nothing made for each of 10,000 drawings.)
-      const last = kept && inkParked(kept) ? pinData.get(kept) : null;
-      const k = last?.c === c && last.ink === ink ? last.same : null;
-      const sgk = k && lineUp().get(c.id);
-      const sel = Boolean(k && S.inkSel?.includes(c.id));
-      const asks = Boolean(k && repliesOf(c.id).length && needsReply(c));
-      if (k && k[0] === left && k[1] === top && k[2] === zone.left && k[3] === zone.top && k[4] === zone.width && k[5] === zone.height && k[6] === clipped && k[7] === why
-        && k[8] === under && k[9] === (S.openId === c.id) && k[10] === sel && k[11] === sgk?.s && k[12] === sgk?.n && k[13] === asks && k[14] === (S.posted === c.id)
-        && k[15] === c.resolved && k[16] === c.num && k[17] === viewW) {
-        next.push(kept);
-        pinsById.set(c.id, kept);
-        return;
-      }
       const outline = S.openId === c.id && !ink ? add(drawZone(zone, `saved${anim}`)) : null; // a drawn area shows its outline while open
       const news = unread(c);
       const movable = !zone && (S.isAdmin || store.get(`lab-edit:${c.id}`));
@@ -1584,7 +1608,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         if (zone && !ink) info.shown = add(drawZone(zone, 'saved'));
         else if (c.anchor?.quote && !quoted) quoted = c.anchor;
       }
-      info.same = ink ? [left, top, zone.left, zone.top, zone.width, zone.height, clipped, why, under, S.openId === c.id, Boolean(S.inkSel?.includes(c.id)), lineUp().get(c.id)?.s, lineUp().get(c.id)?.n, Boolean(repliesOf(c.id).length && needsReply(c)), S.posted === c.id, c.resolved, c.num, viewW] : null;
+      info.was = ink && !moved ? inkState(c) : null; // (what parkedAsWas compares)
       next.push(pin);
       pinsById.set(c.id, pin);
       if (S.openId === c.id) {

@@ -134,3 +134,102 @@ Going further means a render that leaves parked drawings out of these passes alt
 - **comments.js:** +913 B; gzip +396, brotli +367.
 - **boardview.js:** +19 B; gzip +29, brotli +43.
 - **pins.js:** +92 B; gzip +33, brotli +30.
+
+## On lay-gpu: perf/ink-lay vs a92b097
+
+All 22 commits of perf/ink-all that are not on origin/main, without the merges, were cherry-picked in order onto lay-gpu a92b097.
+- **Conflicts:** two, both in src/board/draw.ts. 7b78bdad (runs of drawings) and cca2a2e8 (camera uniform) were fitted to lay's renderer: `own.uniform`, `own.gone()`, `g.canvas`, `g.draw(…, enc => ink pass)`, `g.destroy()`. Nothing in packages/lay was touched.
+
+**Geometry bench**, real drawings (1,822 drawings, 8,016 strokes):
+
+| | a92b097 | perf/ink-lay |
+|---|---|---|
+| pieces | 590,639 | 271,809 |
+| bytes | 7.09 MB | 3.26 MB |
+| pack time | 32–35 ms | 46–49 ms |
+| hit test | 15.7–16.1 µs | 2.5–2.7 µs |
+
+**inkfps at 10,000 strokes**, one run each, headless Chromium (WebGPU):
+
+| | a92b097 | perf/ink-lay |
+|---|---|---|
+| pan: work p50 | 5.5 ms | 0.7 ms |
+| zoom: work p50 | 12.7 ms | 6.3 ms |
+| pan zoomed in: work p50 | 5.3 ms | 0.6 ms |
+| KB written per pan frame | 312 | 3.5 |
+| GPU p50, pan | 5.7 ms | 3.5 ms |
+| GPU p50, zoom | 7.9 ms | 6.0 ms |
+| add a stroke: main-thread task total | 1,299–1,349 ms | 35–49 ms |
+| add a stroke: longest task | 1,247–1,311 ms | none ≥ 50 ms |
+
+**Checks:**
+- **Build and typecheck:** clean.
+- **Node tests:** 124 of 125 pass (the 14 ink/board files plus pen). The one that fails is boardpreview: `location` is read at load in src/board/pictures.ts (NO_SHAPES). That comes from lay-gpu and fails the same way on a92b097.
+- **Browser tests (Chromium):** boardcanvas, boarddraw, boardzones, boardselect, draw, boardpins, boardhidepins, nativeboard, needreply, togglepins and boarddone pass.
+  - boardgpu fails 2 checks, "no page has an iframe" and "each page frame shows its screenshot". It fails the same 2 on a92b097.
+
+**Size vs a92b097:**
+- **comments.js:** +2,194 B; gzip +1,064, brotli +790.
+- **boardview.js:** +1,514 B; gzip +1,118, brotli +938.
+- **pins.js:** +92 B; gzip +33, brotli +30.
+
+## Loop 10: a zoom at 10,000 drawings (perf/ink-lay)
+
+**Cause (CPU profile of the zoom):** boardcam's camera follow went through every pin on every frame of a zoom:
+- `canSlide` twice;
+- `ghost`;
+- `place`, which ran `classList.contains('dragging')` on each drawing's pin;
+- `floatBox`, which ran `matches()` on each of the layer's 10,000 children.
+
+Together that was about 7 ms of the 7.9 ms main-thread time per frame.
+
+**Fix:** the pins the camera moves itself (every pin except the drawings the board draws) are listed once per render. The open, near and dragged drawings are added to `place` from small lists. The `.float` and `.dragging` lookups use the layer's live collections.
+
+| zoom at 10k (inkfps, 2 runs) | before | after |
+|---|---|---|
+| main thread p50 / p95 | 6.3 / 7.1 ms | 0.8 / 1.0 ms |
+| GPU p50 | 6.0 ms | 3.1 ms |
+| ink pass (GPU) p50 | 1.18 ms | 1.25 ms |
+
+The ink pass itself didn't change. The rest of the zoom's GPU time is frames and pictures.
+
+**Checks:** typecheck is clean. Of the Chromium board tests, these pass: boardcanvas, boarddraw, boardzones, boardselect, boardpins, boardhidepins, nativeboard, boardview, boardbig and boarddone. Three fail, and they fail the same way on the commit before:
+- boardgpu: 2 checks.
+- board: 2 checks.
+- boardframes: 1 check.
+
+All five failing checks are about page pictures and iframes.
+
+**Size:** comments.js +274 B (gzip +88, brotli +87).
+
+## Loop 11: render() leaves parked, unchanged drawings out (perf/ink-lay)
+
+**What changed in `render()`:**
+- **Skipped drawings:** a drawing that is parked, with the same thread, lines and state (on, show-done, open, picked, agent state, needs-reply, posted, resolved, number, window width) and its frame still on the board, is left out of `placeOf`, `readPins` and the loop body. It is only put back in `pinsById` and in the order. Its place is not kept up to date while it is parked.
+- **Placed again when it shows:** boardcam places a drawing again when it comes back into the page.
+  - Under the pointer, `near()` places it with the board's camera.
+  - When there is no WebGPU any more, `syncInk` un-parks all and asks for a render.
+  - Open and picked drawings go through the full path, as before.
+- **patchKids:** for the layer, removes the old pins that weren't drawn again and trims what is left past the last one, so there is no set of 10,000 pins and no copy of the children.
+
+**Adding a stroke at 10k:** times are from in-page timing around `render()` and a trace of the third add. The Mac was busy, so runs vary by ±2 ms.
+
+| | before (loop 9) | after |
+|---|---|---|
+| render() | 20–26 ms | 13.5–17 ms |
+| its microtask (with /changes and the sort) | 25–40 ms | 20 ms |
+
+**Left in render:** these are passes over every thread that aren't about where pins are:
+- the head (boardWorking, the agent line-up): 2 ms
+- `asWas` (one comparison per thread): 3–5 ms
+- clear: 2 ms
+- `drawList`: 2–3 ms
+- `drawPins`: 1 ms
+- patch walk: 2 ms
+
+**Checks:**
+- Typecheck is clean.
+- Node: 124 of 125 pass. boardpreview fails as before; that is fixed on lay-gpu.
+- Chromium: all of these pass: boardcanvas, boarddraw, boardzones, boardselect, draw, boardpins, boardhidepins, nativeboard, needreply, togglepins, boarddone, boardview, boardbig, edge-draw1, nativepins, undo.
+
+**Size:** comments.js +366 B (gzip +76, brotli +91).

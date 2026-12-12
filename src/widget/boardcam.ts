@@ -180,7 +180,7 @@ const slide = (c: Cam3, box: Box4) => {
 // A zoom with many pins: the board draws them (pinghost.ts), the layer see-through, till the camera rests.
 let ghosting = false;
 const GHOST_REST = 450; // ms the camera is still before the board's drawn pins are pins again
-const theBoard = () => (window as unknown as { __labBoard?: { working?: (w: Map<string, { line: string; stale: boolean }>) => void; ghost?: (g: unknown) => void; inks?: (l: InkPin[]) => boolean; inkNear?: (x: number, y: number) => HTMLElement[]; pinScale?: (z: number) => number; camera?: () => { z: number }; same?: (l: unknown) => void } }).__labBoard;
+const theBoard = () => (window as unknown as { __labBoard?: { working?: (w: Map<string, { line: string; stale: boolean }>) => void; ghost?: (g: unknown) => void; inks?: (l: InkPin[]) => boolean; inkNear?: (x: number, y: number) => HTMLElement[]; pinScale?: (z: number) => number; camera?: () => { x: number; y: number; z: number }; size?: (id: string) => unknown; same?: (l: unknown) => void } }).__labBoard;
 const unghost = () => {
   if (!ghosting) return;
   ghosting = false;
@@ -210,6 +210,10 @@ const ghost = (force = false) => {
 // none of the rest. A drawing being dragged shows its own lines. The board says whether it draws them (gpuink on the layer).
 /** The page's own lines of a drawing the board draws, kept out of the page (comments.js puts none in for it). */
 export const inkParked = (pin: HTMLElement) => parked.has(pin);
+/** The board is open and draws the drawings (WebGPU): a parked one can be left as it is (comments.js render). */
+export const inksOnBoard = () => gpuInk && Boolean(theBoard()?.inks);
+/** The open board has this frame. */
+export const boardHas = (id: string) => Boolean(theBoard()?.size?.(id));
 export type InkPin = { a: unknown; ink: unknown; pin: HTMLElement; color: string; alpha: number };
 let gpuInk = false;
 const looks = new Map<string, [string, number]>(); // a drawing's colour and opacity, by its pin's classes
@@ -242,7 +246,10 @@ const syncInk = () => {
     // (one already out of the page, its lines with it, stays so: only a new or redrawn one is looked at; 10,000 looked at
     // again on each stroke added took 15 ms)
     list.forEach((g, i) => !(parkedInk.get(g.pin) === g.ink && parkedAs.get(g.pin) === classes[i] && parked.has(g.pin)) && !nearNow.includes(g.pin) && park(g.pin));
-  } else for (const pin of parked.keys()) unpark(pin); // (no WebGPU now: the page draws them all again)
+  } else if (parked.size) {
+    for (const pin of parked.keys()) unpark(pin); // (no WebGPU now: the page draws them all again)
+    requestAnimationFrame(() => W.render()); // (placed where they are now: a parked one may have been left where it was: comments.js)
+  }
   for (const pin of parked.keys()) if (!pin.isConnected) parked.delete(pin);
   if (!on) near(null);
   others = null; // (which the board draws may have changed)
@@ -283,7 +290,9 @@ const near = (at: [number, number] | null) => {
   const come = next.filter((p) => !nearNow.includes(p));
   for (const pin of come) unpark(pin)?.classList.add('near');
   nearNow = next;
-  if (come.length && placedAt) place(placedAt, loose, lastBox); // (put where it is now)
+  // (put where it is now: a parked one is left where it was while the board draws it, comments.js)
+  const cam = placedAt || ((c) => c && ([c.x, c.y, c.z] as Cam3))(theBoard()?.camera?.());
+  if (come.length && cam) place(cam, loose, lastBox);
 };
 const pointed = (e: PointerEvent) => {
   if (!gpuInk || e.buttons) return; // (a press holds the drawing it began on)
