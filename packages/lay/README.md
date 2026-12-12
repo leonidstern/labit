@@ -80,6 +80,24 @@ parent or at=); so is a number that isn't one (`gap=wide`, a NaN) and a `$prop` 
 component takes its def line's props and any box's options. `node lay.mjs --schema` writes every kind and option, with
 what each value is, as JSON Schema (`SCHEMA` in lay.mjs is the list): the same for every project.
 
+## Motion between screens: flow
+A `flow` block at the end of a .lay plays its screens as an iOS app moves between them, one loop:
+```
+flow "Gym" wait=1
+  push "Today" "History"        then pop
+  sheet "Exercise" "Rest timer" then dismiss
+  cover "Exercise" "Live set"   then uncover
+  zoom "Workout" "Exercise" "Bench press"   (iOS 18 zoom out of the card with those words; unzoom)
+  hero "Today" "Workout" "Push day"         (matched geometry: the card flies, its insides cross-fade)
+  tab "Today" "Progress"                    (cross-fade)
+  bounce "Exercise" "PR"                    (the card with those words pops in)
+```
+Each step takes `spring=duration,bounce` (SwiftUI's `.spring(duration:bounce:)`) and `wait=` (seconds held before it).
+`node flow.mjs gym.lay [out]` writes `gym.flow.html` (one SVG: each screen a `<g>` with `<animateTransform>` translate and
+scale and `<animate>` opacity, sampled 60 a second; the GPU board plays it, lay-gpu), `gym.flow.web.html` (lay's own HTML of
+each screen moved by Web Animations from the same keys; `?t=seconds` holds it) and `gym.flow.json` (each step's start,
+settle time and its spring as CSS `linear()`). lay itself is unchanged: the block is taken out before the screens compile.
+
 ## Themes, fonts and the check
 - lay has no theme, font file or icon pack of its own: they are the project's. A project keeps them in a `themes/` folder
   (the nearest one up from the .lay file): `<name>.lay` holds its `font`, `var` colours and `icons "<pack>.json"`.
