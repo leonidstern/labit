@@ -3,7 +3,7 @@
 // Drag to mark: a mouse or a pen drags an area (or, holding D, a drawing) instead of a point; the ink at the end of a
 // drag; and the words selected with Shift + drag, offered as a comment on them.
 import { liveInk } from './ink.ts';
-import { penMove } from './pen.ts';
+import { penMove, penPlaces } from './pen.ts';
 import { holdWhileDrawing } from './hold.ts';
 import { cut, openingTag, short, wholeWords, zoneAnchor, zoneEl, anchorAt } from './anchoring.ts';
 
@@ -308,7 +308,7 @@ export function bindDrag(w: unknown) {
         // The move's own place on the page: asking the window how far it is scrolled made the browser lay the page out
         // again on every move (the ink had just changed), most of what a move took (issue 423).
         const pen = (S.pen ||= { at: null, t: 0 });
-        const add = penMove(pen, q, { x: e.pageX, y: e.pageY, t: e.timeStamp, pen: e.pointerType === 'pen', p: e.pressure });
+        const add = penMove(pen, q, penPlaces(e));
         // Shift held: the line is straight as it is drawn, flat, upright or at 45° from where it began, as it lands (Leo,
         // 23 Nov: "lines with shift should be straight line right away"; the wobbly line turning straight on lift blinked).
         // The hand's own line is kept beside it: once it stops running straight (a box, a loop) that is what shows.

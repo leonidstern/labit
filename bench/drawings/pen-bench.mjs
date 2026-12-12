@@ -54,7 +54,7 @@ const HANDS = {
     const c = [[0, 0], [120, 0], [120, 80], [0, 80], [0, 0]].map(([x, y]) => [x0 + x, y0 + y]);
     const side = 180;
     const ease = (u) => u * u * (3 - 2 * u);
-    return { T: side * 4, at: (t) => { const k = Math.min(3, Math.floor(t / side)); const u = ease(Math.min(1, (t - k * side) / side)); return { x: c[k][0] + (c[k + 1][0] - c[k][0]) * u, y: c[k][1] + (c[k + 1][1] - c[k][1]) * u }; } };
+    return { T: side * 4, corners: c.slice(1, 4), at: (t) => { const k = Math.min(3, Math.floor(t / side)); const u = ease(Math.min(1, (t - k * side) / side)); return { x: c[k][0] + (c[k + 1][0] - c[k][0]) * u, y: c[k][1] + (c[k + 1][1] - c[k][1]) * u }; } };
   },
 };
 // ---- the device: its samples (ms, place, pressure) over the hand's path
@@ -75,8 +75,10 @@ const device = (hand, dev) => {
   return out;
 };
 // ---- the browser: one move at each frame, with the device's samples since the last one as its coalesced moves
-const frames = (samples, fhz) => {
+const frames = (all, fhz) => {
   const out = [];
+  const samples = all.slice(1); // the first sample is the press
+  out.press = all[0];
   const fdt = 1000 / fhz;
   let at = 0;
   const ph = rnd() * fdt;
@@ -109,28 +111,26 @@ function oldStep(S, q, e) {
   out.push({ x: from ? from.x + (x - from.x) * k : x, y: from ? from.y + (y - from.y) * k : y, w });
   return out;
 }
-const shipped = (S, q, e) => penMove(S, q, { x: e.x, y: e.y, t: e.t, pen: e.pen, p: e.p });
-export const VARIANTS = { old: { step: oldStep, coalesced: false }, shipped: { step: shipped, coalesced: false } };
+const places = (e, all) => (all && e.co.length ? e.co : [e]).map((m) => ({ x: m.x, y: m.y, t: m.t, pen: e.pen, p: m.p }));
+const shipped = (all) => (S, q, e) => penMove(S, q, places(e, all));
+export const VARIANTS = { old: { step: oldStep }, 'new, no coalesced': { step: shipped(false) }, new: { step: shipped(true) } };
 
 // The stroke as drag.ts builds it: the press, then each move from the one that is 3 px away, then the lift's catch-up.
 function run(v, events, dev) {
   const S = { at: null, t: 0 };
-  const st = [{ x: events[0].x, y: events[0].y }];
+  const st = [{ x: events.press.x, y: events.press.y }];
   const tips = [];
   let active = false;
   let cpu = 0;
   let moves = 0;
-  const x0 = events[0].co[0].x;
-  const y0 = events[0].co[0].y;
+  const x0 = events.press.x;
+  const y0 = events.press.y;
   for (const e of events) {
     if (!active && hyp(e.x - x0, e.y - y0) > 3) active = true;
     if (!active) continue;
     const t0 = performance.now();
-    for (const m of v.coalesced && e.co.length ? e.co : [e]) {
-      const sample = { x: m.x, y: m.y, t: m.t, pen: dev.pen, p: m.p };
-      st.push(...v.step(S, st.at(-1), sample));
-      moves++;
-    }
+    st.push(...v.step(S, st.at(-1), { ...e, pen: dev.pen }));
+    moves++;
     cpu += performance.now() - t0;
     tips.push({ tf: e.tf, tip: st.at(-1) });
   }
@@ -208,11 +208,11 @@ const stats = (a) => {
   return { mean: a.reduce((x, y) => x + y, 0) / a.length, p99: s[Math.floor(s.length * 0.99)], max: s.at(-1) };
 };
 
-function measure(hand, dev, res, fhz) {
+function measure(hand, dev, res, fhz, events) {
   const { st, tips } = res;
   const line = drawn(st);
   // The hand's path over the time the line covers, every ms.
-  const tStart = tips.length ? tips[0].tf - 1000 / fhz : 0;
+  const tStart = events.press.t;
   const tEnd = tips.at(-1)?.tf ?? hand.T;
   const truth = [];
   for (let t = Math.max(0, tStart); t <= Math.min(hand.T, tEnd); t += 1) {
@@ -241,8 +241,9 @@ function measure(hand, dev, res, fhz) {
     }
     lagMs.push(t - bt);
   }
+  const corner = hand.corners ? mean(hand.corners.map((c) => toLine(c))) : undefined; // how far the line's turns are from the hand's
   const mid = (a) => a.slice(Math.floor(a.length * 0.1), Math.ceil(a.length * 0.9));
-  return { fit: (A.mean + B.mean) / 2, fitWorst: Math.max(A.max, B.max), fitP99: Math.max(A.p99, B.p99), lagPx: stats(mid(lagPx)).mean, lagMs: stats(mid(lagMs)).mean };
+  return { fit: (A.mean + B.mean) / 2, fitWorst: Math.max(A.max, B.max), fitP99: Math.max(A.p99, B.p99), fitMax: Math.max(A.max, B.max), corner, lagPx: stats(mid(lagPx)).mean, lagMs: stats(mid(lagMs)).mean };
 }
 // A slow straight line's shake: how far the kept points are from the real line (rms), the line's own turning
 // (the mean angle between one piece and the next, deg).
@@ -298,7 +299,7 @@ export function bench(variants, { fhz = 60, n = N } = {}) {
       const events = frames(device(hand, dev), fhz);
       for (const [name, v] of Object.entries(variants)) {
         const res = run(v, events, dev);
-        const m = measure(hand, dev, res, fhz);
+        const m = measure(hand, dev, res, fhz, events);
         const c = commit(res.st);
         rows[name].push({ ...m, ...(h === 'slowline' ? roughness(hand, res) : {}), kept: res.st.length, moves: res.moves, cpuUs: (res.cpu * 1000) / Math.max(1, res.moves), bytes: c.bytes, sent: c.points, commitMs: c.ms });
       }
@@ -313,7 +314,7 @@ export function print(table) {
   for (const row of table) {
     console.log(`\n${row.case}`);
     const names = Object.keys(row).filter((k) => k !== 'case');
-    const cols = [['points kept', 'kept', 0], ['bytes sent', 'bytes', 0], ['moves/stroke', 'moves', 0], ['us/move', 'cpuUs', 1], ['commit ms', 'commitMs', 2], ['line err mean px', 'fit', 2], ['err worst px', 'fitWorst', 2], ['tip lag px', 'lagPx', 2], ['tip lag ms', 'lagMs', 1], ['shake rms px', 'rms', 2], ['turn deg/pt', 'turn', 1]];
+    const cols = [['points kept', 'kept', 0], ['bytes sent', 'bytes', 0], ['events/stroke', 'moves', 0], ['us/event', 'cpuUs', 1], ['commit ms', 'commitMs', 2], ['line err mean px', 'fit', 2], ['err p99 px', 'fitP99', 2], ['err worst px', 'fitWorst', 2], ['tip lag px', 'lagPx', 2], ['tip lag ms', 'lagMs', 1], ['corner px', 'corner', 2], ['shake rms px', 'rms', 2], ['turn deg/pt', 'turn', 1]];
     console.log(`  ${'variant'.padEnd(14)}${cols.map((c) => c[0].padStart(18)).join('')}`);
     for (const n of names) console.log(`  ${n.padEnd(14)}${cols.map(([, k, d]) => (row[n][k] === undefined ? ''.padStart(18) : f(row[n][k], d).padStart(18))).join('')}`);
   }
