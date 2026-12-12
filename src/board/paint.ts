@@ -19,7 +19,7 @@ const GRID = 32;
 // visible"), and a hairline round each frame so a white page still has an edge on it; green round what a click picks
 // (hover) and what is picked (Leo, 23 Nov: "just same as hover").
 // (#f7f7f7, #1b1b1a, black and white at a tenth, white, #f6f5f1, black at .08, #1f7a4d: as shares of 255)
-const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1], join: [0, 0, 0, 0.28], mark: [1, 0.84, 0.1, 0.55] };
+const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1], pick: [0.204, 0.78, 0.349, 1], join: [0, 0, 0, 0.28], mark: [1, 0.84, 0.1, 0.55] };
 
 export function painter(b: Ctx) {
   // What is seen is drawn on the canvas, made once the renderer has started (WebGPU takes a moment to): the board is shown
@@ -323,6 +323,9 @@ export function painter(b: Ctx) {
       const line = picks.has(f.id) || f.id === ring ? C.ring : C.edge;
       if (!live || live.has(c)) body(c, x, y, w, h, items, line, true);
       else if (line === C.ring) items.push({ x: x - 1, y: y - 1, w: w + 2, h: h + 2, line, lw: 1 }); // (its tile has its plain edge)
+      // Picked: labit's green round it, 2 px outside, so it shows over a live page too and is not the hover's ring (Leo, 11 Dec:
+      // "page select is not shown").
+      if (picks.has(f.id)) items.push({ x: x - 3, y: y - 3, w: w + 6, h: h + 6, line: C.pick, lw: 2 });
       // Every frame's name over it, 12 px on the screen at any zoom (Leo, 8 Dec: "need to show title"), cut with … to the frame's
       // width, and none once the frame is under 40 px. A picture with no label of its own shows its file's name only once
       // pressed or picked (Leo, 23 Nov: "dont show picture names files always"); no size (Leo, 26 Nov).

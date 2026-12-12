@@ -57,6 +57,8 @@ try {
       await p.mouse.click(fa.x + 8, fa.y - 10); // on its name, drawn over it
       await sleep(400);
       check(eng, 'a click on a frame\'s name opens nothing', new URL(p.url()).pathname === was0, `${was0} -> ${p.url()}`);
+      await p.mouse.click(fa.x - 20, fa.y + 40); // (the click on its name picked it, as in Figma: let go, on the canvas)
+      await sleep(300);
       await tabTo('a');
       check(eng, 'Tab moves to a frame', await p.evaluate(() => __labBoard.selected() === 'a'));
       // ----- no Delete / ⌘D / ⌘Z on frames: nothing on the board changes the board file

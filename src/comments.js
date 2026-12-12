@@ -96,6 +96,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     begin,
     offerSelection,
     drawOnce: () => (drawOnce(), void part('draw')),
+    get dropThread() { return dropThread; },
+    get placed() { return placed; },
     sendDrawing,
     get addComment() { return addComment; },
     get bar() { return bar; },
@@ -1056,7 +1058,11 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   const mine = (c) => (plain(c.name) && plain(c.name) === plain(store.get('lab-name'))) || Boolean(store.get(`lab-edit:${c.id}`));
   // The agent's status messages ("on it") are never unread: they fold once the answer comes (messages.ts).
   const isNew = (c) => !S.seen.has(c.id) && !mine(c) && !isStatus(c);
+  // A drawing is no pin (Leo, 11 Dec: "i think drawings not needed to be pins btw, we can drop it and just select delete
+  // them if needed"): its lines only, never new, not in the pins list nor stepped to (⌥W); the agent still has it.
+  const isInk = (c) => Boolean(c && !c.parent && c.anchor?.ink);
   const unread = (c) => {
+    if (isInk(c)) return [];
     const memo = passNow().unread;
     if (!memo.has(c.id)) memo.set(c.id, [c, ...repliesOf(c.id)].filter(isNew));
     return /** @type {any[]} */ (memo.get(c.id));
@@ -1470,12 +1476,17 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       else pin.append(el('span', { class: 'tip', 'aria-hidden': 'true' }, tip));
       if (coarse && !pin.querySelector(':scope > .hit')) pin.append(el('i', { class: 'hit', 'aria-hidden': 'true' })); // a 44 pt place to tap (styles.css)
       pin.classList.toggle('ink', Boolean(ink));
+      pin.classList.toggle('sel', Boolean(ink && S.inkSel?.includes(c.id))); // a picked drawing
       // Its lines are made again only when the drawing changed: every render made all of them anew (49,900 strokes: half a
       // second before a pen press drew, 6 Dec). An arrow kept as its shaft only (before 23 Nov) has its head worked out at
       // the size shown, so it is made again each time, as before.
       if (ink && (info.ink !== ink || (ink.mark.startsWith('arrow') && !ink.whole) || !(pin.querySelector(':scope > svg.ink') || (info.ink === ink && inkParked(pin))))) {
-        pin.querySelector(':scope > svg')?.remove();
-        pin.append(inkSvg(ink, { left: 0, top: 0, width: zone.width, height: zone.height }));
+        // (made again while under the pointer: still to be clicked, its see-through line kept in the page)
+        const was = pin.querySelector(':scope > svg');
+        const svg = inkSvg(ink, { left: 0, top: 0, width: zone.width, height: zone.height });
+        if (was?.classList.contains('near')) svg.classList.add('near');
+        was?.remove();
+        pin.append(svg);
       }
       info.ink = ink || null;
       const held = placePin(pin, c, ink && zone, left, top, moved);
@@ -1530,6 +1541,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
           const c = pinData.get(pin).c;
           if (pin.dataset.dragged) return;
           if (e.altKey && mayResolve(c)) return toggleResolved(c);
+          // A drawing: a click picks it (Delete or Backspace takes it away, ⌘Z brings it back), no card.
+          if (isInk(c)) return void part('draw').then((d) => d.pickInk(W, c.id, e.shiftKey));
           // Phones: opening it goes through goTo, which moves the page so the pin sits above its sheet, not under it.
           // A board's pin too: the board flies in to it when zoomed out past reading (board/mount.ts look).
           if ((coarse || c.anchor?.kind === 'board') && S.openId !== c.id) return goTo(c);
@@ -2001,6 +2014,17 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       && !e.composedPath().some((n) => n instanceof HTMLElement && /^(BUTTON|A)$/.test(n.tagName)) && pickTicked()) {
       e.preventDefault();
       return;
+    }
+    // The picked drawing: Delete or Backspace takes it away (kept, for ⌘Z to bring back), Escape lets it go (draw.ts).
+    if (S.inkSel && bare && !e.repeat && !typing(e) && !inOtherWidget && /^(Backspace|Delete|Escape)$/.test(e.key)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return void part('draw').then((d) => d.dropInk(W, e.key));
+    }
+    if (S.on && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyZ' && !typing(e) && !inOtherWidget && S.inkGone?.at(-1)?.at > (placedAt.get(placed.at(-1)) || 0)
+      && !(/** @type {any} */ (window).__labBoard?.undoAt?.() > S.inkGone.at(-1).at)) {
+      e.preventDefault();
+      return void part('draw').then((d) => d.backInk(W));
     }
     if (S.on && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (/^z$/i.test(e.key || '') || (!/^[a-z]$/i.test(e.key || '') && e.code === 'KeyZ')) && !typing(e) && !inOtherWidget && placed.length
       && !(/** @type {any} */ (window).__labBoard?.undoAt?.() > (placedAt.get(placed.at(-1)) || 0))) {

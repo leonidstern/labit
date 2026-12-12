@@ -1553,8 +1553,17 @@ function spotOf(anchor): Spot {
   // One put on the frame on nothing the page could find again (a drawing, a pin on its picture: no selector): where it was on
   // the frame, the frame's px as the page's, the frame drawn centred at the page's width as api.ts draws it (one view: Leo,
   // 11 Dec, "drawings ... not inside canvas").
-  if (anchor.kind === 'board' && !B && anchor.page && anchor.frame && pagePath(anchor.page) === thisPage() && typeof anchor.fx === 'number')
-    return { left: anchor.fx, top: anchor.fy || 0, zone: null };
+  // A drawing (or an area) keeps its box: its shares of the frame, at the same scale, its pin at the corner its drag ended
+  // (as the board draws it: api.ts spot), so its lines are drawn on the page, not a pin in their corner (Leo, 11 Dec: "still no
+  // drawings on enter and some stray pins inside").
+  if (anchor.kind === 'board' && !B && anchor.page && anchor.frame && pagePath(anchor.page) === thisPage() && typeof anchor.fx === 'number') {
+    const W = Math.max(1, document.documentElement.clientWidth);
+    const fw = anchor.fw || W;
+    const sc = Math.min(1, W / fw); // (the inverse of onPageFrame: the frame drawn as the page is, 1:1, centred)
+    const [x, y] = [anchor.fx * sc + (W - fw * sc) / 2, (anchor.fy || 0) * sc];
+    const zone = anchor.zw ? { left: x, top: y, width: anchor.zw * fw * sc, height: (anchor.zh || 0) * (anchor.fh || 0) * sc } : null;
+    return { left: x + (zone && anchor.pinX ? zone.width : 0), top: y + (zone && anchor.pinY ? zone.height : 0), zone };
+  }
   return spotOnPage(anchor);
 }
 function spotOnPage(anchor): Spot {

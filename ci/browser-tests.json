@@ -79,6 +79,8 @@
   "tipedge": 6,
   "boardsbar": 40,
   "boardownerpins": 25,
+  "boardframepage": 20,
+  "boardheader": 25,
   "boardselect": 25,
   "boardnosnap": 8,
   "boxfits": 36,

@@ -1160,9 +1160,13 @@ const cachedList = (p, kind) => {
   return e.kinds.get(kind) || null;
 };
 // A page's comments changed: its file is written again and its kept list is dropped.
+// The other pages' kept lists go too: a page's list holds threads kept on other pages (a board's pin or drawing on a frame
+// of it, kept on the board's page: lib/comments-api.mjs), so a drawing put on a frame on the board showed on that frame's page
+// only once the page's own comments changed (Leo, 11 Dec: "still no drawings on enter").
 const pageChanged = (p) => {
-  pageRev.set(p, (pageRev.get(p) || 0) + 1);
-  dropList(p);
+  for (const k of new Set([p, ...lists.keys()])) pageRev.set(k, (pageRev.get(k) || 0) + 1);
+  lists.clear();
+  listsBytes = 0;
   unsaved.add(p);
   noteHome(p);
 };

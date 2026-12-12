@@ -19,7 +19,7 @@ It serves your HTML pages itself, or sits in front of your app's running dev ser
 ## What you can do
 
 - **Pin a spot.** Click a spot, drag an area, or Shift-drag to quote words. Your agent gets the words, the element, the section and the colours around them, and answers on the pin with a live status line while it works.
-- **Draw it.** Hold `D` and draw: a circle fixes, an X removes, an underline rewrites, an arrow moves, a caret adds. The drawing is sent when you lift; no words needed.
+- **Draw it.** Hold `D` and draw: a circle fixes, an X removes, an underline rewrites, an arrow moves, a caret adds. The drawing is sent when you lift; no words needed. It stays as its lines, not a pin: click one and press Delete to remove it (⌘Z brings it back).
 - **Tap an action.** Chips in the comment box (`go`, `more`, `no`) send a whole prompt in one word. Add your own in `~/.config/labit/settings.json`:
 
   ```json
