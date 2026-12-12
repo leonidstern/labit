@@ -248,11 +248,11 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     const ring = fill === 'none' && sw > 0;
     const drop = fid && drops.get(fid[1]);
     const inset = fid && insets.get(fid[1]);
-    // (its corners: data-r="top-left top-right bottom-right bottom-left"; data-smooth: Apple's smooth ones; its dashes)
+    // (its corners: data-r="top-left top-right bottom-right bottom-left"; its dashes)
     const rr = (n.getAttribute('data-r') || '').split(/[\s,]+/).filter(Boolean).map(Number);
     if (rr.length === 4) r = rr[0];
     const corners = rr.length === 4 ? rr.slice(1) : [-1, -1, -1];
-    const kind = n.hasAttribute('data-smooth') ? 1 : 0;
+    const kind = 0;
     const da = (n.getAttribute('stroke-dasharray') || '').split(/[\s,]+/).filter(Boolean).map(Number);
     const tail = (k: number, dash = [0, 0]) => [...(CL ?? [0, 0, -1, -1, 0]), 0, ...dash, ...corners, k];
     if (drop) { const dc = rgbaOf(drop.color); emit(x + drop.dx, y + drop.dy, w, h, r, (deg * Math.PI) / 180, ...dc.slice(0, 3), ...dc.slice(0, 3), 0, 0, 0, 0, drop.blur, op * dc[3] * drop.op, 0, 0, ...tail(kind)); }
@@ -286,8 +286,8 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
       anim.push({ at: how[0].map((i) => o + i), vals: raw.map(how[1]), times, ease: times.slice(1).map((_, i) => (sp[i]?.length === 4 ? sp[i] : null)), dur: secs(m.getAttribute('dur'), 1), begin: secs(m.getAttribute('begin')), rep: rc === 'indefinite' ? Infinity : Number(rc) || 1, freeze: m.getAttribute('fill') === 'freeze' });
     }
   };
-  // ---- what the shader does not draw (a turned group, a mask, a gradient of many colours, a pattern, a blend, a blur of
-  // what is behind): drawn by the browser into a picture of its box, in among the shapes where it is (z)
+  // ---- what the shader does not draw (a turned group, a gradient of many colours, a blur of what is behind, any other
+  // SVG it doesn't know): drawn by the browser into a picture of its box, in among the shapes where it is (z)
   const NS = 'http://www.w3.org/2000/svg';
   const pathOf = (n: Element) => { const p: number[] = []; for (let e: Element = n; e !== svg && e.parentElement; e = e.parentElement) p.unshift([...e.parentElement.children].indexOf(e)); return p; };
   const at = (root: Element, p: number[]) => p.reduce<Element | undefined>((e, i) => e?.children[i], root);
@@ -334,14 +334,14 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     for (const d of svg.querySelectorAll(DEFS)) if (!d.parentElement?.closest(DEFS)) root.append(d.cloneNode(true));
     if (vars) { const st = document.createElementNS(NS, 'style'); const m = varMode(); st.textContent = `svg{${vars.names.concat(Object.keys(vars.modes.dark || {})).map((q) => `--${q}:${valueOf(vars!, q, m)}`).join(';')}}`; root.append(st); }
     if (how === 'self') root.append(n.cloneNode(true));
-    else { // (what is under it in its box, then it: blurred under a frosted one, mixed under a blend)
+    else { // (what is under it in its box, blurred, then it: a frosted one)
       const before = svg.cloneNode(true) as Element;
       let e = at(before, pathOf(n))!;
       for (let q: Element = e; q !== before; q = q.parentElement!) while (q.nextElementSibling) q.nextElementSibling.remove();
       e.remove();
       const under = document.createElementNS(NS, 'g');
       under.append(...before.childNodes);
-      if (how === 'backdrop') {
+      {
         const f = document.createElementNS(NS, 'filter');
         f.id = '__behind'; f.setAttribute('x', '-50%'); f.setAttribute('y', '-50%'); f.setAttribute('width', '200%'); f.setAttribute('height', '200%');
         f.innerHTML = `<feGaussianBlur stdDeviation="${Number(n.getAttribute('data-backdrop')) / 2 || 5}"/>`;
@@ -353,9 +353,6 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
         const gg = document.createElementNS(NS, 'g'); gg.setAttribute('clip-path', 'url(#__box)');
         under.setAttribute('filter', 'url(#__behind)');
         gg.append(under); root.append(gg, e);
-      } else {
-        const gg = document.createElementNS(NS, 'g'); gg.setAttribute('style', 'isolation:isolate');
-        gg.append(under, n.cloneNode(true)); root.append(gg);
       }
     }
     for (const fo of root.querySelectorAll('foreignObject')) fo.remove(); // (HTML in an SVG image taints the picture: none)
@@ -371,7 +368,6 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     const k = n.localName;
     const url = (a: string) => /^url\(#([^)]+)\)$/.exec(n.getAttribute(a) || '')?.[1];
     if (n.hasAttribute('data-backdrop')) return 'backdrop';
-    if (/mix-blend-mode/.test(n.getAttribute('style') || '')) return 'blend';
     if (k === 'foreignObject' && n.hasAttribute('data-conic')) return 'conic';
     if (k === 'g' && n.getAttribute('transform')) return 'self';
     if (n.hasAttribute('mask')) return 'self';

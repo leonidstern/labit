@@ -164,8 +164,8 @@ const FLOATS = 24; // an item: six vec4f
 // box's distance (soft over one screen px) and its gradient along the box's diagonal, as an SVG objectBoundingBox one.
 // SH floats a shape (five vec4f): x, y, w, h | corner radius, turn (radians), colour 1 rgb… | …colour 2 rgb | stroke rgb, its
 // width (on the edge, half in and half out, as SVG's) | blur (a soft edge that wide: shadows), opacity, -, - | its clip: a
-// rounded box x, y, w (less than 0: none), h | its radius, its stroke's place (-1 inside, 0 on, 1 outside the edge), dash, gap |
-// its corners top right, bottom right, bottom left (less than 0: as the first), its kind (+1 smooth corners, +2 an inner
+// rounded box x, y, w (less than 0: none), h | its radius, -, dash, gap |
+// its corners top right, bottom right, bottom left (less than 0: as the first), its kind (+2 an inner
 // shadow: the colour inside, where the shape moved by colour 2's first two floats does not reach, blurred over blur px).
 export const SH = 32;
 const SHAPES = `struct U { view: vec2f, dpr: f32, k: f32, org: vec2f, pad: vec2f, clip: vec4f };
@@ -192,7 +192,7 @@ e = vec4f(e.x, e.y, 1.0 - (1.0 - e.z) * k0.a, e.w * ks.a); // (a variable's alph
 let half = a.zw * 0.5;
 var o: V;
 // (the quad: the shape, its stroke's outer part, its blur, and a px for the soft edge)
-let grow = s.w * (0.5 + 0.5 * max(g.y, 0.0)) + e.x * 1.5 + 1.5 / (u.k * u.dpr);
+let grow = s.w * 0.5 + e.x * 1.5 + 1.5 / (u.k * u.dpr);
 let q = (vec2f(f32(v & 1u), f32(v >> 1u)) * 2.0 - 1.0) * (half + vec2f(grow));
 let r = b.y; let cs = cos(r); let sn = sin(r);
 let w = a.xy + half + vec2f(q.x * cs - q.y * sn, q.x * sn + q.y * cs);
@@ -211,20 +211,13 @@ o.w = w; o.cb = f; o.cx = g;
 let m = min(half.x, half.y);
 o.rs = vec4f(min(b.x, m), min(select(h.x, b.x, h.x < 0.0), m), min(select(h.y, b.x, h.y < 0.0), m), min(select(h.z, b.x, h.z < 0.0), m));
 o.kd = u32(max(h.w, 0.0));
-o.rs = select(o.rs, -o.rs, (o.kd & 1u) == 1u); // (smooth corners: their radii negative, as a flag)
 return o;
 }
-// a rounded box's distance at p (from its middle): each corner its own radius; a negative one a smooth corner (a superellipse)
+// a rounded box's distance at p (from its middle): each corner its own radius
 fn rbox(p: vec2f, half: vec2f, rs: vec4f) -> f32 {
-var r = select(select(rs.w, rs.z, p.x > 0.0), select(rs.x, rs.y, p.x > 0.0), p.y < 0.0);
-let sm = r < 0.0;
-r = abs(r);
-if (sm) { r = min(r * 1.28, min(half.x, half.y)); }
+let r = select(select(rs.w, rs.z, p.x > 0.0), select(rs.x, rs.y, p.x > 0.0), p.y < 0.0);
 let q = abs(p) - half + vec2f(r);
-let k = max(q, vec2f(0.0));
-var len = length(k);
-if (sm && r > 0.0) { let z = k / r; len = r * pow(pow(z.x, 2.6) + pow(z.y, 2.6), 1.0 / 2.6); }
-return len + min(max(q.x, q.y), 0.0) - r;
+return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 @fragment fn fs(v: V) -> @location(0) vec4f {
 let d = rbox(v.l, v.hr.xy, v.rs); // frame px outside the shape (less than 0: in it)
@@ -241,9 +234,8 @@ return vec4f(v.c0 * a, a);
 let fill = clamp(0.5 - d / soft, 0.0, 1.0) * (1.0 - v.bo.z); // (bo.z: how see-through the fill is; 1: none, a ring)
 var col = mix(v.c0, v.c1, clamp(v.t, 0.0, 1.0)) * fill;
 var al = fill;
-if (v.st.w > 0.0) { // the stroke over the fill: its band, on the edge, inside it or outside it
-let off = v.cx.y * v.st.w * 0.5;
-var sa = clamp(0.5 - (abs(d - off) - v.st.w * 0.5) / px, 0.0, 1.0) * v.bo.w; // (bo.w: the stroke's alpha)
+if (v.st.w > 0.0) { // the stroke over the fill: its band, half each side of the edge
+var sa = clamp(0.5 - (abs(d) - v.st.w * 0.5) / px, 0.0, 1.0) * v.bo.w; // (bo.w: the stroke's alpha)
 if (v.cx.z > 0.0) { // dashes: along the side it is nearest
 let along = select(v.l.x + v.hr.x, v.l.y + v.hr.y, abs(v.l.x) / v.hr.x > abs(v.l.y) / v.hr.y);
 let per = v.cx.z + max(v.cx.w, 0.0);
