@@ -203,14 +203,14 @@ try {
       // A phone (393 wide, touch): the board's rows kept (a, b in one, c under them), each named, a sync group playing whole;
       // a swipe goes along a row and to the row below; a pin on a frame is on the same spot of its picture.
       const cur = await (await fetch(`${B}/_lab/api/board?name=vid`)).json();
-      await fetch(`${B}/_lab/api/board?name=vid`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ ...cur, rows: ['Pair'], frames: cur.frames.map((f) => ({ ...f, x: { a: 0, b: 400, c: 0 }[f.id], y: f.id === 'c' ? 1000 : 0, auto: false })) }) });
+      await fetch(`${B}/_lab/api/board?name=vid`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ ...cur, frames: cur.frames.map((f) => ({ ...f, x: { a: 0, b: 400, c: 0 }[f.id], y: f.id === 'c' ? 1000 : 0, auto: false })) }) });
       const ph = await browser.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: eng === 'chromium' });
       const q = await ph.newPage();
       await q.goto(`${B}/_lab/board/vid`);
       await q.waitForFunction(() => window.__labBoard?.drawn()?.shown, null, { timeout: 15000 });
       await sleep(2000);
       const rows = await q.evaluate(() => window.__labBoard.rows());
-      check(`${eng} phone`, 'the rows are kept: a and b side by side, c under them; named by the board, else by their labels', JSON.stringify(rows?.map((r) => r.ids)) === '[["a","b"],["c"]]' && rows[0].name === 'Pair', JSON.stringify(rows));
+      check(`${eng} phone`, 'the rows are kept: a and b side by side, c under them', JSON.stringify(rows?.map((r) => r.ids)) === '[["a","b"],["c"]]', JSON.stringify(rows));
       const boxes = await q.evaluate(() => Object.fromEntries(['a', 'b', 'c'].map((id) => { const s = window.__labBoard.box(id).style; return [id, [parseFloat(s.left), parseFloat(s.top)]]; })));
       check(`${eng} phone`, 'laid out in rows', boxes.a[1] === boxes.b[1] && boxes.b[0] > boxes.a[0] && boxes.c[1] > boxes.a[1] && boxes.c[0] === boxes.a[0], JSON.stringify(boxes));
       let pv;

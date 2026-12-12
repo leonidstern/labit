@@ -1,5 +1,4 @@
-// Big boards (an app's screens, row by row): rows, --row, --replaces keeping the old picture as a version. Nothing is
-// refused for how it is named or placed: the answer gives tips (Leo, 10 Dec: "better tools not grab their processes").
+// Big boards (an app's screens): find, --replaces keeping the old picture as a version, proposals and their mocks.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +6,7 @@ import path from 'node:path';
 import { tmp, rm } from './harness.mjs';
 import { png } from './pictures.mjs';
 import { act } from '../lib/boardact.ts';
-import { badName, check, read } from '../lib/board.ts';
+import { check, read } from '../lib/board.ts';
 
 const DIR = fs.realpathSync(tmp('boardbig'));
 after(() => rm([DIR]));
@@ -18,54 +17,24 @@ const shot = (name, w = 360, h = 780) => {
   return name;
 };
 let n = 0;
-const board = (rows) => {
+const board = () => {
   const name = `app${++n}`;
-  assert.ok(!act('new', { topic: name, rows }, env).error);
+  assert.ok(!act('new', { topic: name }, env).error);
   return name;
+};
+// Its frames put in one line by hand, as the board stores them once someone drags them there.
+const byHand = (name) => {
+  const file = path.join(DIR, '.lab/boards', `${name}.json`);
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  let x = 0;
+  for (const f of raw.frames) Object.assign(f, { x, y: 0, auto: undefined }), (x += f.w + 80);
+  fs.writeFileSync(file, JSON.stringify(raw));
 };
 const adder = (name) => (o) => act('add', { name, target: shot(`s${Math.random().toString(36).slice(2)}.png`), ...o }, env);
 
-test('a board of rows: each frame in one, placed right of its row', () => {
-  const name = board('Home, Trade ,Home');
-  const add = adder(name);
-  assert.deepEqual(read(DIR, name).rows, ['Home', 'Trade']);
-  for (const [label, row] of [['Loaded', 'Home'], ['Scrolled', 'Home'], ['All', 'Trade']]) assert.ok(!add({ label, row }).error);
-  const [a, b, c] = read(DIR, name).frames;
-  assert.equal(a.row, 'Home');
-  assert.equal(b.y, a.y, 'beside the row\'s last frame');
-  assert.ok(b.x > a.x + a.w);
-  assert.ok(c.y > a.y + a.h, 'a new row goes under the others');
-  assert.match(act('list', { name }, env).text, /rows: Home · Trade/);
-});
-
-test('no row, or a row not there yet: added all the same, with a tip; the new row is the board\'s', () => {
-  const name = board('Home,Trade');
-  const add = adder(name);
-  const none = add({ label: 'Loose' });
-  assert.ok(!none.error);
-  assert.match(none.text, /tip: --row puts it in its area/);
-  const perps = add({ label: 'Book', row: 'Perps' });
-  assert.ok(!perps.error);
-  assert.match(perps.text, /tip: made a new row "Perps"/);
-  assert.deepEqual(read(DIR, name).rows, ['Home', 'Trade', 'Perps']);
-});
-
-test('names: a row in front, a state word or a long name are added, with a tip', () => {
-  const name = board('Home');
-  const add = adder(name);
-  assert.match(add({ label: 'Home · Positions', row: 'Home' }).text, /tip: the row already says "Home": "Positions" alone/);
-  assert.match(add({ label: 'Positions (built)', row: 'Home' }).text, /tip: "built" says a state/);
-  assert.match(add({ label: 'Slider: option 4 after', row: 'Home' }).text, /tip: "option 4" says a state/);
-  assert.match(add({ label: 'Positions, with a very long name that says far too much', row: 'Home' }).text, /tip: names over 40/);
-  assert.equal(read(DIR, name).frames.length, 4);
-  assert.doesNotMatch(add({ label: 'Orders', row: 'Home' }).text, /tip:/, 'a good name gets none');
-  assert.equal(badName({ rows: [] }, 'Home · anything (built)'), '', 'a board with no rows gets no name tips');
-  assert.equal(badName({ rows: ['Home'] }, 'Homework list'), '', 'a word that only starts like a row is fine');
-});
-
 test('a stored status and branch (frame status went, 11 Dec) are dropped as the board is read', () => {
-  const name = board('Home');
-  assert.ok(!adder(name)({ label: 'Orders', row: 'Home' }).error);
+  const name = board();
+  assert.ok(!adder(name)({ label: 'Orders' }).error);
   const file = path.join(DIR, '.lab/boards', `${name}.json`);
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   Object.assign(raw.frames[0], { status: 'built', branch: 'feat/orders' });
@@ -74,14 +43,11 @@ test('a stored status and branch (frame status went, 11 Dec) are dropped as the 
   assert.deepEqual([f.status, f.branch, f.label], [undefined, undefined, 'Orders']);
 });
 
-test('the same screen twice gets a tip; --replaces keeps the old picture as a version, the frame its place and id', () => {
-  const name = board('Home');
+test('--replaces keeps the old picture as a version, the frame its place and id', () => {
+  const name = board();
   const add = adder(name);
-  assert.ok(!add({ label: 'Loaded', row: 'Home' }).error);
+  assert.ok(!add({ label: 'Loaded' }).error);
   const before = read(DIR, name).frames[0];
-  const twice = add({ label: 'loaded', row: 'Home' });
-  assert.ok(!twice.error);
-  assert.match(twice.text, new RegExp(`tip: ${before.id} is "Loaded" in Home too: --replaces ${before.id}`));
   const out = add({ replaces: before.id });
   assert.ok(!out.error, out.text);
   assert.match(out.text, /kept as version 1/);
@@ -91,36 +57,27 @@ test('the same screen twice gets a tip; --replaces keeps the old picture as a ve
   assert.equal(f.versions[0].label, 'Loaded');
   assert.ok(fs.existsSync(path.join(DIR, '.lab/boards', name, f.versions[0].file)), 'the old picture is kept');
   assert.ok(fs.existsSync(path.join(DIR, '.lab/boards', name, f.file)));
-  assert.equal(read(DIR, name).frames.length, 2, 'no frame added by the replace');
+  assert.equal(read(DIR, name).frames.length, 1, 'no frame added by the replace');
   assert.match(act('list', { name }, env).text, /"Loaded" {2}1 earlier/);
 });
 
-test('a board made with no rows: no tips; --row gives it its first row', () => {
-  assert.ok(!act('new', { topic: 'Free', of: '/' }, env).error);
-  const out = act('add', { name: 'free', target: shot('h.png'), label: 'Home · anything (built)' }, env);
-  assert.ok(!out.error, out.text);
-  assert.doesNotMatch(out.text, /tip:/);
-  assert.ok(!act('add', { name: 'free', target: shot('i.png'), row: 'Home', label: 'Start' }, env).error);
-  assert.deepEqual(read(DIR, 'free').rows, ['Home']);
-});
-
-test('find: by words in name, row or id, on one board or all', () => {
-  const name = board('Order forms,Perps');
+test('find: by words in name or id, on one board or all', () => {
+  const name = board();
   const add = adder(name);
-  add({ label: 'Limit form, empty', row: 'Order forms' });
-  add({ label: 'Limit, target typed', row: 'Order forms' });
-  add({ label: 'Close drawer', row: 'Perps' });
+  add({ label: 'Limit form, empty' });
+  add({ label: 'Limit, target typed' });
+  add({ label: 'Close drawer' });
   const one = act('find', { name, query: 'limit' }, env).text;
   assert.match(one, /^2 found:/);
   assert.match(one, /"Limit form, empty"/);
-  assert.match(act('find', { name, query: 'perps close' }, env).text, /1 found:\n\S+ .*"Close drawer"/);
+  assert.match(act('find', { name, query: 'drawer close' }, env).text, /1 found:\n\S+ .*"Close drawer"/);
   assert.match(act('find', { query: 'close drawer' }, env).text, new RegExp(`1 found:\\n${name}  `), 'every board, each line with its board');
   assert.match(act('find', { name, query: 'nothing here' }, env).text, /Nothing has "nothing here"/);
 });
 
 test('a proposal page given again with --replaces: its copy changes, the frame stays', () => {
-  act('new', { topic: 'Notes', rows: 'Token' }, env);
-  assert.ok(!act('add', { name: 'notes', target: shot('n1.png'), row: 'Token', label: 'Chart' }, env).error);
+  act('new', { topic: 'Notes' }, env);
+  assert.ok(!act('add', { name: 'notes', target: shot('n1.png'), label: 'Chart' }, env).error);
   const s1 = read(DIR, 'notes').frames[0];
   fs.writeFileSync(path.join(DIR, 'chart.html'), '<h1>Chart bigger</h1><ol><li>Taller chart</li><li>Lighter price axis</li></ol>');
   assert.ok(!act('add', { name: 'notes', target: 'chart.html', for: s1.id, label: 'Chart bigger' }, env).error);
@@ -134,11 +91,12 @@ test('a proposal page given again with --replaces: its copy changes, the frame s
   assert.match(act('list', { name: 'notes' }, env).text, /1 option\b/);
 });
 
-test('a proposal --for a screen sits beside it in its row, the frames after it moved over; --picked ticks its options', () => {
-  act('new', { topic: 'Props', rows: 'Token' }, env);
-  const one = act('add', { name: 'props', target: shot('p1.png'), row: 'Token', label: 'Chart' }, env);
-  const two = act('add', { name: 'props', target: shot('p2.png'), row: 'Token', label: 'Orders' }, env);
+test('a proposal --for a screen sits beside it, the frames after it moved over; --picked ticks its options', () => {
+  act('new', { topic: 'Props' }, env);
+  const one = act('add', { name: 'props', target: shot('p1.png'), label: 'Chart' }, env);
+  const two = act('add', { name: 'props', target: shot('p2.png'), label: 'Orders' }, env);
   assert.ok(!one.error && !two.error);
+  byHand('props');
   const [s1, s2] = read(DIR, 'props').frames;
   fs.writeFileSync(path.join(DIR, 'opts.html'), '<h1>Bigger chart</h1><p>Why.</p><ol><li>Taller</li><li>Lighter axis</li><li><b>Full width</b> hide the side</li></ol>');
   const r = act('add', { name: 'props', target: 'opts.html', for: s1.id }, env);
@@ -146,7 +104,6 @@ test('a proposal --for a screen sits beside it in its row, the frames after it m
   const b = read(DIR, 'props');
   const p = b.frames.find((f) => f.for === s1.id);
   assert.equal(p.for, s1.id);
-  assert.equal(p.row, 'Token');
   assert.equal(p.x, s1.x + s1.w + 40);
   assert.equal(b.frames.find((f) => f.id === s2.id).x, s2.x + p.w + 40);
   assert.ok(!act('set', { name: 'props', frame: p.id, picked: '1,3' }, env).error);
@@ -157,18 +114,19 @@ test('a proposal --for a screen sits beside it in its row, the frames after it m
 });
 
 test('board find searches a proposal by its options', () => {
-  act('new', { topic: 'Search', rows: 'Token' }, env);
-  assert.ok(!act('add', { name: 'search', target: shot('f1.png'), row: 'Token', label: 'Axis' }, env).error);
+  act('new', { topic: 'Search' }, env);
+  assert.ok(!act('add', { name: 'search', target: shot('f1.png'), label: 'Axis' }, env).error);
   fs.writeFileSync(path.join(DIR, 'axis.html'), '<h1>Axis</h1><ol><li><b>Lighter</b> the price labels are too heavy</li></ol>');
   assert.ok(!act('add', { name: 'search', target: 'axis.html', for: read(DIR, 'search').frames[0].id }, env).error);
   assert.match(act('find', { name: 'search', query: 'labels heavy' }, env).text, /1 found/);
 });
 
-test('on a board laid out by hand, a picture added or moved --after a frame goes right beside it, in its row', () => {
-  act('new', { topic: 'After', rows: 'Token' }, env);
-  const one = act('add', { name: 'after', target: shot('a1.png'), row: 'Token', label: 'Chart' }, env);
-  const two = act('add', { name: 'after', target: shot('a2.png'), row: 'Token', label: 'Orders' }, env);
+test('on a board laid out by hand, a picture added or moved --after a frame goes right beside it', () => {
+  act('new', { topic: 'After' }, env);
+  const one = act('add', { name: 'after', target: shot('a1.png'), label: 'Chart' }, env);
+  const two = act('add', { name: 'after', target: shot('a2.png'), label: 'Orders' }, env);
   assert.ok(!one.error && !two.error);
+  byHand('after');
   const [s1, s2] = read(DIR, 'after').frames;
   assert.ok(Number.isFinite(s1.x) && Number.isFinite(s2.x));
   const m = act('add', { name: 'after', target: shot('a3.png'), after: s1.id, label: 'Mock' }, env);
@@ -177,7 +135,6 @@ test('on a board laid out by hand, a picture added or moved --after a frame goes
   const mock = b.frames.find((f) => f.label === 'Mock');
   assert.equal(mock.x, s1.x + s1.w + 40);
   assert.equal(mock.y, s1.y);
-  assert.equal(mock.row, 'Token');
   assert.equal(b.frames.find((f) => f.id === s2.id).x, s2.x + mock.w + 40);
   // moved back to the end: beside Orders, and the gap it left closes
   assert.ok(!act('move', { name: 'after', frame: mock.id, after: s2.id }, env).error);
@@ -188,14 +145,15 @@ test('on a board laid out by hand, a picture added or moved --after a frame goes
 });
 
 test('a picture set --for a proposal --option N is that option\'s mock: in its option\'s column beside the proposal, listed as a mock', () => {
-  act('new', { topic: 'Mocks', rows: 'Token' }, env);
-  const one = act('add', { name: 'mocks', target: shot('m1.png'), row: 'Token', label: 'Chart' }, env);
+  act('new', { topic: 'Mocks' }, env);
+  const one = act('add', { name: 'mocks', target: shot('m1.png'), label: 'Chart' }, env);
   assert.ok(!one.error);
+  byHand('mocks');
   const s1 = read(DIR, 'mocks').frames[0];
   fs.writeFileSync(path.join(DIR, 'mopts.html'), '<h1>Chart</h1><ol><li>Taller</li><li>Lighter</li></ol>');
   assert.ok(!act('add', { name: 'mocks', target: 'mopts.html', for: s1.id }, env).error);
   const p = read(DIR, 'mocks').frames.find((f) => f.for === s1.id && !f.option);
-  const m = act('add', { name: 'mocks', target: shot('m2.png'), row: 'Token', label: 'Mock' }, env);
+  const m = act('add', { name: 'mocks', target: shot('m2.png'), label: 'Mock' }, env);
   assert.ok(!m.error);
   const mk = read(DIR, 'mocks').frames.find((f) => f.label === 'Mock');
   assert.match(act('set', { name: 'mocks', frame: mk.id, for: p.id, option: 3 }, env).text, /1 to 2/);
@@ -220,17 +178,17 @@ test('a picture set --for a proposal --option N is that option\'s mock: in its o
 });
 
 test('board list says which options are recommended', () => {
-  act('new', { topic: 'Recs', rows: 'Token' }, env);
-  assert.ok(!act('add', { name: 'recs', target: shot('r1.png'), row: 'Token', label: 'Axis' }, env).error);
+  act('new', { topic: 'Recs' }, env);
+  assert.ok(!act('add', { name: 'recs', target: shot('r1.png'), label: 'Axis' }, env).error);
   fs.writeFileSync(path.join(DIR, 'recs.html'), '<h1>Axis</h1><ol><li>Lighter</li><li>Hidden (recommended)</li><li>Both</li></ol>');
   assert.ok(!act('add', { name: 'recs', target: 'recs.html', for: read(DIR, 'recs').frames[0].id }, env).error);
   assert.match(act('list', { name: 'recs' }, env).text, /3 options, recommended 2\b(?!, none)/);
 });
 
 test('a placeholder: an empty frame shaped like the screen it follows, marked building, filled by --replaces with no blank version', () => {
-  const name = board('Money');
+  const name = board();
   const add = adder(name);
-  const a = add({ row: 'Money', label: 'Withdraw' });
+  const a = add({ label: 'Withdraw' });
   const id = /Added (\w+)/.exec(a.text)[1];
   const p = act('add', { name, target: 'placeholder', label: 'Withdraw: review', after: id }, env);
   assert.ok(!p.error, p.error);
@@ -243,14 +201,6 @@ test('a placeholder: an empty frame shaped like the screen it follows, marked bu
   f = read(DIR, name).frames.find((x) => x.id === pid);
   assert.equal(f.building, undefined);
   assert.equal(f.versions, undefined, 'the blank is no version');
-});
-
-test('an .html page added to a board of rows gets the tip to put it beside its screen as a proposal', () => {
-  const name = board('Token');
-  fs.writeFileSync(path.join(DIR, 'opts.html'), '<!doctype html><h1>Options</h1>');
-  const r = act('add', { name, target: 'opts.html', row: 'Token' }, env);
-  assert.ok(!r.error, r.error);
-  assert.match(r.text + (r.tips || []).join(' '), /one screenshot.*proposal\.html --for <screen>.*--option N/);
 });
 
 test('a picture frame keeps its picture\'s shape: sides held to 200..4000 together (Leo, 11 Dec: "frames bigger than images")', () => {

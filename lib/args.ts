@@ -24,7 +24,7 @@ export function windowsPagePath(opts: Opts): string | null {
 }
 // One list of flags for every command: anything else starting with -- is refused, so a typo
 // (`reply abc "Done" --resolv`) stops instead of landing in the reply's text. After a bare --, all is words.
-const SWITCHES = ['--wifi', '--no-wifi', '--no-open', '--resolve', '--wait', '--new', '--all', '--bg', '--dev', '--done', '--on-it', '--question', '--first', '--no-check'];
+const SWITCHES = ['--wifi', '--no-wifi', '--no-open', '--resolve', '--wait', '--new', '--all', '--bg', '--dev', '--done', '--on-it', '--question', '--first', '--screens', '--no-check'];
 /** What an agent's reply is, from its flag (reply --done / --on-it / --question): the thread's state is read from it.
  *  undefined when none is given; an error when more than one is. */
 export function replyIntent(opts: Opts): 'done' | 'working' | 'question' | undefined | Error {
@@ -115,7 +115,7 @@ export const WRITE_SHORT = "Write answers short (read in a small window, often a
 // Where a new version of something goes: beside the one it follows, so nobody hunts for it at the page's end (Leo, 23 Nov).
 // The first hand-off says it short; the skill says it whole (test/skill-sync).
 export const NEW_VERSION_NEAR = 'A new version: on a research page, right after the one it follows, never at the bottom, its heading saying so; on a live project, where it was asked, as a board variant, the page unchanged until picked.';
-const VALUED = ['--port', '--name', '--page', '--pages', '--timeout', '--dir', '--proxy', '--model', '--at', '--progress', '--choice', '--hint', '--recommend', '--of', '--variants', '--widths', '--flow', '--label', '--width', '--after', '--quote', '--file', '--board', '--frame', '--sync', '--poster-at', '--rows', '--row', '--replaces', '--for', '--picked', '--option'];
+const VALUED = ['--port', '--name', '--page', '--pages', '--timeout', '--dir', '--proxy', '--model', '--at', '--progress', '--choice', '--hint', '--recommend', '--of', '--variants', '--widths', '--flow', '--label', '--width', '--after', '--quote', '--file', '--board', '--frame', '--sync', '--poster-at', '--replaces', '--for', '--picked', '--option'];
 // Flags given more than once, each time adding one (reply --choice "A" --choice "B"): a list, in the order given.
 const REPEATED = ['--choice', '--hint'];
 // The command line's words (pos) and options (opts), and any --flag it doesn't know.

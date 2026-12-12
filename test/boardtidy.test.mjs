@@ -19,7 +19,7 @@ const env = { root: DIR, origin: 'http://localhost:1', open: () => 0, titleOf: (
 let n = 0;
 const board = () => {
   const name = `tidy${++n}`;
-  assert.ok(!act('new', { topic: name, rows: 'Home,Trade' }, env).error);
+  assert.ok(!act('new', { topic: name }, env).error);
   return name;
 };
 const add = (name, o, pic = png(360, 780)) => {
@@ -32,10 +32,10 @@ const add = (name, o, pic = png(360, 780)) => {
 
 test('tidy names what could go and why, and changes nothing', () => {
   const name = board();
-  const keep = add(name, { label: 'Loaded', row: 'Home' });
-  const debug = add(name, { label: 'Loaded debug overlay', row: 'Home' });
-  const old = add(name, { label: 'All', row: 'Trade' });
-  const fresh = add(name, { label: 'All', row: 'Trade' });
+  const keep = add(name, { label: 'Loaded' });
+  const debug = add(name, { label: 'Loaded debug overlay' });
+  const old = add(name, { label: 'All' });
+  const fresh = add(name, { label: 'All' });
   const before = fs.readFileSync(path.join(DIR, '.lab/boards', `${name}.json`), 'utf8');
   const out = act('tidy', { name }, env);
   assert.ok(!out.error, out.text);
@@ -50,7 +50,7 @@ test('tidy names what could go and why, and changes nothing', () => {
 
 test('tidy keeps frames with open pins out of its list', () => {
   const name = board();
-  const asked = add(name, { label: 'old Home', row: 'Home' });
+  const asked = add(name, { label: 'old Home' });
   pinned.add(asked);
   const out = act('tidy', { name }, env);
   assert.match(out.text, new RegExp(`${asked} \\(1 open pin\\)`));
@@ -60,8 +60,8 @@ test('tidy keeps frames with open pins out of its list', () => {
 
 test('archive: off the board with its file and place kept; open pins refused; restore puts it back', () => {
   const name = board();
-  const a = add(name, { label: 'Loaded', row: 'Home' });
-  const b = add(name, { label: 'Scrolled', row: 'Home' });
+  const a = add(name, { label: 'Loaded' });
+  const b = add(name, { label: 'Scrolled' });
   const at = read(DIR, name).frames.find((f) => f.id === b);
   pinned.add(a);
   const out = act('archive', { name, frames: [a, b] }, env);
@@ -88,19 +88,18 @@ test('a phone shot among phone shots is drawn at their width, not bigger (Leo, 1
     fs.writeFileSync(path.join(DIR, f), png(w, h));
     return f;
   };
-  assert.ok(!act('add', { name, target: shot(1206, 2622), row: 'Home', label: 'One', width: 360 }, env).error);
-  const out = act('add', { name, target: shot(1206, 2622), row: 'Home', label: 'Two' }, env);
-  assert.match(out.text, /tip: drawn 360 wide, as the other screens in Home are/);
+  assert.ok(!act('add', { name, target: shot(1206, 2622), label: 'One', width: 360 }, env).error);
+  const out = act('add', { name, target: shot(1206, 2622), label: 'Two' }, env);
+  assert.match(out.text, /tip: drawn 360 wide, as the screens like it on the board are/);
   const two = read(DIR, name).frames.at(-1);
   assert.deepEqual([two.w, two.h], [360, 783]);
-  // In another row with none like it yet: the board's own shots decide.
-  act('add', { name, target: shot(1206, 2622), row: 'Trade', label: 'Three' }, env);
+  act('add', { name, target: shot(1206, 2622), label: 'Three' }, env);
   assert.equal(read(DIR, name).frames.at(-1).w, 360);
   // A wide picture isn't like them: drawn as itself (2x).
-  act('add', { name, target: shot(1600, 1000), row: 'Home', label: 'Wide' }, env);
+  act('add', { name, target: shot(1600, 1000), label: 'Wide' }, env);
   assert.equal(read(DIR, name).frames.at(-1).w, 800);
   // --width wins; resizing keeps the picture's shape.
-  act('add', { name, target: shot(1206, 2622), row: 'Home', label: 'Big', width: 603 }, env);
+  act('add', { name, target: shot(1206, 2622), label: 'Big', width: 603 }, env);
   const big = read(DIR, name).frames.at(-1);
   assert.equal(big.w, 603);
   act('add', { name, target: big.id, width: 360 }, env);
@@ -125,9 +124,9 @@ test('tidy names two frames whose pictures are the same screen, and not a third 
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   const name = board();
   const rows = png(360, 780, (x, y) => (y % 60 < 20 && x > 20 && x < 300 ? 30 : 240)); // lines of "text"
-  const one = add(name, { label: 'Withdraw: filled', row: 'Home' }, rows);
-  const two = add(name, { label: 'Withdraw: address', row: 'Trade' }, rows);
-  const other = add(name, { label: 'Settings', row: 'Home' }, png(360, 780, (x, y) => (x % 90 < 30 && y > 100 ? 30 : 240)));
+  const one = add(name, { label: 'Withdraw: filled' }, rows);
+  const two = add(name, { label: 'Withdraw: address' }, rows);
+  const other = add(name, { label: 'Settings' }, png(360, 780, (x, y) => (x % 90 < 30 && y > 100 ? 30 : 240)));
   const fr = read(DIR, name).frames;
   const looks = await shots.looks(fr.map((f) => ({ src: `/${path.relative(DIR, imageFile(DIR, name, f.file))}`, file: imageFile(DIR, name, f.file) })));
   assert.ok(looks.every(Boolean), 'each picture has its look');

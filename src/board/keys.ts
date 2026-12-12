@@ -95,10 +95,9 @@ export function keys(b: Ctx) {
     const count = box.querySelector('span')!;
     let hits: string[] = [];
     let at = -1;
-    const names = Array.isArray(b.latest?.rows) ? (b.latest!.rows as unknown[]).filter((r): r is string => typeof r === 'string') : [];
     const words = (id: string) => {
       const f = b.find(id)!.f;
-      return `${f.id} ${f.row || names.find((r) => f.label?.startsWith(`${r} · `)) || ''} ${f.label || ''} ${(f.options || []).map((o) => `${o.t} ${o.d || ''}`).join(' ')}`.toLowerCase(); // (a proposal by its options too)
+      return `${f.id} ${f.label || ''} ${(f.options || []).map((o) => `${o.t} ${o.d || ''}`).join(' ')}`.toLowerCase(); // (a proposal by its options too)
     };
     const go = (by: number) => {
       if (!hits.length) return;

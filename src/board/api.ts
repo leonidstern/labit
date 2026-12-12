@@ -205,26 +205,6 @@ export function boardApi(b: Ctx) {
         ['copy link', () => void navigator.clipboard?.writeText(link)],
       ];
     },
-    /** What the right-click menu offers for the frame at a screen point (widget/motion.ts): its status, and its row on a
-     *  board of rows. The same as labit board set, from the board (Leo, 10 Dec: tools for people and agents alike). */
-    frameMenu: (sx: number, sy: number): [string, () => void][] => {
-      b.measure();
-      const f = b.inBox(sx, sy) ? b.cardAt(sx, sy)?.f : undefined;
-      if (!f || !b.latest) return [];
-      const id = f.id;
-      // (No status rows: "needs a pick / built, not shipped / the app today" went, Leo 11 Dec: "remove this feature".)
-      const rows: [string, () => void][] = [];
-      const names = (Array.isArray(b.latest.rows) ? (b.latest.rows as unknown[]) : []).filter((r): r is string => typeof r === 'string' && Boolean(r));
-      const mine = f.row || names.find((r) => f.label?.startsWith(`${r} · `)) || '';
-      // Moved to another row: after that row's last frame, its name losing the old row in front.
-      for (const r of names) if (r !== mine) rows.push([`move to ${r}`, () => {
-        const there = b.cards.map((c) => c.f).filter((g) => g.id !== id && (g.row || names.find((n) => g.label?.startsWith(`${n} · `))) === r);
-        const at = there.length ? { x: Math.max(...there.map((g) => g.x + g.w)) + 40, y: Math.min(...there.map((g) => g.y)) } : null;
-        const label = mine && f.label?.startsWith(`${mine} · `) ? f.label.slice(mine.length + 3) : f.label;
-        void b.write((g) => (g.id === id ? { row: r, label, ...(at && { ...at, auto: false }) } : undefined));
-      }]);
-      return rows;
-    },
     /** The widget's drawings, drawn by the board from now on (true), or not: no WebGPU (ink.ts). */
     inks: (list: InkPin[]) => {
       if (!b.gl?.ink) return false;

@@ -19,7 +19,7 @@ const GRID = 32;
 // visible"), and a hairline round each frame so a white page still has an edge on it; green round what a click picks
 // (hover) and what is picked (Leo, 23 Nov: "just same as hover").
 // (#f7f7f7, #1b1b1a, black and white at a tenth, white, #f6f5f1, black at .08, #1f7a4d: as shares of 255)
-const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1], band: [0, 0, 0, 0.025], join: [0, 0, 0, 0.28], mark: [1, 0.84, 0.1, 0.55], bandDark: [1, 1, 1, 0.03] };
+const C: Record<string, RGBA> = { bg: [0.969, 0.969, 0.969, 1], bgDark: [0.106, 0.106, 0.102, 1], dot: [0, 0, 0, 0.1], dotDark: [1, 1, 1, 0.1], page: [1, 1, 1, 1], card: [0.965, 0.961, 0.945, 1], edge: [0, 0, 0, 0.08], ring: [0.122, 0.478, 0.302, 1], join: [0, 0, 0, 0.28], mark: [1, 0.84, 0.1, 0.55] };
 
 export function painter(b: Ctx) {
   // What is seen is drawn on the canvas, made once the renderer has started (WebGPU takes a moment to): the board is shown
@@ -294,18 +294,6 @@ export function painter(b: Ctx) {
     }
     const at = kept.at;
     const box = (fs: Frame[]) => [Math.min(...fs.map((f) => f.x)), Math.min(...fs.map((f) => f.y)), Math.max(...fs.map((f) => f.x + f.w)), Math.max(...fs.map((f) => f.y + f.h))].map((v, i) => (v + (i % 2 ? cam.y : cam.x)) * z);
-    // A board of rows on a computer: a band behind each row, every other one tinted, so the areas read apart from far out
-    // (Leo, 10 Dec: big boards). Its name is drawn with the frames' (below).
-    // (each from halfway to the row above to halfway to the one below, so bands never lie over another row)
-    const spans = (b.areas || []).map((r) => r.ids.map((id) => at.get(id)!).filter(Boolean)).map((fs) => (fs.length ? box(fs) : null));
-    spans.forEach((s, i) => {
-      if (i % 2 || !s) return;
-      const [l, t, rt, bt] = s;
-      const up = spans[i - 1] ? (t - spans[i - 1]![3]) / 2 : 40 + 60 * z;
-      const down = spans[i + 1] ? (spans[i + 1]![1] - bt) / 2 : 60 * z;
-      const p = Math.max(8, 60 * z);
-      if (l - p < W && t - up < H && rt + p > 0 && bt + down > 0) items.push({ x: l - p, y: t - up, w: rt - l + p * 2, h: bt - t + up + down, fill: d ? C.bandDark : C.band });
-    });
     // A proposal joined to the screen it changes: a thin line from that screen's right edge to the proposal's left one,
     // stepped where they are not level (Leo, 10 Dec).
     for (const c of kept.fors) {
@@ -322,7 +310,6 @@ export function painter(b: Ctx) {
       if (Math.abs(by - ay) > 0.5) items.push({ x: mx - lw / 2, y: Math.min(ay, by), w: lw, h: Math.abs(by - ay), fill: col });
       items.push({ x: Math.min(mx, bx), y: by - lw / 2, w: Math.abs(bx - mx), h: lw, fill: col });
     }
-    const rowNames = (b.areas || []).map((r) => `${r.name} · `);
     // The frames on the screen (and a little over it: names), found by grid.ts; far out with many, most of them drawn from
     // tiles (tiles.ts), the rest one by one.
     const seen = b.inRect(-cam.x, -cam.y, -cam.x + W / z, -cam.y + (H + 24) / z);
@@ -343,22 +330,20 @@ export function painter(b: Ctx) {
       const nx = x;
       if (w >= 40 && (!img || f.label || picks.has(f.id) || f.id === b.pressed)) {
         const had = named.get(c);
-        // (in a row of its own name, the name without it: "Home · Loaded" is "Loaded" in row Home)
         const full = b.renamed?.get(f.id) ?? (label(c.s) || '');
-        const pre = rowNames.find((n) => full.startsWith(n));
         const room = w - (nx - x) - (c.small ? 0 : Math.min(c.vfw || 0, w * 0.7)); // (less its ‹ ›, frames.ts flips)
-        const s = zooming && had && !had.gone ? null : title(pre ? full.slice(pre.length) : full, `12px ${FONT}`, room);
+        const s = zooming && had && !had.gone ? null : title(full, `12px ${FONT}`, room);
         const was = s || (owed ? had : undefined); // (not made yet: the one it had, no wider than the frame)
         if (s) named.set(c, s);
         const m = b.marks;
-        if (was && m?.hits.has(f.id)) for (const [mx, mw] of marksIn(pre ? full.slice(pre.length) : full, `12px ${FONT}`, room, m.words)) if (mx < room) names.push({ x: nx + mx - 1, y: y - 4 - was.h, w: Math.min(mw + 2, room - mx), h: was.h, fill: C.mark });
+        if (was && m?.hits.has(f.id)) for (const [mx, mw] of marksIn(full, `12px ${FONT}`, room, m.words)) if (mx < room) names.push({ x: nx + mx - 1, y: y - 4 - was.h, w: Math.min(mw + 2, room - mx), h: was.h, fill: C.mark });
         if (was && (s || held(was))) put(names, was, nx, y - 4 - was.h, { alpha: 0.75, ...(!s && { clip: [nx, -1e9, x + w, 1e9] as const }) });
       }
     }
-    // A phone's rows (rows.ts), and a computer's of a board of rows: each one's name over it, bold, held at the left edge
+    // A phone's rows (rows.ts): each one's name over it, bold, held at the left edge
     // while the row is scrolled sideways.
     let below = -1e9; // the row above's bottom: far out, a name that would lie over it is not drawn
-    for (const r of b.rows || b.areas || []) {
+    for (const r of b.rows || []) {
       const fs = r.ids.map((id) => at.get(id)!).filter(Boolean);
       if (!r.name || !fs.length) continue;
       const [l, t, rt, bt] = box(fs);
@@ -366,8 +351,6 @@ export function painter(b: Ctx) {
       const ok = s && t - 24 - s.h >= below;
       below = bt;
       if (ok) put(names, s, Math.min(Math.max(l, 8), rt - s.w), t - 24 - s.h, { alpha: 0.9 });
-      // Far out on a computer, no room over the row: its name to its left, so every area can still be found.
-      else if (s && !b.rows && l - 16 - s.w > 0) put(names, s, l - 16 - s.w, t + Math.max(0, (bt - t - s.h) / 2), { alpha: 0.9 });
     }
     // The widget's pins, drawn here while a zoom goes (widget/pinghost.ts), over everything as the page has them: each at its spot, scaled from its own corner as the page scales it.
     // (each its own size at this zoom: smaller far out, none when the frames are smaller than a pin)
