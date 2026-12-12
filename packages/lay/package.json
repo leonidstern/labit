@@ -14,7 +14,7 @@
     "lay-measure": "./measure.mjs",
     "lay-check": "./check.mjs"
   },
-  "files": ["lay.mjs", "watch.mjs", "measure.mjs", "check.mjs", "edit.mjs", "dom2lay.mjs", "parts/", "gpu/", "README.md", "OPTIONS.md"],
+  "files": ["lay.mjs", "flow.mjs", "flow-profile.mjs", "watch.mjs", "measure.mjs", "check.mjs", "edit.mjs", "dom2lay.mjs", "parts/", "gpu/", "README.md", "OPTIONS.md"],
   "engines": { "node": ">=22" },
   "license": "MIT"
 }

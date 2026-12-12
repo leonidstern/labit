@@ -155,9 +155,11 @@ const svgOfToks = (ts) => ts.filter((t) => t.t !== 'gone').map((t) => t.s).join(
 
 // ── the timeline: each layer's place at every key (translate x y, scale about its origin, opacity)
 export const flowOf = (src, base) => {
+  const t0 = performance.now();
   const { rest, flow } = splitFlow(src);
   const F = parseFlow(flow);
   const raw = compile(rest, base, { mark: true });
+  const ms = { lay: performance.now() - t0 }; // (the time: lay laying out the screens, then the timeline; the profile reads it)
   const byName = new Map(raw.map((sc) => [sc.name, sc]));
   const W = raw[0].w, H = raw[0].h;
   const get = (nm, step) => { const sc = byName.get(nm); if (!sc) throw new Error(`flow line ${step.line}: no screen "${nm}" (${[...byName.keys()].join(', ')})`); return sc; };
@@ -260,18 +262,22 @@ export const flowOf = (src, base) => {
         const fly = layer({ kind: 'rect', name: `card · ${words}`, fill: ca.fill, rect: Array.from({ length: K }, () => [...ca.box, ca.r]) }); // (under the insides)
         const pa = layer({ kind: 'part', name: `${a} · ${words}`, toks: takePart(LA.scr, ca.box, ca.tok), card: ca, of: LA });
         const pb = layer({ kind: 'part', name: `${b} · ${words}`, toks: takePart(LB.scr, cb.box, cb.tok), card: cb, of: LB });
-        const kAB = cb.box[2] / ca.box[2];
         // before the step: A's card and its insides go as A goes; after it, B's as B goes; A's are gone
         pa.segs.push({ S: LA, from: 0, to: m.i0, box: ca.box, r: ca.r }, { S: LA, from: m.i0 + m.n + 1, to: K, gone: true });
         pb.segs.push({ S: LB, from: 0, to: m.i0, gone: true }, { S: LB, from: m.i0 + m.n + 1, to: K });
         fly.segs.push({ S: LA, from: 0, to: m.i0, box: ca.box, r: ca.r }, { S: LB, from: m.i0 + m.n + 1, to: K, box: cb.box, r: cb.r });
-        anim(LA, (L, i, p, u) => { L.a[i] = Math.max(0, 1 - u * 2); });
-        anim(LB, (L, i, p, u) => { L.a[i] = Math.min(1, u * 1.6); });
+        // (one screen at a time under the card: A gone in the first 30% of the time, B in from 20% to 70%; at half each
+        // the two screens' words lay over each other, Leo's "z problems", 12 Dec)
+        const clamp = (v) => Math.max(0, Math.min(1, v));
+        anim(LA, (L, i, p, u) => { L.a[i] = clamp(1 - u / 0.3); });
+        anim(LB, (L, i, p, u) => { L.a[i] = clamp((u - 0.2) / 0.5); });
         anim(fly, (L, i, p) => { L.rect[i] = [0, 1, 2, 3].map((j) => lerp(ca.box[j], cb.box[j], p)).concat(lerp(ca.r, cb.r, p)); L.a[i] = 1; });
-        // (each card's insides about the card's corner: A's grow to B's place and fade out, B's come from A's and fade in)
-        const about = (L, i, sc, tx, ty, c) => { L.s[i] = sc; L.t[i] = [c[0] * (1 - sc) + tx, c[1] * (1 - sc) + ty]; };
-        anim(pa, (L, i, p, u) => { about(L, i, lerp(1, kAB, p), lerp(0, cb.box[0] - ca.box[0], p), lerp(0, cb.box[1] - ca.box[1], p), ca.box); L.a[i] = Math.max(0, 1 - u * 2.5); });
-        anim(pb, (L, i, p, u) => { about(L, i, lerp(1 / kAB, 1, p), lerp(ca.box[0] - cb.box[0], 0, p), lerp(ca.box[1] - cb.box[1], 0, p), cb.box); L.a[i] = Math.min(1, Math.max(0, u * 2.5 - 1)); });
+        // (each card's insides ride on the card's corner at their own size, as SwiftUI lays a matched view's words out again
+        // in its new frame rather than scaling them: grown with the card, a template's words came out twice as big. A's fade
+        // out in the first 25% of the time, B's in from 40% to 80%)
+        const ride = (L, i, tx, ty) => { L.s[i] = 1; L.t[i] = [tx, ty]; };
+        anim(pa, (L, i, p, u) => { ride(L, i, lerp(0, cb.box[0] - ca.box[0], p), lerp(0, cb.box[1] - ca.box[1], p)); L.a[i] = clamp(1 - u / 0.25); });
+        anim(pb, (L, i, p, u) => { ride(L, i, lerp(ca.box[0] - cb.box[0], 0, p), lerp(ca.box[1] - cb.box[1], 0, p)); L.a[i] = clamp((u - 0.4) / 0.4); });
         break;
       }
       case 'bounce': {
@@ -305,7 +311,8 @@ export const flowOf = (src, base) => {
       L.a[i] = g.gone ? 0 : S.a[i] * (L.own ? Math.min(1, L.own[i] * 4) : 1);
     }
   }
-  return { F, W, H, T, times, layers, steps };
+  ms.timeline = performance.now() - t0 - ms.lay;
+  return { F, W, H, T, times, layers, steps, ms, screens: raw.length };
 };
 
 // ── the board's file: one SVG, each layer a <g> with its moves (the GPU board plays them: shapes.ts groupMoves)
