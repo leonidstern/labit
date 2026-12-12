@@ -1,0 +1,52 @@
+# Board drawing geometry, 2026-12-12 (branch perf/ink-geometry)
+
+`src/board/ink.ts` only: how a drawing's Catmull-Rom curves become the straight pieces the GPU draws (one instance each, 12 bytes), and the hit test. The packed format (3 × u32 a piece) and draw.ts are unchanged.
+
+Bench: `node bench/drawings/geometry.mjs [ink.ts] [--real <lab comment files>]`. It makes 1,822 drawings, 8,016 strokes and 330,878 points, laid down the way a pointer lays them (60/120 Hz): cursive, printed letters, scribbles (thinned to 500 points the way the widget does it), long hand-drawn straight lines, rings, arrows and dots, half of them with pen widths. "Stray" is the distance from the page's exact curve (each span sampled 16 times) to the nearest piece, in board px at 100 % (multiply by 4 at the 400 % maximum zoom). "Real" is the 23 drawings (833 points) in Leo's local lab comment files. Their areas are taken as 1000 px, and their data is not committed. Timings are on the Mac Studio, minimum of 3–5 runs.
+
+**Tolerance:** every point of the page's curve stays within **CUT + JOIN = 0.25 px** of a piece on the board at 100 % (1 px at 400 %), whatever the size of the drawing's area.
+
+## Loops (8,000 made-up strokes)
+
+| loop | change | pieces (a stroke) | bytes a stroke | pack | hit a query | stray max | stray mean | kept |
+|---|---|---|---|---|---|---|---|---|
+| 0 | baseline: cut by length, 1–4 pieces a span | 590,639 (73.7) | 884 | 29–37 ms | 13.5–15.8 µs | **10.22 px** (88 units) | 0.039 px | — |
+| 1 | Wang's bound per span, 0.2 units | 1,609,807 (200.8) | 2,410 | 60 ms | 25.7 µs | 0.107 px | 0.005 px | only together with 2 (on its own it gives 2.7× the pieces) |
+| 2 | + join straight runs (direction cone, O(1) a point), 0.1 + 0.35 units | 331,298 (41.3) | 496 | 132 ms | 71 µs | 0.334 px | 0.066 px | yes, 0af65548 |
+| 3 | inkHit reads the packed pieces, squared distances, stops at the first hit | = | = | = | **1.7 µs** | = | = | yes, 7c233f7a |
+| 4 | pieces go into one growing Float64Array, joining state kept out of closures | = | = | **54 ms** | = | = | = | yes, 99b64016 |
+| 5 | tolerance in board px (0.06 + 0.19 px), not area units | **271,809 (33.9)** | **407** | 50 ms | 1.7 µs | **0.235 px** | 0.075 px | yes, 2db60941 |
+| 6 | cut points by forward differences | = | = | 40–43 ms | = | = | = | yes, 4471abe8 |
+
+**End to end:** 54 % fewer GPU instances and bytes. Worst stray goes from 10.2 px to 0.24 px. Hit tests are 6–8× faster. Packing is 1.4× slower (5.0 µs a stroke, against 3.6), and it runs once per drawing.
+
+Per kind, pieces a stroke and worst stray, before → after:
+
+| kind | before | after |
+|---|---|---|
+| straight | 99.2, 0.96 px | 82.9, 0.20 px |
+| ring | 199.0, 0.53 px | 102.6, 0.24 px |
+| cursive | 324.8, 10.22 px | 121.5, 0.21 px |
+| scribble | 366.9, 7.64 px | 258.6, 0.22 px |
+| arrow | 27.1, 0.56 px | 16.3, 0.20 px |
+| printed | 14.9, 1.07 px | 7.0, 0.21 px |
+
+**Real drawings** (23, sparse fast mouse strokes, ~36 points across a 1000-unit area): 2,055 → 2,743 pieces (+33 %), worst stray 30.96 → 0.21 px. The old cut was badly wrong on these: about 31 px off on a 1000 px area. Getting them right costs pieces.
+
+## Tried and reverted
+
+- **The whole span at once when the piece can take its handles** (convex hull): 0 % fewer pieces, under 5 % faster. Not worth the code.
+- **Starting a new piece for a whole span when the current one can't take it:** +15 % pieces.
+- **Recursive de Casteljau halving with a hull flatness test**, instead of Wang's bound: +7 % pieces and slower.
+- **RDP simplification of the raw points before fitting** (eps 0.05 / 0.1 / 0.2 px): only −2 / −1 / −6 % pieces, but the worst stray from the page's curve rose to 1.7–2.5 px (Catmull-Rom swings differently through fewer points), and packing got slower. Joining the output pieces does the same job, with a guaranteed bound.
+- **Tolerance sweeps** (CUT / JOIN, in units, before loop 5): 0.1 / 0.1 → 678k pieces; 0.05 / 0.15 → 507k; 0.1 / 0.25 → 401k; 0.1 / 0.35 → 331k; 0.2 / 0.25 → 425k; 0.3 / 0.15 → 532k; 0.45 / 0 → 1.13M. JOIN does most of the work, and a fine CUT helps the join. In px (loop 5), totals of 0.25 / 0.35 / 0.45 px gave 272k / 230k / 205k pieces.
+- **LOD per zoom:** not done. The tolerance is already 1 px at the maximum zoom, and a coarser level for zoomed-out views needs a second buffer or a re-upload, which belongs to draw.ts.
+
+## Checks
+
+- **Tests:** `node --import ./test/setup.mjs --test test/boardink.test.mjs test/ink.test.mjs test/board.test.mjs` → 34 / 34 pass. The new `test/boardink.test.mjs` checks the bound on tight loops (also on a small area), that a straight line is one piece, dots, width changes, the packed size, and hit tests against the exact curve.
+- **Typecheck:** `npm run typecheck`: no type errors.
+- **Build (`npm run build`):**
+  - `public/_lab/comments.js`: unchanged at 257,147 B, gzip 84,745, brotli 74,260. The board's code is not in it.
+  - `boardview.js`: 127,023 → 128,454 B (+1,431), gzip 46,008 → 46,748 (+740), brotli 40,955 → 41,636 (+681).
+- No browser check of the WebGPU drawing was run. No browser test covers board ink pixels. The pieces are the same kind (round-capped segments, drawn with max blending), in the same format.
