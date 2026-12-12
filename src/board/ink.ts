@@ -166,3 +166,5 @@ export function inkHit(ink: Ink, x: number, y: number, w: number, h: number, l: 
   });
   return hit;
 }
+// (for the geometry bench: bench/drawings/geometry.mjs)
+export { pieces as inkPieces, packOf as inkPack };
