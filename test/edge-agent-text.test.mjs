@@ -141,7 +141,9 @@ test('a wait\'s hand-off and comments.md: the same comment stays quoted there to
   // A reply in a thread the session has: the short thread form.
   await send({ page: '/index', parent: pinId, name: 'Eve', text: TEXT });
   const second = (await cli('wait', '--bg', '--timeout', '5')).out;
-  assert.match(second.slice(0, 60), /^In this message: 1 reply\./);
+  assert.match(second.slice(0, 80), /^In this message: 1 reply, 3 not answered yet\./, 'the new reply, and the three still owed an answer');
+  assert.equal(starts(second, /^→ \/index · id /).length, 4, 'each message to answer in one line at the top: the new one and the three owed');
+  assert.match(starts(second, /^Answer each /)[0], /^Answer each \([0-9a-f, ]+\): /, 'their ids again at the end');
   assert.deepEqual(starts(second, /^## /), [`## /index · thread id ${pinId}`]);
   assert.deepEqual(starts(second, /^# /), ['# New replies (in their threads; the new ones marked ← new, earlier ones nobody answered ← not answered yet)']);
   assert.equal(starts(second, /^- /).length, 4, 'the pin and its three messages, no more');
