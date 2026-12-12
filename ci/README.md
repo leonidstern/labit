@@ -15,6 +15,7 @@ Every PR, forks included, is measured against its own base commit. Takes seconds
 | `staleBuild` | must be 0 | `public/_lab/comments.js` must equal a fresh `npm run build` of `src/comments.js`; on a release PR (a new version), `co/co.js` (kept in git) a fresh `npm run build:co` |
 | `runtimeDependencies` | never more (it's 0) | the README promises none |
 | `readmeClaimsWrong` | never more | the README's size and file-count claims vs what was measured |
+| `unprovenClaims` | never more | speed and comparison claims in README.md and docs/ ("N ms", "N× faster", "N% less") without proof in their paragraph: `<!-- measured: <command> -->`, rerun here, one printed number within 10% (or `±N%`), or `<!-- source: <url> -->`; `npm run claims` lists them |
 
 - A release needs a fresh `co/co.js`: `npm run build:co`, and commit it. Colabits load it from the release (`@latest`), so
   only a release PR checks it (`RELEASE=1`, set on the PR side); other PRs needn't rebuild it.

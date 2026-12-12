@@ -26,6 +26,7 @@
     "prepack": "npm run build && npm run build:cli && node scripts/readme-npm.mjs strip",
     "postpack": "node scripts/readme-npm.mjs restore",
     "typecheck": "node ci/metrics.mjs types",
+    "claims": "node ci/metrics.mjs claims",
     "deadcode": "npx --yes knip@5.66.0 --include files,exports,types --no-progress",
     "reuse": "node ci/reuse.mjs",
     "classes": "node ci/classes.mjs",
