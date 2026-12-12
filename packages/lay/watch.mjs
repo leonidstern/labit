@@ -60,7 +60,9 @@ const save = (file) => {
   setImmediate(() => screens.forEach((sc, i) => fs.writeFileSync(path.join(dir, '.out', `${base}-${i + 1}.web.html`), sc.html)));
   Promise.all(sends).then((how) => console.log(`${base}: ${screens.length} screen(s) → board ${board} in ${Math.round(performance.now() - t0)} ms (${how.join(', ') || 'new'})`));
   // the drift check on every save, after the board has it: lay's boxes against Blitz's layout of the same HTML (blitz.mjs)
-  if (hasBlitz()) blitzCheck(screens).then((rs) => { for (const r of rs) if (r.off.length) console.log(`  ${base} · ${r.name}: ${r.off.length} box(es) more than 2px off the browser's: ${r.off.slice(0, 3).map((o) => `${o.m.s ? `"${o.m.s.slice(0, 20)}"` : o.m.kind} ${o.d === Infinity ? 'missing' : Math.round(o.d) + 'px'}`).join(', ')}`); }, () => {});
+  // and, from the same layout, each screen's picture and its boxes, for an agent to look at with no browser:
+  // .out/<file>-N.png (2x) and .out/<file>-N.boxes.json ([kind, text or component, x, y, w, h] each, in lay's px)
+  if (hasBlitz()) blitzCheck(screens, { png: path.join(dir, '.out'), name: (i) => `${base}-${i + 1}`, scale: 2 }).then((rs) => { screens.forEach((sc, i) => fs.writeFileSync(path.join(dir, '.out', `${base}-${i + 1}.boxes.json`), JSON.stringify({ screen: sc.name, w: sc.w, h: sc.h, boxes: sc.marks.map((m) => [m.kind, m.s ?? m.comp ?? null, +m.x.toFixed(1), +m.y.toFixed(1), +m.w.toFixed(1), +m.h.toFixed(1)]) }))); for (const r of rs) if (r.off.length) console.log(`  ${base} · ${r.name}: ${r.off.length} box(es) more than 2px off the browser's: ${r.off.slice(0, 3).map((o) => `${o.m.s ? `"${o.m.s.slice(0, 20)}"` : o.m.kind} ${o.d === Infinity ? 'missing' : Math.round(o.d) + 'px'}`).join(', ')}`); }, () => {});
 };
 // Each file watched on its own (kqueue: told in ~0.1 ms) and the folder too, for new files (FSEvents: ~12 ms on a Mac, so
 // not the way a save comes). An editor that saves by writing a new file and renaming it ends a file's watch: watched again.
