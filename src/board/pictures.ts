@@ -1,8 +1,8 @@
 // The frames' pictures: fetched, decoded at the size they are shown and handed to the renderer (draw.ts), near the view
 // first. One part of a board (state.ts).
-import { SAFARI, type Tex } from '../gpu/draw.ts';
-import { shapesOf, textsOf, paletteOf, setWordVars } from '../gpu/shapes.ts';
-export * from '../gpu/shapes.ts';
+import { SAFARI, type Tex } from '../../packages/lay/gpu/draw.ts';
+import { shapesOf, textsOf, paletteOf, setWordVars } from '../../packages/lay/gpu/shapes.ts';
+export * from '../../packages/lay/gpu/shapes.ts';
 import { previewWidth } from '../../lib/images.mjs';
 import { BIG } from './move.ts';
 import type { Card, Ctx, Frame, Pic } from './state.ts';

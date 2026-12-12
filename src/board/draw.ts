@@ -1,20 +1,20 @@
 // What a board draws, on one canvas under its frames' boxes: the dots, each frame's white page and picture, the title cards,
-// the outlines and the frames' names. lay's GPU drawer (gpu/draw.ts) where the browser has WebGPU (Safari 26 and up, Chrome,
+// the outlines and the frames' names. lay's GPU drawer (packages/lay/gpu/draw.ts) where the browser has WebGPU (Safari 26 and up, Chrome,
 // Firefox), with the board's own parts added here: the dots, drawings' lines, videos, pictures bigger than the GPU takes
 // (in parts), their smaller copies, parts of the board baked into one picture far out, and the GPU made ready early; else
 // the canvas's own 2D drawing (an older iPhone): the same items either way. Pins and comment cards stay elements on top.
 // Everything is in the screen's px (CSS px of the board's box): mount.ts works out where each frame is from the camera, and
 // one frame of the camera is one write of the items and one draw (Leo, 5 Dec: boards drawn by the GPU, at 120 fps).
-import { gpu, itemsShader, newId, fitCanvas, BLEND, USAGE, SAFARI, type Drawer, type Item as GItem, type Tex as GTex, type RGBA, type Shp, type Raw } from '../gpu/draw.ts';
+import { gpu, itemsShader, newId, fitCanvas, BLEND, USAGE, SAFARI, type Drawer, type Item as GItem, type Tex as GTex, type RGBA, type Shp, type Raw } from '../../packages/lay/gpu/draw.ts';
 
-export { SAFARI, SH } from '../gpu/draw.ts';
-export type { RGBA, Shp } from '../gpu/draw.ts';
+export { SAFARI, SH } from '../../packages/lay/gpu/draw.ts';
+export type { RGBA, Shp } from '../../packages/lay/gpu/draw.ts';
 /** A picture the renderer holds: a page's, a pasted one's, or a name's. One bigger than the GPU takes (max) is held in parts,
  *  each its px x, y, w, h of the whole, and drawn part by part (expand): squeezed into one, a long page was blurred at every
  *  zoom (Leo, 9 Dec). */
 export type Tex = GTex & { parts?: Part[] };
 type Part = { x: number; y: number; w: number; h: number; t: Tex };
-/** One rectangle (gpu/draw.ts Item), or a video's current frame (vid, in place of tex; in 2D, drawn at its size: videos.ts). */
+/** One rectangle (packages/lay/gpu/draw.ts Item), or a video's current frame (vid, in place of tex; in 2D, drawn at its size: videos.ts). */
 export type Item = Omit<GItem, 'tex'> & { tex?: Tex; vid?: HTMLVideoElement | HTMLCanvasElement };
 /** A frame drawn: the box's size and px ratio, its background, the dots (where the board's 0,0 is and its zoom) and the items, back to front. */
 type Scene = { w: number; h: number; dpr: number; bg: RGBA; dots?: { x: number; y: number; z: number; grid: number; color: RGBA }; items: Item[]; ink?: InkScene };
@@ -37,7 +37,7 @@ export type Renderer = {
   /** Takes the picture, of any size (an ImageBitmap is closed once it is on the GPU). */
   texture: (src: ImageBitmap | HTMLCanvasElement | Raw, smaller?: ImageBitmap[]) => Tex;
   drop: (t: Tex | undefined) => void;
-  /** WebGPU: a frame's shapes, SH floats a shape (gpu/draw.ts). */
+  /** WebGPU: a frame's shapes, SH floats a shape (packages/lay/gpu/draw.ts). */
   shapes?: Drawer['shapes'];
   reshape?: Drawer['reshape'];
   setPalette?: Drawer['setPalette'];

@@ -62,3 +62,12 @@ An unknown line kind is an error that says what there is.
 - `lift=1…5`: a shadow from a height
 - `grid cols=2:1` or `cols=golden`: columns in that ratio
 - fluid: `gap=12..24`, `p=16..32`, `text "…" 14..20`: the first on a phone (375), the second on a desktop (1280), CSS clamp()
+
+## The GPU drawer (gpu/)
+
+`gpu/shapes.ts` reads a page of shapes (lay's SVG) into a flat list, a colour table for light and dark, and its words.
+`gpu/draw.ts` draws them on WebGPU: every frame's shapes in one set of buffers, each shape worked out per pixel (rounded
+box, stroke, gradient, soft shadow), the words as a distance field that stays sharp at any zoom. A save writes only the
+shapes and the word cells that changed. labit's board (`src/board/draw.ts`) adds its own parts on top through the
+drawer's hooks (dots, drawings, videos, big pictures, the 2D fallback) and bundles it into its board script, so labit's
+npm package carries no copy of this folder.
