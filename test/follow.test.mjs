@@ -14,7 +14,8 @@ fs.mkdirSync(DIR);
 fs.writeFileSync(path.join(DIR, 'index.html'), '<!doctype html><title>index</title><h1>index</h1>');
 const build = (name, edge) => {
   const to = path.join(TMP, name);
-  fs.cpSync(SRC, to, { recursive: true, filter: (f) => !/[/\\](\.git|node_modules|test|bench|\.lab)$/.test(f) });
+  // (its times kept: a copy newer than its built page script was built again first, by npx, past the test's wait)
+  fs.cpSync(SRC, to, { recursive: true, preserveTimestamps: true, filter: (f) => !/[/\\](\.git|node_modules|test|bench|\.lab)$/.test(f) });
   fs.writeFileSync(path.join(to, '.edge-built'), edge);
   return to;
 };
