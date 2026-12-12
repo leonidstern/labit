@@ -190,7 +190,7 @@ screen "Live set" 390x844 safe=59,34 p=0 gap=0 bg=#0d1402
       box h=60 w=164 r=18 bg=#1f2a0c center > text "Pause" 18 700 lime
       box h=60 w=164 r=18 bg=lime center > text "Done" 18 800 ink
 
-flow "Gym" wait=1
+flow "Gym" wait=1 bar=83
   tab "Today" "Progress"
   tab "Progress" "Today"
   push "Today" "History"

@@ -202,7 +202,7 @@ screen "Done" 390x844 safe=59,34 p=0 gap=0 bg=#0d1402
     box h=36 px=16 r=full bg=lime center > text "New PR · Bench 82.5 kg × 6" 14 800 ink
     box h=54 w=342 r=16 bg=#1f2a0c center > text "Close" 17 700 lime
 
-flow "Rep" wait=1
+flow "Rep" wait=1 bar=83
   tab "Workout" "History"
   push "History" "Workout log"
   pop

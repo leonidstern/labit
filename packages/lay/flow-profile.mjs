@@ -22,7 +22,11 @@ if (!file || !boardUrl) throw new Error('node flow-profile.mjs <file.lay> --boar
 const FRAME = opt('frame', 'a');
 const AT = opt('at', '0.1,0.25,0.45,0.7').split(',').map(Number);
 const name = path.basename(file, '.lay');
-const out = path.resolve(opt('out', path.join(path.dirname(file), `${name}.profile`)));
+const dest = path.resolve(opt('out', path.join(path.dirname(file), `${name}.profile`)));
+// (written in a folder of its own beside it, then put in its place at once: a lab serving the folder takes a page's picture
+// again for each file written in it, and a board open on another device then got a new picture every second through the
+// run, Leo's Safari nearly hung, 12 Dec)
+const out = fs.mkdtempSync(path.join(os.tmpdir(), 'lay-profile-'));
 fs.mkdirSync(path.join(out, 'frames'), { recursive: true });
 const FLAGS = ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=metal'];
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
@@ -197,4 +201,6 @@ ${steps.map((s) => `<div class="step"><b>${s.n}. ${esc(s.step)}</b> ${esc(s.from
 <div class="muted">Each pair: the GPU board (left), the HTML twin (right), at the time the board drew.</div>
 `;
 fs.writeFileSync(path.join(out, 'profile.html'), page);
-log(`profile: ${path.join(out, 'profile.html')}`);
+fs.rmSync(dest, { recursive: true, force: true });
+try { fs.renameSync(out, dest); } catch { fs.cpSync(out, dest, { recursive: true }); fs.rmSync(out, { recursive: true, force: true }); }
+log(`profile: ${path.join(dest, 'profile.html')}`);

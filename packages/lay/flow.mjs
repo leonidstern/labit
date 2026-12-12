@@ -69,7 +69,7 @@ const parseFlow = (lines) => {
     const [dur, bounce] = (o.spring || DEFAULTS[kind].join(',')).split(',').map(Number);
     return { kind, names: t.filter((q) => q.s !== undefined).map((q) => q.s), sp: spring(dur, bounce ?? 0), wait: o.wait != null ? +o.wait : +(opt.wait ?? 0.9), line };
   });
-  return { name: head.find((t) => t.s !== undefined)?.s || 'Flow', steps, loop: opt.loop !== '0' };
+  return { name: head.find((t) => t.s !== undefined)?.s || 'Flow', steps, loop: opt.loop !== '0', bar: +(opt.bar || 0) };
 };
 
 // ── a screen's SVG as leaves: each drawn thing with its box, groups and defs kept in place (a part is taken out of them)
@@ -183,12 +183,19 @@ export const flowOf = (src, base) => {
   // (every layer's point p is at p·s + t: a scale about a point P is written as its translate, P·(1 − s))
   const layer = (o) => { const l = { a: Array(K).fill(0), s: Array(K).fill(1), t: Array.from({ length: K }, () => [0, 0]), segs: [], ...o }; layers.push(l); return l; };
   const scr = new Map();
+  const bars = [];
   const screenLayer = (nm, step) => {
     if (!scr.has(nm)) {
       const s = screenOf(get(nm, step));
       if (s.w !== W) throw new Error(`screen "${nm}": ${s.w} wide, the flow's first is ${W}`);
       const L = layer({ kind: 'screen', name: nm, scr: s });
       L.dim = layer({ kind: 'dim', name: `${nm} dim` });
+      // (bar=N: the bottom N px of a screen is its tab bar, a layer of its own: it stays put while the screens over it move,
+      // as UITabBarController's bar does through a push; Leo 12 Dec, the bar slid out with its screen)
+      if (F.bar) {
+        const box = [0, H - F.bar, W, F.bar], tk = takePart(s, box);
+        if (tk.length) bars.push((L.bar = layer({ kind: 'part', name: `${nm} bar`, toks: tk, card: { box }, of: L, whole: true })));
+      }
       scr.set(nm, L);
     }
     return scr.get(nm);
@@ -196,7 +203,9 @@ export const flowOf = (src, base) => {
   // the first screen shown from the start
   const first = F.steps[0]?.names[0];
   if (!first) throw new Error('flow: its first step names the screen it starts on');
-  screenLayer(first, F.steps[0]).a.fill(1);
+  const L0 = screenLayer(first, F.steps[0]);
+  L0.a.fill(1);
+  L0.bar?.a.fill(1);
   // a layer's values from key i on: what it was at i-1, unless a step sets them
   const hold = (from) => { for (const L of layers) for (let i = from; i < K; i++) { L.a[i] = L.a[from - 1]; L.s[i] = L.s[from - 1]; L.t[i] = [...L.t[from - 1]]; if (L.rect) L.rect[i] = [...L.rect[from - 1]]; } };
   const stack = []; // (what is on screen, and how it came: to undo with pop, dismiss…)
@@ -240,8 +249,15 @@ export const flowOf = (src, base) => {
         break;
       }
       case 'tab': {
-        anim(LA, (L, i, p, u) => { L.a[i] = 1 - u; });
-        anim(LB, (L, i, p, u) => { L.a[i] = u; });
+        // (the one on top fades, the other whole under it: no dip to black half way; the new tab fades in over the old, or
+        // the old one fades out off the new)
+        if (layers.indexOf(LB) > layers.indexOf(LA)) {
+          anim(LA, (L, i, p, u) => { L.a[i] = u >= 1 ? 0 : 1; });
+          anim(LB, (L, i, p, u) => { L.a[i] = Math.min(1, u / 0.6); });
+        } else {
+          anim(LA, (L, i, p, u) => { L.a[i] = Math.max(0, 1 - u / 0.6); });
+          anim(LB, (L) => {}); LB.a.fill(1, m.i0);
+        }
         break;
       }
       case 'zoom': case 'unzoom': {
@@ -258,37 +274,55 @@ export const flowOf = (src, base) => {
         const words = st.names[2];
         if (!words) throw new Error(`flow line ${st.line}: hero "A" "B" "<words on the card>"`);
         const ca = cardOf(LA.scr, words), cb = cardOf(LB.scr, words);
-        // the card's insides: out of each screen, a part of their own (the card itself flies)
+        // each card, its box and insides, out of its screen into a part that stays at its screen's depth (sa, sb: shown as
+        // the screen goes, A's before the step, B's after); in the step a copy flies over both screens: the card's box (fly)
+        // and the insides of each (ma, mb). (The parts were over every screen: after the step A's card still showed over
+        // the screens on top of A, Leo's "z problems", 12 Dec)
+        const ta = takePart(LA.scr, ca.box), tb = takePart(LB.scr, cb.box);
+        const sa = layer({ kind: 'part', name: `${a} · ${words}`, toks: ta, card: ca, of: LA, after: LA, whole: true });
+        const sb = layer({ kind: 'part', name: `${b} · ${words}`, toks: tb, card: cb, of: LB, after: LB, whole: true });
+        sa.segs.push({ S: LA, from: 0, to: m.i0 });
+        sb.segs.push({ S: LB, from: m.i0 + m.n, to: K }); // (from the step's last key: the copy is gone there)
         const fly = layer({ kind: 'rect', name: `card · ${words}`, fill: ca.fill, rect: Array.from({ length: K }, () => [...ca.box, ca.r]) }); // (under the insides)
-        const pa = layer({ kind: 'part', name: `${a} · ${words}`, toks: takePart(LA.scr, ca.box, ca.tok), card: ca, of: LA });
-        const pb = layer({ kind: 'part', name: `${b} · ${words}`, toks: takePart(LB.scr, cb.box, cb.tok), card: cb, of: LB });
-        // before the step: A's card and its insides go as A goes; after it, B's as B goes; A's are gone
-        pa.segs.push({ S: LA, from: 0, to: m.i0, box: ca.box, r: ca.r }, { S: LA, from: m.i0 + m.n + 1, to: K, gone: true });
-        pb.segs.push({ S: LB, from: 0, to: m.i0, gone: true }, { S: LB, from: m.i0 + m.n + 1, to: K });
-        fly.segs.push({ S: LA, from: 0, to: m.i0, box: ca.box, r: ca.r }, { S: LB, from: m.i0 + m.n + 1, to: K, box: cb.box, r: cb.r });
-        // (one screen at a time under the card: A gone in the first 30% of the time, B in from 20% to 70%; at half each
-        // the two screens' words lay over each other, Leo's "z problems", 12 Dec)
+        const ma = layer({ kind: 'part', name: `${a} · ${words} · moving`, toks: ta.filter((t) => t !== ca.tok), card: ca, of: LA });
+        const mb = layer({ kind: 'part', name: `${b} · ${words} · moving`, toks: tb.filter((t) => t !== cb.tok), card: cb, of: LB });
+        // (only in the step: the keys after it hidden)
+        const during = (L, fn) => { for (let i = 0; i < m.n; i++) fn(L, m.i0 + i, at(i), i / m.n); for (let j = m.i0 + m.n; j < K; j++) L.a[j] = 0; };
+        // (B fades in over A in the first 35% of the time, A goes once B is whole: never both half way, never black; at
+        // half each the two screens' words lay over each other, and both out at once was a dip to black)
         const clamp = (v) => Math.max(0, Math.min(1, v));
-        anim(LA, (L, i, p, u) => { L.a[i] = clamp(1 - u / 0.3); });
-        anim(LB, (L, i, p, u) => { L.a[i] = clamp((u - 0.2) / 0.5); });
-        anim(fly, (L, i, p) => { L.rect[i] = [0, 1, 2, 3].map((j) => lerp(ca.box[j], cb.box[j], p)).concat(lerp(ca.r, cb.r, p)); L.a[i] = 1; });
+        anim(LA, (L, i, p, u) => { L.a[i] = clamp(1 - (u - 0.35) / 0.15); });
+        anim(LB, (L, i, p, u) => { L.a[i] = clamp(u / 0.35); });
+        during(fly, (L, i, p) => { L.rect[i] = [0, 1, 2, 3].map((j) => lerp(ca.box[j], cb.box[j], p)).concat(lerp(ca.r, cb.r, p)); L.a[i] = 1; });
         // (each card's insides ride on the card's corner at their own size, as SwiftUI lays a matched view's words out again
         // in its new frame rather than scaling them: grown with the card, a template's words came out twice as big. A's fade
         // out in the first 25% of the time, B's in from 40% to 80%)
         const ride = (L, i, tx, ty) => { L.s[i] = 1; L.t[i] = [tx, ty]; };
-        anim(pa, (L, i, p, u) => { ride(L, i, lerp(0, cb.box[0] - ca.box[0], p), lerp(0, cb.box[1] - ca.box[1], p)); L.a[i] = clamp(1 - u / 0.25); });
-        anim(pb, (L, i, p, u) => { ride(L, i, lerp(ca.box[0] - cb.box[0], 0, p), lerp(ca.box[1] - cb.box[1], 0, p)); L.a[i] = clamp((u - 0.4) / 0.4); });
+        during(ma, (L, i, p, u) => { ride(L, i, lerp(0, cb.box[0] - ca.box[0], p), lerp(0, cb.box[1] - ca.box[1], p)); L.a[i] = clamp(1 - u / 0.25); });
+        during(mb, (L, i, p, u) => { ride(L, i, lerp(ca.box[0] - cb.box[0], 0, p), lerp(ca.box[1] - cb.box[1], 0, p)); L.a[i] = clamp((u - 0.4) / 0.4); });
         break;
       }
       case 'bounce': {
         const words = st.names[1];
         const c = cardOf(LA.scr, words);
-        const part = layer({ kind: 'part', name: `${a} · ${words}`, toks: takePart(LA.scr, c.box), card: c, of: LA, bounce: true });
+        const part = layer({ kind: 'part', name: `${a} · ${words}`, toks: takePart(LA.scr, c.box), card: c, of: LA, bounce: true, after: LA });
         part.center = [c.box[0] + c.box[2] / 2, c.box[1] + c.box[3] / 2];
         part.own = Array(K).fill(0); // (its own scale about its centre: none before the step, the spring's in it, whole after)
         anim(part, (L, i, p) => { L.own[i] = Math.max(0, p); });
         part.segs.push({ S: LA, from: 0, to: K });
         break;
+      }
+    }
+    // the tab bars: B's stays put through the step when both screens have one; else the one there is goes as its screen
+    // goes; after it, the shown screen's (or, under a sheet, the one under it). Only one bar shows at a time.
+    if (bars.length && st.kind !== 'bounce') {
+      const ba = LA.bar, bb = LB.bar;
+      const put = (Lb, i, S) => { Lb.a[i] = S ? S.a[i] : 1; Lb.s[i] = S ? S.s[i] : 1; Lb.t[i] = S ? [...S.t[i]] : [0, 0]; };
+      for (const Lb of bars) for (let i = m.i0; i < K; i++) Lb.a[i] = 0;
+      for (let i = m.i0; i < K; i++) {
+        if (bb && (ba || i > m.i0 + m.n)) put(bb, i);
+        else if (bb) put(bb, i, LB);
+        else if (ba) put(ba, i, LA);
       }
     }
     if (!undo && st.kind !== 'bounce') stack.push({ kind: st.kind, A: a, B: b, words: st.words });
@@ -310,6 +344,20 @@ export const flowOf = (src, base) => {
       L.t[i] = [c[0] * (1 - k) * S.s[i] + S.t[i][0], c[1] * (1 - k) * S.s[i] + S.t[i][1]];
       L.a[i] = g.gone ? 0 : S.a[i] * (L.own ? Math.min(1, L.own[i] * 4) : 1);
     }
+  }
+  // (a part that is its screen's (after): right over that screen, not over the screens that come on top of it later)
+  for (const P of layers.filter((L) => L.after)) {
+    layers.splice(layers.indexOf(P), 1);
+    let at = layers.indexOf(P.after.dim) + 1;
+    while (layers[at]?.after === P.after) at++;
+    layers.splice(at, 0, P);
+  }
+  // (the bars over every screen that has one: a screen that slides in over a bar that stays has none of its own there)
+  if (bars.length) {
+    const top = Math.max(...layers.map((L, i) => (L.kind === 'screen' && L.bar ? layers.indexOf(L.dim) : -1)));
+    const rest = layers.filter((L) => !bars.includes(L));
+    rest.splice(rest.indexOf(layers[top]) + 1, 0, ...bars);
+    layers.splice(0, layers.length, ...rest);
   }
   ms.timeline = performance.now() - t0 - ms.lay;
   return { F, W, H, T, times, layers, steps, ms, screens: raw.length };
@@ -369,7 +417,7 @@ export const twinHtml = ({ W, H, T, times, layers }) => {
       // (a part: the screen's own element for that box, copied out; in the screen the original is hidden while the copy shows)
       const mk = L.of.scr.marks.findIndex((q) => Math.abs(q.x - L.card.box[0]) < 0.6 && Math.abs(q.y - L.card.box[1]) < 0.6 && Math.abs(q.w - L.card.box[2]) < 0.6 && Math.abs(q.h - L.card.box[3]) < 0.6);
       if (mk < 0) throw new Error(`${L.name}: the HTML has no element at its box`);
-      html += `<div id="${id}" data-of="${L.of.id}" data-k="${mk}" data-plain="${L.bounce ? 0 : 1}" style="position:absolute;left:0;top:0;width:${W}px;height:${H}px;pointer-events:none;transform-origin:0 0"></div>`;
+      html += `<div id="${id}" data-of="${L.of.id}" data-k="${mk}" data-plain="${L.bounce || L.whole ? 0 : 1}" style="position:absolute;left:0;top:0;width:${W}px;height:${H}px;pointer-events:none;transform-origin:0 0"></div>`;
       js.push(`go('${id}',[${kf(L)}]);`);
       continue;
     }

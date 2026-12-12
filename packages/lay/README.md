@@ -93,6 +93,8 @@ flow "Gym" wait=1
   bounce "Exercise" "PR"                    (the card with those words pops in)
 ```
 Each step takes `spring=duration,bounce` (SwiftUI's `.spring(duration:bounce:)`) and `wait=` (seconds held before it).
+`flow "Gym" bar=83`: the bottom 83 px of each screen is its tab bar, which stays put while screens push and pop over it (as
+UITabBarController's does); a tab step switches it at once.
 `node flow.mjs gym.lay [out]` writes `gym.flow.html` (one SVG: each screen a `<g>` with `<animateTransform>` translate and
 scale and `<animate>` opacity, sampled 60 a second; the GPU board plays it, lay-gpu), `gym.flow.web.html` (lay's own HTML of
 each screen moved by Web Animations from the same keys; `?t=seconds` holds it) and `gym.flow.json` (each step's start,
