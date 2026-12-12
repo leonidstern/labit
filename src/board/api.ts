@@ -217,7 +217,7 @@ export function boardApi(b: Ctx) {
      *  pointer on its own copy of those lines, 28 px wide). */
     inkNear: (x: number, y: number) => {
       const out: HTMLElement[] = [];
-      const z = b.inkZones;
+      const z = b.inkZones?.();
       const [l, t] = [x - b.ox, y - b.oy];
       (b.inks || []).forEach((g, k) => {
         const o = k * 8;
@@ -374,6 +374,6 @@ export function boardApi(b: Ctx) {
     /** The pages live in their frames now (tests): live.ts. */
     live: b.live.state,
     /** What the board draws now (tests, the bench): with what, and each frame's picture (its address) or its title card. */
-    drawn: () => ({ gpu: b.gl?.kind || '', shown: b.shown, inks: (b.inkZones?.length ? Array.from({ length: b.inkZones.length / 8 }, (_, i) => b.inkZones!.subarray(i * 8, i * 8 + 8)) : []).filter((z) => z[7]).map((z) => ({ x: z[0] + b.ox, y: z[1] + b.oy, width: z[2], height: z[3] })) /* (the drawings the GPU draws, on the screen) */, frames: b.cards.map((c) => ({ id: c.f.id, pic: c.v || '', from: c.from || '', w: c.tex?.w || 0, h: c.tex?.h || 0, near: Boolean(c.near), fh: c.f.h, strips: c.strips?.map((p) => (p.tex ? [p.tex.w, p.tex.h] : 0)), named: c.f.kind !== 'image' || Boolean(c.f.label) || b.picks.has(c.f.id) || c.f.id === b.pressed, ...(c.f.video && { video: c.vid ? { t: c.vid.currentTime, playing: !c.vid.paused, drawn: Boolean(c.vok) } : null }) })) }),
+    drawn: () => ({ gpu: b.gl?.kind || '', shown: b.shown, inks: ((z) => (z?.length ? Array.from({ length: z.length / 8 }, (_, i) => z.subarray(i * 8, i * 8 + 8)) : []))(b.inkZones?.()).filter((z) => z[7]).map((z) => ({ x: z[0] + b.ox, y: z[1] + b.oy, width: z[2], height: z[3] })) /* (the drawings the GPU draws, on the screen) */, frames: b.cards.map((c) => ({ id: c.f.id, pic: c.v || '', from: c.from || '', w: c.tex?.w || 0, h: c.tex?.h || 0, near: Boolean(c.near), fh: c.f.h, strips: c.strips?.map((p) => (p.tex ? [p.tex.w, p.tex.h] : 0)), named: c.f.kind !== 'image' || Boolean(c.f.label) || b.picks.has(c.f.id) || c.f.id === b.pressed, ...(c.f.video && { video: c.vid ? { t: c.vid.currentTime, playing: !c.vid.paused, drawn: Boolean(c.vok) } : null }) })) }),
   };
 }

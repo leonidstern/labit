@@ -81,7 +81,7 @@ export type Ctx = {
   alt: boolean; // ⌥ held (a paste event doesn't carry it: the keys before it do)
   ghosts: Ghost[] | null; // the widget's pins, drawn by the board while it zooms
   inks?: InkPin[]; // the widget's drawings, drawn by the board (WebGPU: ink.ts)
-  inkZones?: Float32Array; // where each was drawn last (ink.ts)
+  inkZones?: () => Float32Array; // where each was drawn last, on the screen (worked out when asked: ink.ts)
   taken: Undo[]; // what this browser took off or moved, newest last: ⌘Z puts the last one back
 
   // ---------- jobs, put here by the parts ----------

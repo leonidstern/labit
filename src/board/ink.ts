@@ -3,7 +3,7 @@
 // a frame) and once more when it stopped. Each drawing is the comment's own points, curved through as the page curves
 // them (ink.ts there: Catmull-Rom), each piece as wide as the pen was there; one with no WebGPU stays the page's.
 import type { InkPin } from '../widget/boardcam.ts';
-import type { InkScene, Renderer } from './draw.ts';
+import { inkOnScreen, type InkScene, type Renderer } from './draw.ts';
 import { pinScale } from './camera.ts';
 import type { Ctx, FramePin } from './state.ts';
 
@@ -175,24 +175,32 @@ const rgb = (c: string) => {
   return (h ? h.slice(1).map((v) => parseInt(v, 16)) : (c.match(/[\d.]+/g) || [229, 72, 77]).slice(0, 3).map(Number)).map((v) => Number(v) / 255);
 };
 
-/** What the renderer holds of the drawings (paint.ts): the drawings (their lines), how many pieces, and each one's area on
- *  the board (in the board's px, at the camera it was worked out at, with its colour and opacity). */
-export type InkHeld = { moved?: number; settle?: ReturnType<typeof setTimeout>; inks: unknown[]; n?: number; board?: Float32Array; cam?: string };
+/** What the renderer holds of the drawings (paint.ts): the drawings (their lines), how many pieces, each one's area on
+ *  the board (in the board's px, with its colour and opacity) and the camera they were last drawn at; the drawings' pins
+ *  being dragged (a live list) and each pin's place in the list. */
+export type InkHeld = { moved?: number; settle?: ReturnType<typeof setTimeout>; inks: unknown[]; n?: number; board?: Float32Array; cam?: string; drag?: HTMLCollectionOf<Element>; dragOf?: Node; at?: WeakMap<Element, number>; seen?: Float32Array; seenAt?: string };
+
+// A drawing's area on the board (board px, as the camera's 0,0 and zoom 1), its colour and opacity, at o in board.
+function areaOf(b: Ctx, g: InkPin, board: Float32Array, o: number) {
+  const p = b.spot(g.a as FramePin);
+  if (!p.zone) return board.fill(0, o, o + 8);
+  const { cam } = b;
+  const [r, gr, bl] = rgb(g.color);
+  board.set([(p.zone.left - scrollX - b.ox) / cam.z - cam.x, (p.zone.top - scrollY - b.oy) / cam.z - cam.y, p.zone.width / cam.z, p.zone.height / cam.z, r, gr, bl, g.alpha], o);
+}
 
 /** The board's drawings for this frame: their pieces handed to the renderer when the drawings changed (only the new ones
- *  when drawings were added, as a drawing is drawn), and where each is on the screen. */
+ *  when drawings were added, as a drawing is drawn), each one's area on the board, and the camera: the renderer puts the
+ *  areas on the screen (a pan or zoom writes nothing a drawing). */
 export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefined {
   const list = b.inks;
   if (!list?.length || !gl.ink) return;
   let kept = 0;
   while (kept < list.length && kept < held.inks.length && same(list[kept].ink as Ink, held.inks[kept] as Ink)) kept++;
   const changed = kept !== list.length || kept !== held.inks.length;
-  if (changed && gl.kind === '2d') {
-    held.inks = list.map((g) => g.ink); // (the canvas draws each drawing's own paths: nothing to hand over)
-    held.board = undefined;
-  } else if (changed) {
-    // Added at the end (a new drawing; the lab's reply to a save): only those go to the GPU, after what it has. Else all.
-    const from = kept === held.inks.length && kept > 0 ? kept : 0;
+  // Added at the end (a new drawing; the lab's reply to a save): only those go to the GPU, after what it has. Else all.
+  const from = changed && kept === held.inks.length && kept > 0 ? kept : 0;
+  if (changed && gl.kind !== '2d') {
     const parts = list.slice(from).map((g) => {
       const z = b.spot(g.a as FramePin).zone; // (its area's size on the board: how fine to cut it)
       return packOf(g.ink as Ink, z ? Math.max(z.width, z.height) / b.cam.z / 1000 || 1 : 1);
@@ -211,22 +219,26 @@ export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefi
       held.n = 0;
       return;
     }
-    held.inks = list.map((g) => g.ink);
     held.n = at + add.length / 3;
-    held.board = undefined;
+  }
+  if (changed) {
+    held.inks = list.map((g) => g.ink); // (the canvas draws each drawing's own paths: nothing to hand over)
+    held.at = new WeakMap(list.map((g, k) => [g.pin, k]));
   } else for (let i = 0; i < list.length; i++) held.inks[i] = list[i].ink; // (the same lines read again: the newest copy)
   // Each drawing's area on the board, worked out again when anything but the camera moved (a frame dragged, a picture taken
-  // again, a pin moved), else held: a pan or zoom only moves them all, without asking each where it is (2,000 drawings a frame).
+  // again, a pin moved), else held: a pan or zoom only moves them all, without asking each where it is (2,000 drawings a
+  // frame). Drawings added at the end: only theirs (a stroke drawn on a board of 10,000 asked each of them again).
   const { cam } = b;
   const at = `${cam.x},${cam.y},${cam.z}`;
-  if (!held.board || held.cam === at || held.board.length !== list.length * 8) {
+  const had = held.board;
+  if (had && from && had.length === from * 8) {
     const board = new Float32Array(list.length * 8);
-    list.forEach((g: InkPin, k) => {
-      const p = b.spot(g.a as FramePin);
-      if (!p.zone) return;
-      const [r, gr, bl] = rgb(g.color);
-      board.set([(p.zone.left - scrollX - b.ox) / cam.z - cam.x, (p.zone.top - scrollY - b.oy) / cam.z - cam.y, p.zone.width / cam.z, p.zone.height / cam.z, r, gr, bl, g.alpha], k * 8);
-    });
+    board.set(had);
+    for (let k = from; k < list.length; k++) areaOf(b, list[k], board, k * 8);
+    held.board = board;
+  } else if (!had || held.cam === at || changed || had.length !== list.length * 8) {
+    const board = new Float32Array(list.length * 8);
+    for (let k = 0; k < list.length; k++) areaOf(b, list[k], board, k * 8);
     held.board = board;
   }
   // A pan or zoom going on (the camera moved in the last 150 ms): the 2D canvas moves the lines it drew, and draws them
@@ -239,24 +251,28 @@ export function inkScene(b: Ctx, gl: Renderer, held: InkHeld): InkScene | undefi
     }
   }
   held.cam = at;
-  // On the screen now: none far out or before the board shows (as the pins: api.ts spot), not one being dragged (the page
-  // shows that one's own lines as it goes); the GPU leaves out what is off the screen.
-  const board = held.board;
-  const zones = new Float32Array(board.length);
-  if (b.shown && pinScale(cam.z)) {
-    for (let k = 0; k < list.length; k++) {
-      const o = k * 8;
-      if (!board[o + 7] || list[k].pin.classList.contains('dragging')) continue;
-      zones.set(board.subarray(o, o + 8), o);
-      for (let j = 0; j < 4; j++) zones[o + j] = (board[o + j] + (j ? (j < 2 ? cam.y : 0) : cam.x)) * cam.z;
-    }
-  }
-  b.inkZones = zones;
-  if (gl.kind !== '2d') return { zones };
+  // Drawn: none far out or before the board shows (as the pins: api.ts spot), not one being dragged (the page shows that
+  // one's own lines as it goes: found in a live list of the pins being dragged, not by asking each pin); the GPU leaves out
+  // what is off the screen.
+  const layer = list[0].pin.parentNode as Element | null;
+  if (layer && held.dragOf !== layer) [held.drag, held.dragOf] = [layer.getElementsByClassName('dragging'), layer];
+  const dragged = held.drag?.length ? held.at?.get(held.drag[0]) : undefined;
+  const board = held.board!;
+  const scene: InkScene = { zones: board, z: cam.z, cam: { x: cam.x, y: cam.y }, on: Boolean(b.shown && pinScale(cam.z)), skip: dragged ?? -1 };
+  // Where each is on the screen, for a hit test (api.ts inkNear): worked out when asked, once a camera.
+  b.inkZones = () => {
+    const key = `${at},${scene.on},${scene.skip}`;
+    if (held.seen?.length === board.length && held.seenAt === key && held.board === board) return held.seen;
+    const seen = held.seen?.length === board.length ? held.seen : new Float32Array(board.length);
+    held.seenAt = key;
+    held.seen = seen;
+    inkOnScreen(scene, seen);
+    return seen;
+  };
+  if (gl.kind !== '2d') return scene;
   const moving = performance.now() - (held.moved || 0) < 150;
-  return { zones, z: cam.z, cam: { x: cam.x, y: cam.y }, moving, from: board, lines: (k: number) => pathsOf(list[k].ink as Ink, board[k * 8 + 2], board[k * 8 + 3]) };
+  return { ...scene, moving, from: board, lines: (k: number) => pathsOf(list[k].ink as Ink, board[k * 8 + 2], board[k * 8 + 3]) };
 }
-
 /** Whether a drawing's lines pass within r px of a point (l, t: on the board's box), its area at x, y, w × h there. */
 export function inkHit(ink: Ink, x: number, y: number, w: number, h: number, l: number, t: number, r: number) {
   // Its pieces as packed for the GPU (held: made once a drawing), read back in px from the area's corner less a quarter
