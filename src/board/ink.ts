@@ -8,30 +8,73 @@ import { pinScale } from './camera.ts';
 import type { Ctx, FramePin } from './state.ts';
 
 type Ink = { pts: number[][]; w?: number[][] };
-// A drawing's pieces: from point i - 1 to i a curve through them, its handles from the points either side, cut into a few
+// A drawing's pieces: from point i - 1 to i a curve through them, its handles from the points either side, cut into
 // straight pieces, each as wide as the pen was there (to the half px; 3 px with none) and given on: x0, y0, x1, y1 (0–1000
 // of its area) and its width in px. A dot is a piece from its point to itself.
+// Each curve is cut into as many pieces as keep them within CUT of it (Wang's bound: n straight pieces of a cubic stray
+// at most 3/4 of its handles' bend over n² from it), so a tight turn gets as many as it needs (a cut by length, 1 to 4,
+// strayed up to 88 of 1000 on a fast loop: bench/drawings/geometry.mjs). Then pieces in a row of the same width that one
+// straight piece passes within JOIN of are drawn as that one (a straight run, a gentle curve drawn with many points):
+// every point of the page's curve stays within CUT + JOIN (0.45 of 1000, under half a px on a 1000 px area) of a piece.
+const CUT = 0.1;
+const JOIN = 0.35;
 function pieces(ink: Ink, on: (x0: number, y0: number, x1: number, y1: number, lw: number) => void) {
+  // The piece being grown: from (ax, ay) to the last point taken (lx, ly), at width aw. A straight piece from its start to
+  // a new point passes within JOIN of each point between when its direction is within the angle JOIN makes at that
+  // point's distance of that point's direction (sin = JOIN / distance) and it is no nearer than the furthest (far): the
+  // directions all allow are a cone, from (lox, loy) round to (hix, hiy), narrowed by each point taken.
+  let [ax, ay, lx, ly, aw, lox, loy, hix, hiy, far, open, taken] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, false];
+  const start = (x: number, y: number, w: number) => {
+    [ax, ay, lx, ly, aw, far, open, taken] = [x, y, x, y, w, 0, false, false];
+  };
+  const end = () => taken && on(ax, ay, lx, ly, aw);
+  const to = (x: number, y: number, w: number) => {
+    if (w !== aw) {
+      end();
+      start(lx, ly, w);
+    }
+    for (;;) {
+      const [dx, dy] = [x - ax, y - ay];
+      const d = Math.hypot(dx, dy);
+      if (d < far) {
+        // (back nearer its start than a point before: not on one straight piece)
+      } else if (d <= JOIN) break; // (near its start: on any piece from it)
+      else if (!open || (lox * dy - loy * dx >= 0 && dx * hiy - dy * hix >= 0)) {
+        // Its own cone: its direction turned JOIN's angle each way; the cone kept is what both allow.
+        const [sn, cs] = [JOIN / d, Math.sqrt(1 - (JOIN / d) ** 2)];
+        const [ux, uy] = [dx / d, dy / d];
+        const [l1x, l1y, h1x, h1y] = [ux * cs + uy * sn, uy * cs - ux * sn, ux * cs - uy * sn, uy * cs + ux * sn];
+        if (!open || lox * l1y - loy * l1x > 0) [lox, loy] = [l1x, l1y];
+        if (!open || h1x * hiy - h1y * hix > 0) [hix, hiy] = [h1x, h1y];
+        [far, open] = [d, true];
+        break;
+      }
+      end(); // (it can't take this point: the piece ends at the last one, and a new one starts there)
+      start(lx, ly, w);
+    }
+    [lx, ly, taken] = [x, y, true];
+  };
   for (const [s, p] of ink.pts.entries()) {
     const m = p.length >> 1;
     const w = ink.w?.[s]?.length === m ? ink.w[s] : null;
     const P = (k: number) => Math.max(0, Math.min(m - 1, k)) * 2;
+    const width = (i: number) => (w ? Math.max(0.5, Math.round((w[i - 1] + w[i]) / 10) / 2) : 3); // (as the page: to the half px; 3 px with none)
     if (m === 1) on(p[0], p[1], p[0], p[1], w ? Math.max(0.5, Math.round(w[0] / 5) / 2) : 3);
+    if (m < 2) continue;
+    start(p[0], p[1], width(1));
     for (let i = 1; i < m; i++) {
       const [a, b, c, e] = [P(i - 2), P(i - 1), P(i), P(i + 1)];
       const pts = [p[b], p[b + 1], p[b] + (p[c] - p[a]) / 6, p[b + 1] + (p[c + 1] - p[a + 1]) / 6, p[c] - (p[e] - p[b]) / 6, p[c + 1] - (p[e + 1] - p[b + 1]) / 6, p[c], p[c + 1]];
-      const lw = w ? Math.max(0.5, Math.round((w[i - 1] + w[i]) / 10) / 2) : 3; // (as the page: to the half px; 3 px with none)
-      const n = Math.max(1, Math.min(4, Math.round(Math.hypot(p[c] - p[b], p[c + 1] - p[b + 1]) / 25)));
-      let [x, y] = [pts[0], pts[1]];
+      const lw = width(i);
+      const bend = Math.max(Math.hypot(pts[0] - 2 * pts[2] + pts[4], pts[1] - 2 * pts[3] + pts[5]), Math.hypot(pts[2] - 2 * pts[4] + pts[6], pts[3] - 2 * pts[5] + pts[7]));
+      const n = Math.max(1, Math.min(64, Math.ceil(Math.sqrt((0.75 * bend) / CUT))));
       for (let k = 1; k <= n; k++) {
         const t = k / n;
         const [u, t2, u2] = [1 - t, t * t, (1 - t) * (1 - t)];
-        const nx = u2 * u * pts[0] + 3 * u2 * t * pts[2] + 3 * u * t2 * pts[4] + t2 * t * pts[6];
-        const ny = u2 * u * pts[1] + 3 * u2 * t * pts[3] + 3 * u * t2 * pts[5] + t2 * t * pts[7];
-        on(x, y, nx, ny, lw);
-        [x, y] = [nx, ny];
+        to(u2 * u * pts[0] + 3 * u2 * t * pts[2] + 3 * u * t2 * pts[4] + t2 * t * pts[6], u2 * u * pts[1] + 3 * u2 * t * pts[3] + 3 * u * t2 * pts[5] + t2 * t * pts[7], lw);
       }
     }
+    end();
   }
 }
 // Its pieces as the GPU holds them, three 32-bit words each (12 bytes, half of five floats, so 100,000 strokes fit a
