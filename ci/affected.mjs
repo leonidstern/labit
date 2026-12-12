@@ -80,7 +80,7 @@ const REACH = {
   'src/board/keys.ts': ['boardlive', 'board', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardimage', 'phonepins', 'boardmode', 'boardpins', 'boardzones', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard'],
   'src/board/add.ts': ['board', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardimage', 'phonepins', 'boardmode', 'boardpins', 'boardzones', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard'],
   'src/board/api.ts': ['boardsame', 'boardsharp', 'boardlive', 'board', 'boardimagepins', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardimage', 'phonepins', 'boardmode', 'boardpins', 'boardzones', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard', 'boardfollow'],
-  'src/board/draw.ts': ['boardsharp', 'board', 'boardvideo', 'boardgpu', 'boardframes', 'boardfull', 'boardimage', 'boardcanvas', 'boardview', 'pagecss'],
+  'src/gpu/draw.ts': ['boardsharp', 'board', 'boardvideo', 'boardgpu', 'boardframes', 'boardfull', 'boardimage', 'boardcanvas', 'boardview', 'pagecss'],
   'lib/shots.ts': ['boardlayout', 'boardchanged', 'boardsharp', 'board', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard', 'boardsame', 'boardfollow', 'boardheat'],
   'lib/same.ts': ['boardsame'],
   'src/board/overlay.ts': ['board', 'boardlinkclose', 'boardarrange', 'boardclose', 'boardcanvas', 'boardhome', 'boardimage', 'phonepins', 'boardmode', 'boardpins', 'boardzones', 'boardreload', 'boardview', 'boardgpu', 'boardframes', 'boardanchor', 'boardfull', 'nativeboard'],

@@ -1,9 +1,9 @@
 // The board drawn on its canvas (draw.ts: WebGPU, or 2D where there is none): the dots, each frame on the screen, the names
 // and, while a zoom goes, the widget's pins. One part of a board (state.ts).
 import { pinScale } from './camera.ts';
-import { renderer } from './draw.ts';
+import { renderer } from '../gpu/draw.ts';
 import { atlas, type Line, type Run } from './glyphs.ts';
-import type { Item, RGBA, Tex } from './draw.ts';
+import type { Item, RGBA, Tex } from '../gpu/draw.ts';
 import { inkScene } from './ink.ts';
 import { tiler } from './tiles.ts';
 import { shapesAt } from './pictures.ts';

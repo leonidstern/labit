@@ -6,7 +6,7 @@
 // so a tile is drawn at half its size to whole, never bigger (sharp). A tile is drawn again when one of its frames got
 // another picture, at most every STALE ms; till it is made, its frames are drawn one by one as before, or a tile of another
 // level stands in for it. What changes as the pointer moves (the ring round a frame, names, status dots) is never in a tile.
-import type { Item, RGBA, Tex } from './draw.ts';
+import type { Item, RGBA, Tex } from '../gpu/draw.ts';
 import type { Card, Ctx } from './state.ts';
 
 const R = 1024;

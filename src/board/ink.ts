@@ -3,7 +3,7 @@
 // a frame) and once more when it stopped. Each drawing is the comment's own points, curved through as the page curves
 // them (ink.ts there: Catmull-Rom), each piece as wide as the pen was there; one with no WebGPU stays the page's.
 import type { InkPin } from '../widget/boardcam.ts';
-import type { InkScene, Renderer } from './draw.ts';
+import type { InkScene, Renderer } from '../gpu/draw.ts';
 import type { Ctx, FramePin } from './state.ts';
 
 type Ink = { pts: number[][]; w?: number[][] };
