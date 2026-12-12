@@ -2289,16 +2289,22 @@ const endWaits = (status, words) => {
   }
 };
 let closedTimer = null;
-const pagesChanged = () => {
+// The last tab closed by the person (it said bye, and no tab came back within BYE_GRACE: a reload, or a click to another
+// page of the lab, is back within a second): the waits end then, not after the hour (Leo, 12 Dec: stray listeners, "do
+// it by browser tab"). A tab that went without a word (a phone that froze it, a Mac asleep) keeps the hour.
+const BYE_GRACE = Number(process.env.LAB_BYE_GRACE ?? 10) * 1000;
+let closedByBye = false;
+const pagesChanged = (bye = false) => {
   if (openTabs()) closedSince = null;
   else closedSince ??= Date.now();
+  closedByBye = closedSince !== null && (bye || closedByBye);
   clearTimeout(closedTimer);
   if (closedSince === null || !waiters.length) return;
   closedTimer = setTimeout(() => {
     if (openTabs() || !waiters.length) return;
     endWaits(410, 'the page was closed');
     setMode('away');
-  }, Math.max(0, closedSince + CLOSE_GRACE - Date.now()));
+  }, Math.max(0, closedSince + (closedByBye ? Math.min(CLOSE_GRACE, BYE_GRACE) : CLOSE_GRACE) - Date.now()));
 };
 setInterval(pagesChanged, Math.min(60000, TAB_TTL)).unref();
 // The agent text of some threads on a page: its page/file lines, then each thread in full.
@@ -3310,7 +3316,7 @@ const onBye = async (req, res, _url, _pathname) => {
   if (gone) gone.gone = true;
   tabs.delete(tab);
   for (const page of pageErrors.keys()) setErrors(page, `tab ${String(tab).slice(0, 40)}`, []); // what that page load reported goes with it
-  pagesChanged();
+  pagesChanged(Boolean(gone));
   return res.writeHead(204).end();
 };
 // A look without taking anything (the labit plugin, hooks/wake.ts, asks every few seconds while its Claude Code

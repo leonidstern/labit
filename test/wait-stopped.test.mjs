@@ -1,5 +1,6 @@
 // No stray listeners (Leo, 12 Dec): a wait ends by itself when its lab is stopped (at once, told so), when the lab dies
-// without a word (in seconds, not the 2 minutes a lab coming back gets), and when the agent that started it is gone.
+// without a word (in seconds, not the 2 minutes a lab coming back gets), when the agent that started it is gone, and when
+// the person closes the lab's last tab (in seconds; a reload doesn't count).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +11,7 @@ import { LAB, site, rm, spawnLab, sleep, up } from './harness.mjs';
 
 const { DIR, PORT, B } = site('wait-stopped', 11300, 40);
 fs.writeFileSync(path.join(DIR, 'index.html'), '<!doctype html><h1>Hi</h1>');
-const start = () => spawnLab(DIR, PORT, { env: { ...process.env, LABIT_IDLE_MS: '0' }, stdio: 'ignore' });
+const start = () => spawnLab(DIR, PORT, { env: { ...process.env, LABIT_IDLE_MS: '0', LAB_BYE_GRACE: '2' }, stdio: 'ignore' });
 let lab = start();
 const alive = (pid) => {
   try {
@@ -32,6 +33,33 @@ const openTab = () =>
     tab = http.get({ host: '127.0.0.1', port: PORT, path: '/_lab/live?tab=t1', headers: { host: `localhost:${PORT}` } }, (res) => ok(res));
     tab.on('error', no);
   });
+
+const bye = (id) => fetch(`${B}/_lab/bye`, { method: 'POST', headers: { 'content-type': 'application/json', origin: B }, body: JSON.stringify({ tab: id }) });
+const waitCli = () => {
+  const t0 = Date.now();
+  let done = null;
+  const p = new Promise((resolve) => execFile(process.execPath, [LAB, 'wait', '--bg', '--timeout', '60'], { cwd: DIR }, (err, stdout) => resolve((done = { out: stdout, ms: Date.now() - t0 }))));
+  return { p, done: () => done };
+};
+
+test('a reload (bye, and the tab back at once) keeps the wait; the last tab closed ends it in seconds', async () => {
+  await up(B + '/');
+  await openTab();
+  const w = waitCli();
+  await sleep(1000);
+  await bye('t1'); // a reload: the page says bye, and is back within a second
+  tab.destroy();
+  await sleep(300);
+  await openTab();
+  await sleep(3500); // past the 2 s grace
+  assert.equal(w.done(), null, 'the wait still listens after a reload');
+  await bye('t1'); // closed
+  tab.destroy();
+  const closedAt = Date.now();
+  const { out } = await w.p;
+  assert.match(out, /page was closed/);
+  assert.ok(Date.now() - closedAt < 6000, `ended ${Date.now() - closedAt} ms after the tab closed`);
+});
 
 test('a wait whose agent is gone (its shell killed) ends within seconds', async () => {
   await up(B + '/');
