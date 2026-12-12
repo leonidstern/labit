@@ -166,7 +166,7 @@ export function mover(b: Ctx) {
     const { cam, view } = b;
     const [mx, my] = [view.w / cam.z, view.h / cam.z];
     const near = b.inRect(-cam.x - mx, -cam.y - my, -cam.x + 2 * mx, -cam.y + 2 * my);
-    // (a frame under 40 px on the screen shows nothing in its box: its ‹ › and title go then, mount.ts .small; nor does an
+    // (a frame under 40 px on the screen shows nothing in its box: its title goes then; nor does an
     // empty box, a picture's with no name: the board draws the picture. 10 000 of them came and went as a zoom rested, 0.6 s
     // of Safari each time: Leo, 11 Dec, "30k feels laggy")
     const big = near.filter((c) => c.box.firstChild && c.f.w * cam.z >= 40);
