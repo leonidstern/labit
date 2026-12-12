@@ -162,7 +162,18 @@ export function liveInk() {
   // All of it again: a stroke taken back or made neat.
   const paint = () => {
     groups.length = 0;
+    ghost = null;
     svg.replaceChildren(...strokes.map(group));
+  };
+  // Where the pen is heading: a short tail from the line's end to the place the browser predicts (getPredictedEvents),
+  // in the line's own width, drawn again by each move and gone when the pen lifts. Never part of the stroke: what is
+  // saved is only where the pen went (bench/drawings/pen-bench.mjs --predict).
+  let ghost: SVGPathElement | null = null;
+  const ahead = (from?: P, to?: { x: number; y: number } | null) => {
+    if (!from || !to) return void ghost?.remove();
+    if (!ghost?.isConnected) svg.append((ghost ??= path('')));
+    ghost.setAttribute('d', `M${from.x} ${from.y}L${to.x} ${to.y}`);
+    ghost.style.strokeWidth = `${half(Math.round((from.w || 3) * 10))}px`;
   };
   // The last stroke's new points (a stroke begun since: its group too).
   const add = () => {
@@ -170,5 +181,5 @@ export function liveInk() {
     if (groups.length !== strokes.length) return paint();
     grow(groups[groups.length - 1], strokes[strokes.length - 1]);
   };
-  return { svg, strokes, paint, add };
+  return { svg, strokes, paint, add, ahead };
 }

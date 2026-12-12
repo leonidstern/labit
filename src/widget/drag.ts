@@ -3,6 +3,7 @@
 // Drag to mark: a mouse or a pen drags an area (or, holding D, a drawing) instead of a point; the ink at the end of a
 // drag; and the words selected with Shift + drag, offered as a comment on them.
 import { liveInk } from './ink.ts';
+import { penAhead, penMove, penPlaces } from './pen.ts';
 import { holdWhileDrawing } from './hold.ts';
 import { cut, openingTag, short, wholeWords, zoneAnchor, zoneEl, anchorAt } from './anchoring.ts';
 
@@ -57,6 +58,7 @@ export const endDrag = (e) => {
   if (!S.drag || e.pointerId !== S.drag.id) return; // another pointer lifting or cancelled (a palm) doesn't end the stroke
   const d = S.drag;
   S.drag = null;
+  S.inking?.ahead(); // (the tail the browser predicted is not part of the stroke)
   document.documentElement.classList.remove('lab-dragging');
   cancelAnimationFrame(S.zoneFrame);
   S.zoneFrame = 0;
@@ -100,12 +102,13 @@ export const endDrag = (e) => {
     // The smoothed line catches up: its last point is where the pen lifted (an arrow's tip lands where it was drawn).
     const end = S.inking?.strokes.at(-1);
     const last = end?.at(-1);
-    if (last && S.inkAt && Math.hypot(S.inkAt.x - last.x, S.inkAt.y - last.y) > 0.5) {
-      end.push({ ...S.inkAt, w: last.w });
+    const at = S.pen?.at;
+    if (last && at && Math.hypot(at.x - last.x, at.y - last.y) > 0.5) {
+      end.push({ ...at, w: last.w });
       if (S.inkAll && end[0] === S.inkAll[0]) S.inkAll.push(end.at(-1));
       S.inking.add();
     }
-    S.inkAt = null;
+    S.pen = null;
     // Shift held as the pen lifts: a stroke that runs about straight becomes a straight line, flat, upright or at 45°
     // (Leo's pick S1, 20 Nov); a rough box or loop a clean rectangle or ellipse (S2). Anything else stays as drawn.
     const st = S.inking?.strokes.at(-1);
@@ -291,7 +294,7 @@ export function bindDrag(w: unknown) {
           if (!S.inking) W.layer.append((S.inking = liveInk()).svg);
           holdWhileDrawing(true); // a dev server's reload waits until the drawing is sent (hold.ts)
           S.inking.strokes.push([{ x: S.drag.x0 + scrollX, y: S.drag.y0 + scrollY }]);
-          S.inkAll = null;
+          S.inkAll = S.pen = null; // (the last stroke's place and shape are not this one's)
           // Held by the page till the pen lifts: a stroke run into a frame, or off the window, still ends here.
           try {
             document.documentElement.setPointerCapture(e.pointerId);
@@ -303,38 +306,23 @@ export function bindDrag(w: unknown) {
       if (S.drag.ink) {
         const st = S.inking.strokes.at(-1);
         const q = st.at(-1);
-        const now = e.timeStamp;
         // The move's own place on the page: asking the window how far it is scrolled made the browser lay the page out
         // again on every move (the ink had just changed), most of what a move took (issue 423).
-        const { pageX: x, pageY: y } = e;
-        const r = S.inkAt; // the pointer's last place, before smoothing
-        const speed = r ? Math.hypot(x - r.x, y - r.y) / Math.max(1, now - (S.inkT || now - 16)) : 0; // px a ms
-        S.inkT = now;
-        // A pen's pressure sets the width; a mouse or finger draws thinner the faster it moves (Leo's pick 4, 20 Nov).
-        const want = e.pointerType === 'pen' && e.pressure > 0 ? 1.5 + e.pressure * 4 : Math.max(1.6, Math.min(5, 5 - speed * 1.8));
-        const w = q?.w ? (q.w + want) / 2 : want;
-        // A light smoothing (Leo, 23 Nov): a point goes most of the way to the pointer, all of it on a quick hand, so a slow
-        // hand's shake is taken out and the line never trails. Where the hand turns sharply (an arrow's head, a corner) the
-        // line goes through the pointer's own turning point: smoothing there cut the head short and left a jump at the end
-        // (Leo, 23 Nov: "i draw big one but it draws it weirdly small").
-        const turn = q && r && Math.hypot(r.x - q.x, r.y - q.y) > 2 ? Math.atan2(y - r.y, x - r.x) - Math.atan2(r.y - q.y, r.x - q.x) : 0;
-        const sharp = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) > 0.9; // over about 50°
-        const k = !q || sharp ? 1 : Math.min(1, 0.7 + speed * 0.3);
-        const from = sharp ? r : q;
-        S.inkAt = { x, y };
+        const pen = (S.pen ||= { at: null, t: 0 });
+        const add = penMove(pen, q, penPlaces(e));
         // Shift held: the line is straight as it is drawn, flat, upright or at 45° from where it began, as it lands (Leo,
         // 23 Nov: "lines with shift should be straight line right away"; the wobbly line turning straight on lift blinked).
         // The hand's own line is kept beside it: once it stops running straight (a box, a loop) that is what shows.
         const all = (S.inkAll ||= [...st]);
-        if (sharp) all.push({ x: r.x, y: r.y, w });
-        all.push({ x: from ? from.x + (x - from.x) * k : x, y: from ? from.y + (y - from.y) * k : y, w });
-        const line = e.shiftKey && straightOf(all, { x, y });
+        all.push(...add);
+        const line = e.shiftKey && straightOf(all, { x: e.pageX, y: e.pageY });
         if (line || st[0] !== all[0]) {
           st.splice(0, st.length, ...(line || all));
           return void S.inking.paint();
         }
         st.push(...all.slice(st.length));
-        return void S.inking.add();
+        S.inking.add();
+        return void S.inking.ahead(st.at(-1), penAhead(e));
       }
       S.zoneFrame ||= requestAnimationFrame(paintZone);
     },

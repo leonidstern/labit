@@ -19,7 +19,7 @@ const PORT = 4400 + Math.floor(Math.random() * 90);
 fs.writeFileSync(path.join(DIR, 'p.html'), '<!doctype html><meta charset="utf-8"><title>P</title><body style="height:3000px"><h1>A page to draw on</h1><p>Some words.</p>');
 fs.writeFileSync(path.join(DIR, 'labit.json'), JSON.stringify({ port: PORT }));
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'labit-inkbench-home-'));
-const lab = spawn('node', [path.join(ROOT, 'local.mjs'), '.', '--port', String(PORT), '--no-open', '--new'], { cwd: DIR, stdio: 'ignore', env: { ...process.env, LABIT_HOME: home, XDG_CONFIG_HOME: home } });
+const lab = spawn('node', [path.join(ROOT, 'local.mjs'), '.', '--port', String(PORT), '--no-open', '--new'], { cwd: DIR, stdio: 'ignore', env: { ...process.env, LABIT_HOME: home, XDG_CONFIG_HOME: home, LABIT_EXIT_WITH_PARENT: '1' } });
 process.on('exit', () => lab.kill());
 for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://localhost:${PORT}/p`)).ok) break; } catch {} await new Promise((r) => setTimeout(r, 250)); }
 const browser = await pw.chromium.launch();

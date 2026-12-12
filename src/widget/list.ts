@@ -38,13 +38,27 @@ export function drawList() {
   if (document.title !== want) document.title = want;
 }
 
+// A thread's last word from a person (its time) and the agent's last answer: read in one go, nothing made (each drawing
+// is a thread: 10,000 lists made, filtered and sorted on every drawing of the pins).
+const lastWords = (c): [string, any] => {
+  let person = '';
+  let gap = false; // (a person's message with no time: none, as the sorted list's last said)
+  let answer;
+  const replies = W.repliesOf(c.id);
+  for (let i = -1; i < replies.length; i++) {
+    const m = i < 0 ? c : replies[i];
+    if (m.session) {
+      if (!answer || answer.createdAt.localeCompare(m.createdAt) <= 0) answer = m;
+    } else if (m.createdAt === undefined) gap = true;
+    else if (String(m.createdAt) > person) person = String(m.createdAt);
+  }
+  return [gap ? '' : person || '', answer];
+};
 // A thread's state for the agent: ['now' | 'got' | 'missed' | 'asks' | 'next' | 'done' | null, since when]. now: it said it is on it
 // (--on-it) or gave a progress line; got: handed to it, nothing from it yet; asks: it asked a question (--question) and
 // waits for the person; missed: handed to a session that never answered; next: sent, not handed yet. "since" is its latest sign.
 export const workState = (c) => {
-  const thread = [c, ...W.repliesOf(c.id)];
-  const lastPerson = thread.filter((m) => !m.session).map((m) => m.createdAt).sort().at(-1) || '';
-  const answer = thread.filter((m) => m.session).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1);
+  const [lastPerson, answer] = lastWords(c);
   const answered = answer && answer.createdAt > lastPerson;
   // What the answer is: its intent (labit reply --done / --on-it / --question; the lab reads it from the first words
   // of an answer that doesn't say).
@@ -66,9 +80,7 @@ export const workState = (c) => {
 // A thread resolved before that answer came (an older lab kept it shut) counts too.
 export const needsReply = (c) => {
   if (W.isPage(c)) return false;
-  const thread = [c, ...W.repliesOf(c.id)];
-  const lastPerson = thread.filter((m) => !m.session).map((m) => m.createdAt).sort().at(-1) || '';
-  const answer = thread.filter((m) => m.session).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1);
+  const [lastPerson, answer] = lastWords(c);
   if (!answer || answer.createdAt <= lastPerson || answer.intent === 'done' || answer.intent === 'working') return false;
   return !c.resolved || Boolean(c.resolvedAt && answer.createdAt > c.resolvedAt);
 };

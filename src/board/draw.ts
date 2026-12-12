@@ -40,17 +40,32 @@ export type RGBA = readonly [number, number, number, number]; // 0..1, not premu
 export type Item = { x: number; y: number; w: number; h: number; clip?: readonly [number, number, number, number]; fill?: RGBA; tex?: Tex; uv?: readonly [number, number, number, number]; alpha?: number; line?: RGBA; lw?: number; vid?: HTMLVideoElement | HTMLCanvasElement }; // (vid: a video's current frame, in place of tex; in 2D, drawn at its size: videos.ts)
 /** A frame drawn: the box's size and px ratio, its background, the dots (where the board's 0,0 is and its zoom) and the items, back to front. */
 type Scene = { w: number; h: number; dpr: number; bg: RGBA; dots?: { x: number; y: number; z: number; grid: number; color: RGBA }; items: Item[]; ink?: InkScene };
-/** Drawings' lines over everything (board/ink.ts): zones, two vec4f a drawing (its area on the screen, its colour and how
- *  see-through it is; 0: not drawn). The lines are the renderer's (ink). */
+/** Drawings' lines over everything (board/ink.ts): zones, two vec4f a drawing (its area on the board, its colour and how
+ *  see-through it is; 0: not drawn), put on the screen by the camera: (bx + cam.x) × z (the same zones while only the
+ *  camera moves: the GPU keeps them). The lines are the renderer's (ink). */
 export type InkScene = {
   zones: Float32Array;
-  /** The 2D canvas's own lines of drawing k: its pieces in the board's px from its area's corner, one path a width (ink.ts). */
-  lines?: (k: number) => [number, Path2D][];
+  on?: boolean; // (false: none drawn, as before the board shows)
+  skip?: number; // (a drawing not drawn: the one being dragged; -1 none)
   z?: number; // (the camera's zoom: an area's board px to screen px)
   cam?: { x: number; y: number }; // (a board point's place on the screen: (bx + cam.x) * z)
-  moving?: boolean; // (a pan or zoom going on: the lines drawn last are moved, not drawn again)
-  from?: object; // (the drawings' areas these zones come from: the same while only the camera moves)
 };
+/** The drawings' areas on the screen (what INK's shader works out: (board + cam) × zoom), into out; 0 where not drawn. */
+export function inkOnScreen(s: InkScene, out: Float32Array) {
+  const [zs, z, cx, cy] = [s.zones, s.z || 1, s.cam?.x || 0, s.cam?.y || 0];
+  for (let o = 0, k = 0; o < zs.length; o += 8, k++) {
+    if (!s.on || k === s.skip || !zs[o + 7]) {
+      out.fill(0, o, o + 8);
+      continue;
+    }
+    out[o] = (zs[o] + cx) * z;
+    out[o + 1] = (zs[o + 1] + cy) * z;
+    out[o + 2] = zs[o + 2] * z;
+    out[o + 3] = zs[o + 3] * z;
+    for (let j = 4; j < 8; j++) out[o + j] = zs[o + j];
+  }
+  return out;
+}
 export type Renderer = {
   kind: 'webgpu' | '2d';
   canvas: HTMLCanvasElement;
@@ -66,9 +81,8 @@ export type Renderer = {
   /** The items drawn into a picture of w × h of their own (into: the one it was, drawn again), on a clear one: a part of the
    *  board far out, drawn once and then as one picture (tiles.ts). */
   bake?: (items: Item[], w: number, h: number, into?: Tex, add?: boolean) => Tex; // (add: over what it has, not cleared first)
-  /** Drawings' lines, six floats a segment (x0, y0, x1, y1 in 0–1000 of its drawing's area, its width in px, its drawing): WebGPU only. */
   /** Drawings' pieces (ink.ts packOf), from piece `at` on: what is past it is dropped. False: it can't hold them. */
-  ink?: (segs: Uint32Array, at: number) => boolean;
+  ink?: (segs: Uint32Array, at: number) => boolean; // (none on the canvas: with no WebGPU a board's drawings stay the page's own lines, boardcam.ts syncInk)
   destroy: () => void;
 };
 
@@ -178,38 +192,46 @@ const INK = `struct U { view: vec2f, dpr: f32 };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> segs: array<u32>;
 @group(0) @binding(2) var<storage, read> zones: array<vec4f>;
-struct V { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @interpolate(flat) a: vec2f, @location(2) @interpolate(flat) b: vec2f, @location(3) @interpolate(flat) r: f32, @location(4) @interpolate(flat) c: vec4f };
+struct C { cam: vec2f, z: f32, skip: f32, on: f32 };
+@group(0) @binding(3) var<uniform> c: C;
+struct V { @builtin(position) pos: vec4f, @location(0) t: vec2f, @location(1) @interpolate(flat) s: vec2f, @location(2) @interpolate(flat) k: u32 };
 @vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> V {
 let o = i * 3u;
 let w = segs[o + 2u];
 let k = (w >> 8u) * 2u;
-let z = zones[k];
+let zb = zones[k];
+let z = vec4f((zb.xy + c.cam) * c.z, zb.zw * c.z); // (its area on the screen: the camera's, not written a drawing a frame)
 var out: V;
-out.c = zones[k + 1u];
+// Off the screen (or hidden): its area, a quarter more each side (a curve's handles pass its edges) and the widest pen
+// past that. Left before its pieces are read.
+let m = z.zw * 0.25 + 34.0;
+if (c.on <= 0.0 || f32(w >> 8u) == c.skip || zones[k + 1u].a <= 0.0 || z.x + z.z + m.x < 0.0 || z.y + z.w + m.y < 0.0 || z.x - m.x > u.view.x || z.y - m.y > u.view.y) {
+out.pos = vec4f(2.0, 2.0, 0.0, 1.0);
+return out;
+}
 let q = 1500.0 / 65535.0;
 let a = z.xy + (vec2f(f32(segs[o] & 0xffffu), f32(segs[o] >> 16u)) * q - 250.0) * 0.001 * z.zw;
 let b = z.xy + (vec2f(f32(segs[o + 1u] & 0xffffu), f32(segs[o + 1u] >> 16u)) * q - 250.0) * 0.001 * z.zw;
 let r = f32(w & 0xffu) * 0.125;
 let l = length(b - a);
 let d = select(vec2f(1.0, 0.0), (b - a) / l, l > 0.0001);
-let e = r + 1.0;
-let p = select(a - d * e, b + d * e, (v & 1u) == 1u) + vec2f(-d.y, d.x) * e * (f32(v >> 1u) * 2.0 - 1.0);
-out.pos = select(vec4f(2.0, 2.0, 0.0, 1.0), vec4f(p / u.view * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), out.c.a > 0.0);
-out.p = p;
-out.a = a;
-out.b = b;
-out.r = r;
+let e = r + 0.6 / u.dpr;
+let t = vec2f(select(-e, l + e, (v & 1u) == 1u), (f32(v >> 1u) * 2.0 - 1.0) * e);
+let p = a + d * t.x + vec2f(-d.y, d.x) * t.y;
+out.pos = vec4f(p / u.view * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
+out.t = t;
+out.s = vec2f(l, r);
+out.k = k;
 return out;
 }
 @fragment fn fs(v: V) -> @location(0) vec4f {
-let pa = v.p - v.a;
-let ba = v.b - v.a;
-let h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.000001), 0.0, 1.0);
-let k = clamp((v.r - length(pa - ba * h)) * u.dpr + 0.5, 0.0, 1.0);
+let k = clamp((v.s.y - length(vec2f(v.t.x - clamp(v.t.x, 0.0, v.s.x), v.t.y))) * u.dpr + 0.5, 0.0, 1.0);
 if (k <= 0.0) { discard; }
-return vec4f(v.c.rgb * k, k) * v.c.a;
+let c = zones[v.k + 1u];
+return vec4f(c.rgb * k, k) * c.a;
 }`;
 
+const GAP = 1024; // (pieces: two runs of drawings no further apart are drawn as one, a draw call costing about as much)
 type GPU = { requestAdapter: (o?: object) => Promise<any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 // (the WebGPU constants, by value: the names are not in every browser's type list)
 const USAGE = { uniform: 0x40, storage: 0x80, copyDst: 0x8, copySrc: 0x4, texBind: 0x4, texCopyDst: 0x2, attach: 0x10 };
@@ -426,8 +448,14 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
   let zoneBuf: any; // eslint-disable-line @typescript-eslint/no-explicit-any
   let inkGroup: any; // eslint-disable-line @typescript-eslint/no-explicit-any
   let segN = 0;
+  // Where each drawing's pieces are in segs (they lie together, in the order of the list), from the pieces handed over: its
+  // first and the one past its last. A frame draws only the runs of drawings that are on the screen.
+  const lo: number[] = [];
+  const hi: number[] = [];
   let segCap = 0; // (bytes)
   let zoneCap = 0;
+  let zonesUp: Float32Array | null = null; // (the zones the GPU holds: written again only when they are new ones)
+  let camBuf: any; // eslint-disable-line @typescript-eslint/no-explicit-any
   let inkTex: Tex | null = null;
   const inkTo = (w: number, h: number) => {
     if (inkTex?.w === w && inkTex.h === h) return inkTex;
@@ -484,6 +512,17 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
         inkGroup = null;
       }
       if (lines.byteLength) device.queue.writeBuffer(segs, at * 12, lines);
+      if (at < segN) for (let d = 0; d < lo.length; d++) if (hi[d] > at) lo[d] = hi[d] = 0; // (what is past it is dropped)
+      for (let i = 2; i < lines.length; i += 3) {
+        const d = lines[i] >>> 8;
+        const g = at + (i - 2) / 3;
+        while (lo.length <= d) {
+          lo.push(0);
+          hi.push(0);
+        }
+        if (hi[d] !== g) lo[d] = g;
+        hi[d] = g + 1;
+      }
       segN = at + lines.length / 3;
       return true;
     },
@@ -501,16 +540,40 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       if (gone) return;
       size(canvas, s);
       const items = expand(s.items);
-      const ink = s.ink && segN && inkPipe ? s.ink : null;
+      let ink = s.ink && segN && inkPipe ? s.ink : null;
+      // The runs of pieces of the drawings on the screen (as the shader tells them: INK), runs a short gap apart as one.
+      const runs: number[] = [];
+      if (ink) {
+        const zs = ink.zones;
+        const [z, cx, cy] = [ink.z || 1, ink.cam?.x || 0, ink.cam?.y || 0];
+        let [a, e] = [-1, 0];
+        for (let d = 0; d < lo.length && ink.on !== false; d++) {
+          const o = d * 8;
+          const [x0, y0, w, h] = [(zs[o] + cx) * z, (zs[o + 1] + cy) * z, zs[o + 2] * z, zs[o + 3] * z]; // (on the screen, as INK puts it)
+          const [mx, my] = [w * 0.25 + 34, h * 0.25 + 34];
+          if (hi[d] === lo[d] || d === ink.skip || !(zs[o + 7] > 0) || x0 + w + mx < 0 || y0 + h + my < 0 || x0 - mx > s.w || y0 - my > s.h) continue;
+          if (a >= 0 && lo[d] - e <= GAP) e = hi[d];
+          else {
+            if (a >= 0) runs.push(a, e - a);
+            [a, e] = [lo[d], hi[d]];
+          }
+        }
+        if (a >= 0) runs.push(a, e - a);
+        if (!runs.length) ink = null;
+      }
       if (ink) {
         if (ink.zones.byteLength > zoneCap) {
           zoneBuf?.destroy();
           zoneCap = 2 ** Math.ceil(Math.log2(ink.zones.byteLength));
           zoneBuf = device.createBuffer({ size: zoneCap, usage: USAGE.storage | USAGE.copyDst });
+          zonesUp = null;
           inkGroup = null;
         }
-        device.queue.writeBuffer(zoneBuf, 0, ink.zones);
-        inkGroup ||= device.createBindGroup({ layout: inkPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: { buffer: segs } }, { binding: 2, resource: { buffer: zoneBuf } }] });
+        if (zonesUp !== ink.zones) device.queue.writeBuffer(zoneBuf, 0, ink.zones);
+        zonesUp = ink.zones;
+        camBuf ||= device.createBuffer({ size: 32, usage: USAGE.uniform | USAGE.copyDst });
+        device.queue.writeBuffer(camBuf, 0, new Float32Array([ink.cam?.x || 0, ink.cam?.y || 0, ink.z || 1, ink.skip ?? -1, ink.on === false ? 0 : 1, 0, 0, 0]));
+        inkGroup ||= device.createBindGroup({ layout: inkPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: { buffer: segs } }, { binding: 2, resource: { buffer: zoneBuf } }, { binding: 3, resource: { buffer: camBuf } }] });
         items.push({ x: 0, y: 0, w: s.w, h: s.h, tex: inkTo(canvas.width, canvas.height) });
       }
       const list = s.dots ? [{ x: 0, y: 0, w: s.w, h: s.h, line: s.dots.color, dot: true } as Item & { dot?: boolean }, ...items] : items;
@@ -524,7 +587,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
         const ip = enc.beginRenderPass({ colorAttachments: [{ view: held.get(inkTex!.id)!.t.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' }] });
         ip.setPipeline(inkPipe);
         ip.setBindGroup(0, inkGroup);
-        ip.draw(4, segN);
+        for (let r = 0; r < runs.length; r += 2) ip.draw(4, runs[r + 1], 0, runs[r]);
         ip.end();
       }
       const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), clearValue: { r: s.bg[0], g: s.bg[1], b: s.bg[2], a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
@@ -560,6 +623,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
       gone = true;
       segs?.destroy();
       zoneBuf?.destroy();
+      camBuf?.destroy();
       for (const h of held.values()) h.t.destroy();
       held.clear();
       device.destroy();
@@ -660,68 +724,10 @@ function plain(): Renderer {
       if (cut) x.restore();
     }
   };
-  // Drawings' lines on the canvas (no WebGPU), still or moving, as WebGPU draws them (INK): the page laid out and painted
-  // every drawing's SVG again at each step of a zoom. Each opacity in a layer of its own, its lines drawn there whole and
-  // the layer laid over once (as the page draws a drawing under one opacity: a line over another doesn't darken).
-  // Each opacity's layer is kept with the camera it was drawn at: while a pan or zoom goes on, the layers are moved and
-  // scaled to the camera, not drawn again (10,000 drawings: 40 ms a frame of a zoom); drawn again once it rests (ink.ts).
-  const layers = new Map<number, HTMLCanvasElement>();
-  let drawn: { z: number; x: number; y: number; from?: object; W: number; H: number } | null = null;
-  const inkOn = (s: Scene, ink: InkScene) => {
-    const { zones, lines } = ink;
-    const z = ink.z || 1;
-    const [W, H] = [canvas.width, canvas.height];
-    const c = ink.cam;
-    if (ink.moving && c && drawn && drawn.from === ink.from && drawn.W === W && drawn.H === H) {
-      const k = z / drawn.z; // a screen point drawn at (bx + d.x) * d.z is now at (bx + c.x) * z
-      x.setTransform(k, 0, 0, k, s.dpr * (c.x - drawn.x) * z, s.dpr * (c.y - drawn.y) * z);
-      for (const [a, cv] of layers) {
-        x.globalAlpha = a;
-        x.drawImage(cv, 0, 0);
-      }
-      x.globalAlpha = 1;
-      x.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
-      return;
-    }
-    drawn = c ? { z, x: c.x, y: c.y, from: ink.from, W, H } : null;
-    const by = new Map<number, number[]>(); // opacity -> drawings on the screen
-    for (let k = 0, o = 0; o < zones.length; k++, o += 8) {
-      const a = zones[o + 7];
-      // (off the screen: its area plus the widest pen past each side)
-      if (!a || zones[o] > s.w + 40 || zones[o + 1] > s.h + 40 || zones[o] + zones[o + 2] < -40 || zones[o + 1] + zones[o + 3] < -40) continue;
-      (by.get(a) || by.set(a, []).get(a)!).push(k);
-    }
-    for (const a of layers.keys()) if (!by.has(a)) layers.delete(a);
-    for (const [a, ks] of by) {
-      let layer = layers.get(a);
-      if (!layer) layers.set(a, (layer = document.createElement('canvas')));
-      if (layer.width !== W || layer.height !== H) Object.assign(layer, { width: W, height: H });
-      const lx = layer.getContext('2d')!;
-      lx.lineCap = 'round';
-      lx.lineJoin = 'round';
-      lx.setTransform(1, 0, 0, 1, 0, 0);
-      lx.clearRect(0, 0, W, H);
-      for (const k of ks) {
-        const o = k * 8;
-        lx.setTransform(s.dpr * z, 0, 0, s.dpr * z, s.dpr * zones[o], s.dpr * zones[o + 1]);
-        lx.strokeStyle = `rgb(${Math.round(zones[o + 4] * 255)} ${Math.round(zones[o + 5] * 255)} ${Math.round(zones[o + 6] * 255)})`;
-        for (const [lw, path] of lines!(k)) {
-          lx.lineWidth = lw / z; // (as wide on the screen at any zoom, as the page's non-scaling stroke)
-          lx.stroke(path);
-        }
-      }
-      x.setTransform(1, 0, 0, 1, 0, 0);
-      x.globalAlpha = a;
-      x.drawImage(layer, 0, 0);
-      x.globalAlpha = 1;
-      x.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
-    }
-  };
   return {
     kind: '2d',
     canvas,
     max,
-    ink: () => true, // (the canvas needs no pieces: it draws each drawing's paths, lines above)
     texture: (src, made) => {
       if ('data' in src) throw new Error('2d: a picture, not its pixels'); // (only WebGPU asks for pixels: pictures.ts)
       if (src.width <= max && src.height <= max) return keep(src, made);
@@ -767,7 +773,6 @@ function plain(): Renderer {
         x.fillRect(0, 0, s.w, s.h);
       }
       paintItems(x, s.items, s.dpr);
-      if (s.ink?.lines) inkOn(s, s.ink);
     },
     bake: (items, w, h, into, add) => {
       const had = into && held.get(into.id);
