@@ -470,11 +470,15 @@ export function pictures(b: Ctx) {
             (window as unknown as { __shapesWrote?: number }).__shapesWrote = wrote;
             c.shpVars = d.vars;
             c.shpWords = d.words;
+            // (its clock: kept when the frame was already playing. The lab hands a frame a new address now and then (a new
+            // picture of it), and each read of it started its moves again from 0: the board jumped back mid-move, Leo's
+            // "laggy", 12 Dec)
+            const playing = Boolean(c.shpAnim || c.wordsAt) && Boolean(c.shpT0);
             c.shpData = d.d;
             c.shpAnim = d.anim.length ? d.anim : undefined;
             c.wordsAt = d.wanim.length ? { base: d.wd, anim: d.wanim } : undefined;
-            c.shpT0 = performance.now();
-            bt.gpu = c.shpT0;
+            if (!playing || !(c.shpAnim || c.wordsAt)) c.shpT0 = performance.now();
+            bt.gpu = performance.now();
             // (its words: the field worked out off the main thread; drawn when it comes, unless the frame moved on)
             void textsOf(d.words, undefined, undefined, c.words?.layout).then((t) => {
               if (b.gl !== gl || c.shpV !== url) return;
