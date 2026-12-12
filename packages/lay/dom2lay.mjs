@@ -13,7 +13,7 @@ const THEME = (process.argv.includes('--theme') && process.argv[process.argv.ind
 const TDIR = THEME && (await import('./lay.mjs')).themesDir(process.cwd()); // (the project's themes/, the nearest up from here)
 const packFile = THEME && /^icons "([^"]+)"/m.exec(fs.readFileSync(path.join(TDIR, `${THEME}.lay`), 'utf8'))?.[1];
 const pack = packFile ? JSON.parse(fs.readFileSync(path.join(TDIR, packFile), 'utf8')).icons : {};
-const packD = {}; for (const [k, sz] of Object.entries(pack)) for (const [s, v] of Object.entries(sz)) if (v.els[0]) packD[v.els[0].d.replace(/\s+/g, ' ').trim()] = k;
+const packD = {}; for (const [k, sz] of Object.entries(pack)) for (const v of Object.values(sz)) if (v.els[0]) packD[v.els[0].d.replace(/\s+/g, ' ').trim()] = k;
 // (colour names: the theme's own var lines, their dark values; none without --theme: colours come out as written.
 // A colour two names share goes to the first one written.)
 const tokens = {};
@@ -74,8 +74,6 @@ try {
       }
       return out;
     };
-    const visual = (e) => { const cs = getComputedStyle(e); return C(cs.backgroundColor) || (parseFloat(cs.borderTopWidth) >= 1 && C(cs.borderTopColor)) || (parseFloat(cs.borderBottomWidth) >= 1 && C(cs.borderBottomColor)); };
-    const textLine = (s, cs, r) => { const st = s.replace(/\s+/g, ' ').trim().replace(/"/g, "'"); return `text "${st}" ${Math.round(parseFloat(cs.fontSize) * 10) / 10} ${cs.fontWeight} c=${C(cs.color) || 'fg'} w=${Math.ceil(r.width)}`; };
     // ── the page as a tree of nodes, then lines. Offsets become padding and gaps; centred things say so.
     const near = (a, b, t = 0.75) => Math.abs(a - b) <= t;
     const q2 = (v) => Math.round(v * 2) / 2;

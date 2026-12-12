@@ -14,6 +14,10 @@ fs.mkdirSync(path.join(dir, '.out'), { recursive: true });
 const run = (...a) => execFileSync('node', [LABIT, ...a], { cwd: LAB, encoding: 'utf8' });
 const seen = new Map();
 const sent = new Map(); // board/frame -> the drawing last sent
+const maps = new Map(); // .out/<file>.json -> its board and frame ids, read once
+// (a file written only when its text changed: a save that moves one screen rewrote every screen's export and boxes)
+const wrote = new Map();
+const writeNew = (f, text) => { if (wrote.get(f) === text) return; fs.writeFileSync(f, text); wrote.set(f, text); };
 const send = async (board, id, html) => {
   const lab = findLab(LAB);
   try {
@@ -33,7 +37,7 @@ const save = (file) => {
   try { screens = compile(src, path.dirname(path.resolve(file))); } catch (e) { return console.log(`${base}: ${e.message}`); }
   for (const d of DEPS) watchDep(d, file); // (an included part or a for's .json: its save is this file's save too)
   const mapFile = path.join(dir, '.out', `${base}.json`);
-  const map = fs.existsSync(mapFile) ? JSON.parse(fs.readFileSync(mapFile, 'utf8')) : null;
+  const map = maps.get(mapFile) ?? (fs.existsSync(mapFile) ? JSON.parse(fs.readFileSync(mapFile, 'utf8')) : null);
   let board = map?.board;
   if (!board) board = /boards\/([^/]+)\.json/.exec(run('board', 'new', `lay ${base}`, '--of', '/index'))[1];
   const ids = map?.ids || [];
@@ -54,12 +58,13 @@ const save = (file) => {
     if (f && (f.h !== sc.h || f.w !== sc.w || f.label !== sc.name)) Object.assign(f, { h: sc.h, w: sc.w, label: sc.name, x: 40 + i * (sc.w + 40), y: 40 }), (changed = true);
   });
   if (changed) fs.writeFileSync(jf, JSON.stringify(b, null, 2));
-  fs.writeFileSync(mapFile, JSON.stringify({ board, ids }));
+  maps.set(mapFile, { board, ids });
+  writeNew(mapFile, JSON.stringify({ board, ids }));
   // the HTML export beside it (after the frames are on their way: the board's send goes first)
   // and each screen's boxes, for agents: what is where, and the line that made it (no browser needed: lay placed them)
   setImmediate(() => screens.forEach((sc, i) => {
-    fs.writeFileSync(path.join(dir, '.out', `${base}-${i + 1}.web.html`), sc.html);
-    fs.writeFileSync(path.join(dir, '.out', `${base}-${i + 1}.boxes.json`), `{"screen":${JSON.stringify(sc.name)},"w":${sc.w},"h":${sc.h},"cols":["kind","text","x","y","w","h","line"],"boxes":[\n${sc.boxes.map((b) => JSON.stringify(b)).join(',\n')}\n]}\n`);
+    writeNew(path.join(dir, '.out', `${base}-${i + 1}.web.html`), sc.html);
+    writeNew(path.join(dir, '.out', `${base}-${i + 1}.boxes.json`), `{"screen":${JSON.stringify(sc.name)},"w":${sc.w},"h":${sc.h},"cols":["kind","text","x","y","w","h","line"],"boxes":[\n${sc.boxes.map((b) => JSON.stringify(b)).join(',\n')}\n]}\n`);
   }));
   Promise.all(sends).then((how) => console.log(`${base}: ${screens.length} screen(s) → board ${board} in ${Math.round(performance.now() - t0)} ms (${how.join(', ') || 'new'})`));
 };

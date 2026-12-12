@@ -43,6 +43,16 @@ const fmt = (v, step) => v.toFixed(Math.max(0, Math.min(4, -Math.floor(Math.log1
 
 const fmtLast = (v) => v.toFixed(v >= 1000 ? 1 : v >= 1 ? 2 : Math.min(8, 2 - Math.floor(Math.log10(v))));
 const GRID = 'rgba(255,255,255,0.06)';
+// (a hairline at each step, and its label: candles and line share it)
+const gridLines = (lo, hi, step, y, cw) => {
+  const shapes = [], grid = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+    const gy = Math.round(y(v)) + 0.5;
+    shapes.push({ t: 'rect', x: 0, y: gy - 0.5, w: cw, h: 1, fill: GRID });
+    grid.push({ y: gy, s: fmt(v, step) });
+  }
+  return { shapes, grid };
+};
 const LABEL_W = 56; // the price column at the right
 const TXT = 11, TXT_H = Math.round(TXT * 1.25);
 
@@ -77,7 +87,7 @@ const priceColumn = ({ N, text, col }, h, grid, last, tagC) => {
 };
 
 const candles = (n, c) => {
-  const { N, col, words } = c;
+  const { N, col } = c;
   const W = n.opt.w ?? 600, H = n.opt.h ?? 300, cnt = n.opt.n ?? 60, seed = n.opt.seed ?? 1;
   const up = col(n.opt.up ?? 'green'), down = col(n.opt.down ?? 'red');
   const d = bars(cnt, seed);
@@ -86,13 +96,7 @@ const candles = (n, c) => {
   let lo = Math.min(...d.map((b) => b.lo)), hi = Math.max(...d.map((b) => b.hi));
   const step = niceStep(hi - lo, Math.max(2, Math.floor(H / 55)));
   const y = (v) => padY + (hi - v) / (hi - lo) * (H - padY * 2);
-  const shapes = [];
-  const grid = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
-    const gy = Math.round(y(v)) + 0.5;
-    shapes.push({ t: 'rect', x: 0, y: gy - 0.5, w: cw, h: 1, fill: GRID });
-    grid.push({ y: gy, s: fmt(v, step) });
-  }
+  const { shapes, grid } = gridLines(lo, hi, step, y, cw);
   const slot = cw / cnt;
   const bw = Math.max(1, Math.floor(slot * 0.7));
   d.forEach((b, i) => {
@@ -122,13 +126,7 @@ const line = (n, c) => {
   const step = niceStep(hi - lo, Math.max(2, Math.floor(H / 45)));
   const y = (v) => padY + (hi - v) / (hi - lo) * (H - padY * 2);
   const x = (i) => i / (vs.length - 1) * cw;
-  const shapes = [];
-  const grid = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
-    const gy = Math.round(y(v)) + 0.5;
-    shapes.push({ t: 'rect', x: 0, y: gy - 0.5, w: cw, h: 1, fill: GRID });
-    grid.push({ y: gy, s: fmt(v, step) });
-  }
+  const { shapes, grid } = gridLines(lo, hi, step, y, cw);
   if (area) {
     // soft fill: the shape under the line, fading to nothing at the bottom (stacked strips made steps: Leo 12 Dec "opacity looks weird")
     shapes.push({ t: 'poly', points: [0, H, ...vs.flatMap((v, i) => [x(i), y(v)]), cw, H], fill: stroke, fade: [0.28, 0] });
