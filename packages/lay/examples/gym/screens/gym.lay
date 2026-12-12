@@ -1,0 +1,205 @@
+// Gym training app: six screens and the iOS moves between them (flow, at the bottom)
+
+def stat v="12" k="Workouts"
+  col gap=2 p=12 r=14 bg=card w=fill
+    text "$v" 22 700
+    text "$k" 12 400 dim
+
+def tabbar on=1
+  row w=390 h=83 pt=8 px=24 bg=card justify=between align=start at=0,761
+    col gap=4 align=center w=60
+      box 24x24 r=6 bg=lime
+      text "Today" 10 500 lime
+    col gap=4 align=center w=60
+      box 24x24 r=6 bg=faint
+      text "Plan" 10 500 dim
+    col gap=4 align=center w=60
+      box 24x24 r=6 bg=faint
+      text "Progress" 10 500 dim
+    col gap=4 align=center w=60
+      box 24x24 r=12 bg=faint
+      text "Profile" 10 500 dim
+
+def day d="Mon" what="Legs" done=1
+  row h=52 px=16 gap=12
+    box 32x32 r=full bg=raise center > text "$d" 11 600 dim
+    text "$what" 16 500
+    spacer
+    if done
+      box 22x22 r=full bg=green center > text "✓" 13 700 ink
+    else
+      text "›" 20 faint
+
+def ex name="Bench press" sets="4 × 8" kg="80 kg" c=orange
+  row h=72 px=14 gap=12 r=16 bg=card
+    box 44x44 r=12 bg=$c center > text "●" 16 700 ink
+    col gap=3 w=fill
+      text "$name" 17 600
+      text "$sets · $kg" 13 dim
+    text "›" 22 faint
+
+def setrow n="1" kg="80" reps="8" done=1
+  row h=48 px=16 gap=12
+    text "$n" 15 600 dim w=24
+    text "$kg kg" 17 500 w=90
+    text "× $reps" 17 500
+    spacer
+    if done
+      box 28x28 r=full bg=lime center > text "✓" 15 800 ink
+    else
+      box 28x28 r=full line=faint lw=2
+
+screen "Today" 390x844 safe=59,0 p=0 gap=0
+  col px=16 gap=16 h=fill
+    col gap=2
+      text "SATURDAY 12 DECEMBER" 13 600 dim
+      text "Today" 34 700
+    col gap=14 p=18 r=22 bg=lime
+      row
+        text "Push day" 28 800 ink
+        spacer
+        box h=28 px=12 r=full bg=ink center > text "52 min" 13 600 lime
+      text "Chest · Shoulders · Triceps" 15 500 #3a4a0a
+      row gap=8
+        box h=40 px=18 r=full bg=ink center > text "Start workout" 15 700 lime
+        box h=40 px=14 r=full bg=#b2dc2c center > text "6 exercises" 15 600 ink
+    row gap=10
+      stat v="3" k="Day streak"
+      stat v="12.4t" k="This week"
+      stat v="4" k="PRs"
+    text "This week" 20 700
+    col r=16 bg=card
+      day d="Mon" what="Legs"
+      day d="Wed" what="Pull"
+      day d="Fri" what="Core + run" done=0
+  tabbar
+
+screen "Progress" 390x844 safe=59,0 p=0 gap=0
+  col px=16 gap=16 h=fill
+    col gap=2
+      text "LAST 8 WEEKS" 13 600 dim
+      text "Progress" 34 700
+    col gap=12 p=18 r=22 bg=card
+      text "Volume" 15 600 dim
+      text "12.4 t" 34 800
+      row h=140 gap=10 align=end
+        box w=fill h=60 r=6 bg=raise
+        box w=fill h=82 r=6 bg=raise
+        box w=fill h=70 r=6 bg=raise
+        box w=fill h=96 r=6 bg=raise
+        box w=fill h=88 r=6 bg=raise
+        box w=fill h=110 r=6 bg=raise
+        box w=fill h=104 r=6 bg=raise
+        box w=fill h=136 r=6 bg=lime
+    row gap=10
+      stat v="+7.5 kg" k="Bench"
+      stat v="+10 kg" k="Squat"
+    row gap=10
+      stat v="31" k="Sessions"
+      stat v="96%" k="On plan"
+  tabbar
+
+screen "History" 390x844 safe=59,0 p=0 gap=0
+  col px=16 gap=16 h=fill
+    row h=44 gap=6
+      text "‹ Today" 17 500 lime
+    text "History" 34 700
+    col r=16 bg=card
+      day d="1" what="Push day · 51 min"
+      day d="2" what="Legs · 63 min"
+      day d="3" what="Pull · 47 min"
+      day d="4" what="Push day · 55 min"
+      day d="5" what="Legs · 58 min"
+  tabbar
+
+screen "Workout" 390x844 safe=59,0 p=0 gap=0
+  col px=16 gap=12 h=fill
+    row h=44
+      text "‹ Today" 17 500 lime
+      spacer
+      text "Edit" 17 500 lime
+    col gap=10 p=20 r=26 bg=lime
+      row
+        text "Push day" 28 800 ink
+        spacer
+        text "0:00" 22 700 ink
+      row gap=18
+        col gap=0
+          text "6" 22 800 ink
+          text "exercises" 13 500 #3a4a0a
+        col gap=0
+          text "24" 22 800 ink
+          text "sets" 13 500 #3a4a0a
+        col gap=0
+          text "52" 22 800 ink
+          text "min" 13 500 #3a4a0a
+    ex name="Bench press" sets="4 × 8" kg="80 kg" c=orange
+    ex name="Overhead press" sets="3 × 10" kg="45 kg" c=blue
+    ex name="Incline dumbbell" sets="3 × 12" kg="28 kg" c=green
+    ex name="Triceps dip" sets="3 × 12" kg="+10 kg" c=lime
+    ex name="Cable fly" sets="3 × 15" kg="15 kg" c=orange
+
+screen "Exercise" 390x844 safe=59,0 p=0 gap=0
+  col px=16 gap=14 h=fill
+    row h=44
+      text "‹ Push day" 17 500 lime
+    row gap=12
+      box 56x56 r=16 bg=orange center > text "●" 22 700 ink
+      col gap=2 w=fill
+        text "Bench press" 28 800
+        text "Chest · barbell" 15 dim
+      box h=30 px=12 r=full bg=lime center > text "PR" 15 800 ink
+    row gap=10
+      stat v="82.5" k="Best kg"
+      stat v="4 × 8" k="Today"
+      stat v="1:30" k="Rest"
+    col r=16 bg=card
+      setrow n="1" kg="80" reps="8"
+      setrow n="2" kg="80" reps="8"
+      setrow n="3" kg="82.5" reps="6" done=0
+      setrow n="4" kg="82.5" reps="6" done=0
+    spacer
+    box h=56 r=16 bg=lime center > text "Log set 3" 18 700 ink
+    box h=34
+
+screen "Rest timer" 390x844 p=0 gap=0 bg=card
+  col px=20 pt=10 gap=24 align=center
+    box w=36 h=5 r=3 bg=faint
+    text "Rest" 17 600 dim
+    box 220x220 r=full line=lime lw=12 align=center justify=center
+      col gap=0 align=center
+        text "1:12" 56 800
+        text "of 1:30" 15 dim
+    row gap=12
+      box h=50 w=110 r=full bg=raise center > text "−15 s" 17 600
+      box h=50 w=110 r=full bg=raise center > text "+15 s" 17 600
+    box h=54 w=350 r=16 bg=lime center > text "Skip rest" 18 700 ink
+
+screen "Live set" 390x844 safe=59,34 p=0 gap=0 bg=#0d1402
+  col px=24 gap=20 align=center h=fill
+    row h=44 w=342
+      text "Close" 17 500 lime
+      spacer
+      text "Set 3 of 4" 15 600 dim
+    spacer
+    text "BENCH PRESS · 82.5 KG" 13 700 lime
+    text "6" 160 800
+    text "reps left" 20 500 dim
+    spacer
+    row gap=14 w=342
+      box h=60 w=164 r=18 bg=#1f2a0c center > text "Pause" 18 700 lime
+      box h=60 w=164 r=18 bg=lime center > text "Done" 18 800 ink
+
+flow "Gym" wait=1 bar=83
+  tab "Today" "Progress"
+  tab "Progress" "Today"
+  push "Today" "History"
+  pop
+  hero "Today" "Workout" "Push day"
+  zoom "Workout" "Exercise" "Bench press"
+  bounce "Exercise" "PR"
+  sheet "Exercise" "Rest timer"
+  dismiss
+  cover "Exercise" "Live set"
+  uncover
+  unzoom

@@ -1,0 +1,217 @@
+// Rep: a workout log in the Strong style (templates, set table against last time, rest timer, history, exercise charts)
+// own name and colours; the iOS moves between its screens are in the flow at the bottom
+
+def tabbar hb=faint ht=dim wb=lime wt=lime
+  row w=390 h=83 pt=8 px=12 bg=card justify=between align=start at=0,761
+    col gap=4 align=center w=66
+      box 24x24 r=12 bg=faint
+      text "Profile" 10 500 dim
+    col gap=4 align=center w=66
+      box 24x24 r=6 bg=$hb
+      text "History" 10 500 $ht
+    col gap=4 align=center w=66
+      box 24x24 r=6 bg=$wb
+      text "Workout" 10 500 $wt
+    col gap=4 align=center w=66
+      box 24x24 r=6 bg=faint
+      text "Exercises" 10 500 dim
+    col gap=4 align=center w=66
+      box 24x24 r=6 bg=faint
+      text "Measure" 10 500 dim
+
+def template name="Push day" last="2 days ago" lines="Bench press, Overhead press"
+  col gap=6 p=14 r=14 bg=card h=128
+    text "$name" 17 700
+    text "$lines" 13 dim wrap w=140 lines=3
+    spacer
+    text "$last" 12 faint
+
+def sethead
+  row h=24 gap=8 px=4
+    text "SET" 11 700 faint w=28
+    text "PREVIOUS" 11 700 faint w=92
+    text "KG" 11 700 faint w=66
+    text "REPS" 11 700 faint w=58
+
+// one set: its number, last time's, this time's kg and reps, ticked or not
+def set n="1" prev="80 kg × 8" kg="80" reps="8" done=1
+  row h=40 gap=8 px=4
+    text "$n" 15 600 dim w=28
+    text "$prev" 14 faint w=92
+    box w=66 h=30 r=7 bg=raise center > text "$kg" 15 600
+    box w=58 h=30 r=7 bg=raise center > text "$reps" 15 600
+    spacer
+    if done
+      box 30x30 r=7 bg=lime center > text "✓" 15 800 ink
+    else
+      box 30x30 r=7 bg=raise center > text "✓" 15 800 faint
+
+def line a="4 × Bench press" b="80 kg × 8"
+  row h=22
+    text "$a" 14 dim
+    spacer
+    text "$b" 14 dim
+
+def fig v="51 min" k="Time"
+  col gap=2 p=12 r=12 bg=card w=fill
+    text "$v" 18 700
+    text "$k" 12 dim
+
+screen "Workout" 390x844 safe=59,0 p=0 gap=0
+  col px=16 gap=16
+    text "Workout" 34 700
+    col gap=8
+      text "QUICK START" 13 600 dim
+      box h=48 r=12 bg=lime center > text "Start an empty workout" 16 700 ink
+    row
+      text "Templates" 22 700
+      spacer
+      box h=30 px=12 r=8 bg=raise center > text "+ Template" 14 600 lime
+    text "My templates (4)" 13 600 dim
+    grid cols=2 gap=10
+      template name="Push day" last="2 days ago" lines="Bench press, Overhead press, Incline dumbbell, Cable fly"
+      template name="Legs" last="Monday" lines="Squat, Romanian deadlift, Leg press, Calf raise"
+      template name="Pull" last="Wednesday" lines="Deadlift, Pull-up, Barbell row, Face pull"
+      template name="Full body" last="3 weeks ago" lines="Squat, Bench press, Row, Plank"
+  tabbar
+
+screen "History" 390x844 safe=59,0 p=0 gap=0
+  col px=16 gap=12
+    text "History" 34 700
+    text "DECEMBER" 13 600 dim
+    col gap=8 p=14 r=14 bg=card
+      text "Push day" 17 700
+      text "Thursday 10 Dec · 51 min · 7.1 t" 13 dim
+      line a="4 × Bench press" b="82.5 kg × 6"
+      line a="3 × Overhead press" b="45 kg × 10"
+      line a="3 × Cable fly" b="15 kg × 15"
+    col gap=8 p=14 r=14 bg=card
+      text "Legs" 17 700
+      text "Monday 7 Dec · 63 min · 9.8 t" 13 dim
+      line a="5 × Squat" b="110 kg × 5"
+      line a="3 × Romanian deadlift" b="90 kg × 8"
+      line a="3 × Leg press" b="160 kg × 12"
+    col gap=8 p=14 r=14 bg=card
+      text "Pull" 17 700
+      text "Wednesday 2 Dec · 47 min · 6.3 t" 13 dim
+      line a="3 × Deadlift" b="140 kg × 5"
+      line a="3 × Pull-up" b="+10 kg × 8"
+  tabbar hb=lime ht=lime wb=faint wt=dim
+
+screen "Workout log" 390x844 safe=59,0 p=0 gap=0
+  col px=16 gap=14
+    row h=44
+      text "‹ History" 17 500 lime
+      spacer
+      text "Edit" 17 500 lime
+    col gap=2
+      text "Push day" 28 800
+      text "Thursday 10 Dec, 18:04" 14 dim
+    row gap=10
+      fig v="51 min" k="Time"
+      fig v="7.1 t" k="Volume"
+      fig v="2" k="PRs"
+    col gap=6 p=14 r=14 bg=card
+      text "Bench press" 16 700 lime
+      line a="1" b="80 kg × 8"
+      line a="2" b="80 kg × 8"
+      line a="3" b="82.5 kg × 6"
+      line a="4" b="82.5 kg × 6"
+    col gap=6 p=14 r=14 bg=card
+      text "Overhead press" 16 700 lime
+      line a="1" b="45 kg × 10"
+      line a="2" b="45 kg × 10"
+      line a="3" b="45 kg × 9"
+  tabbar hb=lime ht=lime wb=faint wt=dim
+
+screen "Push day" 390x844 safe=59,0 p=0 gap=0
+  col px=16 gap=12
+    row h=44
+      box h=32 px=12 r=8 bg=raise center > text "1:30" 15 600
+      spacer
+      box h=32 px=14 r=8 bg=lime center > text "Finish" 15 700 ink
+    col gap=4 p=14 r=14 bg=card
+      text "Push day" 26 800
+      text "12:04 · 2 of 7 sets" 14 dim
+    col gap=4 p=12 r=14 bg=card
+      text "Bench press" 17 700 lime
+      sethead
+      set n="1" prev="80 kg × 8" kg="80" reps="8"
+      set n="2" prev="80 kg × 8" kg="80" reps="8"
+      set n="3" prev="80 kg × 7" kg="82.5" reps="6" done=0
+      box h=32 r=8 bg=raise center > text "+ Add set" 14 600
+    col gap=4 p=12 r=14 bg=card
+      text "Overhead press" 17 700 lime
+      sethead
+      set n="1" prev="45 kg × 10" kg="45" reps="10" done=0
+      set n="2" prev="45 kg × 10" kg="45" reps="10" done=0
+
+screen "Bench press" 390x844 safe=59,0 p=0 gap=0
+  col px=16 gap=14
+    row h=44
+      text "‹ Push day" 17 500 lime
+    text "Bench press" 30 800
+    row h=34 p=3 r=9 bg=raise gap=3
+      box w=fill h=28 r=7 bg=card center > text "About" 13 600
+      box w=fill h=28 r=7 center > text "History" 13 600 dim
+      box w=fill h=28 r=7 center > text "Charts" 13 600 dim
+      box w=fill h=28 r=7 center > text "Records" 13 600 dim
+    col gap=10 p=16 r=14 bg=card
+      row
+        text "Best set, est. 1RM" 14 600 dim
+        spacer
+        text "101 kg" 14 700 lime
+      row h=140 gap=8 align=end
+        box w=fill h=70 r=5 bg=raise
+        box w=fill h=78 r=5 bg=raise
+        box w=fill h=76 r=5 bg=raise
+        box w=fill h=92 r=5 bg=raise
+        box w=fill h=98 r=5 bg=raise
+        box w=fill h=104 r=5 bg=raise
+        box w=fill h=118 r=5 bg=raise
+        box w=fill h=136 r=5 bg=lime
+    col gap=10 p=16 r=14 bg=card
+      text "Personal records" 16 700
+      line a="Estimated 1RM" b="101 kg"
+      line a="Max weight" b="82.5 kg"
+      line a="Max volume" b="2,560 kg"
+
+screen "Rest timer" 390x844 p=0 gap=0 bg=card
+  col px=20 pt=10 gap=24 align=center
+    box w=36 h=5 r=3 bg=faint
+    text "Rest timer" 17 600 dim
+    box 220x220 r=full line=lime lw=12 align=center justify=center
+      col gap=0 align=center
+        text "1:12" 56 800
+        text "of 1:30" 15 dim
+    row gap=12
+      box h=50 w=110 r=full bg=raise center > text "−15 s" 17 600
+      box h=50 w=110 r=full bg=raise center > text "+15 s" 17 600
+    box h=54 w=350 r=16 bg=lime center > text "Skip" 18 700 ink
+
+screen "Done" 390x844 safe=59,34 p=0 gap=0 bg=#0d1402
+  col px=24 gap=18 align=center
+    box h=40
+    text "★" 64 800 lime
+    text "Nice work" 34 800
+    text "Workout 142 · Push day" 15 dim
+    col gap=8 p=16 r=16 bg=#1f2a0c w=342
+      line a="Duration" b="54 min"
+      line a="Volume" b="7,460 kg"
+      line a="Sets" b="16"
+    box h=36 px=16 r=full bg=lime center > text "New PR · Bench 82.5 kg × 6" 14 800 ink
+    box h=54 w=342 r=16 bg=#1f2a0c center > text "Close" 17 700 lime
+
+flow "Rep" wait=1 bar=83
+  tab "Workout" "History"
+  push "History" "Workout log"
+  pop
+  tab "History" "Workout"
+  hero "Workout" "Push day" "Push day"
+  zoom "Push day" "Bench press" "Bench press"
+  unzoom
+  sheet "Push day" "Rest timer"
+  dismiss
+  cover "Push day" "Done"
+  bounce "Done" "New PR · Bench 82.5 kg × 6"
+  uncover
