@@ -109,6 +109,7 @@ const showSame = (id = S.openId) => {
   bd.same(list);
 };
 const boardWorking = () => {
+  others = null; // (the pins are drawn again)
   queueMicrotask(syncInk); // (once this pass has drawn the pins: the drawings the board draws)
   showSame();
   const w = new Map<string, { line: string; stale: boolean }>();
@@ -161,8 +162,16 @@ const unslide = () => {
 };
 // A new comment's box over the board: one of the layer's own (looked for among them: a search of the layer went through every
 // drawing's lines, 20 ms a frame by 998 drawings).
-const floatBox = () => ([...W.layer.children] as HTMLElement[]).find((n) => n.matches('.float:not(.out)')) || null;
-const canSlide = () => !scrollX && !scrollY && !S.draft && ![...W.pinsById.values()].some((p: HTMLElement) => !(gpuInk && W.pinData.get(p)?.ink) && heldPin(p)) /* (a drawing the board draws: never the browser's) */ && ![S.openCard, floatBox()].some((n: HTMLElement | null) => n && n.style.position !== 'fixed');
+// (from the layer's own list of them, kept by the browser: going through its children was 10,000 drawings' pins a frame)
+let floats: HTMLCollectionOf<Element> | null = null;
+const floatBox = () => ([...(floats ||= W.layer.getElementsByClassName('float'))] as HTMLElement[]).find((n) => n.parentElement === W.layer && !n.classList.contains('out')) || null;
+// The pins the camera moves itself: all but the drawings the board draws (those only once under the pointer, open or
+// dragged: place). Listed once a render (comments.js draws the pins, then syncInk says which the board draws), not on
+// every frame of a zoom: four passes over 10,000 drawings' pins a frame were 7 ms of its main thread.
+let others: HTMLElement[] | null = null;
+const camPins = () => (others ||= [...W.pinsById.values()].filter((p: HTMLElement) => !(gpuInk && W.pinData.get(p)?.ink)));
+let draggedPins: HTMLCollectionOf<Element> | null = null; // (the layer's .dragging, kept by the browser)
+const canSlide = () => !scrollX && !scrollY && !S.draft && !camPins().some(heldPin) /* (a drawing the board draws: never the browser's) */ && ![S.openCard, floatBox()].some((n: HTMLElement | null) => n && n.style.position !== 'fixed');
 const slide = (c: Cam3, box: Box4) => {
   const [dx, dy] = [(c[0] - placedAt![0]) * c[2], (c[1] - placedAt![1]) * c[2]];
   const [l, t, r, b] = [box[0] - dx, box[1] - dy, box[0] + box[2] - dx, box[1] + box[3] - dy];
@@ -181,10 +190,10 @@ const unghost = () => {
 const ghost = (force = false) => {
   if (!theBoard()?.ghost) return false;
   const pins: [HTMLElement, unknown][] = [];
-  for (const pin of W.pinsById.values()) {
+  // (a drawing the board draws itself: not a pin to draw, nor one that keeps the zoom on the pins: camPins)
+  for (const pin of camPins()) {
     const a = W.pinData.get(pin)?.c.anchor;
-    // (a drawing the board draws itself: not a pin to draw, nor one that keeps the zoom on the pins)
-    if (a && a.kind !== 'page' && !(gpuInk && W.pinData.get(pin)?.ink) && pin.getClientRects().length) pins.push([pin, a]);
+    if (a && a.kind !== 'page' && pin.getClientRects().length) pins.push([pin, a]);
   }
   if (!pins.length || (!force && pins.length < 40)) return false;
   const list = ghostsOf(pins);
@@ -236,6 +245,7 @@ const syncInk = () => {
   } else for (const pin of parked.keys()) unpark(pin); // (no WebGPU now: the page draws them all again)
   for (const pin of parked.keys()) if (!pin.isConnected) parked.delete(pin);
   if (!on) near(null);
+  others = null; // (which the board draws may have changed)
 };
 const parked = new Map<HTMLElement, Element>();
 const parkedInk = new WeakMap<HTMLElement, unknown>(); // the drawing a pin was parked with (a new one brings new lines)
@@ -336,12 +346,19 @@ const place = (c: Cam3 | undefined, near: boolean, box?: Box4) => {
   // Every spot is read first, then every pin written: a spot reads the page's scroll, and reading it after a pin was
   // moved lays the page out again, once per pin (600 pins in a half view: a long task on every frame of a pan).
   const moves: [string, HTMLElement, ReturnType<typeof position>][] = [];
-  for (const [id, pin] of W.pinsById) {
+  // (a drawing the board draws: placed only once it is under the pointer, open or dragged, as nothing of it shows till then)
+  let pins = camPins();
+  if (gpuInk) {
+    const open = S.openId && W.pinsById.get(S.openId);
+    const extra = new Set<HTMLElement>([...(open ? [open] : []), ...nearNow, ...((draggedPins ||= W.layer.getElementsByClassName('dragging')) as unknown as HTMLElement[])]);
+    for (const p of pins) extra.delete(p);
+    for (const p of extra) if (!W.pinData.get(p)?.ink || W.pinsById.get(W.pinData.get(p)?.c.id) !== p) extra.delete(p);
+    if (extra.size) pins = [...pins, ...extra];
+  }
+  for (const pin of pins) {
     const d = W.pinData.get(pin);
     const a = d?.c.anchor;
-    // (a drawing the board draws: placed only once it is under the pointer, open or dragged, as nothing of it shows till then)
-    if (gpuInk && d?.ink && S.openId !== id && !nearNow.includes(pin) && !pin.classList.contains('dragging')) continue;
-    if (a && a.kind !== 'page' && !heldPin(pin)) moves.push([id, pin, position(a)]); // (the page's own pins too: drawn on its frame, mock/page-board-zoom)
+    if (a && a.kind !== 'page' && !heldPin(pin)) moves.push([d.c.id, pin, position(a)]); // (the page's own pins too: drawn on its frame, mock/page-board-zoom)
   }
   const [sx, sy] = [scrollX, scrollY];
   const pk = sizePins(c);
