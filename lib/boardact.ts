@@ -50,13 +50,30 @@ const opts = (f: Frame, os: Opt[]) => {
 };
 /** One frame as a line of the board's text: its id, what it is, size, name, versions, pins. */
 const line = (b: Board, f: Frame, open = 0, o: { options?: (f: Frame) => Opt[] } = {}) => [f.id, shown(b, f), `${f.w}×${f.h}`, f.label && `"${f.label}"`, f.versions?.length && `${f.versions.length} earlier`, f.for && (f.option ? `mock of ${f.for} option ${f.option}${Number.isFinite(f.x) ? '' : ', shown on hover'}` : `for ${f.for}`), isProposal(f) && opts(f, o.options?.(f) || []), isProposal(f) && b.frames.some((m) => m.for === f.id && m.option) && ((n) => `${n} mock${n > 1 ? 's' : ''}`)(b.frames.filter((m) => m.for === f.id && m.option).length), f.variantOf && `variant of ${f.variantOf}`, f.state && f.state !== 'live' && f.state, open && `${open} open`].filter(Boolean).join('  ');
-export function text(b: Board, o: { origin: string; file?: string | null; json?: boolean; home?: boolean; pins?: (f: Frame) => number; options?: (f: Frame) => Opt[] }): string {
+export function text(b: Board, o: { origin: string; file?: string | null; json?: boolean; home?: boolean; pins?: (f: Frame) => number; options?: (f: Frame) => Opt[]; shown?: boolean }): string {
   const lines = [`# Board ${b.name}${b.title ? ` · ${b.title}` : ''}`, `url: ${where(o.origin, b, o.home)}${o.home ? ' (the board opens over its page: its pins are that page\'s)' : ''}`];
   if (b.of) lines.push(`of: ${b.of.replace('#', ' #')}${o.file ? ` (file ${o.file})` : ''}`);
   if (o.json) lines.push(`file: .lab/boards/${b.name}.json`);
   if (b.frames.some((f) => f.src.startsWith('/_lab/') && !f.kind)) lines.push(`folder: .lab/boards/${b.name}/ (edit a frame's file; it reloads)`);
   if (b.frames.some(live)) lines.push(LIVE_SAID);
-  for (const f of b.frames) lines.push(line(b, f, o.pins?.(f) || 0, o));
+  // (shown: only the frames on the board now; the archived ones in one line. A pin's board in a wait, where 120 archived
+  // frames of a board pushed the new pins to the end of a 200-line message and they were missed, Leo 11 Dec)
+  // (an archived frame with open pins on it is still listed: its pins are still to answer)
+  const hidden = (f: Frame) => Boolean(o.shown) && f.state === 'archived' && !(o.pins?.(f) || 0);
+  const gone = b.frames.filter(hidden).length;
+  // (and on a big board, the first SHOWN of its frames, and every one with open pins: a board of 80 frames listed whole
+  // in a wait was 80 lines before the pins, Leo 11 Dec)
+  const SHOWN = 12;
+  let more = 0, n = 0;
+  for (const f of b.frames) {
+    if (hidden(f)) continue;
+    const open = o.pins?.(f) || 0;
+    if (o.shown && !open && n >= SHOWN) { more++; continue; }
+    n++;
+    lines.push(line(b, f, open, o));
+  }
+  if (more) lines.push(`(and ${more} more frame${more === 1 ? '' : 's'} on it: board list ${b.name} shows them all)`);
+  if (gone) lines.push(`(and ${gone} archived frame${gone === 1 ? '' : 's'}: board list ${b.name} shows them)`);
   return lines.join('\n') + '\n';
 }
 /** The line a pin on a frame carries: which frame, of which board. A picked frame also says what to do. */
@@ -433,6 +450,9 @@ function work(action: string, a: Ask, e: Env): Done {
       f.src = route(b.name, id);
     }
     f.h = heightFor(f.w);
+    // A page that is one SVG keeps the SVG's shape, not a phone's height.
+    const svg = isFile ? /<body[^>]*>\s*<svg\b[^>]*?\bwidth="([\d.]+)"[^>]*?\bheight="([\d.]+)"|^(?:(?!<body)[\s\S])*?<\/style>\s*<svg\b[^>]*?\bwidth="([\d.]+)"[^>]*?\bheight="([\d.]+)"/.exec(fs.readFileSync(file, 'utf8')) : null;
+    if (svg) f.h = Math.min(Math.max(Math.round((f.w * Number(svg[2] ?? svg[4])) / Number(svg[1] ?? svg[3])), 200), 4000);
     // --for <screen>: a proposal, the page beside the screen it changes, its first numbered list its options (each one's mocks:
     // board add <board> mock.png --for <proposal> --option N).
     const scr = a.for !== undefined && a.option === undefined ? frameOf(b, a.for) : null;

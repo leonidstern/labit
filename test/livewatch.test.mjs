@@ -92,8 +92,9 @@ test('a save that changes nothing, and what editors leave beside a save, are not
   fs.writeFileSync(file, 'a{color:red}');
   // The new file's own announcement first: on a slow runner it came after a fixed 400 ms and was taken for the re-save's.
   await above('hot', hot0);
-  // ...and all of it: on CI's Linux the new file can be announced twice (its create, then its write), the second late.
-  for (let seen = state.hot, still = 0; still < 3; still = state.hot === seen ? still + 1 : 0, seen = state.hot) await sleep(200);
+  // ...and all of it: on CI's Linux the new file can be announced twice (its create, then its write), the second late
+  // (over 600 ms late once the build-link tests' labs ran beside it, 12 Dec: quiet for 1.2 s now).
+  for (let seen = state.hot, still = 0; still < 6; still = state.hot === seen ? still + 1 : 0, seen = state.hot) await sleep(200);
   let was = { ...state };
   fs.writeFileSync(file, 'a{color:red}'); // saved again, the same bytes
   await sleep(500);

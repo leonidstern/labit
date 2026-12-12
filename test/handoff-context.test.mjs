@@ -31,7 +31,8 @@ const wait = async (who) => {
   return w.text;
 };
 // The line (in either form) that holds a message's words.
-const lineOf = (text, words) => text.split('\n').find((l) => l.includes(words)) || '';
+// (the message's line in its thread, not the one-line list of what to answer at the top: → page · id …)
+const lineOf = (text, words) => text.split('\n').find((l) => l.includes(words) && !l.startsWith('→ ')) || '';
 
 let P;
 test('a reply handed before and never answered is marked as not answered when the next one comes', async () => {

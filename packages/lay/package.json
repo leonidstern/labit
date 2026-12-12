@@ -1,0 +1,20 @@
+{
+  "name": "@leonidstern/lay",
+  "version": "0.0.0",
+  "private": true,
+  "description": "lay: a short layout language compiled to shapes, and the WebGPU drawer that draws them (rounded boxes, strokes, gradients, soft shadows, words as a distance field). labit's board draws its frames with it.",
+  "type": "module",
+  "exports": {
+    ".": "./lay.mjs",
+    "./gpu": "./gpu/draw.ts",
+    "./gpu/shapes": "./gpu/shapes.ts"
+  },
+  "bin": {
+    "lay-watch": "./watch.mjs",
+    "lay-measure": "./measure.mjs",
+    "lay-check": "./check.mjs"
+  },
+  "files": ["lay.mjs", "watch.mjs", "measure.mjs", "check.mjs", "edit.mjs", "dom2lay.mjs", "parts/", "gpu/", "README.md", "OPTIONS.md"],
+  "engines": { "node": ">=22" },
+  "license": "MIT"
+}

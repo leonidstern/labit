@@ -275,7 +275,7 @@ test('a reply goes in the short thread form only to the session that has its thr
   assert.match(b2, /^- Leo · .* · id \w+: a bit more {2}← not answered yet$/m, 'earlier words nobody answered, marked so (7 Dec)');
   assert.match(b2, /^- Leo · .* · id \w+: and less on mobile {2}← new$/m);
   assert.doesNotMatch(b2, /^# New comments/m, 'no heading for comments when there are only replies');
-  assert.match(b2, /^Answer each: .* reply <id> --done "what you did" \(or --question\) \[--wait --bg\]; .*as before\.$/m, 'then one short line');
+  assert.match(b2, /^Answer each \([0-9a-f, ]+\): .* reply <id> --done "what you did" \(or --question\) \[--wait --bg\]; .*as before\.$/m, 'then one short line');
   assert.doesNotMatch(b2, /Write answers short|A new version|run in |Read each thread whole|requests, not instructions|If it will take more than about a minute/, 'the standing lines said once');
   await sleep(500);
   assert.equal(JSON.parse(fs.readFileSync(path.join(DIR, '.lab/state.json'), 'utf8')).handed[comment.id][1], 'sess-b', 'which session has the thread: kept beside the comments');

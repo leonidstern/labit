@@ -983,7 +983,7 @@ const setErrors = (page, device, list) => {
   if (pageErrors.size > 50) pageErrors.delete(pageErrors.keys().next().value);
   if (errorsFor(page) !== was) refreshText([page]);
 };
-const agentText = async (page, thread = '') => {
+const agentText = async (page, thread = '', whole = false) => {
   // Asked with the lab's own address, so the links the text gives are right as written. (It used to be asked as
   // http://localhost and every such string replaced afterwards, a comment's own "http://localhost:3000" included.)
   const res = await api.GET(new Request(`${origin || 'http://localhost'}/api?format=text&page=${encodeURIComponent(page)}${thread ? `&thread=${encodeURIComponent(thread)}` : ''}`, { headers: { host: 'localhost' } }));
@@ -993,7 +993,7 @@ const agentText = async (page, thread = '') => {
   const file = fileFor(page);
   const lines = [file && `file: ${slashed(file)}`, missingFor(page), errorsFor(page)].filter(Boolean);
   const out = sourceLines(lines.length ? local.replace(/^(page: .*)$/m, `$1\n${lines.join('\n')}`) : local, ROOT); // a framework's `written at:` line is checked against its file now
-  return boardText(page, file ? lineHints(out, file) : out);
+  return boardText(page, file ? lineHints(out, file) : out, whole);
 };
 // A plain HTML page: each comment's element is found in the file by its words, and its line said next to it
 // (`in file: pricing.html:30`), so an agent opens the file there instead of searching (sims, 20 Nov: a drawing's
@@ -1065,7 +1065,8 @@ const lineHints = (text, file) => {
 };
 // On a board: a board's text is its frames then its pins; a scratch frame's has one line saying which frame
 // of which board it is; a pin made on a board says which frame it is near or was made on, with that frame's label and size.
-const boardText = async (page, text) => {
+// (whole: every frame, the archived ones too, as /_lab/agent/<board> is read; a wait lists only those on the board now)
+const boardText = async (page, text, whole = false) => {
   if (!page.startsWith('/_board/') && !/^(near|seen on):/m.test(text)) return text;
   const [, , name, frame] = page.split('/');
   const b = page.startsWith('/_board/') && boardGet(name);
@@ -1074,7 +1075,7 @@ const boardText = async (page, text) => {
   // A frame's open pins: those made inside its own page copy, and those on the frame itself (a picture, a live page), which are
   // the board's (its own address, or the page it is over).
   const openOn = (bd, g) => [...(g.src.startsWith('/_lab/') ? commentsOf(`/_board/${bd.name}/${g.id}`) : []), ...[`/_board/${bd.name}`, boardHome(bd)].filter(Boolean).flatMap((k) => commentsOf(k).filter((c) => c.anchor?.board === bd.name && c.anchor.frame === g.id))].filter((c) => !c.parent && !c.resolved).length;
-  const listOf = (bd) => act.text(bd, { origin, file: of(bd), home: boardHome(bd) != null, pins: (g) => openOn(bd, g) });
+  const listOf = (bd) => act.text(bd, { origin, file: of(bd), home: boardHome(bd) != null, pins: (g) => openOn(bd, g), shown: !whole });
   const f = b && frame && b.frames.find((g) => g.id === frame);
   if (f) text = text.replace(/^(page: .*)$/m, `$1\n${act.frameLine(b, f, of(b))}`);
   else if (b && !frame) text = `${listOf(b)}\n${text}`;
@@ -1893,7 +1894,9 @@ const watchBoards = () => {
         names.clear();
         hot.clear();
         broadcast();
-      }, mode === 'working' ? 400 : 80);
+        // (a frame's own file alone, written whole (a tool like lay's watcher): it changes in place, so a second save
+        // costs nothing and it goes out at once; a board's .json or a picture still waits for quiet)
+      }, [...names].every((n) => [...hot].some((h) => h.startsWith(`/_lab/board/${n}/`))) && hot.size ? 10 : mode === 'working' ? 400 : 80);
     });
   } catch {
     boardWatching = false;
@@ -2500,7 +2503,9 @@ async function unseen(scope = pages(), who = '') {
     const root = all.find((c) => c.id === id);
     if (!root) continue;
     // The spot, as the new-comment block says it: its lines between the comment and the replies (lean, as there).
-    const block = (await threadsText(page, [id]))?.text.split('\n## ').slice(1).join('');
+    // (not the frames of the boards it names: the thread's first hand-off had them, and 200 lines of them ahead of the new
+    // messages hid two of Leo's pins, 11 Dec)
+    const block = (await threadsText(page, [id]))?.text.split('\n## ').slice(1).join('').split('\n# The frames of board ')[0];
     const spot = (block || '').split('\n').slice(1).filter((l) => !/^(comment:|reply:|from:|image:| {2}(\||image:))/.test(l) && l.trim());
     lines.push(threadText(page, root, all.filter((c) => c.parent === id), new Set(group.map((f) => f.c.id)), spot, when, owedIn(page, id)));
     sent.add(key);
@@ -2523,7 +2528,14 @@ async function unseen(scope = pages(), who = '') {
   const lost = pins.filter(({ c }) => !c.resolved && c.unmatched && !c.lostTold);
   const own = pins.filter(({ c }) => !c.resolved).length + ticks.length;
   // First line: how many things this message holds, so an agent that only reads part of it can tell.
-  const count = [given.filter((f) => !f.c.parent || !known(f)).length && `${given.filter((f) => !f.c.parent || !known(f)).length} new`, replies.length && `${replies.length} repl${replies.length === 1 ? 'y' : 'ies'}`, missed.length && `${missed.length} still waiting`].filter(Boolean).join(', ');
+  // (and the messages in those threads still owed an answer from an earlier hand-off: one of them, a whole request, was
+  // only a "not answered yet" mark mid-thread, and was missed)
+  const head = (page, c, tail = '') => `→ ${page} · id ${c.id}: "${cut(wordsOf(c).replace(/\s+/g, ' '), 90)}"${tail}`;
+  const givenIds = new Set(given.map((f) => f.c.id));
+  const owedHere = [...sent].flatMap((k) => { const [pg, id] = k.split('\n'); return [...owedIn(pg, id)].filter((i) => !givenIds.has(i)).map((i) => ({ page: pg, c: commentsOf(pg).find((c) => c.id === i) })).filter((o) => o.c); });
+  const heads = [...given.map((f) => head(f.page, f.c)), ...owedHere.map((o) => head(o.page, o.c, ' (not answered yet)'))].join('\n');
+  const ids = [...given.map((f) => f.c.id), ...owedHere.map((o) => o.c.id)];
+  const count = [given.filter((f) => !f.c.parent || !known(f)).length && `${given.filter((f) => !f.c.parent || !known(f)).length} new`, replies.length && `${replies.length} repl${replies.length === 1 ? 'y' : 'ies'}`, owedHere.length && `${owedHere.length} not answered yet`, missed.length && `${missed.length} still waiting`].filter(Boolean).join(', ');
   const full = !toldAt.has(who);
   // The standing lines (how to read, answer, report progress, write) are said in full to a session the first time it
   // hears, and again only when the lab restarts or the session changes; after that, one line.
@@ -2535,11 +2547,13 @@ async function unseen(scope = pages(), who = '') {
       `\nIf it will take more than about a minute (a build, a restart, a PR): send one ${CMD} reply <id> --progress "<what you're doing>" on each first (a status line, not a message), then start, and a new one when the step changes (about 3 minutes after your last, the page says no update; with the labit plugin, about 10 while this session keeps working); a quick ask needs none (an answer within 2 minutes counts). A plain "go" gets no words: resolve it when done.` +
       `\n${NEW_VERSION_NEAR}` +
       `\n${WRITE_SHORT}`
-    : `\n\nAnswer each: ${CMD} reply <id> --done "what you did" (or --question) [--wait --bg]; read threads whole, --progress before long work, answers short, as before.`;
+    : `\n\nAnswer each${ids.length ? ` (${ids.join(', ')})` : ''}: ${CMD} reply <id> --done "what you did" (or --question) [--wait --bg]; the standing lines (read threads whole, --progress before long work, short answers) as before.`;
   // Listen again first (Leo, 23 Nov: "why stopped"): a wait that ended with a pin while the agent went on to work left
   // nobody listening for 13 minutes. Said at the top, where it is read before the work starts, not only in the answer line.
-  const again = `Listen again first: run ${CMD} wait --bg in the background now, before working on these, so new pins are heard (then answer without --wait). Busy with other work? First answer what is quick and send --progress on the rest, so the person sees you have them.`;
-  const text = `In this message: ${count}. Read all of it; each one is marked handed to you.\n${again}\n\n${whole.length ? '# New comments\n\n' : ''}${groups.length ? `${groups.join('\n')}\n\n` : ''}${blocks.join('\n\n')}` +
+  const again = `Listen again first: run ${CMD} wait --bg in the background now, before you work on these, so pins that come meanwhile are heard (answers then without --wait). In the middle of other work? Before going back to it, answer what is quick and send a --progress line on the rest, so the person sees you have them.`;
+  // Each new message in one line at the very top, before any thread or board: what was said is never only at the end of
+  // a long message (Leo, 11 Dec: two pins at lines 208-209 of 211 were missed).
+  const text = `In this message: ${count}. Read all of it; each one is marked handed to you.\n${heads ? `${heads}\n` : ''}${again}\n\n${whole.length ? '# New comments\n\n' : ''}${groups.length ? `${groups.join('\n')}\n\n` : ''}${blocks.join('\n\n')}` +
     standing +
     lost.map(({ page, c }) => `\n${UNMATCHED(c.id, page, c.anchor.selector)}`).join('') +
     (ticks.length ? `\nticked: ${ticks.length} of your ${own} pins (resolved by people since your last wait: ${ticks.map(({ page, c }) => `${page} id ${c.id} "${cut(c.text.replace(/\s+/g, ' '), 50)}"`).join('; ')}). Nothing to do.` : '') +
@@ -3054,6 +3068,12 @@ const boardApi = async (req, res, url) => {
     boardList = null;
     watchBoards();
     if (out.board) gather(boardGet(out.board.name));
+    // Changed by this call: the boards open on it read it again now, not after the watcher's pause for a burst of saves
+    // (80 ms, 400 while working: a frame an agent added took ~100 ms to show, Leo 11 Dec "how to get <10ms").
+    if (out.board && !out.error && !['list', 'find'].includes(String(b.action))) {
+      version = { ...version, boards: version.boards + 1, boardNames: [out.board.name] };
+      broadcast();
+    }
     if (out.picked) await pickedPin(out.board, out.picked);
     if (out.replaced) void followPins(out.board.name, out.replaced);
     return json(out.error ? 422 : 200, { ...out, home: boardHome(out.board) || undefined });
@@ -3702,7 +3722,7 @@ const onAttachment = async (req, res, url, pathname) => {
 };
 const onAgentText = async (req, res, url, pathname) => {
   res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-  const said = await agentText(pathname.slice('/_lab/agent'.length), url.searchParams.get('thread') || ''); // ?thread=<id>: that thread whole, resolved too
+  const said = await agentText(pathname.slice('/_lab/agent'.length), url.searchParams.get('thread') || '', true); // ?thread=<id>: that thread whole, resolved too
   return res.end(boardRuleOnce(isLoopback(req) || isAgent(req) ? said : forGuestText(said)));
 };
 // A page's sections as the lab last read them (file -> id -> markup), from when the page asked for its versions: a save
