@@ -220,6 +220,9 @@ export type Drawer = {
   /** An empty picture of w × h, and a part of a canvas written into one at x, y (the words' atlas). */
   area: (w: number, h: number) => Tex;
   write: (t: Tex, src: HTMLCanvasElement, x: number, y: number, w: number, h: number) => void;
+  /** Parts of a picture's pixels written into a picture held, each cell sx, sy, w, h of src to dx, dy (sx -1: cleared; the
+   *  words that changed, into the words' picture); its smaller copies made again. False: not held. */
+  put: (t: Tex, src: Raw, cells: readonly (readonly [number, number, number, number, number, number])[]) => boolean;
   /** pre: work for the same command list before the screen's pass (an add-on's own pictures drawn first). */
   draw: (s: Scene, pre?: (enc: any) => void) => void; // eslint-disable-line @typescript-eslint/no-explicit-any
   destroy: () => void;
@@ -497,6 +500,17 @@ export async function gpu(o: Opts): Promise<Drawer | null> {
       } catch (e) {
         fail(e);
       }
+    },
+    put: (t, src, cells) => {
+      const tx = held.get(t.id)?.t;
+      if (!tx || gone) return false;
+      for (const [sx, sy, w, h, dx, dy] of cells) {
+        if (w <= 0 || h <= 0) continue;
+        if (sx < 0) device.queue.writeTexture({ texture: tx, origin: { x: dx, y: dy } }, new Uint8Array(w * h * 4), { bytesPerRow: w * 4 }, [w, h]); // (cleared)
+        else device.queue.writeTexture({ texture: tx, origin: { x: dx, y: dy } }, src.data, { offset: (sy * src.width + sx) * 4, bytesPerRow: src.width * 4 }, [w, h]);
+      }
+      if (tx.mipLevelCount > 1) o.mips?.(tx, tx.mipLevelCount);
+      return true;
     },
     drop: (t) => t && free(t),
     draw: (s, pre) => {

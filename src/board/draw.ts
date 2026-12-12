@@ -38,6 +38,7 @@ export type Renderer = {
   /** WebGPU: an empty picture of w × h, and a part of a canvas written into one at x, y (the words' atlas: glyphs.ts). */
   area?: Drawer['area'];
   write?: Drawer['write'];
+  put?: Drawer['put'];
   draw: (s: Scene) => void;
   /** The items drawn into a picture of w × h of their own (into: the one it was, drawn again), on a clear one: a part of the
    *  board far out, drawn once and then as one picture (tiles.ts). */
@@ -245,6 +246,7 @@ async function webgpu(lost: () => void): Promise<Renderer | null> {
     updateShapes: g.updateShapes,
     area: g.area,
     write: g.write,
+    put: g.put,
     texture: (src) => {
       const [w, h] = [Math.max(1, src.width), Math.max(1, src.height)];
       const out: Tex = w <= max && h <= max ? g.texture(src) : { w, h, id: newId(), parts: grid(w, h, max).map((r) => ({ ...r, t: g.texture(src, r.x, r.y, r.w, r.h) })) };

@@ -471,10 +471,9 @@ export function pictures(b: Ctx) {
             c.wordsAt = d.wanim.length ? { base: d.wd, anim: d.wanim } : undefined;
             c.shpT0 = performance.now();
             // (its words: the field worked out off the main thread; drawn when it comes, unless the frame moved on)
-            void textsOf(d.words).then((t) => {
+            void textsOf(d.words, undefined, undefined, c.words?.layout).then((t) => {
               if (b.gl !== gl || c.shpV !== url) return;
-              gl.drop(c.words?.tex);
-              c.words = t ? { tex: gl.texture(t.bitmap), items: t.items } : undefined;
+              wordsIn(c, t, gl);
               ((window as unknown as { __wordsAt?: Record<string, number> }).__wordsAt ||= {})[c.f.id] = performance.now();
               b.paint();
             });
@@ -495,6 +494,19 @@ export function pictures(b: Ctx) {
     keep(c, c.near, p, want, settled, (thumbs() && p.pw && Math.min(THUMB, p.pw)) || p.pw || Math.min(STEPS[0], p.iw || STEPS[0]), widthFor(f.w, p, ahead), seen ? widthFor(f.w, p, 2) : want);
     sharpen(c, settled, ahead);
   };
+  // A frame's words on the GPU: only the cells that changed written into the picture it has (as a CALayer redraws only the
+  // rect set to need it), or none when no word is new; a new picture only when the words don't fit in the one it has.
+  const wordsIn = (c: Card, t: Awaited<ReturnType<typeof textsOf>>, gl: NonNullable<typeof b.gl>) => {
+    const had = c.words;
+    if (t && had && !t.bitmap && (!t.patch || gl.put?.(had.tex, t.patch, t.patch.cells))) {
+      c.words = { tex: had.tex, items: t.items, layout: t.layout };
+      (window as unknown as { __wordsPut?: number }).__wordsPut = t.patch ? t.patch.cells.length : 0;
+      return;
+    }
+    gl.drop(had?.tex);
+    c.words = t?.bitmap ? { tex: gl.texture(t.bitmap), items: t.items, layout: t.layout } : undefined;
+    (window as unknown as { __wordsPut?: number }).__wordsPut = -1;
+  };
   // The system's light or dark switched: each page with variables takes its mode's colours: the shapes' table on the GPU
   // rewritten (nothing redrawn), the words drawn again in theirs
   const modeQ = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
@@ -505,10 +517,9 @@ export function pictures(b: Ctx) {
       if (!c.shpWords?.some((w) => w.vf?.includes('var('))) continue;
       setWordVars(c.shpWords, c.shpVars);
       const gl = b.gl, v = c.shpV;
-      void textsOf(c.shpWords).then((t) => {
+      void textsOf(c.shpWords, undefined, undefined, c.words?.layout).then((t) => {
         if (b.gl !== gl || c.shpV !== v || !t) return;
-        gl.drop(c.words?.tex);
-        c.words = { tex: gl.texture(t.bitmap), items: t.items };
+        wordsIn(c, t, gl);
         b.paint();
       });
     }

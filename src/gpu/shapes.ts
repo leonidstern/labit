@@ -39,7 +39,7 @@ export const setWordVars = (words: Words[], v: Vars, mode = varMode()) => {
 };
 // (img: a picture, drawn into the words' picture at its box, cut to its clip's rounded box; cl: the clip of the group it is in,
 // frame px x, y, w, h, r: the GPU cuts its run to that box)
-export type Words = { x: number; y: number; size: number; weight: string; fill: string; anchor: string; str: string; op: number; family: string; icon?: Icon; img?: { b?: ImageBitmap; w: number; h: number }; cl?: number[]; z?: number; vf?: string };
+export type Words = { x: number; y: number; size: number; weight: string; fill: string; anchor: string; str: string; op: number; family: string; icon?: Icon; img?: { b?: ImageBitmap; w: number; h: number; key?: string }; cl?: number[]; z?: number; vf?: string };
 // (z: a picture drawn by the browser in among the shapes, after the first z of them: the shapes after it go over it)
 const ICON_PAD = 6; // (px each side: a stroke may reach past its viewBox)
 // An icon: a nested <svg x y width height viewBox> of paths, drawn into the words' picture (Path2D) as a word is.
@@ -302,7 +302,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     if (!bb) return;
     const pad = how === 'self' ? 16 : 0;
     const box = [bb.x - pad, bb.y - pad, bb.w + 2 * pad, bb.h + 2 * pad];
-    const iw: Words = { x: box[0], y: box[1], size: 0, weight: '400', fill: '#000', anchor: 'start', str: '', op: 1, family: '', img: { w: box[2], h: box[3] }, z: refs.length / 2, ...(CL ? { cl: CL } : {}) };
+    const iw: Words = { x: box[0], y: box[1], size: 0, weight: '400', fill: '#000', anchor: 'start', str: '', op: 1, family: '', img: { w: box[2], h: box[3], key: how + n.outerHTML }, z: refs.length / 2, ...(CL ? { cl: CL } : {}) };
     words.push(iw);
     wd.push(0, 0, 1);
     loads.push(drawn(n, how, box).then((b) => (iw.img!.b = b), (e) => console.warn('labit board: a piece the browser draws failed', how, e)));
@@ -399,7 +399,7 @@ export const shapesOf = async (src: string, signal?: AbortSignal): Promise<Shape
     if (k === 'image') { // a picture: loaded, then drawn into the words' picture
       const href = n.getAttribute('href') || n.getAttribute('xlink:href');
       if (!href) continue;
-      const iw: Words = { x: num(n, 'x'), y: num(n, 'y'), size: 0, weight: '400', fill: '#000', anchor: 'start', str: '', op: Number(n.getAttribute('opacity') ?? 1), family: '', img: { w: num(n, 'width'), h: num(n, 'height') }, ...(CL ? { cl: CL } : {}) };
+      const iw: Words = { x: num(n, 'x'), y: num(n, 'y'), size: 0, weight: '400', fill: '#000', anchor: 'start', str: '', op: Number(n.getAttribute('opacity') ?? 1), family: '', img: { w: num(n, 'width'), h: num(n, 'height'), key: new URL(href, base).href }, ...(CL ? { cl: CL } : {}) };
       words.push(iw);
       wd.push(0, 0, 1);
       loads.push(fetch(new URL(href, base), { signal }).then((r) => r.blob()).then((bl) => createImageBitmap(bl)).then((b) => (iw.img!.b = b), () => {}));
@@ -574,7 +574,33 @@ const FIELDS = new Map<string, Uint8ClampedArray>();
 const FIELD_CAP = 64 << 20;
 let fieldBytes = 0;
 const SDF = !/[?&]text=bitmap\b/.test(typeof location === 'undefined' ? '' : location.search);
-export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitmap: ImageBitmap | { data: Uint8Array; width: number; height: number }; items: { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string; sdf?: [number, number, number, number]; cl?: number[]; z?: number }[] } | null> => {
+// A run's item: where its cell (at, in a picture width × height) is drawn on the frame, and in what colour.
+type Run = { w: Words; pw: number; ph: number; asc: number; pad: number; ls?: number };
+const itemOf = (r: Run, at: { x: number; y: number }, width: number, height: number, k: number, sdf: boolean): WordItem => {
+  const { w } = r;
+  const cl = w.cl ? { cl: w.cl } : {};
+  const uv = [at.x / width, at.y / height, (at.x + r.pw) / width, (at.y + r.ph) / height] as const;
+  if (w.img) return { x: w.x - r.pad / k, y: w.y - r.pad / k, w: r.pw / k, h: r.ph / k, uv, str: '', ...cl, ...(w.z != null ? { z: w.z } : {}) };
+  if (w.icon) {
+    const one = sdf && oneColour(w.icon);
+    const col = one ? ((c) => [c[0], c[1], c[2], c[3] * w.op] as [number, number, number, number])(rgbaOf(one)) : undefined;
+    return { x: w.x - r.pad / k, y: w.y - r.pad / k, w: r.pw / k, h: r.ph / k, uv, str: '', ...(col ? { sdf: col } : {}), ...cl };
+  }
+  const tw = (r.pw - 2 * r.pad) / k;
+  const fx = w.anchor === 'middle' ? w.x - tw / 2 : w.anchor === 'end' ? w.x - tw : w.x;
+  const col = sdf ? ((c) => [c[0], c[1], c[2], c[3] * w.op] as [number, number, number, number])(rgbaOf(w.fill)) : undefined;
+  return { x: fx - r.pad / k, y: w.y - (r.asc + r.pad) / k, w: r.pw / k, h: r.ph / k, uv, str: w.str, ...(col ? { sdf: col } : {}), ...cl };
+};
+/** Where each run's cell is in the words' picture, kept for the next save (textsOf's prev): its size and where the next
+ *  new cell goes, and each run's cells by what is drawn in it. */
+export type WordsLayout = { k: number; width: number; height: number; x: number; y: number; row: number; slots: Map<string, Slot[]> };
+/** A cell of the words' picture: x, y, w, h (as big as the run in it, or bigger: a word gone's, taken by a smaller one). */
+type Slot = [number, number, number, number];
+export type WordItem = { x: number; y: number; w: number; h: number; uv: readonly [number, number, number, number]; str: string; sdf?: [number, number, number, number]; cl?: number[]; z?: number };
+/** The words' picture, whole (bitmap), or, given the last one's layout (prev) and room in it, only the cells that changed
+ *  (patch: their pixels in a small picture of their own, and where each goes: x, y in it, w, h, to x, to y), as a
+ *  CALayer's setNeedsDisplayInRect redraws only the part that changed. */
+export const textsOf = async (words: Words[], k = 4, sdf = SDF, prev?: WordsLayout): Promise<{ bitmap?: ImageBitmap | { data: Uint8Array; width: number; height: number }; patch?: { data: Uint8Array; width: number; height: number; cells: [number, number, number, number, number, number][] }; items: WordItem[]; layout?: WordsLayout } | null> => {
   words = words.filter((w) => !w.img || w.img.b); // (a picture that did not load: none)
   if (!words.length) return null;
   const m = new OffscreenCanvas(1, 1).getContext('2d')!;
@@ -593,6 +619,51 @@ export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitma
     const pad = sdf ? SPREAD + 2 : 2;
     return { w, pw: Math.ceil(t.width) + 2 * pad, ph: Math.ceil(asc + desc) + 2 * pad, asc, pad, ls };
   });
+  // (what is drawn in a run's cell: the same key, the same pixels, wherever the cell is; a picture has none, drawn each time)
+  // (a picture: by where it came from, its size, opacity and clip where it is; a picture with nothing to know it by, none)
+  const keys = runs.map((r) => (!sdf ? '' : r.w.img ? (r.w.img.key ? JSON.stringify(['img', r.w.img.key, r.pw, r.ph, k, r.w.op, r.w.cl ? r.w.cl.map((v, j) => v - (j === 0 ? r.w.x : j === 1 ? r.w.y : 0)) : 0]) : '') : JSON.stringify([r.pw, r.ph, r.pad, r.ls ?? 0, k, r.w.str, r.w.size, r.w.weight, r.w.family, r.w.icon ?? 0, r.w.icon ? r.w.op : 0])));
+  // The last picture's cells kept where they are; a new run's cell put after the last one, in its row or a new row under
+  // it; no room left: the whole picture made again.
+  if (prev && sdf && prev.k === k) {
+    const free = new Map([...prev.slots].map(([key, s]) => [key, s.slice()]));
+    let { x: nx, y: ny, row: nrow } = prev;
+    const slots = new Map<string, Slot[]>();
+    const fresh: number[] = [];
+    // (cells left from words gone: a new word takes the smallest it fits in, the rest of it cleared)
+    const taken = new Set<string>(keys.filter(Boolean));
+    const spare = [...prev.slots].flatMap(([key, s]) => (taken.has(key) ? [] : s)).sort((a, b) => a[2] * a[3] - b[2] * b[3]);
+    const pat = runs.map((r, i) => {
+      const own = keys[i] && free.get(keys[i])?.pop();
+      if (own) return own;
+      const j = spare.findIndex((q) => q[2] >= r.pw && q[3] >= r.ph);
+      fresh.push(i);
+      if (j >= 0) return spare.splice(j, 1)[0];
+      if (nx + r.pw > prev.width) [nx, ny, nrow] = [0, ny + nrow, 0];
+      const p: Slot = [nx, ny, r.pw, r.ph];
+      nx += r.pw;
+      nrow = Math.max(nrow, r.ph);
+      return p;
+    });
+    if (ny + nrow <= prev.height && runs.every((r) => r.pw <= prev.width)) {
+      runs.forEach((_, i) => keys[i] && (slots.get(keys[i]) || slots.set(keys[i], []).get(keys[i])!).push(pat[i]));
+      const layout = { ...prev, x: nx, y: ny, row: nrow, slots };
+      const items = runs.map((r, i) => itemOf(r, { x: pat[i][0], y: pat[i][1] }, prev.width, prev.height, k, sdf));
+      if (!fresh.length) return { items, layout };
+      // the new cells drawn in a strip of their own, their fields worked out there, and each written to its place
+      const part = await textsOf(fresh.map((i) => words[i]), k, sdf);
+      if (!part?.bitmap || !('data' in part.bitmap) || !part.layout) return textsOf(words, k, sdf);
+      const pw = part.layout.width, ph = part.layout.height;
+      // (each new cell, and the rest of a bigger cell it took cleared: sx -1)
+      const cells = fresh.flatMap((i, j) => {
+        const u = part.items[j].uv, [x, y, w, h] = pat[i], r = runs[i];
+        const c: [number, number, number, number, number, number][] = [[Math.round(u[0] * pw), Math.round(u[1] * ph), r.pw, r.ph, x, y]];
+        if (w > r.pw) c.push([-1, 0, w - r.pw, h, x + r.pw, y]);
+        if (h > r.ph) c.push([-1, 0, r.pw, h - r.ph, x, y + r.ph]);
+        return c;
+      });
+      return { patch: { data: part.bitmap.data, width: part.bitmap.width, height: part.bitmap.height, cells }, items, layout };
+    }
+  }
   // As square as it packs (a page of many words in one narrow strip ran past 4096 and lost the rest: Leo, 11 Dec, a trade
   // page's order panel with no words on it)
   const area = runs.reduce((s, r) => s + r.pw * r.ph, 0);
@@ -607,7 +678,12 @@ export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitma
   });
   // Still more than a picture holds: drawn less sharp, never cut
   if (y + row > 4096 && k > 1) return textsOf(words, Math.max(1, k * Math.sqrt(4096 / (y + row)) * 0.95), sdf);
-  const height = Math.min(4096, y + row);
+  const layoutOf = (): WordsLayout => {
+    const slots = new Map<string, Slot[]>();
+    runs.forEach((r, i) => keys[i] && (slots.get(keys[i]) || slots.set(keys[i], []).get(keys[i])!).push([at[i].x, at[i].y, r.pw, r.ph]));
+    return { k, width, height, x, y, row, slots };
+  };
+  const height = Math.min(4096, y + row + Math.max(Math.ceil((y + row) / 4), 3 * Math.max(...runs.map((r) => r.ph)))); // (room under it for the next saves' new words: a quarter more, or three rows of its tallest)
   const cv = new OffscreenCanvas(width, height);
   const g = cv.getContext('2d')!;
   const items = runs.map((r, i) => {
@@ -625,7 +701,7 @@ export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitma
       const b = w.img.b!, sc = Math.max(iw / b.width, ih / b.height), [sw, sh] = [iw / sc, ih / sc];
       g.drawImage(b, (b.width - sw) / 2, (b.height - sh) / 2, sw, sh, ix, iy, iw, ih);
       g.restore();
-      return { x: w.x - r.pad / k, y: w.y - r.pad / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: '', ...cl, ...(w.z != null ? { z: w.z } : {}) };
+      return itemOf(r, at[i], width, height, k, sdf);
     }
     if (w.icon) {
       const ic = w.icon;
@@ -647,8 +723,7 @@ export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitma
         if (q.stroke && q.stroke !== 'none') ((g.strokeStyle = c(q.stroke)!), (g.lineWidth = q.sw), (g.lineCap = q.cap as CanvasLineCap), (g.lineJoin = q.join as CanvasLineJoin), g.stroke(p2));
       }
       g.restore();
-      const col = one ? ((c) => [c[0], c[1], c[2], c[3] * w.op] as [number, number, number, number])(rgbaOf(one)) : undefined;
-      return { x: w.x - r.pad / k, y: w.y - r.pad / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: '', ...(col ? { sdf: col } : {}), ...cl };
+      return itemOf(r, at[i], width, height, k, sdf);
     }
     g.font = `${w.weight} ${w.size * k}px ${w.family}`;
     g.fillStyle = sdf ? '#fff' : w.fill;
@@ -664,21 +739,18 @@ export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitma
     g.fillText(w.str, at[i].x + r.pad, at[i].y + r.pad + r.asc);
     g.restore();
     (g as unknown as { letterSpacing: string }).letterSpacing = '0px';
-    const tw = (r.pw - 2 * r.pad) / k;
-    const fx = w.anchor === 'middle' ? w.x - tw / 2 : w.anchor === 'end' ? w.x - tw : w.x;
-    const col = sdf ? ((c) => [c[0], c[1], c[2], c[3] * w.op] as [number, number, number, number])(rgbaOf(w.fill)) : undefined;
-    return { x: fx - r.pad / k, y: w.y - (r.asc + r.pad) / k, w: r.pw / k, h: r.ph / k, uv: [at[i].x / width, at[i].y / height, (at[i].x + r.pw) / width, (at[i].y + r.ph) / height] as const, str: w.str, ...(col ? { sdf: col } : {}), ...cl };
+    return itemOf(r, at[i], width, height, k, sdf);
   });
-  if (!sdf) return { bitmap: cv.transferToImageBitmap(), items };
+  if (!sdf) return { bitmap: cv.transferToImageBitmap(), items, layout: layoutOf() };
   // the letters' cells become distances; the icons' pixels premultiplied (uploaded as they are, not by the browser)
   // (a run seen before, the same letters at the same size and spacing: its cell of the field kept from then, not worked out
   // again: a save that changes one word works out one word's field, not the page's; ~27 ms of a cooking frame's 29)
-  const keys = runs.map((r) => (r.w.img ? '' : JSON.stringify([r.pw, r.ph, r.pad, r.ls ?? 0, k, r.w.str, r.w.size, r.w.weight, r.w.family, r.w.icon ?? 0, r.w.icon ? r.w.op : 0])));
-  const cells = runs.flatMap((r, i) => (keys[i] && FIELDS.has(keys[i]) ? [] : [[at[i].x, at[i].y, r.pw, r.ph, r.w.img || (r.w.icon && !oneColour(r.w.icon)) ? 1 : 0]]));
+  const fk = keys.map((key, i) => (runs[i].w.img ? '' : key)); // (the fields kept: words and icons, not pictures)
+  const cells = runs.flatMap((r, i) => (fk[i] && FIELDS.has(fk[i]) ? [] : [[at[i].x, at[i].y, r.pw, r.ph, r.w.img || (r.w.icon && !oneColour(r.w.icon)) ? 1 : 0]]));
   const id0 = g.getImageData(0, 0, width, height).data;
   const px = cells.length ? await fieldOf(id0, width, cells) : id0;
   runs.forEach((r, i) => {
-    const key = keys[i];
+    const key = fk[i];
     if (!key) return;
     const { x: cx, y: cy } = at[i], row = r.pw * 4, kept = FIELDS.get(key);
     if (kept) { for (let y = 0; y < r.ph; y++) px.set(kept.subarray(y * row, (y + 1) * row), ((cy + y) * width + cx) * 4); FIELDS.delete(key); FIELDS.set(key, kept); return; } // (used: last out)
@@ -688,5 +760,5 @@ export const textsOf = async (words: Words[], k = 4, sdf = SDF): Promise<{ bitma
     fieldBytes += cell.length;
   });
   for (const [key, c] of FIELDS) { if (fieldBytes <= FIELD_CAP) break; FIELDS.delete(key); fieldBytes -= c.length; } // (the longest unused go first)
-  return { bitmap: { data: new Uint8Array(px.buffer), width, height }, items };
+  return { bitmap: { data: new Uint8Array(px.buffer), width, height }, items, layout: layoutOf() };
 };
