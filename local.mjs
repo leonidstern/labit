@@ -1751,6 +1751,14 @@ const filesIn = (rel) => {
   walk(rel);
   return out.length > 200 ? null : out;
 };
+// A file that is empty right now: an editor caught between emptying it and writing it (it waits the usual 80 ms).
+const emptyNow = (file) => {
+  try {
+    return fs.statSync(path.join(ROOT, file)).size === 0;
+  } catch {
+    return true;
+  }
+};
 const fileSaved = (file) => {
   if (!file || hidden(file) || EDITOR_TEMP.test(path.basename(file))) return;
   let folder = false;
@@ -1804,7 +1812,9 @@ const fileSaved = (file) => {
     // apart; less would split it). While the agent works, a burst that reloads the page waits 400 ms (a build writes its
     // files up to 360 ms apart), so the page reloads once. The agent's CSS, HTML and pictures update in place, where a
     // second update costs nothing: they get the 80 ms too (they waited 400 ms, most of the time from save to screen).
-  }, mode === 'working' && otherSaved.size ? 400 : 80);
+    // One such file alone (a page or a stylesheet saved): 10 ms. A board's live page showed it in 107 → 20 ms, its picture in
+    // 395 → 255 ms (median, bench/boardsave.mjs ONLY=1 ZOOM=1 on an M5 Max); a file that comes after it is one more update.
+  }, mode === 'working' && otherSaved.size ? 400 : otherSaved.size || hotSaved.size !== 1 || emptyNow(file) ? 80 : 10);
 };
 if (!PROXY) linksOf();
 if (!PROXY) watchTree(ROOT, (event, file) => {
