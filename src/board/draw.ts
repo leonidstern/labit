@@ -5,7 +5,7 @@
 // the canvas's own 2D drawing (an older iPhone): the same items either way. Pins and comment cards stay elements on top.
 // Everything is in the screen's px (CSS px of the board's box): mount.ts works out where each frame is from the camera, and
 // one frame of the camera is one write of the items and one draw (Leo, 5 Dec: boards drawn by the GPU, at 120 fps).
-import { gpu, itemsShader, newId, fitCanvas, BLEND, USAGE, SAFARI, type Drawer, type Item as GItem, type Tex as GTex, type RGBA, type Shp, type Raw } from '../../packages/lay/gpu/draw.ts';
+import { gpu, itemsShader, newId, fitCanvas, BLEND, USAGE, type Drawer, type Item as GItem, type Tex as GTex, type RGBA, type Raw } from '../../packages/lay/gpu/draw.ts';
 
 export { SAFARI, SH } from '../../packages/lay/gpu/draw.ts';
 export type { RGBA, Shp } from '../../packages/lay/gpu/draw.ts';

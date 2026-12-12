@@ -99,7 +99,7 @@ const foreignPicture = async (doc: Document, src: string, fw: number, fh: number
     l.remove();
     return r?.ok ? r.text() : '';
   }));
-  const css = [...sheets, ...[...doc.querySelectorAll('style')].map((n) => (n.remove(), n.textContent || ''))].join('\n').replace(/(^|[\s,{}])(:root|html|body)(?=[\s,{.:#\[])/g, '$1.lab-fo');
+  const css = [...sheets, ...[...doc.querySelectorAll('style')].map((n) => (n.remove(), n.textContent || ''))].join('\n').replace(/(^|[\s,{}])(:root|html|body)(?=[\s,{.:#[])/g, '$1.lab-fo');
   const wrap = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
   wrap.setAttribute('class', 'lab-fo');
   wrap.setAttribute('style', `width:${fw}px;height:${fh}px;overflow:hidden;background:#fff;margin:0;transform:scale(${k});transform-origin:0 0`); // (scaled by CSS: WebKit doesn't scale a foreignObject by the SVG's viewBox)
@@ -489,7 +489,10 @@ export function pictures(b: Ctx) {
       // A page that is not shapes (the browser's own HTML): its live page in an iframe at every zoom (Leo, 11 Dec: "use iframe
       // for browser html why u do screenshots"; 12 Dec: 1), the nearest first up to live.ts's cap; under it, and for the rest,
       // the lab's picture of it (none in a lab that takes none)
-      if (!(c as Card).box?.classList.contains('nopic')) ((c as Card).box?.classList.add('nopic'), b.live.pick());
+      if (!(c as Card).box?.classList.contains('nopic')) {
+        (c as Card).box?.classList.add('nopic');
+        b.live.pick();
+      }
       if (p.url.startsWith('live:')) return;
     }
     const want = widthFor(f.w, p);

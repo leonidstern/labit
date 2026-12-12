@@ -44,6 +44,7 @@
     "pagezoom.ts": "a lab page zooming out to its board and back (⌘−, Esc, ⌘ wheel or pinch out, the corner button); in the board's part (public/_lab/boardview.js), loaded while the lab page is idle (not on real projects)"
   },
   "classes": {
+    "lab-fo": "a page drawn as a picture through an SVG foreignObject (board pictures.ts): its own page's :root/html/body rules are renamed to it, inside that picture only",
     "lab-boot": "a page opened with #board=: hidden till its board is over it (the rule is in the boot style local.mjs puts in the page; overlay.ts takes the class off)",
     "at": "where a pins-panel row's pin is (in a dialog, on another view, lost): a span in the row's grey line, styled as its other spans; tests read it",
     "copy-all": "the copy-link button: a row of the ⋯ menu (its rules), or hidden in the corner when comments are off; comments.js looks it up",

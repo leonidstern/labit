@@ -773,11 +773,10 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   }
   // Kept for this tab across a reload (Leo, 11 Dec: "cmd z on drawings dont work": the page had reloaded under the new
   // build, and ⌘Z had forgotten what was placed): the newest 50, in sessionStorage, which a reload keeps and a new tab doesn't.
-  const PLACED_KEY = 'lab-placed';
-  const keptPlaced = (() => { try { return JSON.parse(sessionStorage.getItem(PLACED_KEY) || '[]'); } catch { return []; } })();
-  const placed = keptPlaced.map((p) => p[0]);
-  const placedAt = new Map(keptPlaced); // id -> when it was placed: a board's newer move is what ⌘Z takes back first (Leo, 23 Nov)
-  const keepPlaced = () => { try { sessionStorage.setItem(PLACED_KEY, JSON.stringify(placed.slice(-50).map((id) => [id, placedAt.get(id) || 0]))); } catch {} };
+  let placedAt; // id -> when it was placed: a board's newer move is what ⌘Z takes back first (Leo, 23 Nov)
+  try { placedAt = new Map(JSON.parse(sessionStorage['lab-placed'])); } catch { placedAt = new Map(); }
+  const placed = [...placedAt.keys()];
+  const keepPlaced = () => { try { sessionStorage['lab-placed'] = JSON.stringify(placed.slice(-50).map((id) => [id, placedAt.get(id)])); } catch {} };
   // Where a thread's pin goes (anchoring.ts).
   const placeOf = (c) => /** @type {any} */ (position(c.anchor || {}));
   // Undo, 3 s after a new pin is sent (Leo, 19 Nov): its card opens with "undo" in the resolve key's place (thread.ts).
@@ -793,7 +792,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     S.comments = S.comments.filter((x) => x.id !== c.id && x.parent !== c.id);
     if (ownKey) store.set(`lab-edit:${c.id}`, '');
     const at = placed.indexOf(c.id);
-    if (at >= 0) (placed.splice(at, 1), keepPlaced());
+    if (at >= 0) placed.splice(at, 1);
+    keepPlaced();
     // Gone for good (Leo, 19 Nov: "undo should not leave text in input"): the card closes, no box, no kept words.
     S.openId = null;
     S.draft = null;
@@ -811,7 +811,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   async function undoLast() {
     let id = placed.pop();
     let c = id && S.comments.find((x) => x.id === id);
-    while (id && !c) ((id = placed.pop()), (c = id && S.comments.find((x) => x.id === id))); // (one deleted meanwhile: the one before)
+    while (id && !c) c = (id = placed.pop()) && S.comments.find((x) => x.id === id); // (one deleted meanwhile: the one before)
     keepPlaced();
     if (!c) return;
     const ownKey = store.get(`lab-edit:${id}`);
@@ -1994,8 +1994,6 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     e.stopImmediatePropagation();
   }, true);
   const typing = (e) => e.composedPath().some(field);
-  // A text box typed in (once) is marked: Backspace in it is never a delete after (the drawing's Backspace, onDocKey).
-  addEventListener('input', (e) => { const t = e.composedPath()[0]; if (t instanceof HTMLTextAreaElement) t.dataset.typed = '1'; }, true);
   const onDocKey = (e) => {
     if (e.labOwn) return; // (the Escape goTo sends a page's dialog to close it: not the widget's)
     const inOtherWidget = document.activeElement?.localName.includes('-') && document.activeElement !== host; // e.g. an input in a closed shadow root
