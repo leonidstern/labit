@@ -265,14 +265,14 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // localStorage holds. Each is worked out once and kept until the pass ends (the next microtask) or what it comes from
   // changes (a new list of comments, something stored, something read), so a lab with thousands of pins draws in one
   // sweep, not one per question.
-  /** @type {{ list: any[], n: number, by: Map<string, any[]>, unread: Map<string, any[]>, stored: Map<string, string> } | null} */
+  /** @type {{ list: any[], n: number, by: Map<string, any[]>, unread: Map<string, any[]>, stored: Map<string, string>, threads: any[] | null } | null} */
   let pass = null;
   const passNow = () => {
     const list = S.comments || [];
     if (pass?.list === list && pass.n === list.length) return pass;
     const by = new Map();
     for (const c of list) if (c.parent) (by.get(c.parent) || by.set(c.parent, []).get(c.parent)).push(c);
-    const mine = (pass = { list, n: list.length, by, unread: new Map(), stored: new Map() });
+    const mine = (pass = { list, n: list.length, by, unread: new Map(), stored: new Map(), threads: null });
     queueMicrotask(() => pass === mine && (pass = null));
     return mine;
   };
@@ -560,10 +560,20 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
       if (data.full || !S.loaded || S.comments.some((c) => c.home)) return load(); // (other pages' threads: the whole list again)
       const gone = new Set(data.del);
       const fresh = new Map(data.set.map((c) => [c.id, asPagePin(c)]));
-      S.comments = S.comments.filter((c) => !gone.has(c.id)).map((c) => fresh.get(c.id) || c);
-      const had = new Set(S.comments.map((c) => c.id));
+      // (in one pass, and only what came in looked up: the list is 10,000 drawings on a big board)
+      const kept = [];
+      const had = new Set();
+      for (const c of S.comments) {
+        if (gone.has(c.id)) continue;
+        const now = fresh.get(c.id);
+        if (now) had.add(c.id);
+        kept.push(now || c);
+      }
+      S.comments = kept;
       for (const c of data.set) if (!had.has(c.id)) S.comments.push(asPagePin(c));
-      S.comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      // (sorted only when what came in is out of order: the list is in order, and sorting 10,000 by their times again on
+      // each stroke added took 2 ms; the times are ISO strings of one shape, so in order by their characters is in order)
+      if (S.comments.some((c, i) => i && c.createdAt < S.comments[i - 1].createdAt)) S.comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     } catch {
       return load();
     }
@@ -881,7 +891,11 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   // done ones with nothing new step aside, and show done brings them back.
   // A declaration, not a const: on a board page the live state arrives while the widget is still setting up, and the
   // pill's line reads the threads then (it threw "Cannot access 'threads' before initialization" and the board stopped).
-  function threads() { return (S.comments || []).filter((c) => !c.parent); }
+  // (kept for the pass: a render asks for them a dozen times; a copy, so a caller's sort doesn't reach the next one)
+  function threads() {
+    const p = passNow();
+    return [...(p.threads ||= (S.comments || []).filter((c) => !c.parent))];
+  }
   // The threads whose spot is looked for when the pins are drawn: not one about the page as a whole, nor a resolved one
   // that isn't shown (done ones hidden, nothing new in it, not open), which neither shows a pin nor counts as moved
   // (list.ts movedPins). Finding a spot can mean reading the page's words; a lab collects resolved threads by the dozen.
@@ -1068,11 +1082,13 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
   };
   // A drawing parked (the board draws it) and as it was at the last render: the same thread, lines and state, its frame there.
   // (compared as they are, nothing made for each of 10,000 drawings)
+  let framesThere = new Map(); // (each frame asked of the board once a render)
+  const frameThere = (id) => framesThere.get(id) ?? framesThere.set(id, boardHas(id)).get(id);
   const parkedAsWas = (c) => {
     const pin = pinsById.get(c.id);
     const d = pin && inkParked(pin) ? pinData.get(pin) : null;
     const w = d?.was;
-    if (!w || d.c !== c || d.ink !== c.anchor?.ink || c.anchor?.kind !== 'board' || (c.anchor.frame && !boardHas(c.anchor.frame))) return false;
+    if (!w || d.c !== c || d.ink !== c.anchor?.ink || c.anchor?.kind !== 'board' || (c.anchor.frame && !frameThere(c.anchor.frame))) return false;
     if (w[0] !== S.on || w[1] !== S.showDone || w[2] !== (S.openId === c.id) || w[3] !== Boolean(S.inkSel?.includes(c.id)) || w[7] !== (S.posted === c.id) || w[8] !== c.resolved || w[9] !== c.num || w[10] !== viewW || w[11] !== c.anchor) return false;
     const sg = lineUp().get(c.id);
     return w[4] === sg?.s && w[5] === sg?.n && w[6] === Boolean(repliesOf(c.id).length && needsReply(c));
@@ -1317,6 +1333,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     // same thread and lines, not open, picked or worked on) is left as it is: not placed, read or drawn again. Its place
     // goes stale while it is parked; it is placed again as it comes back into the page (boardcam.ts near, syncInk). Placing
     // all 10,000 again took ~80 ms each time a stroke was added to such a board.
+    framesThere = new Map();
+    S.renders = (S.renders || 0) + 1; // (a pin drawn in full this time says so: info.drawn, boardcam.ts syncInk)
     const asWas = new Set(S.on && !dragged && inksOnBoard() ? threads().filter(parkedAsWas).map((c) => c.id) : []);
     // Every pin's place is read before anything is written, so the page lays out once per render, not once per pin.
     const pinned = threads().filter((c) => !asWas.has(c.id) && pinPlaced(c));
@@ -1327,10 +1345,8 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
     // "reloads" its animation). Everything else on the layer (cards, outlines, drafts) is drawn anew, as before; a pin
     // that was being dragged is drawn anew too.
     const old = dragged ? new Map() : new Map(pinsById);
-    for (let n = layer.firstElementChild, after; n; n = after) {
-      after = n.nextElementSibling;
-      if (!pinData.get(n) || pinsById.get(pinData.get(n).c?.id) !== n || dragged) n.remove(); // (what isn't a pin kept: drawn anew)
-    }
+    // (what isn't a pin kept is drawn anew: found by the browser, not by going through 10,000 drawings' pins)
+    for (const n of dragged ? [...layer.children] : layer.querySelectorAll(':scope > :not(.pin), :scope > .pin.draft')) if (dragged || !pinData.get(n) || pinsById.get(pinData.get(n).c?.id) !== n) n.remove();
     pinsById.clear();
     const next = []; // what the layer holds when this is drawn, in order
     const add = (n) => (n && next.push(n), n);
@@ -1609,6 +1625,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         else if (c.anchor?.quote && !quoted) quoted = c.anchor;
       }
       info.was = ink && !moved ? inkState(c) : null; // (what parkedAsWas compares)
+      info.drawn = S.renders;
       next.push(pin);
       pinsById.set(c.id, pin);
       if (S.openId === c.id) {

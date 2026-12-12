@@ -217,16 +217,24 @@ export const boardHas = (id: string) => Boolean(theBoard()?.size?.(id));
 export type InkPin = { a: unknown; ink: unknown; pin: HTMLElement; color: string; alpha: number };
 let gpuInk = false;
 const looks = new Map<string, [string, number]>(); // a drawing's colour and opacity, by its pin's classes
+const entries = new WeakMap<HTMLElement, InkPin>(); // what was handed to the board for a pin
 const syncInk = () => {
   const B = theBoard();
   if (!B?.inks || !W.layer) return;
   const list: InkPin[] = [];
-  const classes: string[] = []; // each one's classes, read once
+  const classes: (string | null)[] = []; // each one's classes, read once (null: parked as it was, nothing to look at)
   for (const pin of W.pinsById.values()) {
     const d = W.pinData.get(pin);
     const ink = d?.ink;
     // (an arrow kept as its shaft only, before 23 Nov: its head is worked out at the size shown, by the page)
     if (d?.c.anchor?.kind !== 'board' || !ink || (ink.mark.startsWith('arrow') && !ink.whole)) continue;
+    // A parked one this render left as it was (comments.js: not drawn, so its classes are as they were): as it was here too.
+    const was = entries.get(pin);
+    if (was && d.drawn !== S.renders && was.ink === ink && was.a === d.c.anchor && parked.has(pin)) {
+      list.push(was);
+      classes.push(null);
+      continue;
+    }
     // Its colour and opacity as the page draws it (styles.css: the pen's colour, 0.6 over the pin's own, a done one fainter),
     // read once a kind of pin (its lines may be out of the page: from the pin).
     const key = pin.className;
@@ -235,7 +243,9 @@ const syncInk = () => {
       const cs = getComputedStyle(pin);
       looks.set(key, (l = [cs.getPropertyValue('--lab-pen').trim() || cs.getPropertyValue('--_red').trim(), 0.6 * (parseFloat(cs.opacity) || 1)]));
     }
-    list.push({ a: d.c.anchor, ink, pin, color: l[0], alpha: l[1] });
+    const g = { a: d.c.anchor, ink, pin, color: l[0], alpha: l[1] };
+    entries.set(pin, g);
+    list.push(g);
     classes.push(key);
   }
   const on = list.length > 0 && B.inks(list);
@@ -245,7 +255,7 @@ const syncInk = () => {
   if (on) {
     // (one already out of the page, its lines with it, stays so: only a new or redrawn one is looked at; 10,000 looked at
     // again on each stroke added took 15 ms)
-    list.forEach((g, i) => !(parkedInk.get(g.pin) === g.ink && parkedAs.get(g.pin) === classes[i] && parked.has(g.pin)) && !nearNow.includes(g.pin) && park(g.pin));
+    list.forEach((g, i) => classes[i] !== null && !(parkedInk.get(g.pin) === g.ink && parkedAs.get(g.pin) === classes[i] && parked.has(g.pin)) && !nearNow.includes(g.pin) && park(g.pin));
   } else if (parked.size) {
     for (const pin of parked.keys()) unpark(pin); // (no WebGPU now: the page draws them all again)
     requestAnimationFrame(() => W.render()); // (placed where they are now: a parked one may have been left where it was: comments.js)

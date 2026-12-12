@@ -233,3 +233,41 @@ All five failing checks are about page pictures and iframes.
 - Chromium: all of these pass: boardcanvas, boarddraw, boardzones, boardselect, draw, boardpins, boardhidepins, nativeboard, needreply, togglepins, boarddone, boardview, boardbig, edge-draw1, nativepins, undo.
 
 **Size:** comments.js +366 B (gzip +76, brotli +91).
+
+## Loop 12: render's per-thread passes trimmed (perf/ink-lay on origin/lay-gpu 8f66452)
+
+**What changed:**
+- **changesSince:**
+  - The list is rebuilt in one pass, and only the comments that came in are looked up.
+  - It is sorted only when something is out of order. The times are ISO strings of one shape, so character order is time order.
+- **`threads()`:** kept for the pass. A render asked for the 10,000 threads about a dozen times, each a new filter. Each caller now gets a copy.
+- **`workState` / `needsReply` (list.ts):** a thread's last person word and the agent's last answer are found in one loop, with nothing made. Before, every thread built, filtered and sorted lists. The results are the same, ties included.
+- **Parked check:** each frame is asked of the board once per render (it was once per drawing).
+- **Clearing the layer:** the browser finds the layer's non-pin children (`querySelectorAll`) instead of a JS walk over 10,000 pins.
+- **syncInk:** a parked drawing that this render left as it was keeps last time's entry. Its classes aren't read again, and it isn't looked at for parking. (1.9–2.6 → 1.0 ms)
+
+**Adding a stroke at 10k:** these are the microtask checkpoints of the third add (`/changes` arrives → `render()` → syncInk → pins list), from traces.
+
+| Mac state | loop 11 | loop 12 |
+|---|---|---|
+| Quiet-ish (load 3–5) | 15.2–16.0 ms | 14.3–15.8 ms |
+| Busy (load 9–16), A/B on the same lab, alternating | 23.0 / 24.5 ms | 16.8 / 18.7 / 19.9 ms |
+
+`render()` alone is 11–12 ms quiet.
+
+**Not reached:** "reliably under 16 ms". Under load it is still 17–20 ms. What's left is one call per thread in each of these:
+- lineUp build: 1.5–2 ms
+- parked check: 3 ms
+- clear: 1.3–1.8 ms
+- the loop: 1.3 ms
+- patch walk: 1–1.7 ms
+- drawList and counts: 1.5–2 ms
+
+Getting under 16 ms with margin means dropping the drawings from the passes that don't use them (lineUp, drawList, counts, pins list), or keeping per-thread results across renders and only touching the change set.
+
+**Checks:**
+- Typecheck is clean.
+- Node: 128/128 (ink/board/pen), plus boardhome and done-over-unread, 12/12.
+- Chromium: all pass. That covers agentpins, boardcanvas, boarddone, boarddraw, boardgpu, boardpins, boardselect, boardview, boardzones, draw, nativeboard, nativepins, needreply, progress, threadnew, togglepins and undo.
+
+**Size:** comments.js +349 B (gzip +209, brotli +177).
