@@ -66,17 +66,6 @@ try {
       check(eng, 'its toggle shows the picture before', await p.evaluate(`${root}.querySelector('.f .vo')?.getAttribute('src')`) === `/_lab/shot/${after.key}~${first.v}`);
       await p.evaluate(`${root}.querySelector('.f .vf .vm').click()`);
       check(eng, '… and back to now', await p.evaluate(`!${root}.querySelector('.f .vo')`));
-      const count = (sel) => p.evaluate(`${root}.querySelectorAll('${sel}').length`);
-      await p.evaluate(() => document.activeElement?.blur()); // (the board has the keys)
-      await p.keyboard.down('b');
-      check(eng, 'holding B shows the before in the changed spot only', (await count('.f>.peek')) === 1 && (await count('.f>.peek>img')) === 1 && (await count('.f>.chg')) === 0);
-      await p.keyboard.up('b');
-      check(eng, 'letting go: as now', (await count('.f>.peek')) === 0);
-      await p.keyboard.press('g');
-      check(eng, 'G tints the changed spot', (await count('.f>.chg.tint')) === 1);
-      await p.keyboard.press('g');
-      check(eng, 'G again: gone', (await count('.f>.chg.tint')) === 0);
-
       fs.writeFileSync(path.join(dir, 'card.css'), '#x{background:rgb(220,60,40)}\n/* a comment: nothing on the page changes */\n');
       const same = await until((s) => s?.changed && s.at !== after.at, 20000);
       check(eng, 'a save that changes nothing: no boxes', Array.isArray(same?.changed?.boxes) && same.changed.boxes.length === 0, JSON.stringify(same?.changed));

@@ -275,8 +275,6 @@ export function painter(b: Ctx) {
     const zooming = z !== paintedZ;
     // Far out an option's title over its column is under 2 px: it goes, the screens' names say enough.
     if (b.world.classList.contains('far') !== z < 0.14) b.world.classList.toggle('far', z < 0.14);
-    // Heat tints (changed.ts) once the frames' words are under 5 px (half of READ, move.ts): too small to read.
-    b.world.classList.toggle('heat', z < 0.375);
     paintedZ = z;
     const d = dark.matches;
     const [W, H] = [b.view.w, b.view.h];
