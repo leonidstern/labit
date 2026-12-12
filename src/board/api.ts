@@ -33,6 +33,10 @@ const inFrame = (c: Card | undefined, a: FramePin): [number, number] | null => {
   return [s[0] * k, s[1] * k];
 };
 
+// The page's scroll, read once until the task's microtasks are done (as comments.js onBoard reads it).
+let scroll: [number, number] | null = null;
+const scrolled = () => scroll || (queueMicrotask(() => (scroll = null)), (scroll = [scrollX, scrollY]));
+
 export function boardApi(b: Ctx) {
   setInterval(() => applyWorking(b), 60000); // (a placeholder turns "not built yet" with time alone)
   const asked = new Map<string, Promise<Record<string, unknown>>>(); // a new pin's point -> what it is on in its page
@@ -306,19 +310,20 @@ export function boardApi(b: Ctx) {
       const p = inFrame(c, a);
       const [wx, wy] = f && pic ? [f.x + pic.x + a.imgX! * pic.w, f.y + pic.y + (a.imgY || 0) * pic.h] : f && p ? [f.x + p[0] / kx(f), f.y + p[1] / ky(f)] : [a.bx || 0, a.by || 0];
       const [sx, sy] = [ox + (wx + cam.x) * cam.z, oy + (wy + cam.y) * cam.z];
+      const [scx, scy] = scrolled(); // (the page's scroll, read once a task: four reads a pin were 5 ms of 10,000 placed)
       // An area or a drawing on a frame: its box is its shares of the frame (as drawn, whatever the device), from its corner, and its
       // pin where the drag ended; on a picture, its shares of the picture.
       // One on the board itself (not within one frame): its size is in the board's px.
-      const zone = pic && a.zw && a.imgX2 !== undefined ? { left: sx + scrollX, top: sy + scrollY, width: (a.imgX2 - a.imgX!) * pic.w * cam.z, height: ((a.imgY2 ?? a.imgY ?? 0) - (a.imgY || 0)) * pic.h * cam.z }
-        : f && p && a.zw ? { left: sx + scrollX, top: sy + scrollY, width: a.zw * f.w * cam.z, height: (a.zh || 0) * c!.s.h * cam.z }
-        : !a.frame && a.zw && a.docW ? { left: sx + scrollX, top: sy + scrollY, width: a.docW * cam.z, height: (a.docH || 0) * cam.z } : null;
+      const zone = pic && a.zw && a.imgX2 !== undefined ? { left: sx + scx, top: sy + scy, width: (a.imgX2 - a.imgX!) * pic.w * cam.z, height: ((a.imgY2 ?? a.imgY ?? 0) - (a.imgY || 0)) * pic.h * cam.z }
+        : f && p && a.zw ? { left: sx + scx, top: sy + scy, width: a.zw * f.w * cam.z, height: (a.zh || 0) * c!.s.h * cam.z }
+        : !a.frame && a.zw && a.docW ? { left: sx + scx, top: sy + scy, width: a.docW * cam.z, height: (a.docH || 0) * cam.z } : null;
       // Out of sight by the pin's own point, not the area's corner: an area's pin sits at the corner where its drag ended, and
       // zoomed in on a big area its first corner went off the screen, hiding the pin, its box and its card's ring with it
       // (Leo, 9 Dec: "pin on zoom it disappears", "selection - - - disappears").
       const [px, py] = [sx + (zone && a.pinX ? zone.width : 0), sy + (zone && a.pinY ? zone.height : 0)];
       const seen = b.inBox(px, py) || Boolean(zone && sx < b.ox + b.view.w && sy < b.oy + b.view.h && sx + zone.width > b.ox && sy + zone.height > b.oy);
       // Gone from its picture's new version (lib/refind.ts): lost, as a page's pin whose spot was removed.
-      return { left: px + scrollX, top: py + scrollY, zone, ...((!seen || !b.shown || !pinScale(cam.z)) && { clipped: true }), ...(a.gone && { moved: true }) }; // (far out, where pins are not shown: camera.ts pinScale)
+      return { left: px + scx, top: py + scy, zone, ...((!seen || !b.shown || !pinScale(cam.z)) && { clipped: true }), ...(a.gone && { moved: true }) }; // (far out, where pins are not shown: camera.ts pinScale)
     },
     /** The board's videos to labit's motion (widget/motion.ts): hold one on a pin's moment (its sync group too) and letGo;
      *  all now, the one drawn at a screen point or in a frame, a video's frame (videos.ts). */

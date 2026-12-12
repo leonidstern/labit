@@ -90,3 +90,47 @@ Measured with `bench/inkfps.mjs` in headless Chrome with WebGPU, 1 run each, on 
 **Size:**
 - **boardview.js:** 129,220 → 130,486 B (+1,266); gzip +498, brotli +472.
 - **comments.js:** +74 B; gzip +28, brotli +40.
+
+## Drawings' 2D canvas fallback removed (af2ae106)
+
+- **Removed:** `pathsOf`, the scene's 2D-only fields (`lines`, `from`, `moving`), the repaint when the camera rests, the canvas renderer's ink layers and `ink()`, and inkfps `GPU=2d`.
+- **Without WebGPU:** the board says it can't draw drawings (`inks` returns false), so boardcam leaves them as the page's own SVG lines. Checked on `?gpu=2d` with a 200-stroke board: 200 SVG lines, 0 drawn by the board.
+- **Size:** boardview.js 130,486 → 128,542 B (−1,944); gzip −739, brotli −686.
+- **Tests:** none changed. The 120 node tests and the 5 Chromium board tests pass.
+
+## Loop 9: adding one stroke at 10,000 drawings
+
+These are main-thread times of the third add, from a trace with no profiler, after the pan and zoom scenarios. Runs vary ±5 ms (other work was running on the Mac).
+
+| per add | before (af2ae106) | after |
+|---|---|---|
+| widget render (one microtask) | 93 ms | 20–26 ms |
+| style recalc after it | 58 ms | none over 2 ms |
+| boardcam syncInk | in render | 2–5 ms (its own task) |
+| pins list classes (pins.js) | 8 ms | 0.6–0.8 ms |
+
+**What changed:**
+- **render() (src/comments.js):** a drawing pin that is parked (drawn by the GPU) and unchanged since the last render is kept as it is, with no classes, title, ring, SVG or placement written. "Unchanged" means the same thread object and drawing, the same place and area, and the same open, picked, agent-state, needs-reply, posted, resolved, number and window width. Page pins and anything open, picked, dragged or changed go through the full path as before.
+- **boardcam syncInk:** a pin already parked with the same drawing and classes is not looked at again (that was 15 ms).
+- **pins.ts:** a board pin's `apart`/`inm` classes are written only when they change.
+- **board/api.ts spot:** the page scroll is read once a turn instead of four times per pin (10,000 calls: 6.7 → 1.2 ms).
+
+**Not reached:** the add is still above 16 ms. What is left is per-pin work done for every thread on every render:
+- `placeOf` for all pins: about 8 ms, including GC.
+- Copying the old pins and clearing the layer: 3 ms.
+- patchKids: 2.5 ms.
+- drawList: 3 ms.
+- readPins: 1.7 ms.
+- The loop itself: 4 ms.
+
+Going further means a render that leaves parked drawings out of these passes altogether.
+
+**Checks:**
+- **Node tests:** the 14 ink/board files, 120 tests, all pass.
+- **Browser tests (Chromium):** boardgpu, boardcanvas, boarddraw, boardzones, boardselect, draw, boardpins, boardhidepins, nativeboard, needreply, togglepins and boarddone all pass.
+- **Typecheck:** clean.
+
+**Size vs af2ae106:**
+- **comments.js:** +913 B; gzip +396, brotli +367.
+- **boardview.js:** +19 B; gzip +29, brotli +43.
+- **pins.js:** +92 B; gzip +33, brotli +30.

@@ -208,6 +208,7 @@ const syncInk = () => {
   const B = theBoard();
   if (!B?.inks || !W.layer) return;
   const list: InkPin[] = [];
+  const classes: string[] = []; // each one's classes, read once
   for (const pin of W.pinsById.values()) {
     const d = W.pinData.get(pin);
     const ink = d?.ink;
@@ -222,18 +223,23 @@ const syncInk = () => {
       looks.set(key, (l = [cs.getPropertyValue('--lab-pen').trim() || cs.getPropertyValue('--_red').trim(), 0.6 * (parseFloat(cs.opacity) || 1)]));
     }
     list.push({ a: d.c.anchor, ink, pin, color: l[0], alpha: l[1] });
+    classes.push(key);
   }
   const on = list.length > 0 && B.inks(list);
   if (on !== gpuInk) W.layer.classList.toggle('gpuink', (gpuInk = on));
   // Its lines out of the page while the board draws them: 250,000 elements the page otherwise styled and searched through
   // on every frame of a pan (a slide of the layer, a lookup in it: 20 ms each by 998 drawings). Back under the pointer.
   if (on) {
-    for (const g of list) if (!nearNow.includes(g.pin)) park(g.pin);
+    // (one already out of the page, its lines with it, stays so: only a new or redrawn one is looked at; 10,000 looked at
+    // again on each stroke added took 15 ms)
+    list.forEach((g, i) => !(parkedInk.get(g.pin) === g.ink && parkedAs.get(g.pin) === classes[i] && parked.has(g.pin)) && !nearNow.includes(g.pin) && park(g.pin));
   } else for (const pin of parked.keys()) unpark(pin); // (no WebGPU now: the page draws them all again)
   for (const pin of parked.keys()) if (!pin.isConnected) parked.delete(pin);
   if (!on) near(null);
 };
 const parked = new Map<HTMLElement, Element>();
+const parkedInk = new WeakMap<HTMLElement, unknown>(); // the drawing a pin was parked with (a new one brings new lines)
+const parkedAs = new WeakMap<HTMLElement, string>(); // …and its classes then (picked since: back in the page)
 // (the pin too: nothing of it shows, and 998 of them under the layer made each slide of it 20 ms; an open or dragged one stays)
 const park = (pin: HTMLElement) => {
   const svg = pin.querySelector(':scope > svg.ink');
@@ -243,7 +249,7 @@ const park = (pin: HTMLElement) => {
     parked.set(pin, svg);
     svg.remove();
   }
-  if (parked.has(pin)) pin.style.display = 'none';
+  if (parked.has(pin)) (pin.style.display = 'none'), parkedInk.set(pin, W.pinData.get(pin)?.ink), parkedAs.set(pin, pin.className);
 };
 const unpark = (pin: HTMLElement) => {
   const svg = parked.get(pin);

@@ -62,7 +62,13 @@ export function drawPins(w: unknown, places: Map<string, any>) {
     for (const c of every) {
       const pin = W.pinsById.get(c.id), node = pin && c.anchor?.kind !== 'board' ? W.dlgKit().findTarget(c.anchor || {}) : null;
       if (!pin) continue;
-      pin.classList.toggle('apart', !showOther && apart.has(c));
+      // (a board's pin has no element here, so not on a modal: only whether it is apart can change, and 10,000 drawings
+      // were toggled each render)
+      const away = !showOther && apart.has(c);
+      const onBoard = c.anchor?.kind === 'board';
+      if (onBoard && boardWas.get(pin) === away) continue;
+      if (onBoard) boardWas.set(pin, away);
+      pin.classList.toggle('apart', away);
       pin.classList.toggle('inm', inm(node, top));
       if (node) { // (one waiting keeps it: not drawn anyway)
         pin.classList.toggle('shut', shutIn(node));
@@ -459,6 +465,7 @@ const tops = () => {
 // The modal on top: the last one opened in the top layer, else the last open one in the page (a confirm portalled after its modal).
 const topModal = () => tops().filter((d) => d.matches(MODAL)).at(-1) || all(MODAL).filter((d) => !d.matches('[data-closed], [data-state="closed"]') && d.getClientRects().length > 0).at(-1) || null;
 // On a modal (one closing too: hidden with the page's own, CSS below), and on the one on top while several are open.
+const boardWas = new WeakMap<HTMLElement, boolean>(); // a board pin's apart as last set (drawPins)
 const inm = (n: Element | null | undefined, top: Element | null) => Boolean(n?.closest(MODAL) && (!top || top.contains(n)));
 export const placeFor = (kit: () => any) => (n: Element) => {
     const k = kit(), out: Record<string, string> = {};

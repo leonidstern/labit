@@ -1402,6 +1402,24 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         if (S.openId !== c.id) return;
       }
       const ink = zone && c.anchor.ink; // a drawing is its own pin: its lines, no marker (draw.ts)
+      // A drawing the board draws (its pin parked out of the page: boardcam.ts) that is as it was at the last render: the
+      // same thread, the same place, not open, picked or worked on: kept as it is. Placing every one again took ~80 ms
+      // each time a stroke was added to a board of 10,000.
+      const kept = ink && !dragged && !(ink.mark.startsWith('arrow') && !ink.whole) ? old.get(c.id) : null; // (an old arrow's head is made at each size)
+      // (what its drawing depends on: its place, and its state as the loop below reads it; a drawing can't be moved by a
+      // drag of its pin, so who may move it doesn't count. Compared as they are, nothing made for each of 10,000 drawings.)
+      const last = kept && inkParked(kept) ? pinData.get(kept) : null;
+      const k = last?.c === c && last.ink === ink ? last.same : null;
+      const sgk = k && lineUp().get(c.id);
+      const sel = Boolean(k && S.inkSel?.includes(c.id));
+      const asks = Boolean(k && repliesOf(c.id).length && needsReply(c));
+      if (k && k[0] === left && k[1] === top && k[2] === zone.left && k[3] === zone.top && k[4] === zone.width && k[5] === zone.height && k[6] === clipped && k[7] === why
+        && k[8] === under && k[9] === (S.openId === c.id) && k[10] === sel && k[11] === sgk?.s && k[12] === sgk?.n && k[13] === asks && k[14] === (S.posted === c.id)
+        && k[15] === c.resolved && k[16] === c.num && k[17] === viewW) {
+        next.push(kept);
+        pinsById.set(c.id, kept);
+        return;
+      }
       const outline = S.openId === c.id && !ink ? add(drawZone(zone, `saved${anim}`)) : null; // a drawn area shows its outline while open
       const news = unread(c);
       const movable = !zone && (S.isAdmin || store.get(`lab-edit:${c.id}`));
@@ -1566,6 +1584,7 @@ import { followTap, liftTarget } from './widget/lifttap.ts';
         if (zone && !ink) info.shown = add(drawZone(zone, 'saved'));
         else if (c.anchor?.quote && !quoted) quoted = c.anchor;
       }
+      info.same = ink ? [left, top, zone.left, zone.top, zone.width, zone.height, clipped, why, under, S.openId === c.id, Boolean(S.inkSel?.includes(c.id)), lineUp().get(c.id)?.s, lineUp().get(c.id)?.n, Boolean(repliesOf(c.id).length && needsReply(c)), S.posted === c.id, c.resolved, c.num, viewW] : null;
       next.push(pin);
       pinsById.set(c.id, pin);
       if (S.openId === c.id) {
